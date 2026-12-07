@@ -1,7 +1,7 @@
 /**
  * The triage's rules (the triage design): the Sessions list starts with the sessions that wait for the user, each
- * with the quick answer that fits it ("Waiting for you"), on every phone but the iPhone Duo half folded
- * (`triageShown` in `layout.ts`). Free of React Native.
+ * with the quick answer that fits it ("Waiting for you"), on every phone and in every pose of the iPhone Duo; how
+ * its cards stand in a row is `layout.ts`. Free of React Native.
  *
  * - Waiting is what the list's dots say, less the finished turns: the blue attention dot of a wait for the
  *   user (a finished turn stays in the normal list only; an attention whose kind the computer does not send still
