@@ -390,8 +390,8 @@ export const SessionGroupsCopy = localized({
 } as const);
 
 /**
- * The triage: the waiting sessions above the Sessions list, on every phone but the iPhone Duo half folded (the
- * triage design's words). Allow and Deny are the chat's approval card's labels.
+ * The triage: the waiting sessions above the Sessions list, on every phone and in every pose of the iPhone Duo
+ * (the triage design's words). Allow and Deny are the chat's approval card's labels.
  */
 export const TriageCopy = localized({
   /** The section for VoiceOver. */
