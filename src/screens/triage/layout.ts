@@ -14,7 +14,8 @@
  * CDXC:Sessions 2026-12-07 DECISION: User wants the section in every pose with the same controls, the half-folded Duo
  * too, after accepting its mockups: as a laptop at the top of the list above the fold, as a book "two cards, the count
  * shows more", one card in each half 8 pt from the fold and no next card's edge, "assuming it behaves the same with 3,
- * 4, 5 and more requests, where you swipe left to see the ones to the right".
+ * 4, 5 and more requests, where you swipe left to see the ones to the right". It supersedes the earlier decision that
+ * kept the half-folded Duo without the section until its layout there was drawn and accepted.
  */
 
 import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
