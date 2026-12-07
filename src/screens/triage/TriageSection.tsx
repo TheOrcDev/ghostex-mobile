@@ -1,9 +1,10 @@
 /**
  * The triage (the triage design): the Sessions list starts with "Waiting for you", the sessions that wait for the
  * user, the one waiting longest first, each a card with the answer that fits it (rules in `model.ts`), on every phone
- * but the iPhone Duo half folded. The cards stand in one row that scrolls sideways card by card when more wait than
- * fit (`layout.ts`). The full list stays below, where these sessions show a second time; a card's head opens its
- * session exactly as its list row does. When nothing waits, one quiet row says so.
+ * and in every pose of the iPhone Duo. The cards stand in one row that scrolls sideways card by card when more wait
+ * than fit (`layout.ts`); half folded as a book one card stands in each half, clear of the fold. The full list stays
+ * below, where these sessions show a second time; a card's head opens its session exactly as its list row does. When
+ * nothing waits, one quiet row says so.
  *
  * - Approval: the stored card's Deny and Allow (`approvalAnswer`) or the permission notice's folded rows, with their
  *   labels and answers from the chat core.
@@ -67,8 +68,9 @@ import { readableSecondaryText, type SidebarAppearance } from '../../theme/sideb
 import { sessionHasChatView, sessionOpensInChatView } from '../terminal-screen/session-lookups';
 import { sessionTitle } from '../sessions-screen/session-actions';
 import { statusBadge } from '../wall/badge';
+import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
 import { sendShortReply } from './actions';
-import { TRIAGE_CARD_GAP, nearestStop, stopAfterChange, triageRow } from './layout';
+import { foldInSection, nearestStop, stopAfterChange, triageRow } from './layout';
 import { triageEntry, waitSignature, type TriageEntry, type TriageWait } from './model';
 import { useTriageChats, useTriageTails, type TriageChat } from './useTriageData';
 
@@ -84,13 +86,15 @@ export type TriageSectionProps = {
    */
   waiting: readonly TriageWait<MachineRecord>[];
   appearance: SidebarAppearance;
+  /** The fold's divisions in window points (`useFoldDivisions`): half folded as a book the row splits at the fold. */
+  divisions?: readonly FoldDivision[];
   /** A card's head: the list row's own open. */
   onOpen: (machine: MachineRecord, session: GhostexSession) => void;
   /** The message at the bottom of the screen after a send. */
   onNotice: (notice: Omit<Notice, 'id'>) => void;
 };
 
-export default function TriageSection({ waiting, appearance, onOpen, onNotice }: TriageSectionProps) {
+export default function TriageSection({ waiting, appearance, divisions, onOpen, onNotice }: TriageSectionProps) {
   const shortReplies = useSettingsStore((state) => state.settings.shortReplies);
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
@@ -201,19 +205,23 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
   }, []);
 
-  // The row: its cards' width and stops from the section's measured width; until measured it draws no card.
+  // The row: its cards' width and stops from the section's measured width and, for the book's fold, its left edge in
+  // the window; until measured it draws no card.
   const [width, setWidth] = useState(0);
+  const [left, setLeft] = useState(0);
   const section = useRef<ViewInstance>(null);
   const windowSize = useWindowDimensions();
   useLayoutEffect(() => {
     // Which visible jump does this prevent? The row drawn without its cards, or at the old width, for one frame when
-    // the section appears and when the phone turns or unfolds: the laid-out width is read before the frame is shown.
-    // `onLayout` below still follows any other change of the section's width.
-    section.current?.measure((_x, _y, measured) => {
-      if (measured > 0) setWidth(measured);
+    // the section appears and when the phone turns or unfolds: the laid-out frame is read before the frame is shown.
+    // `onLayout` below still follows any other change of the section's frame.
+    section.current?.measureInWindow((x, _y, measured) => {
+      if (measured <= 0) return;
+      setWidth(measured);
+      setLeft(x);
     });
   }, [windowSize.width, windowSize.height]);
-  const row = triageRow(width, shown.length);
+  const row = triageRow(width, shown.length, foldInSection(divisions, left, width));
   const rowScroll = useRef<ScrollViewInstance>(null);
   /** The card leading the row, by its stop. */
   const lead = useRef(0);
@@ -234,7 +242,10 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
     <View
       ref={section}
       accessibilityLabel={TriageCopy.section}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      onLayout={(event) => {
+        setWidth(event.nativeEvent.layout.width);
+        section.current?.measureInWindow((x) => setLeft(x));
+      }}
       style={[styles.section, { borderBottomColor: appearance.border }]}
     >
       {shown.length === 0 ? (
@@ -256,7 +267,7 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
               disableIntervalMomentum
               decelerationRate="fast"
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.row}
+              contentContainerStyle={[styles.row, { gap: row.gap }]}
               onScrollEndDrag={settled}
               onMomentumScrollEnd={settled}
             >
@@ -685,8 +696,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   heading: { paddingHorizontal: 4, fontSize: 13, fontWeight: '600' },
-  // Cards of different heights stand top-aligned; the tallest sets the row's height.
-  row: { gap: TRIAGE_CARD_GAP, alignItems: 'flex-start' },
+  // Cards of different heights stand top-aligned; the tallest sets the row's height. Their gap comes from the row.
+  row: { alignItems: 'flex-start' },
   empty: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 6 },
   emptyText: { fontSize: 14 },
   card: {
