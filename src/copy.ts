@@ -390,8 +390,8 @@ export const SessionGroupsCopy = localized({
 } as const);
 
 /**
- * The folded triage: the waiting sessions above the Sessions list on the iPhone Duo's outer display (the triage
- * design's words). Allow and Deny are the chat's approval card's labels.
+ * The triage: the waiting sessions above the Sessions list, on every phone but the iPhone Duo half folded (the
+ * triage design's words). Allow and Deny are the chat's approval card's labels.
  */
 export const TriageCopy = localized({
   /** The section for VoiceOver. */
@@ -428,11 +428,11 @@ export const TriageCopy = localized({
   notSent: 'Not sent',
 } as const);
 
-/** Settings › Short Replies: the replies the folded triage offers on a waiting session. */
+/** Settings › Short Replies: the replies the triage offers on a waiting session. */
 export const ShortRepliesCopy = localized({
   pageTitle: 'Short Replies',
-  pageDescription: 'Quick answers for waiting agents when folded.',
-  intro: 'Shown on a waiting session when the phone is folded. A tap sends the text to that session.',
+  pageDescription: 'Quick answers for waiting agents.',
+  intro: 'Shown on a waiting session at the top of the Sessions list. A tap sends the text to that session.',
   entry: (position: number) => `Short reply ${position}`,
   remove: (text: string) => `Remove “${text}”`,
   add: 'Add Reply',

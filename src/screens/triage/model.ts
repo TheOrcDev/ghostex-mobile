@@ -1,6 +1,7 @@
 /**
- * The folded triage's rules (the triage design): on the iPhone Duo's outer display the Sessions list starts with
- * the sessions that wait for the user, each with the quick answer that fits it. Free of React Native.
+ * The triage's rules (the triage design): the Sessions list starts with the sessions that wait for the user, each
+ * with the quick answer that fits it ("Waiting for you"), on every phone but the iPhone Duo half folded
+ * (`triageShown` in `layout.ts`). Free of React Native.
  *
  * - Waiting is what the list's dots say, less the finished turns: the blue attention dot of a wait for the
  *   user (a finished turn stays in the normal list only; an attention whose kind the computer does not send still
@@ -28,7 +29,6 @@ import {
 import type { UserAction } from '../../chat/rust/actions';
 import type { ChatDocument } from '../../chat/rust/document';
 import { TriageCopy } from '../../copy';
-import type { HeaderPlacement } from '../../components/common/verticalBar/layout';
 import {
   hasQuestion,
   type GhostexMobileSummary,
@@ -84,19 +84,6 @@ export function waitsForUser(session: GhostexSession, capabilities: GhostexSumma
     hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer) ||
     (session.activity === 'attention' && session.attentionKind !== 'finished')
   );
-}
-
-/**
- * The iPhone Duo folded: the header stands in the status band (or a side bar), which only the Duo's displays report,
- * and the window has no fold divisions, which the inner display always reports (flat or bent). Every other iPhone and
- * Android keep the header on top. Folded in the landscape that puts the camera at the bottom the system reports the
- * header on top as well, so that pose shows no triage.
- */
-export function foldedOuterDisplay(
-  placement: HeaderPlacement['kind'],
-  divisions: readonly unknown[] | undefined,
-): boolean {
-  return placement !== 'top' && (divisions?.length ?? 0) === 0;
 }
 
 /** A waiting session with the computer it is on, read by that computer's capabilities. */

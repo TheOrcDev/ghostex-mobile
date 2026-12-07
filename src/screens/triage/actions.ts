@@ -1,5 +1,5 @@
 /**
- * A short reply from the folded triage: the text goes to the session the way the session is shown on the phone. In
+ * A short reply from the triage: the text goes to the session the way the session is shown on the phone. In
  * Chat View it is a chat message (`ghostex send-session-chat-message`, the send the chat's
  * attachments use); in Terminal View the computer types it into the session's terminal and presses Enter (`ghostex
  * send-message`), whether or not the phone has that terminal open. Sending to a session is interacting with it, so its

@@ -343,7 +343,7 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   sessionListView: SessionListView;
   /**
-   * The short replies the folded triage offers on a waiting session (Settings › Short Replies), in their order on the
+   * The short replies the triage offers on a waiting session (Settings › Short Replies), in their order on the
    * cards; a tap sends the text to that session. Only non-empty entries are kept.
    */
   shortReplies: string[];

@@ -1,5 +1,5 @@
 /**
- * What the folded triage reads beyond the computer's session list, only while it is on screen:
+ * What the triage reads beyond the computer's session list, only while it is on screen:
  *
  * - `useTriageChats`: the chat of each session whose approval or question the triage answers. It holds the session's
  *   chat host (`acquireRustChatHost`), the same chat core and warm link the session's Chat View uses (a Chat View

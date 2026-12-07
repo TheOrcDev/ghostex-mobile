@@ -1,8 +1,9 @@
 /**
- * The folded triage (the triage design): on the iPhone Duo's outer display the Sessions list starts with the
- * sessions that wait for the user, the one waiting longest first, each a card with the answer that fits it (rules in
- * `model.ts`). The full list stays below, where these sessions show a second time; a card's head opens its session
- * exactly as its list row does. When nothing waits, one quiet row says so.
+ * The triage (the triage design): the Sessions list starts with "Waiting for you", the sessions that wait for the
+ * user, the one waiting longest first, each a card with the answer that fits it (rules in `model.ts`), on every phone
+ * but the iPhone Duo half folded. The cards stand in one row that scrolls sideways card by card when more wait than
+ * fit (`layout.ts`). The full list stays below, where these sessions show a second time; a card's head opens its
+ * session exactly as its list row does. When nothing waits, one quiet row says so.
  *
  * - Approval: the stored card's Deny and Allow (`approvalAnswer`) or the permission notice's folded rows, with their
  *   labels and answers from the chat core.
@@ -20,7 +21,16 @@
 
 import { useAppearance } from '../../theme/useAppearance';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { RECONNECTING_NOTE, questionOptionAnswer } from '../../chat/native/cards/answers';
@@ -33,6 +43,7 @@ import { sessionDeepLink } from '../../app/deepLinkHandler';
 import type { Notice } from '../../components/common/NoticeToast';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { sessionChatRpc } from '../../chat/rust/transport';
+import { NestedHorizontalScroll } from '../../components/common/HorizontalSwipe';
 import { ChevronRightGlyph, CircleCheckGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
 import { elapsedLabel } from '../../components/sessions/sessionStatus';
@@ -55,6 +66,7 @@ import { sessionHasChatView, sessionOpensInChatView } from '../terminal-screen/s
 import { sessionTitle } from '../sessions-screen/session-actions';
 import { statusBadge } from '../wall/badge';
 import { sendShortReply } from './actions';
+import { TRIAGE_CARD_GAP, nearestStop, stopAfterChange, triageRow } from './layout';
 import { triageEntry, waitSignature, type TriageEntry, type TriageWait } from './model';
 import { useTriageChats, useTriageTails, type TriageChat } from './useTriageData';
 
@@ -187,6 +199,24 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
   }, []);
 
+  // The row: its cards' width and stops from the section's measured width; until measured it draws no card.
+  const [width, setWidth] = useState(0);
+  const row = triageRow(width, shown.length);
+  const rowScroll = useRef<ScrollViewInstance>(null);
+  /** The card leading the row, by its stop. */
+  const lead = useRef(0);
+  const stops = row.stops.join(',');
+  useEffect(() => {
+    // The stops changed under the row (a card answered, the phone turned or unfolded): it stands on the stop of the
+    // card that led it, or at its end, never past it or between two cards.
+    const now = stops.split(',').map(Number);
+    lead.current = Math.min(lead.current, now.length - 1);
+    rowScroll.current?.scrollTo({ x: stopAfterChange(lead.current, now), animated: false });
+  }, [stops]);
+  const settled = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    lead.current = nearestStop(event.nativeEvent.contentOffset.x, row.stops);
+  };
+
   return (
     <View accessibilityLabel={TriageCopy.section} style={[styles.section, { borderBottomColor: appearance.border }]}>
       {shown.length === 0 ? (
@@ -199,23 +229,41 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
           <Text accessibilityRole="header" style={[styles.heading, { color: appearance.muted }]}>
             {TriageCopy.heading(shown.length)}
           </Text>
-          {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
-            <TriageCard
-              key={key}
-              session={session}
-              capabilities={capabilities}
-              entry={entry}
-              chat={chat}
-              waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
-              tail={tails[key] ?? []}
-              replies={shortReplies}
-              appearance={appearance}
-              onOpen={() => onOpen(machine, session)}
-              onAnswered={(title) => sentTo(key, signature, session, title)}
-              onReply={(text) => reply(key, signature, machine, session, text)}
-              onOpenQuestion={() => openQuestion(machine, session)}
-            />
-          ))}
+          <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+            {width > 0 ? (
+              // Sideways only while more wait than fit; it then takes the drag from the Space swipe around the list.
+              <NestedHorizontalScroll
+                ref={rowScroll}
+                scrollEnabled={row.stops.length > 1}
+                snapToOffsets={row.stops}
+                disableIntervalMomentum
+                decelerationRate="fast"
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.row}
+                onScrollEndDrag={settled}
+                onMomentumScrollEnd={settled}
+              >
+                {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
+                  <TriageCard
+                    key={key}
+                    width={row.cardWidth}
+                    session={session}
+                    capabilities={capabilities}
+                    entry={entry}
+                    chat={chat}
+                    waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
+                    tail={tails[key] ?? []}
+                    replies={shortReplies}
+                    appearance={appearance}
+                    onOpen={() => onOpen(machine, session)}
+                    onAnswered={(title) => sentTo(key, signature, session, title)}
+                    onReply={(text) => reply(key, signature, machine, session, text)}
+                    onOpenQuestion={() => openQuestion(machine, session)}
+                  />
+                ))}
+              </NestedHorizontalScroll>
+            ) : null}
+          </View>
         </>
       )}
     </View>
@@ -223,6 +271,8 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
 }
 
 type TriageCardProps = {
+  /** The card's width in the row (`layout.ts`). */
+  width: number;
   session: GhostexSession;
   /** The computer's summary capabilities, which the card's status dots read. */
   capabilities: GhostexSummaryCapabilities;
@@ -245,6 +295,7 @@ type TriageCardProps = {
 type Pending = { label: string; title: string; busySeen: boolean };
 
 function TriageCard({
+  width,
   session,
   capabilities,
   entry,
@@ -314,7 +365,7 @@ function TriageCard({
   return (
     <View
       accessibilityLabel={title}
-      style={[styles.card, { backgroundColor: appearance.card, borderColor: appearance.border }]}
+      style={[styles.card, { width, backgroundColor: appearance.card, borderColor: appearance.border }]}
     >
       <Pressable
         accessibilityRole="button"
@@ -618,6 +669,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   heading: { paddingHorizontal: 4, fontSize: 13, fontWeight: '600' },
+  // Cards of different heights stand top-aligned; the tallest sets the row's height.
+  row: { gap: TRIAGE_CARD_GAP, alignItems: 'flex-start' },
   empty: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 6 },
   emptyText: { fontSize: 14 },
   card: {

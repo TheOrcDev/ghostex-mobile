@@ -2,8 +2,9 @@
  * Sessions drawer as the app's home page (docs/specs/sessions-drawer.md §§1-6):
  * header + status line + flat drawer list built from
  * buildDrawerItems, with session/project context menus, creation flows,
- * recovery sheet, and focus-scoped 5s inventory polling. Folded on the iPhone
- * Duo the list starts with the sessions that wait for the user (`triage/`).
+ * recovery sheet, and focus-scoped 5s inventory polling. The list starts with
+ * the sessions that wait for the user (`triage/`), but on the iPhone Duo half
+ * folded.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -214,7 +215,8 @@ import { wallColumns } from './wall/layout';
 import { wallTargets } from './wall/previews';
 import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch from './wall/WallSwitch';
-import { foldedOuterDisplay, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
+import { triageShown } from './triage/layout';
+import { triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageSection from './triage/TriageSection';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
@@ -912,14 +914,14 @@ export default function SessionsScreen({ navigation }: Props) {
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
-   * The folded triage: on the iPhone Duo's outer display (the header in the status band, no fold divisions) the list
-   * starts with the sessions that wait for the user, from the list's own scope: the classic list's computer, workspace
-   * and Space, or every computer of the Unified list as its filter and search leave them (`triage/model.ts`). Only
-   * while the screen is in front: it holds the waiting sessions' chats open (`triage/useTriageData.ts`).
+   * The triage: everywhere but on the iPhone Duo half folded (`triageShown`) the list starts with the sessions that
+   * wait for the user, from the list's own scope: the classic list's computer, workspace and Space, or every computer
+   * of the Unified list as its filter and search leave them (`triage/model.ts`). Only while the screen is in front: it
+   * holds the waiting sessions' chats open (`triage/useTriageData.ts`).
    */
-  const triageFolded = foldedOuterDisplay(headerPlacement.kind, foldDivisions);
+  const triageOn = triageShown(foldDivisions);
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
-    if (!triageFolded || machine === null || selectedSummary === null) return null;
+    if (!triageOn || machine === null || selectedSummary === null) return null;
     if (unified.on) {
       return unifiedTriageWaits(
         unified.view,
@@ -929,16 +931,7 @@ export default function SessionsScreen({ navigation }: Props) {
     }
     const scoped = filterSummaryForSpace(selectedSummary, selectedSpaceId);
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
-  }, [
-    triageFolded,
-    machine,
-    selectedSummary,
-    selectedSpaceId,
-    unified.on,
-    unified.view,
-    machines,
-    inventoriesByMachineId,
-  ]);
+  }, [triageOn, machine, selectedSummary, selectedSpaceId, unified.on, unified.view, machines, inventoriesByMachineId]);
 
   const showNotice = useCallback((next: Omit<Notice, 'id'>): void => {
     noticeCounter.current += 1;
