@@ -20,16 +20,18 @@
  */
 
 import { useAppearance } from '../../theme/useAppearance';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
@@ -201,14 +203,25 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
 
   // The row: its cards' width and stops from the section's measured width; until measured it draws no card.
   const [width, setWidth] = useState(0);
+  const section = useRef<ViewInstance>(null);
+  const windowSize = useWindowDimensions();
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? The row drawn without its cards, or at the old width, for one frame when
+    // the section appears and when the phone turns or unfolds: the laid-out width is read before the frame is shown.
+    // `onLayout` below still follows any other change of the section's width.
+    section.current?.measure((_x, _y, measured) => {
+      if (measured > 0) setWidth(measured);
+    });
+  }, [windowSize.width, windowSize.height]);
   const row = triageRow(width, shown.length);
   const rowScroll = useRef<ScrollViewInstance>(null);
   /** The card leading the row, by its stop. */
   const lead = useRef(0);
   const stops = row.stops.join(',');
-  useEffect(() => {
-    // The stops changed under the row (a card answered, the phone turned or unfolded): it stands on the stop of the
-    // card that led it, or at its end, never past it or between two cards.
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? The row standing past its end or between two cards for one frame after its
+    // stops changed (a card answered, the phone turned or unfolded): it stands on the stop of the card that led it, or
+    // at its end.
     const now = stops.split(',').map(Number);
     lead.current = Math.min(lead.current, now.length - 1);
     rowScroll.current?.scrollTo({ x: stopAfterChange(lead.current, now), animated: false });
@@ -218,7 +231,12 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
   };
 
   return (
-    <View accessibilityLabel={TriageCopy.section} style={[styles.section, { borderBottomColor: appearance.border }]}>
+    <View
+      ref={section}
+      accessibilityLabel={TriageCopy.section}
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
+      style={[styles.section, { borderBottomColor: appearance.border }]}
+    >
       {shown.length === 0 ? (
         <View style={styles.empty}>
           <CircleCheckGlyph size={18} color={SetupPalette.OK} />
@@ -229,41 +247,39 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
           <Text accessibilityRole="header" style={[styles.heading, { color: appearance.muted }]}>
             {TriageCopy.heading(shown.length)}
           </Text>
-          <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-            {width > 0 ? (
-              // Sideways only while more wait than fit; it then takes the drag from the Space swipe around the list.
-              <NestedHorizontalScroll
-                ref={rowScroll}
-                scrollEnabled={row.stops.length > 1}
-                snapToOffsets={row.stops}
-                disableIntervalMomentum
-                decelerationRate="fast"
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.row}
-                onScrollEndDrag={settled}
-                onMomentumScrollEnd={settled}
-              >
-                {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
-                  <TriageCard
-                    key={key}
-                    width={row.cardWidth}
-                    session={session}
-                    capabilities={capabilities}
-                    entry={entry}
-                    chat={chat}
-                    waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
-                    tail={tails[key] ?? []}
-                    replies={shortReplies}
-                    appearance={appearance}
-                    onOpen={() => onOpen(machine, session)}
-                    onAnswered={(title) => sentTo(key, signature, session, title)}
-                    onReply={(text) => reply(key, signature, machine, session, text)}
-                    onOpenQuestion={() => openQuestion(machine, session)}
-                  />
-                ))}
-              </NestedHorizontalScroll>
-            ) : null}
-          </View>
+          {width > 0 ? (
+            // Sideways only while more wait than fit; it then takes the drag from the Space swipe around the list.
+            <NestedHorizontalScroll
+              ref={rowScroll}
+              scrollEnabled={row.stops.length > 1}
+              snapToOffsets={row.stops}
+              disableIntervalMomentum
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.row}
+              onScrollEndDrag={settled}
+              onMomentumScrollEnd={settled}
+            >
+              {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
+                <TriageCard
+                  key={key}
+                  width={row.cardWidth}
+                  session={session}
+                  capabilities={capabilities}
+                  entry={entry}
+                  chat={chat}
+                  waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
+                  tail={tails[key] ?? []}
+                  replies={shortReplies}
+                  appearance={appearance}
+                  onOpen={() => onOpen(machine, session)}
+                  onAnswered={(title) => sentTo(key, signature, session, title)}
+                  onReply={(text) => reply(key, signature, machine, session, text)}
+                  onOpenQuestion={() => openQuestion(machine, session)}
+                />
+              ))}
+            </NestedHorizontalScroll>
+          ) : null}
         </>
       )}
     </View>
