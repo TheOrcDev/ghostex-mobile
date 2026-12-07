@@ -17,8 +17,9 @@
  * (no divisions), iPhones and Android alike, it shows.
  *
  * CDXC:Sessions 2026-12-07 DECISION: User wants "Waiting for you" with its answers on the open Duo in portrait and
- * landscape, laid flat only (half folded stays as before, without it), on normal iPhones and on Android too. It was the
- * closed Duo's outer display only.
+ * landscape, on normal iPhones and on Android too. It was the closed Duo's outer display only. Half folded, as a laptop
+ * or a book, it is to show too, with the same controls as in every other pose, but only after its layout there is drawn
+ * and accepted; until then the half-folded Duo keeps the list without it, as before.
  */
 export function triageShown(divisions: readonly { active: boolean }[] | undefined): boolean {
   return !(divisions?.some((division) => division.active) ?? false);
