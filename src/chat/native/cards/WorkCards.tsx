@@ -91,6 +91,7 @@ import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView }
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
+import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { StatusCount, StatusesSection, dockStatusCount, dockStatuses } from './InboxStatuses';
 import { CatchUpButton, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
@@ -391,6 +392,8 @@ export function WorkDock({
   // The history list or one read-only answer of the Recent drawer (RecentAnswers.tsx).
   const [recentView, setRecentView] = useState<RecentView>(null);
   const [swipeSnoozeRow, setSwipeSnoozeRow] = useState<JsonRecord | null>(null);
+  // The Pings header's Snooze all, while its sheet of lengths is open (InboxPings.tsx).
+  const [snoozeAllValue, setSnoozeAllValue] = useState<JsonRecord | null>(null);
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch,
@@ -457,6 +460,9 @@ export function WorkDock({
   const beingBuilt = dockBeingBuilt(document);
   // The pages that ask nothing, in their own section under the asks (InboxStatuses.tsx).
   const statuses = dockStatuses(document);
+  // The Pings header over the asks: its fold, Snooze all and Mark all read (InboxPings.tsx).
+  const pings = dockPings(document);
+  const showPings = pingsOpen(pings);
   // Catch up: its header button and the run it starts (InboxCatchUp.tsx); an ask it reaches opens
   // in the dock's sheet.
   const catchUp = dockCatchUp(document);
@@ -580,6 +586,9 @@ export function WorkDock({
     : arr(swipeSnoozeRow.snooze)
         .map(obj)
         .filter((choice): choice is JsonRecord => choice !== null);
+  const snoozeAllChoices = arr(snoozeAllValue?.choices)
+    .map(obj)
+    .filter((choice): choice is JsonRecord => choice !== null);
   return (
     <TranscriptFlagsProvider value={flags}>
       <TranscriptEnvProvider value={env}>
@@ -630,8 +639,11 @@ export function WorkDock({
                 contentContainerStyle={styles.dockRows}
                 nestedScrollEnabled
               >
+                {pings !== null ? (
+                  <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
+                ) : null}
                 <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
-                  {shown.map((row) => {
+                  {(showPings ? shown : []).map((row) => {
                     const rowKey = str(row, 'key');
                     const dismissCmd = obj(row.dismiss);
                     const rowSnooze = arr(row.snooze)
@@ -673,7 +685,7 @@ export function WorkDock({
                   })}
                 </QuestionFlashProvider>
                 {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
-                {hidden > 0 ? (
+                {showPings && hidden > 0 ? (
                   <View style={styles.dockFoot}>
                     <Pressable
                       accessibilityRole="button"
@@ -805,6 +817,33 @@ export function WorkDock({
                 onPress={() => {
                   const cmd = obj(choice.command);
                   setSwipeSnoozeRow(null);
+                  if (cmd !== null) dispatch(cmd as never);
+                }}
+                style={({ pressed }) => [
+                  styles.snoozeSheetRow,
+                  pressed && { backgroundColor: P.ink(0.06) },
+                ]}
+              >
+                <Glyph name="moon" size={15} color={P.cardMuted} />
+                <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Sheet>
+        {/* The Pings header's Snooze all: the same lengths, for every ping that has a Snooze. */}
+        <Sheet
+          visible={snoozeAllValue !== null && snoozeAllChoices.length > 0}
+          onClose={() => setSnoozeAllValue(null)}
+          title={str(snoozeAllValue, 'heading') || 'Snooze all'}
+        >
+          <View style={styles.snoozeSheetList}>
+            {snoozeAllChoices.map((choice, index) => (
+              <Pressable
+                key={`snooze-all:${index}`}
+                accessibilityRole="button"
+                onPress={() => {
+                  const cmd = obj(choice.command);
+                  setSnoozeAllValue(null);
                   if (cmd !== null) dispatch(cmd as never);
                 }}
                 style={({ pressed }) => [
@@ -1457,6 +1496,10 @@ function DockRow({
             ) : isTrue(row, 'note') ? (
               // A to-do style status: the to-do's checkbox, gray as the Statuses marks are.
               <Glyph name="checkbox" size={14} color={P.cardMuted} />
+            ) : isTrue(row, 'reminder') && str(row, 'status') === 'needs' ? (
+              // Only a reminder of something already asked (gx-chat-core `work_cards::reminder_of`,
+              // where the user's decision is; desktop `row_mark`): a clock in the same pink.
+              <Glyph name="clock" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'page' ? (
               <Glyph name="file" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'form' ? (

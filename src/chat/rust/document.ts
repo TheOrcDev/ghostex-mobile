@@ -945,6 +945,8 @@ export type ChatDocument = {
   secretRequests?: Json;
   /** The cards above the chat box the core makes itself, Agent not responding and Branch changed (gx-chat-core `extras/composer_cards.rs`), empty when none. Desktop: `composer_cards.rs`. */
   composerCards?: Json;
+  /** Coordinators v2 rollout summary (`coordinatorThreads.v2Upgrade`). */
+  coordinatorV2?: Json;
   /**
    * Ghostex Collab (gx-chat-core `extras/collab.rs`): who watches and types, the owner's "Message from"
    * cards (`cards`: `{ id, title, text, images, busy, answers?, extraAnswers? }`), or null while the chat is not shared.

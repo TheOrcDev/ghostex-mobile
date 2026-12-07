@@ -93,6 +93,7 @@ import SpaceTabs, { SPACE_CHIP_HEIGHT, spaceMenuIcon, spaceRowOrder } from '../c
 import { useExtensionPanels } from '../extensions/useExtensionPanels';
 import ChiefRow, { CHIEF_LABEL, CHIEF_NAME } from '../components/sessions/ChiefRow';
 import ChiefEarlierChatsSheet from '../components/sessions/ChiefEarlierChatsSheet';
+import { CoordinatorsV2AnnounceSheet } from '../components/sessions/CoordinatorsV2AnnounceSheet';
 import { NativeModeAnnounceSheet } from '../components/sessions/NativeModeAnnounceSheet';
 import { PairingLevelSheet } from '../components/permissions/PairingLevelSheet';
 import { PermissionsCopy } from '../copy/permissions';
@@ -2083,6 +2084,21 @@ export default function SessionsScreen({ navigation }: Props) {
         onEnabled={(summary) => setTransientStatus(summary, { title: 'Native mode is on' })}
         onError={(message) =>
           setTransientStatus(message, { title: 'Could not turn on Native mode', error: true })
+        }
+      />
+      <CoordinatorsV2AnnounceSheet
+        machine={selectedComputer}
+        canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
+        onOpenNumbersPage={(targetMachine, page) => {
+          navigation.navigate('WebPreview', {
+            machineId: targetMachine.id,
+            remotePort: page.remotePort,
+            path: page.path,
+            scheme: page.scheme,
+          });
+        }}
+        onError={(message) =>
+          setTransientStatus(message, { title: 'Coordinators v2', error: true })
         }
       />
     </SafeAreaView>
