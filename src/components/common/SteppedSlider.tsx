@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
@@ -40,17 +40,29 @@ export default function SteppedSlider({
   const range = maximumValue - minimumValue;
   const progress = range === 0 ? 0 : (value - minimumValue) / range;
 
-  const valueForLocation = (locationX: number): number => {
+  /** `x`: points from the touch track's left edge. */
+  const valueForLocation = (x: number): number => {
     if (trackWidth <= 0) return value;
-    const ratio = Math.min(1, Math.max(0, locationX / trackWidth));
+    const ratio = Math.min(1, Math.max(0, x / trackWidth));
     const touched = minimumValue + ratio * range;
     const next = continuous ? touched : Math.round(touched / step) * step;
     return Math.min(maximumValue, Math.max(minimumValue, next));
   };
 
-  const handleTouch = (event: GestureResponderEvent): void => {
-    const next = valueForLocation(event.nativeEvent.locationX);
+  // Where the touch track starts on the screen, taken when a touch starts. A touch's `locationX` is relative to the view
+  // under the finger (on Android the one under it now, on iOS the one it started on), not to the touch track, so a
+  // thumb or label under the finger would make the value jump; moves are read as `pageX` against this instead.
+  const trackPageX = useRef(0);
+
+  const handleTouch = (pageX: number): void => {
+    const next = valueForLocation(pageX - trackPageX.current);
     if (next !== value) onValueChange(next);
+  };
+
+  const handleGrant = (event: GestureResponderEvent): void => {
+    // The track, fill and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
+    trackPageX.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
+    handleTouch(event.nativeEvent.pageX);
   };
 
   const handleLayout = (event: LayoutChangeEvent): void => {
@@ -83,16 +95,18 @@ export default function SteppedSlider({
           if (event.nativeEvent.actionName === 'increment') adjust(1);
           if (event.nativeEvent.actionName === 'decrement') adjust(-1);
         }}
+        // Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch.
+        hitSlop={{ left: 10, right: 10 }}
         onLayout={handleLayout}
         onMoveShouldSetResponder={() => true}
-        onResponderGrant={handleTouch}
-        onResponderMove={handleTouch}
+        onResponderGrant={handleGrant}
+        onResponderMove={(event) => handleTouch(event.nativeEvent.pageX)}
         onStartShouldSetResponder={() => true}
       >
-        <View style={styles.track}>
+        <View pointerEvents="none" style={styles.track}>
           <View style={[styles.fill, { width: `${progress * 100}%` }]} />
         </View>
-        <View style={[styles.thumb, { left: `${progress * 100}%` }]} />
+        <View pointerEvents="none" style={[styles.thumb, { left: `${progress * 100}%` }]} />
       </View>
       <View style={styles.rangeLabels}>
         <Text style={styles.rangeLabel}>

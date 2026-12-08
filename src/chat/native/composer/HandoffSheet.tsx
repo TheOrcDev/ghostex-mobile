@@ -741,9 +741,17 @@ function HistorySlider({
     const turns = HANDOFF_HISTORY_STOPS[Math.min(last, Math.max(0, next))];
     if (turns !== undefined && turns !== history.turns) onChange(turns);
   };
-  const handleTouch = (event: GestureResponderEvent): void => {
+  // Where the touch track starts on the screen, taken when a touch starts; moves are read as `pageX` against it, since
+  // `locationX` is relative to the view under the finger (see `SteppedSlider`).
+  const trackPageX = useRef(0);
+  const handleTouch = (pageX: number): void => {
     if (disabled || trackWidth <= 0) return;
-    moveTo(Math.round(Math.min(1, Math.max(0, event.nativeEvent.locationX / trackWidth)) * last));
+    moveTo(Math.round(Math.min(1, Math.max(0, (pageX - trackPageX.current) / trackWidth)) * last));
+  };
+  const handleGrant = (event: GestureResponderEvent): void => {
+    // The track and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
+    trackPageX.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
+    handleTouch(event.nativeEvent.pageX);
   };
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>
@@ -764,16 +772,18 @@ function HistorySlider({
           if (event.nativeEvent.actionName === 'decrement') moveTo(index - 1);
         }}
         onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
+        // Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch.
+        hitSlop={{ left: 10, right: 10 }}
         onStartShouldSetResponder={() => !disabled}
         onMoveShouldSetResponder={() => !disabled}
-        onResponderGrant={handleTouch}
-        onResponderMove={handleTouch}
+        onResponderGrant={handleGrant}
+        onResponderMove={(event) => handleTouch(event.nativeEvent.pageX)}
         style={styles.historyTouch}
       >
-        <View style={styles.historyTrack}>
+        <View pointerEvents="none" style={styles.historyTrack}>
           <View style={[styles.historyFill, { width: `${progress * 100}%` }]} />
         </View>
-        <View style={[styles.historyThumb, { left: `${progress * 100}%` }]} />
+        <View pointerEvents="none" style={[styles.historyThumb, { left: `${progress * 100}%` }]} />
       </View>
       <View style={styles.historyRange}>
         <Text style={styles.historyRangeText}>{HANDOFF_HISTORY_STOPS[0]}</Text>
