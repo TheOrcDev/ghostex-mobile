@@ -749,17 +749,22 @@ function HistorySlider({
   // `locationX` is relative to the view under the finger (see `SteppedSlider`).
   const trackPageX = useRef(0);
   // The finger that took the slider, where it was lifted, and a touch turned down beside the thumb: as in
-  // `SteppedSlider`, only that finger moves the value, its lift counts once React Native releases the slider, and a
+  // `SteppedSlider`, only that finger moves the value, its lift counts unless the same event cancels it, and a
   // cancelled touch keeps the value it had.
-  const finger = useRef<{ identifier: number; target: number | null | undefined } | null>(null);
-  const liftedAtPageX = useRef<number | null>(null);
+  const finger = useRef<number | null>(null);
+  const lift = useRef<{ pageX: number; event: GestureResponderEvent['nativeEvent'] } | null>(null);
   const declined = useRef<{ identifier: number; startedAt: number | undefined } | null>(null);
   const handleTouch = (pageX: number): void => {
     if (disabled || trackWidth <= 0) return;
     moveTo(Math.round(Math.min(1, Math.max(0, (pageX - trackPageX.current) / trackWidth)) * last));
   };
   const fingerIn = (touches: GestureResponderEvent['nativeEvent']['touches']) =>
-    touches.find((touch) => touch.identifier === finger.current?.identifier);
+    touches.find((touch) => touch.identifier === finger.current);
+  const takeLift = (): void => {
+    const lifted = lift.current;
+    lift.current = null;
+    if (lifted !== null) handleTouch(lifted.pageX);
+  };
   // On the touch track, or on the thumb where it reaches past an end (see `SteppedSlider`).
   const handleStartShouldSet = (event: GestureResponderEvent): boolean => {
     const { identifier, locationX, locationY } = event.nativeEvent;
@@ -777,9 +782,8 @@ function HistorySlider({
   };
   const handleGrant = (event: GestureResponderEvent): void => {
     // The track and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
-    const { identifier, target, pageX, locationX } = event.nativeEvent;
-    finger.current = { identifier, target };
-    liftedAtPageX.current = null;
+    const { identifier, pageX, locationX } = event.nativeEvent;
+    finger.current = identifier;
     trackPageX.current = pageX - locationX;
     handleTouch(pageX);
   };
@@ -789,20 +793,17 @@ function HistorySlider({
   };
   const handleEnd = (event: GestureResponderEvent): void => {
     const touch = fingerIn(event.nativeEvent.changedTouches);
-    if (touch === undefined || finger.current === null) return;
-    const { target } = finger.current;
+    if (touch === undefined) return;
     finger.current = null;
-    // Another finger still on the slider keeps it (no release follows; see `SteppedSlider`).
-    if (event.nativeEvent.touches.some((other) => other.target === target)) handleTouch(touch.pageX);
-    else liftedAtPageX.current = touch.pageX;
+    lift.current = { pageX: touch.pageX, event: event.nativeEvent };
+    // A release or a cancel's terminate comes within this event; otherwise the lift counts once it is done.
+    queueMicrotask(takeLift);
   };
-  const handleRelease = (): void => {
-    if (liftedAtPageX.current !== null) handleTouch(liftedAtPageX.current);
-    liftedAtPageX.current = null;
-  };
-  const handleTerminate = (): void => {
+  const handleTerminate = (event: GestureResponderEvent): void => {
     finger.current = null;
-    liftedAtPageX.current = null;
+    // Terminated by the event that ended the finger: it was cancelled (see `SteppedSlider`).
+    if (lift.current?.event === event.nativeEvent) lift.current = null;
+    else takeLift();
   };
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>
@@ -830,7 +831,7 @@ function HistorySlider({
         onResponderGrant={handleGrant}
         onResponderMove={handleMove}
         onResponderEnd={handleEnd}
-        onResponderRelease={handleRelease}
+        onResponderRelease={takeLift}
         onResponderTerminate={handleTerminate}
         style={styles.historyTouch}
       >

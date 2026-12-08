@@ -57,13 +57,14 @@ export default function SteppedSlider({
   // under the finger (on Android the one under it now, on iOS the one it started on), not to the touch track, so a
   // thumb or label under the finger would make the value jump; moves are read as `pageX` against this instead.
   const trackPageX = useRef(0);
-  // The finger that took the slider, and the view it touched. Other fingers' moves and ends reach the slider too (on
-  // Android every finger of a gesture belongs to the first one's view), and an event's own fields can be another
-  // finger's, so the finger is found by its `identifier` in `changedTouches`.
-  const finger = useRef<{ identifier: number; target: number | null | undefined } | null>(null);
-  // Where that finger was lifted, until React Native releases the slider (the value takes it) or ends the touch as
-  // cancelled (it doesn't: a cancelled touch was not let go). Both come right after the lift.
-  const liftedAtPageX = useRef<number | null>(null);
+  // The finger that took the slider. Other fingers' moves and ends reach the slider too (on Android every finger of a
+  // gesture belongs to the first one's view), and an event's own fields can be another finger's, so the finger is
+  // found by its `identifier` in `changedTouches`.
+  const finger = useRef<number | null>(null);
+  // Where that finger was lifted, with the touch event that ended it, until that event is done. React Native ends a
+  // cancelled touch too (`onResponderEnd`) and then terminates it within the same event; a cancelled touch was not let
+  // go, so its place doesn't count and the value keeps the place it had.
+  const lift = useRef<{ pageX: number; event: GestureResponderEvent['nativeEvent'] } | null>(null);
   // A touch turned down where it started (beside the thumb): a later move of it must not take the slider either.
   const declined = useRef<{ identifier: number; startedAt: number | undefined } | null>(null);
 
@@ -73,7 +74,13 @@ export default function SteppedSlider({
   };
 
   const fingerIn = (touches: GestureResponderEvent['nativeEvent']['touches']) =>
-    touches.find((touch) => touch.identifier === finger.current?.identifier);
+    touches.find((touch) => touch.identifier === finger.current);
+
+  const takeLift = (): void => {
+    const lifted = lift.current;
+    lift.current = null;
+    if (lifted !== null) handleTouch(lifted.pageX);
+  };
 
   // On the touch track, or on the thumb where it reaches past an end: `hitSlop` brings a touch beside either end to the
   // touch track, and only the thumb's own square there takes it. `locationX` and `locationY` are within the touch track.
@@ -95,9 +102,8 @@ export default function SteppedSlider({
 
   const handleGrant = (event: GestureResponderEvent): void => {
     // The track, fill and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
-    const { identifier, target, pageX, locationX } = event.nativeEvent;
-    finger.current = { identifier, target };
-    liftedAtPageX.current = null;
+    const { identifier, pageX, locationX } = event.nativeEvent;
+    finger.current = identifier;
     trackPageX.current = pageX - locationX;
     handleTouch(pageX);
   };
@@ -109,23 +115,20 @@ export default function SteppedSlider({
 
   const handleEnd = (event: GestureResponderEvent): void => {
     const touch = fingerIn(event.nativeEvent.changedTouches);
-    if (touch === undefined || finger.current === null) return;
-    const { target } = finger.current;
+    if (touch === undefined) return;
     finger.current = null;
-    // Another finger still on the slider keeps it: no release follows, and this was a lift, since a cancel ends every
-    // finger at once (Android's CANCEL, iOS's reset). Otherwise the release or the cancel comes next.
-    if (event.nativeEvent.touches.some((other) => other.target === target)) handleTouch(touch.pageX);
-    else liftedAtPageX.current = touch.pageX;
+    lift.current = { pageX: touch.pageX, event: event.nativeEvent };
+    // The release (no finger left on the slider) or the cancel's terminate comes within this same event. With another
+    // finger still on the slider neither does, and the lift counts once the event is done.
+    queueMicrotask(takeLift);
   };
 
-  const handleRelease = (): void => {
-    if (liftedAtPageX.current !== null) handleTouch(liftedAtPageX.current);
-    liftedAtPageX.current = null;
-  };
-
-  const handleTerminate = (): void => {
+  const handleTerminate = (event: GestureResponderEvent): void => {
     finger.current = null;
-    liftedAtPageX.current = null;
+    // Terminated by the event that ended the finger: it was cancelled. A later one (another finger cancelled, or a
+    // view taking the touch over) leaves the earlier lift counting.
+    if (lift.current?.event === event.nativeEvent) lift.current = null;
+    else takeLift();
   };
 
   const handleLayout = (event: LayoutChangeEvent): void => {
@@ -165,7 +168,7 @@ export default function SteppedSlider({
         onResponderEnd={handleEnd}
         onResponderGrant={handleGrant}
         onResponderMove={handleMove}
-        onResponderRelease={handleRelease}
+        onResponderRelease={takeLift}
         onResponderTerminate={handleTerminate}
         onStartShouldSetResponder={handleStartShouldSet}
       >
