@@ -717,6 +717,10 @@ function SelectRow({
   );
 }
 
+/** History's thumb width and height, centred on the stop and on the touch track's middle. */
+const HISTORY_THUMB_SIZE = 20;
+const HISTORY_TOUCH_HEIGHT = 36;
+
 /**
  * History's slider row: the label and its value on one line, the slider under it, snapping to
  * `HANDOFF_HISTORY_STOPS`. The touch handling is `SteppedSlider`'s (components/common), over the
@@ -744,14 +748,61 @@ function HistorySlider({
   // Where the touch track starts on the screen, taken when a touch starts; moves are read as `pageX` against it, since
   // `locationX` is relative to the view under the finger (see `SteppedSlider`).
   const trackPageX = useRef(0);
+  // The finger that took the slider, where it was lifted, and a touch turned down beside the thumb: as in
+  // `SteppedSlider`, only that finger moves the value, its lift counts once React Native releases the slider, and a
+  // cancelled touch keeps the value it had.
+  const finger = useRef<{ identifier: number; target: number | null | undefined } | null>(null);
+  const liftedAtPageX = useRef<number | null>(null);
+  const declined = useRef<{ identifier: number; startedAt: number | undefined } | null>(null);
   const handleTouch = (pageX: number): void => {
     if (disabled || trackWidth <= 0) return;
     moveTo(Math.round(Math.min(1, Math.max(0, (pageX - trackPageX.current) / trackWidth)) * last));
   };
+  const fingerIn = (touches: GestureResponderEvent['nativeEvent']['touches']) =>
+    touches.find((touch) => touch.identifier === finger.current?.identifier);
+  // On the touch track, or on the thumb where it reaches past an end (see `SteppedSlider`).
+  const handleStartShouldSet = (event: GestureResponderEvent): boolean => {
+    const { identifier, locationX, locationY } = event.nativeEvent;
+    const onThumb =
+      Math.abs(locationX - progress * trackWidth) <= HISTORY_THUMB_SIZE / 2 &&
+      Math.abs(locationY - HISTORY_TOUCH_HEIGHT / 2) <= HISTORY_THUMB_SIZE / 2;
+    if (trackWidth <= 0 || (locationX >= 0 && locationX <= trackWidth) || onThumb) return true;
+    declined.current = { identifier, startedAt: event.touchHistory.touchBank[identifier]?.startTimeStamp };
+    return false;
+  };
+  const handleMoveShouldSet = (event: GestureResponderEvent): boolean => {
+    const { identifier } = event.nativeEvent;
+    const startedAt = event.touchHistory.touchBank[identifier]?.startTimeStamp;
+    return !(declined.current?.identifier === identifier && declined.current.startedAt === startedAt);
+  };
   const handleGrant = (event: GestureResponderEvent): void => {
     // The track and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
-    trackPageX.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
-    handleTouch(event.nativeEvent.pageX);
+    const { identifier, target, pageX, locationX } = event.nativeEvent;
+    finger.current = { identifier, target };
+    liftedAtPageX.current = null;
+    trackPageX.current = pageX - locationX;
+    handleTouch(pageX);
+  };
+  const handleMove = (event: GestureResponderEvent): void => {
+    const touch = fingerIn(event.nativeEvent.changedTouches);
+    if (touch !== undefined) handleTouch(touch.pageX);
+  };
+  const handleEnd = (event: GestureResponderEvent): void => {
+    const touch = fingerIn(event.nativeEvent.changedTouches);
+    if (touch === undefined || finger.current === null) return;
+    const { target } = finger.current;
+    finger.current = null;
+    // Another finger still on the slider keeps it (no release follows; see `SteppedSlider`).
+    if (event.nativeEvent.touches.some((other) => other.target === target)) handleTouch(touch.pageX);
+    else liftedAtPageX.current = touch.pageX;
+  };
+  const handleRelease = (): void => {
+    if (liftedAtPageX.current !== null) handleTouch(liftedAtPageX.current);
+    liftedAtPageX.current = null;
+  };
+  const handleTerminate = (): void => {
+    finger.current = null;
+    liftedAtPageX.current = null;
   };
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>
@@ -773,11 +824,14 @@ function HistorySlider({
         }}
         onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
         // Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch.
-        hitSlop={{ left: 10, right: 10 }}
-        onStartShouldSetResponder={() => !disabled}
-        onMoveShouldSetResponder={() => !disabled}
+        hitSlop={{ left: HISTORY_THUMB_SIZE / 2, right: HISTORY_THUMB_SIZE / 2 }}
+        onStartShouldSetResponder={(event) => !disabled && handleStartShouldSet(event)}
+        onMoveShouldSetResponder={(event) => !disabled && handleMoveShouldSet(event)}
         onResponderGrant={handleGrant}
-        onResponderMove={(event) => handleTouch(event.nativeEvent.pageX)}
+        onResponderMove={handleMove}
+        onResponderEnd={handleEnd}
+        onResponderRelease={handleRelease}
+        onResponderTerminate={handleTerminate}
         style={styles.historyTouch}
       >
         <View pointerEvents="none" style={styles.historyTrack}>
@@ -868,15 +922,15 @@ const useStyles = themedStyles((P) => ({
   historyRow: { paddingHorizontal: 12, paddingTop: 6, borderTopWidth: 1, borderTopColor: P.menuBorder },
   historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   historyValue: { color: P.muted, fontSize: 14, fontVariant: ['tabular-nums'] },
-  historyTouch: { height: 36, marginHorizontal: 10, justifyContent: 'center' },
+  historyTouch: { height: HISTORY_TOUCH_HEIGHT, marginHorizontal: 10, justifyContent: 'center' },
   historyTrack: { height: 4, borderRadius: 2, backgroundColor: P.ring, overflow: 'hidden' },
   historyFill: { height: '100%', borderRadius: 2, backgroundColor: P.foreground },
   historyThumb: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
+    width: HISTORY_THUMB_SIZE,
+    height: HISTORY_THUMB_SIZE,
+    marginLeft: -HISTORY_THUMB_SIZE / 2,
+    borderRadius: HISTORY_THUMB_SIZE / 2,
     backgroundColor: P.send.ink,
     borderWidth: 2,
     borderColor: P.foreground,

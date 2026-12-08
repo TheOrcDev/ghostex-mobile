@@ -4,6 +4,10 @@ import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEv
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
+/** The thumb's width and height, centred on the value and on the touch track's middle. */
+const THUMB_SIZE = 20;
+const TOUCH_TRACK_HEIGHT = 36;
+
 type SteppedSliderProps = {
   label: string;
   value: number;
@@ -53,16 +57,75 @@ export default function SteppedSlider({
   // under the finger (on Android the one under it now, on iOS the one it started on), not to the touch track, so a
   // thumb or label under the finger would make the value jump; moves are read as `pageX` against this instead.
   const trackPageX = useRef(0);
+  // The finger that took the slider, and the view it touched. Other fingers' moves and ends reach the slider too (on
+  // Android every finger of a gesture belongs to the first one's view), and an event's own fields can be another
+  // finger's, so the finger is found by its `identifier` in `changedTouches`.
+  const finger = useRef<{ identifier: number; target: number | null | undefined } | null>(null);
+  // Where that finger was lifted, until React Native releases the slider (the value takes it) or ends the touch as
+  // cancelled (it doesn't: a cancelled touch was not let go). Both come right after the lift.
+  const liftedAtPageX = useRef<number | null>(null);
+  // A touch turned down where it started (beside the thumb): a later move of it must not take the slider either.
+  const declined = useRef<{ identifier: number; startedAt: number | undefined } | null>(null);
 
   const handleTouch = (pageX: number): void => {
     const next = valueForLocation(pageX - trackPageX.current);
     if (next !== value) onValueChange(next);
   };
 
+  const fingerIn = (touches: GestureResponderEvent['nativeEvent']['touches']) =>
+    touches.find((touch) => touch.identifier === finger.current?.identifier);
+
+  // On the touch track, or on the thumb where it reaches past an end: `hitSlop` brings a touch beside either end to the
+  // touch track, and only the thumb's own square there takes it. `locationX` and `locationY` are within the touch track.
+  const handleStartShouldSet = (event: GestureResponderEvent): boolean => {
+    const { identifier, locationX, locationY } = event.nativeEvent;
+    const onThumb =
+      Math.abs(locationX - progress * trackWidth) <= THUMB_SIZE / 2 &&
+      Math.abs(locationY - TOUCH_TRACK_HEIGHT / 2) <= THUMB_SIZE / 2;
+    if (trackWidth <= 0 || (locationX >= 0 && locationX <= trackWidth) || onThumb) return true;
+    declined.current = { identifier, startedAt: event.touchHistory.touchBank[identifier]?.startTimeStamp };
+    return false;
+  };
+
+  const handleMoveShouldSet = (event: GestureResponderEvent): boolean => {
+    const { identifier } = event.nativeEvent;
+    const startedAt = event.touchHistory.touchBank[identifier]?.startTimeStamp;
+    return !(declined.current?.identifier === identifier && declined.current.startedAt === startedAt);
+  };
+
   const handleGrant = (event: GestureResponderEvent): void => {
     // The track, fill and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
-    trackPageX.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
-    handleTouch(event.nativeEvent.pageX);
+    const { identifier, target, pageX, locationX } = event.nativeEvent;
+    finger.current = { identifier, target };
+    liftedAtPageX.current = null;
+    trackPageX.current = pageX - locationX;
+    handleTouch(pageX);
+  };
+
+  const handleMove = (event: GestureResponderEvent): void => {
+    const touch = fingerIn(event.nativeEvent.changedTouches);
+    if (touch !== undefined) handleTouch(touch.pageX);
+  };
+
+  const handleEnd = (event: GestureResponderEvent): void => {
+    const touch = fingerIn(event.nativeEvent.changedTouches);
+    if (touch === undefined || finger.current === null) return;
+    const { target } = finger.current;
+    finger.current = null;
+    // Another finger still on the slider keeps it: no release follows, and this was a lift, since a cancel ends every
+    // finger at once (Android's CANCEL, iOS's reset). Otherwise the release or the cancel comes next.
+    if (event.nativeEvent.touches.some((other) => other.target === target)) handleTouch(touch.pageX);
+    else liftedAtPageX.current = touch.pageX;
+  };
+
+  const handleRelease = (): void => {
+    if (liftedAtPageX.current !== null) handleTouch(liftedAtPageX.current);
+    liftedAtPageX.current = null;
+  };
+
+  const handleTerminate = (): void => {
+    finger.current = null;
+    liftedAtPageX.current = null;
   };
 
   const handleLayout = (event: LayoutChangeEvent): void => {
@@ -96,12 +159,15 @@ export default function SteppedSlider({
           if (event.nativeEvent.actionName === 'decrement') adjust(-1);
         }}
         // Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch.
-        hitSlop={{ left: 10, right: 10 }}
+        hitSlop={{ left: THUMB_SIZE / 2, right: THUMB_SIZE / 2 }}
         onLayout={handleLayout}
-        onMoveShouldSetResponder={() => true}
+        onMoveShouldSetResponder={handleMoveShouldSet}
+        onResponderEnd={handleEnd}
         onResponderGrant={handleGrant}
-        onResponderMove={(event) => handleTouch(event.nativeEvent.pageX)}
-        onStartShouldSetResponder={() => true}
+        onResponderMove={handleMove}
+        onResponderRelease={handleRelease}
+        onResponderTerminate={handleTerminate}
+        onStartShouldSetResponder={handleStartShouldSet}
       >
         <View pointerEvents="none" style={styles.track}>
           <View style={[styles.fill, { width: `${progress * 100}%` }]} />
@@ -145,7 +211,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   touchTrack: {
-    height: 36,
+    height: TOUCH_TRACK_HEIGHT,
     marginHorizontal: 8,
     justifyContent: 'center',
   },
@@ -162,10 +228,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   thumb: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
+    width: THUMB_SIZE,
+    height: THUMB_SIZE,
+    marginLeft: -THUMB_SIZE / 2,
+    borderRadius: THUMB_SIZE / 2,
     backgroundColor: appearance.foreground,
     borderWidth: 2,
     borderColor: appearance.accent,
