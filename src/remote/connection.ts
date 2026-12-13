@@ -65,7 +65,6 @@ export function wasDialedInThisRun(machineId: string): boolean {
 export function cancelConnectionAttempt(machineId: string): void {
   revisions.set(machineId, (revisions.get(machineId) ?? 0) + 1);
   attempts.delete(machineId);
-  forgetRemoteEnvironment(machineId);
   unansweredChecks.delete(machineId);
 }
 
@@ -144,12 +143,14 @@ type AttemptSteps = {
  */
 onPairingChanged((machineId) => {
   cancelConnectionAttempt(machineId);
+  forgetRemoteEnvironment(machineId);
   clearDialBackoff(machineId, 'paired again');
   void dropConnection(machineId);
 });
 
 setDuplicateDisconnectHandler((staleMachineId) => {
   cancelConnectionAttempt(staleMachineId);
+  forgetRemoteEnvironment(staleMachineId);
   void GhostexNative.disconnect(staleMachineId).catch(() => undefined);
   void GhostexNative.stopTailcatForward(staleMachineId).catch(() => undefined);
 });
@@ -304,14 +305,12 @@ export function ensureConnected(
         );
       }
       phoneReplacedAt.set(machine.id, Date.now());
-      forgetRemoteEnvironment(machine.id);
       endConnectionBudget(machine.id);
       await steps.disconnect();
     }
     assertCurrent();
     const config = await resolveSshConfig(machine);
     assertCurrent();
-    forgetRemoteEnvironment(machine.id);
     attemptDialed = true;
     attempt.dialed = true;
     dialedInThisRun.add(machine.id);
@@ -424,7 +423,6 @@ function withAttemptDeadline(machineId: string, revision: number, dialing: Promi
       );
       const teardownRevision = revision + 1;
       revisions.set(machineId, teardownRevision);
-      forgetRemoteEnvironment(machineId);
       unansweredChecks.delete(machineId);
       const ours = (): boolean => revisions.get(machineId) === teardownRevision;
       const teardown = changeConnection(

@@ -31,7 +31,14 @@ import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { ensureConnected } from '../../inventory/client';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
-import { GXSERVER_FORWARD_HOST, readServerEndpoint } from './serverEndpoint';
+import {
+  forgetCachedServerEndpoint,
+  GXSERVER_FORWARD_HOST,
+  noteServerEndpointIdentity,
+  probeServerHealth,
+  readServerEndpoint,
+  tryFastPathServerEndpoint,
+} from './serverEndpoint';
 import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../../cloudBoxes/boxLink';
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
@@ -40,7 +47,7 @@ import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress }
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { FrameInflater } from '../../remote/inflate';
 import { logAppEvent } from '../../app/appLog';
-import { readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
+import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
 import { isChannelRefusal } from '../../remote/channelBudget';
 
 /** `GXSERVER_PROTOCOL_VERSION`: the only wire this client speaks. */
@@ -628,6 +635,25 @@ class ChatMachineLink {
     // endpoint and token, not this entry's (machines/pairingEpoch.ts).
     const epoch = pairingEpoch(this.machine.id);
     try {
+      // Fast path: when gxserverPort and token are already known, open the forward directly and
+      // verify with one authenticated `/api/health/server` call instead of spawning a remote shell.
+      const fast = await tryFastPathServerEndpoint(this.machine);
+      if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
+      if (fast !== null) {
+        const sendLedger = fast.capabilities.includes('sendRequestLedger');
+        const machine = this.machine;
+        setTimeout(() => handshakeListeners.forEach((listener) => listener(machine, fast.capabilities)), 0);
+        return {
+          route: 'socket',
+          endpoint: {
+            port: fast.port,
+            localPort: fast.localPort,
+            authToken: fast.authToken,
+            sendLedger,
+            capabilities: fast.capabilities,
+          },
+        };
+      }
       const answer = await readServerEndpoint(this.machine);
       if (!samePairing(this.machine.id, epoch)) return { route: 'unavailable' };
       if (answer.kind === 'unsupported') return { route: 'legacy' };
@@ -635,8 +661,15 @@ class ChatMachineLink {
       // A computer on another wire protocol keeps the exec path, whose CLI speaks its own daemon's.
       if (answer.protocolVersion !== PROTOCOL_VERSION) return { route: 'legacy' };
       const forward = await GhostexNative.startPortForward(this.machine.id, answer.port, GXSERVER_FORWARD_HOST);
-      // Once per connection (a new one runs this handshake again): the computer's version, for the log only.
-      void readGxserverVersion(this.machine.id, forward.localPort);
+      // Record the daemon's version & build identity (for logs and future cold-launch fast-path verification).
+      void probeServerHealth(forward.localPort, answer.authToken).then((health) => {
+        if (health !== null && health.status === 200 && health.version !== null) {
+          noteGxserverVersion(this.machine.id, health.version);
+          noteServerEndpointIdentity(this.machine.id, answer.port, health.version, health.buildIdentity ?? undefined);
+        } else {
+          void readGxserverVersion(this.machine.id, forward.localPort);
+        }
+      });
       const sendLedger = answer.capabilities.includes('sendRequestLedger');
       const machine = this.machine;
       // After this handshake settles, so a listener's own requests don't wait on it.
@@ -702,6 +735,7 @@ class ChatMachineLink {
 
   /** The next request shakes hands again: this phone just got (or lost) a token of its own here. */
   forgetEndpoint(): void {
+    forgetCachedServerEndpoint(this.machine.id);
     this.recheck();
   }
 
@@ -774,7 +808,10 @@ class ChatMachineLink {
       return localPort;
     } catch (error) {
       // Nothing listens on the old port: gxserver is down or moved.
-      if (errorCode(error) === 'E_PORT_NOT_LISTENING') this.recheck();
+      if (errorCode(error) === 'E_PORT_NOT_LISTENING') {
+        forgetCachedServerEndpoint(this.machine.id);
+        this.recheck();
+      }
       throw error;
     }
   }
@@ -901,6 +938,7 @@ class ChatMachineLink {
       if (response.status === 401 && observedPort === undefined) {
         const machine = this.machine;
         refusedTokenListeners.forEach((listener) => listener(machine, endpointInfo.authToken));
+        forgetCachedServerEndpoint(this.machine.id);
         this.recheck();
       }
       let envelope: Record<string, unknown> | null = null;
