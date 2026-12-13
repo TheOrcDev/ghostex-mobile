@@ -101,7 +101,8 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
         {...workActions(held ? () => setMenu(true) : undefined)}
         style={({ pressed }) => [styles.row, pressed && (pressable || held) && { backgroundColor: P.ink(0.04) }]}
       >
-        <Glyph name={glyph.name} size={13} color={glyph.color} />
+        {/* Gray as the Recent count (user: "color icons under Recent as gray please"; desktop work_cards.rs `recent_row_look`). */}
+        <Glyph name={glyph.name} size={13} color={P.cardMuted} />
         <Text style={styles.rowTitle} numberOfLines={1}>
           {str(row, 'title')}
         </Text>
@@ -217,7 +218,9 @@ function RecentHistory({
       (row) =>
         str(row, 'title').toLowerCase().includes(words) ||
         str(row, 'outcome').toLowerCase().includes(words) ||
-        str(obj(row.readOnly) ?? {}, 'answer').toLowerCase().includes(words),
+        str(obj(row.readOnly) ?? {}, 'answer')
+          .toLowerCase()
+          .includes(words),
     );
   }, [recent, query]);
   let lastDay = '';

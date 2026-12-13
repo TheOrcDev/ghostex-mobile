@@ -208,22 +208,22 @@ export function workCardIndex(document: ChatDocument | null): WorkCardIndex {
 }
 
 /** A status's marker: Tabler SVGs matching desktop `status_look` (Q4775-Q4783). */
-function StatusMarker({ status, size, dim }: { status: string; size: number; dim?: boolean }) {
+function StatusMarker({ status, size, dim, tint }: { status: string; size: number; dim?: boolean; tint?: string }) {
   const P = useTranscriptTheme();
   const color = STATUS_COLOR[status] ?? P.cardMuted;
   const opacity = dim === true ? 0.8 : 1;
   const glyph = (() => {
-    if (status === 'finished') return <Glyph name="circle-check" size={size} color={color} />;
-    if (status === 'approved') return <Glyph name="shield-check" size={size} color={STATUS_COLOR.finished} />;
-    if (status === 'denied') return <Glyph name="shield-x" size={size} color={STATUS_COLOR.blocked} />;
-    if (status === 'dropped') return <Glyph name="circle-x" size={size} color={P.muted} />;
-    if (status === 'blocked') return <Glyph name="circle-minus-filled" size={size} color={color} />;
-    if (status === 'moving') return <Glyph name="circle-half" size={size} color={color} />;
-    if (status === 'waiting') return <Glyph name="player-pause" size={size} color={color} />;
-    if (status === 'needs') return <Glyph name="circle-dot" size={size} color={color} />;
-    if (status === 'later') return <Glyph name="calendar-clock" size={size} color={P.muted} />;
-    if (status === 'removed') return <Glyph name="circle-off" size={size} color={P.muted} />;
-    return <Glyph name="circle-dashed" size={size} color={P.muted} />;
+    if (status === 'finished') return <Glyph name="circle-check" size={size} color={tint ?? color} />;
+    if (status === 'approved') return <Glyph name="shield-check" size={size} color={tint ?? STATUS_COLOR.finished} />;
+    if (status === 'denied') return <Glyph name="shield-x" size={size} color={tint ?? STATUS_COLOR.blocked} />;
+    if (status === 'dropped') return <Glyph name="circle-x" size={size} color={tint ?? P.muted} />;
+    if (status === 'blocked') return <Glyph name="circle-minus-filled" size={size} color={tint ?? color} />;
+    if (status === 'moving') return <Glyph name="circle-half" size={size} color={tint ?? color} />;
+    if (status === 'waiting') return <Glyph name="player-pause" size={size} color={tint ?? color} />;
+    if (status === 'needs') return <Glyph name="circle-dot" size={size} color={tint ?? color} />;
+    if (status === 'later') return <Glyph name="calendar-clock" size={size} color={tint ?? P.muted} />;
+    if (status === 'removed') return <Glyph name="circle-off" size={size} color={tint ?? P.muted} />;
+    return <Glyph name="circle-dashed" size={size} color={tint ?? P.muted} />;
   })();
   return opacity < 1 ? <View style={{ opacity }}>{glyph}</View> : glyph;
 }
@@ -993,7 +993,13 @@ export function WorkDock({
                         if (str(row, 'kind') === 'finished') {
                           return (
                             <View key={rowKey} style={styles.dockSnoozedRow}>
-                              <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
+                              <DockRow
+                                row={row}
+                                chat={chat}
+                                scope={scope}
+                                grayIcon
+                                onShow={() => setSheetKey(rowKey)}
+                              />
                             </View>
                           );
                         }
@@ -1529,10 +1535,13 @@ function DockRow({
   onShow,
   onClose,
   afterSheet,
+  grayIcon,
 }: {
   row: JsonRecord;
   chat: RustChat;
   scope: ReplyDraftScope | null;
+  /** A row under Recent: its icon is gray, as the Recent count (desktop work_cards.rs `recent_row_look`). */
+  grayIcon?: boolean;
   onShow?: () => void;
   onClose?: () => void;
   /** In the sheet: takes its Reply's opening to run once the sheet has gone (`WorkAnswerLine`'s `afterSheet`). */
@@ -1780,7 +1789,7 @@ function DockRow({
             ) : str(row, 'status') === 'needs' ? (
               <Glyph name="help-circle" size={14} color={STATUS_COLOR.needs} />
             ) : (
-              <StatusMarker status={markStatus} size={13} />
+              <StatusMarker status={markStatus} size={13} {...(grayIcon === true ? { tint: P.cardMuted } : {})} />
             )}
           </View>
           <View style={styles.dockMain}>

@@ -79,6 +79,8 @@ export function StatusesSection({
   const styles = useStyles();
   const open = openOverride ?? !isTrue(value, 'folded');
   const count = typeof value.count === 'number' ? value.count : 0;
+  // Finished's rows take its count's green (user: "color icons under finished with green pls").
+  const finished = str(value, 'id') === 'finished';
   const toggle = obj(value.toggle);
   const markAll = obj(value.markAllRead);
   const markAllCommand = obj(markAll?.command);
@@ -116,9 +118,7 @@ export function StatusesSection({
         <CountBadge
           count={count}
           light={P.light}
-          {...(str(value, 'id') === 'finished'
-            ? { color: '#2fa865', backgroundColor: 'rgba(47,168,101,0.14)' }
-            : {})}
+          {...(str(value, 'id') === 'finished' ? { color: '#2fa865', backgroundColor: 'rgba(47,168,101,0.14)' } : {})}
         />
       </Pressable>
       {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
@@ -152,7 +152,11 @@ export function StatusesSection({
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <Glyph name={note ? (suggestion ? 'bulb' : 'checkbox') : 'file'} size={13} color={P.cardMuted} />
+                  <Glyph
+                    name={note ? (suggestion ? 'bulb' : 'checkbox') : 'file'}
+                    size={13}
+                    color={finished ? '#2fa865' : P.cardMuted}
+                  />
                   <View style={styles.rowText}>
                     <Text style={styles.rowTitle} numberOfLines={1}>
                       {str(row, 'title')}

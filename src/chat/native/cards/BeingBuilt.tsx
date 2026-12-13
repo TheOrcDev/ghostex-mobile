@@ -116,7 +116,6 @@ export function BeingBuiltGroup({
         send(toggle);
       }}
     >
-      <Glyph name="tool" size={13} color={P.cardMuted} />
       <View style={styles.rowMain}>
         <Text style={styles.rowLabel} numberOfLines={1}>
           {str(value, 'label') || 'In progress'}
@@ -156,7 +155,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   const styles = useStyles();
   // A core from before `dot` sends none: the row keeps its icon and its Read message button.
   const dot = typeof entry.dot === 'string' ? entry.dot : null;
-  const open = obj(entry.open);
+  // The thread doing the work opens when there is one (core `thread`; null without a thread or
+  // from an older core), else the message.
+  const thread = obj(entry.thread);
+  const open = thread ?? obj(entry.open);
   const waiting = dot === 'waiting';
   const dotColor = waiting ? askColor(P.light) : dot === 'stopped' ? P.cardMuted : P.alert.tip;
   // Restart and Drop on a stopped page (and Read message first from an older core).
@@ -176,7 +178,7 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
       disabled={open === null}
       style={({ pressed }) => [styles.entry, pressed && open !== null && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
-        animateNextFold();
+        if (thread === null) animateNextFold();
         send(open);
       }}
     >
@@ -408,7 +410,6 @@ const useStyles = themedStyles((P) => ({
     fontSize: PROSE_SIZE,
     lineHeight: PROSE_LINE,
     color: P.foreground,
-    fontWeight: '600',
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stateLabel: { fontSize: 13, color: P.cardMuted },
@@ -418,7 +419,8 @@ const useStyles = themedStyles((P) => ({
   ageText: { fontSize: 12, color: P.cardMuted },
   dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
-  progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted },
+  // User: the progress line under an In progress row "more dimmed" (as on the computer).
+  progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted, opacity: 0.7 },
   ask: { paddingLeft: LEAD, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   meta: { paddingLeft: LEAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },
