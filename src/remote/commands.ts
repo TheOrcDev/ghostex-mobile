@@ -24,6 +24,7 @@ import { noteLinkAnswer, trackLinkTransfer } from './linkActivity';
 import { MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
 import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { File, FileMode } from 'expo-file-system';
 import {
   WINDOWS_UPLOAD_PIECE_BYTES,
@@ -70,7 +71,7 @@ function shouldPersistEnv(machineId: string): boolean {
 }
 
 function loadPersistedEnvironments(): Promise<void> {
-  persistedEnvsLoaded ??= AsyncStorage.getItem(REMOTE_ENV_STORAGE_KEY)
+  persistedEnvsLoaded ??= readStartupKey(REMOTE_ENV_STORAGE_KEY)
     .then((raw) => {
       if (raw === null) return;
       const parsed: unknown = JSON.parse(raw);

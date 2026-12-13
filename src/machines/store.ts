@@ -12,6 +12,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
 import { logAppEvent } from '../app/appLog';
+import { clearStartupStorageCache, readStartupKey } from '../app/startupStorage';
 import { MachineCopy } from '../copy';
 import {
   dedupeMachineRecords,
@@ -62,6 +63,7 @@ export function tailcatSyntheticHost(machineId: string): string {
 
 const MACHINES_STORAGE_KEY = 'machines.v1';
 const SELECTED_MACHINE_STORAGE_KEY = 'machines.selectedId';
+const CLEAN_HEAL_SIG_KEY = 'machines.cleanHealSig.v1';
 
 /** User-facing name of the `tailcat` transport. */
 export const EASY_CONNECT_LABEL = 'Easy Connect';
@@ -459,9 +461,22 @@ async function loadSshEasyConnectKeys(machines: readonly MachineRecord[]): Promi
  * dropped records' credentials. It runs before anything connects, so dropped records never start
  * a tunnel.
  */
-async function healDuplicateComputers(machines: MachineRecord[]): Promise<MachineRecord[]> {
+function cleanHealSignature(machines: readonly MachineRecord[], proofsRaw: string | null): string {
+  const summary = machines
+    .map((m) => `${m.id}:${m.transport ?? 'ssh'}:${m.host}:${m.port}:${m.easyConnectPairedAt ?? ''}`)
+    .join('|');
+  return `${summary}\n${proofsRaw ?? ''}`;
+}
+
+async function healDuplicateComputers(
+  machines: MachineRecord[],
+  cleanSig?: string,
+): Promise<{ machines: MachineRecord[]; merged: boolean }> {
   try {
-    if (!machines.some((machine) => machine.transport === 'tailcat')) return machines;
+    const nonDemoCount = machines.filter((machine) => machine.transport !== 'demo').length;
+    if (nonDemoCount <= 1 || !machines.some((machine) => machine.transport === 'tailcat')) {
+      return { machines, merged: false };
+    }
     const [tokens, sshKeys] = await Promise.all([loadTailcatTokens(machines), loadSshEasyConnectKeys(machines)]);
     const scopeById = new Map<string, string>();
     for (const machine of machines) {
@@ -488,7 +503,10 @@ async function healDuplicateComputers(machines: MachineRecord[]): Promise<Machin
       },
       (id) => proofs[id]?.connectedAt ?? null,
     );
-    if (merges.length === 0) return machines;
+    if (merges.length === 0) {
+      if (cleanSig !== undefined) void AsyncStorage.setItem(CLEAN_HEAL_SIG_KEY, cleanSig).catch(() => undefined);
+      return { machines, merged: false };
+    }
     const byId = new Map(machines.map((machine) => [machine.id, machine] as const));
     const deduped = [...dedupedRaw];
     for (const merge of merges) {
@@ -518,6 +536,9 @@ async function healDuplicateComputers(machines: MachineRecord[]): Promise<Machin
       new Set([MACHINES_STORAGE_KEY, PROVEN_SERVER_KEYS_STORAGE_KEY, EASY_CONNECT_LINK_KEYS_STORAGE_KEY]),
     );
     await AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(deduped));
+    // Drop preloaded startup keys so downstream stores read migrated values fresh from AsyncStorage.
+    clearStartupStorageCache();
+    void AsyncStorage.removeItem(CLEAN_HEAL_SIG_KEY).catch(() => undefined);
     await Promise.all([...renames.keys()].map((staleId) => deleteAllCredentials(staleId)));
     await forgetProvenServerKeys([...renames.keys()]);
     await forgetRegisteredLinkKeys([...renames.keys()]);
@@ -530,16 +551,16 @@ async function healDuplicateComputers(machines: MachineRecord[]): Promise<Machin
       );
       await noteDuplicateEntries(merge.survivorId, 'merged', merge.staleIds);
     }
-    return deduped;
+    return { machines: deduped, merged: true };
   } catch {
     // A failed heal leaves the records as they were; the next launch tries again.
-    return machines;
+    return { machines, merged: false };
   }
 }
 
 async function loadPersistedMachines(): Promise<MachineRecord[]> {
   try {
-    const raw = await AsyncStorage.getItem(MACHINES_STORAGE_KEY);
+    const raw = await readStartupKey(MACHINES_STORAGE_KEY);
     if (raw === null) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -560,16 +581,50 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
 
   hydrate: async () => {
     if (get().hydrated) return;
+    const loaded = await loadPersistedMachines();
+    const normalizeDemo = (list: MachineRecord[]) =>
+      list.map((machine) =>
+        isDemoMachine(machine) && (machine.name !== DEMO_MACHINE_NAME || machine.computerName !== DEMO_MACHINE_NAME)
+          ? { ...machine, name: DEMO_MACHINE_NAME, computerName: DEMO_MACHINE_NAME }
+          : machine,
+      );
+    const nonDemoCount = loaded.filter((machine) => machine.transport !== 'demo').length;
+    const needsHealCheck = nonDemoCount > 1 && loaded.some((machine) => machine.transport === 'tailcat');
+    let healed = loaded;
+    let deferredHeal = false;
+    if (needsHealCheck) {
+      const [savedSig, proofsRaw] = await Promise.all([
+        readStartupKey(CLEAN_HEAL_SIG_KEY).catch(() => null),
+        readStartupKey(PROVEN_SERVER_KEYS_STORAGE_KEY).catch(() => null),
+      ]);
+      const currentSig = cleanHealSignature(loaded, proofsRaw);
+      if (savedSig === currentSig) {
+        // Exact same machine list and server proofs already healed clean on a prior launch:
+        // hydrate immediately without blocking first paint on SecureStore decrypts, and verify quietly after paint.
+        deferredHeal = true;
+      } else {
+        healed = (await healDuplicateComputers(loaded, currentSig)).machines;
+      }
+    }
     // The demo record carries its name, so one saved as "Demo computer" takes the current name.
-    const machines = (await healDuplicateComputers(await loadPersistedMachines())).map((machine) =>
-      isDemoMachine(machine) && (machine.name !== DEMO_MACHINE_NAME || machine.computerName !== DEMO_MACHINE_NAME)
-        ? { ...machine, name: DEMO_MACHINE_NAME, computerName: DEMO_MACHINE_NAME }
-        : machine,
-    );
+    const machines = normalizeDemo(healed);
     // Read after the heal, which may have moved the selection to the record it kept.
-    const selectedId = await AsyncStorage.getItem(SELECTED_MACHINE_STORAGE_KEY);
+    const selectedId = await readStartupKey(SELECTED_MACHINE_STORAGE_KEY);
     const selectedMachineId = resolveSelectedMachineId(machines, selectedId);
     set({ hydrated: true, machines, selectedMachineId });
+    if (deferredHeal) {
+      setTimeout(() => {
+        const current = get().machines;
+        void healDuplicateComputers(current).then((outcome) => {
+          if (!outcome.merged) return;
+          const nextMachines = normalizeDemo(outcome.machines);
+          set({
+            machines: nextMachines,
+            selectedMachineId: resolveSelectedMachineId(nextMachines, get().selectedMachineId),
+          });
+        });
+      }, 1_500);
+    }
   },
 
   addMachine: async (input) => {

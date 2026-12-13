@@ -13,6 +13,7 @@ import { Platform } from 'react-native';
 
 import { GhostexWidgets } from '../../modules/ghostex-widgets/src/GhostexWidgets';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useInventoryStore } from '../inventory/store';
 import { selectedMachine, useMachinesStore } from '../machines/store';
@@ -105,7 +106,7 @@ export function initWidgets(): void {
       void syncWidgets();
     }
   });
-  namesRecordRead = AsyncStorage.getItem(NAMES_RECORD_KEY)
+  namesRecordRead = readStartupKey(NAMES_RECORD_KEY)
     .then(
       (stored) => {
         namesRecord = stored === '1' ? 'names' : 'none';

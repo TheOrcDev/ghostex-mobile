@@ -21,6 +21,7 @@ import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/
 import { freshDeviceToken } from '../../machines/deviceToken';
 import { onPairingChanged } from '../../machines/pairingEpoch';
 import { noteGxserverVersion } from '../../remote/connectionTrace';
+import { readStartupKey } from '../../app/startupStorage';
 
 const ENDPOINT_TIMEOUT_MS = 20_000;
 const FAST_PATH_PROBE_TIMEOUT_MS = 3_000;
@@ -72,7 +73,7 @@ function isValidCachedMeta(value: unknown): value is CachedEndpointMeta {
 }
 
 function loadPersistedEndpointMeta(): Promise<void> {
-  persistedMetaLoaded ??= AsyncStorage.getItem(ENDPOINT_CACHE_STORAGE_KEY)
+  persistedMetaLoaded ??= readStartupKey(ENDPOINT_CACHE_STORAGE_KEY)
     .then((raw) => {
       if (raw === null) return;
       const parsed: unknown = JSON.parse(raw);
