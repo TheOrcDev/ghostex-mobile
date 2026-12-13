@@ -107,8 +107,8 @@ export function ModelMenuSheet({
   const [cursor, setCursor] = useState<string | null>(null);
   /** The level the Reasoning list last moved to this visit (`model_effort`). */
   const [effort, setEffort] = useState<string | null>(null);
-  /** The footer button whose choices are open. */
-  const [openButton, setOpenButton] = useState<number | null>(null);
+  /** Use the setting id so adding or removing Context cannot retarget an open choice list. */
+  const [openButton, setOpenButton] = useState<string | null>(null);
   /** The row whose description the info button opened. */
   const [about, setAbout] = useState<string | null>(null);
   /** The search field's text, which the core filters by (`modelMenuView` query). */
@@ -184,7 +184,7 @@ export function ModelMenuSheet({
     .map(obj)
     .filter((entry): entry is JsonRecord => entry !== null)
     .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? null : effortFor(highlighted, effort)));
-  const open = openButton === null ? undefined : buttons[openButton];
+  const open = buttons.find((button) => str(button, 'id') === openButton);
   // A button that went away with a new document takes its open list with it.
   useEffect(() => {
     if (openButton !== null && open === undefined) setOpenButton(null);
@@ -240,7 +240,7 @@ export function ModelMenuSheet({
     if (setting === undefined || disabled || isTrue(setting, 'disabled')) return;
     const toggle = obj(setting.toggle);
     if (toggle === null) {
-      if (arr(setting.choices).length > 0) setOpenButton(index);
+      if (arr(setting.choices).length > 0) setOpenButton(str(setting, 'id'));
       return;
     }
     dispatch({
