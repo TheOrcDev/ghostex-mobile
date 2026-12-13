@@ -29,6 +29,7 @@ import type { RootStackParamList } from '../navigation/types';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { metersChanged, onMeterChange } from '../usage/meterChanges';
 import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
 
 import {
@@ -126,7 +127,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
         setReading({ kind: 'unreachable' });
         return;
       }
-      void readManagedAccounts(machine, refresh).then((answer) => {
+      return readManagedAccounts(machine, refresh).then((answer) => {
         if (mine !== ticket.current) return;
         if (answer.ok) {
           setReading({
@@ -138,6 +139,14 @@ export default function AccountsScreen({ navigation, route }: Props) {
       });
     },
     [machineId],
+  );
+
+  useEffect(
+    () =>
+      onMeterChange((id, fromSettings) => {
+        if (id === machineId && !fromSettings) read(false);
+      }),
+    [machineId, read],
   );
 
   // A new computer: its accounts from the start, its own sign-in (one still running there is picked up).
@@ -466,7 +475,10 @@ export default function AccountsScreen({ navigation, route }: Props) {
           const mine = connection.current;
           const result = await changeAccount(machine, account, choice);
           if (!result.ok) return result.message;
-          if (mine === connection.current) read(false);
+          // Keep the controls busy until the computer's saved state replaces this
+          // one. Otherwise a second press can submit the same stale toggle.
+          if (choice === 'pause' || choice === 'sidebar' || choice === 'remove') metersChanged(machineId, true);
+          if (mine === connection.current) await read(false);
           return null;
         }}
         computer={computer}
@@ -623,7 +635,9 @@ export function AccountsBody({
   const signingIn = (job !== null && signInRunning(job)) || antigravityBusy;
   const activeJob = job !== null && !signInsDenied && (later !== job.id || !signInRunning(job));
   const selected =
-    reading.kind === 'accounts' && !signInsDenied ? reading.accounts.find((a) => a.id === managedId) : undefined;
+    reading.kind === 'accounts'
+      ? reading.accounts.find((a) => a.id === managedId && (a.usageOnly || !signInsDenied))
+      : undefined;
   const focus = opening || activeJob || antigravityBusy;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
@@ -639,15 +653,24 @@ export function AccountsBody({
       <Text style={styles.neutralLabel}>{text}</Text>
     </Pressable>
   );
+  const pendingChange = useRef(false);
   const change = async (choice: Preference) => {
-    if (!onPreference || !selected || saving) return;
+    if (!onPreference || !selected || pendingChange.current) return;
+    pendingChange.current = true;
     setSaving(true);
-    const reason = await onPreference(selected, choice);
-    setSaving(false);
-    setIssue(reason);
-    if (!reason && choice === 'remove') {
-      setRemove(false);
-      setManagedId(null);
+    setIssue(null);
+    try {
+      const reason = await onPreference(selected, choice);
+      setIssue(reason);
+      if (!reason && choice === 'remove') {
+        setRemove(false);
+        setManagedId(null);
+      }
+    } catch {
+      setIssue('Couldn’t save changes. Check the connection and try again.');
+    } finally {
+      pendingChange.current = false;
+      setSaving(false);
     }
   };
   return (
@@ -766,63 +789,75 @@ export function AccountsBody({
           {!focus && job !== null && !signInsDenied ? button('Resume sign-in', () => setLater(null)) : null}
           {!focus && selected ? (
             <>
-              {button('Back to accounts', () => {
-                setManagedId(null);
-                setIssue(null);
-                setRemove(false);
-              })}
+              {button(
+                'Back to accounts',
+                () => {
+                  setManagedId(null);
+                  setIssue(null);
+                  setRemove(false);
+                },
+                saving,
+              )}
               <AccountRow
                 account={selected}
                 computer={computer}
                 busy={saving}
                 onReconnect={() => onReconnect(selected)}
               />
-              {!selected.usageOnly && onPreference ? (
+              {onPreference ? (
                 <>
                   <Text style={styles.sectionHeading}>Preferences</Text>
                   <View style={styles.card}>
-                    <Text style={styles.strong}>Use this account</Text>
-                    <Text style={styles.paragraph}>
-                      {selected.disabled
-                        ? 'Paused. Existing chats keep running.'
-                        : selected.automatic
-                          ? 'Automatically'
-                          : 'Only when I pick it'}
-                    </Text>
-                    {!selected.disabled
-                      ? button(
-                          selected.automatic ? 'Use only when I pick it' : 'Use automatically',
-                          () => void change(selected.automatic ? 'manual' : 'automatic'),
-                          saving,
-                        )
-                      : null}
-                    {!selected.disabled
-                      ? button(
+                    {selected.disabled ? (
+                      <Text style={styles.paragraph}>Resuming restores your previous sidebar setting.</Text>
+                    ) : (
+                      <>
+                        {!selected.usageOnly ? (
+                          <>
+                            <Text style={styles.strong}>Use this account</Text>
+                            <Text style={styles.paragraph}>
+                              {selected.automatic ? 'Automatically' : 'Only when I pick it'}
+                            </Text>
+                            {button(
+                              selected.automatic ? 'Use only when I pick it' : 'Use automatically',
+                              () => void change(selected.automatic ? 'manual' : 'automatic'),
+                              saving,
+                            )}
+                          </>
+                        ) : null}
+                        {button(
                           selected.shown ? 'Hide usage in the sidebar' : 'Show usage in the sidebar',
                           () => void change('sidebar'),
                           saving,
-                        )
-                      : null}
-                    <Text style={styles.strong}>New {usageProviderLabel(selected.provider)} chats</Text>
-                    <Text style={styles.paragraph}>
-                      Current choice · {selected.defaultLabel}. Open chats keep their accounts.
-                    </Text>
-                    {selected.status === 'ready'
-                      ? button(
-                          selected.startsHere ? 'Use Auto for new chats' : 'Start new chats here',
-                          () => void change(selected.startsHere ? 'autoDefault' : 'default'),
-                          saving,
-                        )
-                      : null}
+                        )}
+                        {!selected.usageOnly ? (
+                          <>
+                            <Text style={styles.strong}>New {usageProviderLabel(selected.provider)} chats</Text>
+                            <Text style={styles.paragraph}>
+                              Current choice · {selected.defaultLabel}. Open chats keep their accounts.
+                            </Text>
+                            {selected.status === 'ready'
+                              ? button(
+                                  selected.startsHere ? 'Use Auto for new chats' : 'Start new chats here',
+                                  () => void change(selected.startsHere ? 'autoDefault' : 'default'),
+                                  saving,
+                                )
+                              : null}
+                          </>
+                        ) : null}
+                      </>
+                    )}
+                    {button(selected.disabled ? 'Resume account' : 'Pause account', () => void change('pause'), saving)}
                   </View>
-                  {button(selected.disabled ? 'Resume account' : 'Pause account', () => void change('pause'), saving)}
                   {remove ? (
                     <View style={styles.card}>
                       <Text style={styles.strong}>Remove {selected.name} from Ghostex?</Text>
                       <Text style={styles.paragraph}>
-                        The Swap login and shared history stay on {computer}. You can add the login back.
-                        {selected.chatCount
-                          ? ' Chats using this account (' + selected.chatCount + ') will need another one to resume.'
+                        {selected.usageOnly
+                          ? `This deletes its saved sign-in from ${computer}. You can add it again later.`
+                          : `The Swap login and shared history stay on ${computer}.`}
+                        {!selected.usageOnly && selected.chatCount
+                          ? ` ${selected.chatCount === 1 ? 'One saved chat is linked' : selected.chatCount + ' saved chats are linked'}. Choose another account to resume.`
                           : ''}
                       </Text>
                       {button('Remove from Ghostex', () => void change('remove'), saving)}
@@ -928,6 +963,7 @@ function AccountsListSection({
               account={account}
               computer={computer}
               busy={signingIn}
+              onManage={() => onManage(account.id)}
               onReconnect={account.signInFromPhone ? () => onReconnect(account) : null}
             />
           ))}
@@ -1127,7 +1163,7 @@ function AccountRow({
   const detailLine =
     account.details.length > 0 ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ') : '';
   return (
-    <View style={[styles.account, account.disabled && styles.dim]}>
+    <View style={styles.account}>
       <View style={styles.nameLine}>
         {Icon !== undefined ? (
           <View style={styles.icon}>
@@ -1161,7 +1197,13 @@ function AccountRow({
       {onManage ? (
         <View style={styles.toolbar}>
           <Text style={styles.paragraph}>
-            {account.disabled ? 'Paused' : account.automatic ? 'Automatic' : 'Manual'}
+            {account.disabled
+              ? 'Paused'
+              : account.usageOnly
+                ? 'Usage only'
+                : account.automatic
+                  ? 'Automatic'
+                  : 'Manual'}
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -1173,7 +1215,13 @@ function AccountRow({
           </Pressable>
         </View>
       ) : null}
-      {account.disabled ? <Text style={styles.paragraph}>{AccountsCopy.turnedOff}</Text> : null}
+      {account.disabled ? (
+        <Text style={styles.paragraph}>
+          {account.usageOnly
+            ? 'Paused. Hidden from the sidebar. Usage checks stop and your login stays saved.'
+            : 'Paused. Hidden from the sidebar. New chats, switches and usage checks skip this account. Open chats keep running.'}
+        </Text>
+      ) : null}
       {!account.disabled && account.usageError.length > 0 ? (
         <Text style={styles.paragraph}>{account.usageError}</Text>
       ) : null}

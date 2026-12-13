@@ -198,7 +198,9 @@ export async function readManagedAccounts(
       automatic: isTrue(row, 'eligible'),
       startsHere: pinned === id,
       defaultLabel: pinned
-        ? str(target, 'name') || 'Pinned'
+        ? isTrue(target, 'userDisabled') || str(target, 'status') === 'disabled'
+          ? `Auto while ${str(target, 'name') || 'the selected account'} is paused`
+          : str(target, 'name') || 'Pinned'
         : str(rule, 'rule') === 'auto' || !str(rule, 'rule')
           ? 'Auto'
           : 'Custom rule',

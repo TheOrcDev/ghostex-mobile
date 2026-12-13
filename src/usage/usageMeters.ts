@@ -252,7 +252,7 @@ function buildUsageOnlyColumns(row: unknown, projected: unknown, nowMs: number):
  * the computer has the hub's management key) appended to `accounts` as a saved account, so the core projects its
  * meters like any other. A hub account whose login is also a saved Claude Swap or Codex Swap account here is left out:
  * the Swap one already shows it, as the computer's sidebar does (apps/desktop/src/app/titlebar/account_usage.rs
- * `distinct_accounts`); an unsaved or turned-off Swap login doesn't count. Hub accounts the hub turned off are left
+ * `distinct_accounts`); pausing a login also hides its hub duplicate. Hub accounts the hub turned off are left
  * out too.
  *
  * SEE-ALSO: server/src/accounts/hub/mod.rs (`rows`), server/src/accounts/hub/sidebar.rs.
@@ -262,13 +262,18 @@ export function withHubAccounts(answer: unknown): unknown {
   const hubs = arr(root?.cliproxyHubs);
   if (root === null || root === undefined || hubs.length === 0) return answer;
   const accounts = arr(root.accounts);
-  // Only a Swap login saved here, not turned off and signed in stands in for its hub twin, matched by provider, email and,
-  // when both name one, Codex workspace (gxserver's `swapLogins`; older computers: the saved accounts themselves).
-  const saved = Array.isArray(root.swapLogins)
-    ? arr(root.swapLogins)
-    : accounts.filter(
-        (row) => isTrue(row, 'registered') && !isTrue(row, 'userDisabled') && str(row, 'status') === 'ready',
-      );
+  // Older computers omit paused logins from swapLogins. They must not reappear
+  // via a hub with the same provider, email and (for Codex) workspace.
+  const saved = [
+    ...arr(root.swapLogins),
+    ...accounts.filter(
+      (row) =>
+        isTrue(row, 'registered') &&
+        (isTrue(row, 'userDisabled') ||
+          str(row, 'status') === 'disabled' ||
+          (!Array.isArray(root.swapLogins) && str(row, 'status') === 'ready')),
+    ),
+  ];
   const swapLogin = (provider: string, email: string, workspace: string) =>
     email.length > 0 &&
     saved.some((row) => {
@@ -357,7 +362,8 @@ function savedAccounts(
     const provider = str(row, 'provider').trim().toLowerCase();
     const usageOnly = isTrue(row, 'usageOnly');
     const supported = usageOnly ? provider.length > 0 : MANAGED_PROVIDERS.some((entry) => entry === provider);
-    if (!supported || !isTrue(row, 'registered') || isTrue(row, 'userDisabled')) continue;
+    if (!supported || !isTrue(row, 'registered') || isTrue(row, 'userDisabled') || str(row, 'status') === 'disabled')
+      continue;
     accounts.push({ row, provider, usageOnly, index });
   }
   return accounts;

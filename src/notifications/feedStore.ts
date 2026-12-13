@@ -88,6 +88,7 @@ import {
   type FeedUpdate,
 } from './feedClient';
 import { ACCOUNT_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
+import { metersChanged } from '../usage/meterChanges';
 import { NOTIFICATION_STREAM_CAPABILITY, openFeedStream } from './feedStream';
 import { noteSwitchRequestFrame } from './switchRequestStore';
 import { catchUpApprovalAlerts, noteApprovalFrame } from '../security/approvalAlerts';
@@ -790,6 +791,7 @@ function ensureStream(machineId: string): void {
         },
         (frame) => noteApprovalFrame(machineId, frame),
         (frame) => noteSwitchRequestFrame(machineId, frame),
+        () => metersChanged(machineId),
       );
       streams.set(machineId, close);
       source.setStreamed(machineId, true);

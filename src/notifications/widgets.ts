@@ -19,6 +19,7 @@ import { selectedMachine, useMachinesStore } from '../machines/store';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useSettingsStore } from '../settings/store';
 import { readAccountsAnswer } from '../usage/client';
+import { onMeterChange } from '../usage/meterChanges';
 import { buildUsageBars, withUsageAccounts } from '../usage/usageMeters';
 import { currentSources } from './liveActivity';
 import { createWidgetWriter, type NamesRecord, type WidgetInputs, type WidgetWriter } from './widgetWriter';
@@ -88,6 +89,10 @@ export function initWidgets(): void {
       return buildUsageBars(answer, columns);
     },
     onError: logAppEvent,
+  });
+  onMeterChange((machineId) => {
+    writer?.invalidateUsage(machineId);
+    void syncWidgets();
   });
   useInventoryStore.subscribe(() => void syncWidgets());
   useMachinesStore.subscribe(() => void syncWidgets());

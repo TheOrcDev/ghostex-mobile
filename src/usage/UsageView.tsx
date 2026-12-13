@@ -51,6 +51,7 @@ import { GhostexRadii } from '../theme/palette';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
 import { readAccountUsage, readAccountUsageNow, redeemLimitReset, setLimitsOrder, setSignInIgnored } from './client';
+import { onMeterChange } from './meterChanges';
 import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
 import { useUsageTab, type UsageTab } from './usageTabStore';
@@ -167,13 +168,21 @@ export default function UsageView({
     if (!limits) return undefined;
     read(false);
     const timer = setInterval(() => read(false), READ_EVERY_MS);
+    const unsubscribe = onMeterChange((id) => {
+      if (id !== machineId) return;
+      // Discard a poll started before Pause, including a late failure.
+      latest.current += 1;
+      answerOut.current = false;
+      read(false);
+    });
     return () => {
+      unsubscribe();
       clearInterval(timer);
       // The computer changed or the view is gone: the answer out is not this view's any more.
       latest.current += 1;
       answerOut.current = false;
     };
-  }, [read, limits]);
+  }, [read, limits, machineId]);
 
   // A card held and dragged onto another takes its place (limitsDrag.ts): drawn there at once and saved on the
   // computer, which keeps the order for every client; a read already out is dropped so it can't put the old order back.
