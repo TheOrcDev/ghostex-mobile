@@ -31,6 +31,7 @@ import { initWidgets } from './src/notifications/widgets';
 import { initPersistentNotification } from './src/app/persistentNotification';
 import { securityNoticeTarget } from './src/app/securityNotice';
 import { useMachinesStore } from './src/machines/store';
+import { useInventoryStore } from './src/inventory/store';
 import { initAttentionNotifications } from './src/notifications/feedStore';
 import { initPaneLayouts } from './src/panes/store';
 import { initPushNotifications } from './src/notifications/pushStore';
@@ -203,12 +204,18 @@ export default function App() {
     initOverTheAirUpdates();
     initVoice();
     void checkForCrashReport().catch(() => undefined);
+    // Hydrate slim per-machine session inventory cache in parallel with machine/settings stores so
+    // the Sessions list paints immediately on cold launch while live refresh runs stale-while-revalidate.
+    const cachedInventoryLoaded = useInventoryStore.getState().hydrateFromCache();
     // Stores keyed by machine id load after the machine list, whose load may merge duplicate
     // records and move their saved data to the record it keeps (healDuplicateComputers).
     const terminalsLoaded = useMachinesStore
       .getState()
       .hydrate()
       .finally(() => {
+        void cachedInventoryLoaded.finally(() => {
+          useInventoryStore.getState().pruneCachedMachines(useMachinesStore.getState().machines.map((m) => m.id));
+        });
         void useWebPreviewStore.getState().hydrate();
         return useTerminalStore.getState().hydrate();
       });

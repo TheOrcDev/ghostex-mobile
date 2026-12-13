@@ -27,7 +27,7 @@ function collectRows(): NotificationSessionRow[] {
   const inventories = useInventoryStore.getState().inventoriesByMachineId;
   const sources: NotificationSource[] = [];
   for (const [machineId, inventory] of Object.entries(inventories)) {
-    if (inventory.summary !== null) sources.push({ machineId, summary: inventory.summary });
+    if (inventory.summary !== null && !inventory.fromCache) sources.push({ machineId, summary: inventory.summary });
   }
   // The bell's inbox states and orders the rows, so the two clear together (persistentNotificationRows.ts).
   return notificationRows(sources, currentAttentionInbox());

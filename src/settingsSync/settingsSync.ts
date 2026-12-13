@@ -361,7 +361,14 @@ function exchangeWhenAComputerChanged(): void {
   const { categoriesByMachine, values } = useSyncedEntriesStore.getState();
   const synced = syncedSidebarValues(values);
   for (const [machineId, inventory] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
-    if (!(categoriesByMachine[machineId] ?? []).includes('spaces') || inventory.serverSummary === null) continue;
+    if (
+      !(categoriesByMachine[machineId] ?? []).includes('spaces') ||
+      !inventory.hasLoaded ||
+      inventory.fromCache ||
+      inventory.serverSummary === null
+    ) {
+      continue;
+    }
     const difference = computerDiffersFromSynced(inventory.serverSummary, synced);
     if (difference === null) {
       askedFor.delete(machineId);

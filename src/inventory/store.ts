@@ -23,7 +23,13 @@ import { fetchInventory, summarizeFailureDetailed, type FailureReasonCode } from
 import { keepUnchanged } from './keepUnchanged';
 import { closePushedList, closePushedLists, onPushedListChanged, pushedSummary } from './summaryStream';
 export { keepUnchanged };
-import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
+import { pairingEpoch, samePairing, onPairingChanged } from '../machines/pairingEpoch';
+import {
+  deleteCachedInventory,
+  pruneCachedInventoriesForMachines,
+  readAllCachedInventories,
+  schedulePersistCachedInventory,
+} from './cacheStorage';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
@@ -92,6 +98,8 @@ export type MachineInventory = {
   lastErrorCode: FailureReasonCode | null;
   /** True once any load (success or failure) has completed. */
   hasLoaded: boolean;
+  /** True while `summary` comes only from the on-disk cold-launch cache before a live read succeeds. */
+  fromCache: boolean;
   refreshing: boolean;
   /**
    * True while a user-initiated retry (tab glyph, failed card) is in flight.
@@ -114,6 +122,7 @@ export function emptyMachineInventory(): MachineInventory {
     lastError: null,
     lastErrorCode: null,
     hasLoaded: false,
+    fromCache: false,
     refreshing: false,
     retrying: false,
     fingerprint: null,
@@ -125,6 +134,10 @@ type InventoryState = {
   inventoriesByMachineId: Record<string, MachineInventory>;
   pendingMutationsByMachineId: Record<string, PendingInventoryMutation[]>;
   polling: boolean;
+  /** Hydrates per-machine slim summaries from disk for instant cold-launch display (stale-while-revalidate). */
+  hydrateFromCache: () => Promise<void>;
+  /** Drops cached summaries (in memory and on disk) for machine ids no longer in the saved machine list. */
+  pruneCachedMachines: (knownMachineIds: readonly string[]) => void;
   refreshMachine: (machine: MachineRecord) => Promise<void>;
   /**
    * Wait for any older request, then fetch an inventory that started after the
@@ -229,6 +242,47 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     pendingMutationsByMachineId: {},
     polling: false,
 
+    hydrateFromCache: async () => {
+      const cached = await readAllCachedInventories();
+      if (cached.length === 0) return;
+      const current = get().inventoriesByMachineId;
+      let next: Record<string, MachineInventory> | null = null;
+      for (const entry of cached) {
+        const existing = current[entry.machineId];
+        // Never overwrite live data, an in-progress live load that already completed, or a live failure.
+        if (
+          existing !== undefined &&
+          (existing.summary !== null || existing.hasLoaded || existing.lastError !== null)
+        ) {
+          continue;
+        }
+        next ??= { ...current };
+        next[entry.machineId] = {
+          ...(existing ?? emptyMachineInventory()),
+          summary: organizeSummary(entry.summary),
+          serverSummary: entry.summary,
+          hasLoaded: false,
+          fromCache: true,
+          loadedAt: entry.savedAt,
+          fingerprint: null,
+        };
+      }
+      if (next !== null) set({ inventoriesByMachineId: next });
+    },
+
+    pruneCachedMachines: (knownMachineIds) => {
+      pruneCachedInventoriesForMachines(knownMachineIds);
+      const allowed = new Set(knownMachineIds);
+      const current = get().inventoriesByMachineId;
+      let next: Record<string, MachineInventory> | null = null;
+      for (const [machineId, inventory] of Object.entries(current)) {
+        if (!inventory.fromCache || allowed.has(machineId)) continue;
+        next ??= { ...current };
+        delete next[machineId];
+      }
+      if (next !== null) set({ inventoriesByMachineId: next });
+    },
+
     refreshMachine: (machine) => {
       const retry = retryRequests.get(machine.id);
       if (retry !== undefined) return retry;
@@ -315,6 +369,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
 
           if (
             previous !== undefined &&
+            !previous.fromCache &&
             previous.fingerprint === fingerprint &&
             reconciled.pending === previousPending
           ) {
@@ -332,6 +387,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
             patchMachine(machine.id, {
               refreshing: false,
               hasLoaded: true,
+              fromCache: false,
               lastError: null,
               lastErrorCode: null,
               loadedAt: now,
@@ -349,6 +405,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
                 fingerprint,
                 refreshing: false,
                 hasLoaded: true,
+                fromCache: false,
                 lastError: null,
                 lastErrorCode: null,
                 loadedAt: Date.now(),
@@ -356,6 +413,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
             },
             pendingMutationsByMachineId: setPendingMutations(machine.id, reconciled.pending),
           });
+          schedulePersistCachedInventory(machine.id, serverSummary, fingerprint);
         } catch (error) {
           // The phone ended this connection itself meanwhile (a move back to Tailscale, a check, a Retry): not the
           // computer's failure, so nothing is shown and the list is read again over the new connection.
@@ -512,6 +570,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     clearMachine: (machineId) => {
       retryRequests.delete(machineId);
       closePushedList(machineId);
+      deleteCachedInventory(machineId);
       const next = { ...get().inventoriesByMachineId };
       const nextPending = { ...get().pendingMutationsByMachineId };
       delete next[machineId];
@@ -687,4 +746,9 @@ onPushedListChanged((machineId) => {
   if (!store.polling) return;
   const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId);
   if (machine !== undefined) void store.refreshMachine(machine);
+});
+
+// A re-paired machine drops any cached sessions from the previous pairing on disk.
+onPairingChanged((machineId) => {
+  deleteCachedInventory(machineId);
 });

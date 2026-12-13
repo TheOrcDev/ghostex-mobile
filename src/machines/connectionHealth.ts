@@ -60,7 +60,13 @@ function update(machineId: string, change: (health: MachineHealth) => MachineHea
 }
 
 function healthy(inventory: MachineInventory | undefined): boolean {
-  return inventory !== undefined && inventory.summary !== null && inventory.lastError === null;
+  return (
+    inventory !== undefined &&
+    inventory.hasLoaded &&
+    !inventory.fromCache &&
+    inventory.summary !== null &&
+    inventory.lastError === null
+  );
 }
 
 function checked(machine: MachineRecord): boolean {
