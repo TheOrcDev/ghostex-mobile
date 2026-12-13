@@ -38,6 +38,40 @@ function credentialKey(machineId: string, kind: CredentialKind): string {
 
 /** Session-only passwords for machines with savePassword=false. */
 const sessionPasswords = new Map<string, string>();
+/**
+ * Write-through in-memory cache of SecureStore reads (both values and confirmed `null` misses).
+ * Eliminates repeated Keychain/Keystore decrypts across startup, connect, and polling while
+ * never caching transient SecureStore read errors.
+ */
+const credentialCache = new Map<string, string | null>();
+const credentialInFlight = new Map<string, Promise<string | null>>();
+const credentialWriteVersion = new Map<string, number>();
+
+function bumpCredentialVersion(key: string): number {
+  const next = (credentialWriteVersion.get(key) ?? 0) + 1;
+  credentialWriteVersion.set(key, next);
+  credentialInFlight.delete(key);
+  return next;
+}
+
+async function fetchAndCacheCredential(key: string): Promise<string | null> {
+  if (credentialCache.has(key)) return credentialCache.get(key) ?? null;
+  const inflight = credentialInFlight.get(key);
+  if (inflight !== undefined) return inflight;
+  const startVersion = credentialWriteVersion.get(key) ?? 0;
+  const request = SecureStore.getItemAsync(key)
+    .then((value) => {
+      if ((credentialWriteVersion.get(key) ?? 0) === startVersion) {
+        credentialCache.set(key, value);
+      }
+      return value;
+    })
+    .finally(() => {
+      if (credentialInFlight.get(key) === request) credentialInFlight.delete(key);
+    });
+  credentialInFlight.set(key, request);
+  return request;
+}
 
 export function setSessionPassword(machineId: string, password: string): void {
   if (password.length === 0) sessionPasswords.delete(machineId);
@@ -58,7 +92,7 @@ export function clearAllSessionPasswords(): void {
 
 async function getCredential(machineId: string, kind: CredentialKind): Promise<string | null> {
   try {
-    return await SecureStore.getItemAsync(credentialKey(machineId, kind));
+    return await fetchAndCacheCredential(credentialKey(machineId, kind));
   } catch {
     return null;
   }
@@ -71,7 +105,7 @@ async function getCredential(machineId: string, kind: CredentialKind): Promise<s
  * caller can tell "nothing stored" (null) from "could not read" (an error).
  */
 async function readCredential(machineId: string, kind: CredentialKind): Promise<string | null> {
-  const value = await SecureStore.getItemAsync(credentialKey(machineId, kind));
+  const value = await fetchAndCacheCredential(credentialKey(machineId, kind));
   return value === null || value.length === 0 ? null : value;
 }
 
@@ -93,9 +127,12 @@ export function readPassphrase(machineId: string): Promise<string | null> {
 /** Deletes the stored key, its public key and its passphrase; throws when the secure store refuses. */
 export async function removeSshKey(machineId: string): Promise<void> {
   await Promise.all(
-    (['sshkey', 'publickey', 'passphrase'] as const).map((kind) =>
-      SecureStore.deleteItemAsync(credentialKey(machineId, kind)),
-    ),
+    (['sshkey', 'publickey', 'passphrase'] as const).map(async (kind) => {
+      const key = credentialKey(machineId, kind);
+      bumpCredentialVersion(key);
+      await SecureStore.deleteItemAsync(key);
+      credentialCache.set(key, null);
+    }),
   );
 }
 
@@ -104,14 +141,21 @@ async function setCredential(machineId: string, kind: CredentialKind, value: str
     await deleteCredential(machineId, kind);
     return;
   }
-  await SecureStore.setItemAsync(credentialKey(machineId, kind), value);
+  const key = credentialKey(machineId, kind);
+  bumpCredentialVersion(key);
+  await SecureStore.setItemAsync(key, value);
+  credentialCache.set(key, value);
 }
 
 async function deleteCredential(machineId: string, kind: CredentialKind): Promise<void> {
+  const key = credentialKey(machineId, kind);
+  bumpCredentialVersion(key);
   try {
-    await SecureStore.deleteItemAsync(credentialKey(machineId, kind));
+    await SecureStore.deleteItemAsync(key);
+    credentialCache.set(key, null);
   } catch {
-    // Missing entries are fine.
+    // Missing entries are fine; drop from cache rather than assuming null on a transient error.
+    credentialCache.delete(key);
   }
 }
 
