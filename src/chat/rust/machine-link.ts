@@ -1073,6 +1073,20 @@ class ChatMachineLink {
     void this.connect();
   }
 
+  /**
+   * Starts opening the chat WebSocket ahead of `follow()` when the socket route is already
+   * established, so the WS upgrade completes in parallel with `readComposerBoot` + WASM start
+   * and first chat open can use `lightSeed` without a duplicate 300-row HTTP fetch.
+   */
+  warmSocket(): void {
+    if (this.state.kind !== 'socket' || this.socket !== null || this.connecting || this.retryTimer !== null) return;
+    if (this.idleTimer !== null) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    }
+    void this.connect({ allowWarm: true });
+  }
+
   /** Back in the foreground, or SSH just reconnected: try at once instead of waiting out the ladder. */
   private reconnectNow(): void {
     if (this.socket !== null || this.connecting || this.followers.size === 0) return;
@@ -1112,26 +1126,26 @@ class ChatMachineLink {
     this.reconnectNow();
   }
 
-  private async connect(): Promise<void> {
+  private async connect(options: { allowWarm?: boolean } = {}): Promise<void> {
     if (this.connecting || !mayReconnect(this.machine.id)) return;
     this.connecting = true;
     try {
       const route = await this.route();
       // A computer that turned out to be old: its followers move to the exec long poll themselves.
-      if (route === 'legacy' || this.followers.size === 0) return;
+      if (route === 'legacy' || (this.followers.size === 0 && options.allowWarm !== true)) return;
       const state = this.state;
       if (route !== 'socket' || state.kind !== 'socket') {
-        this.openFailed();
+        if (this.followers.size > 0) this.openFailed();
         return;
       }
       let localPort: number;
       try {
         localPort = await this.forward(state.endpoint);
       } catch {
-        this.openFailed();
+        if (this.followers.size > 0) this.openFailed();
         return;
       }
-      if (this.followers.size === 0) return;
+      if (this.followers.size === 0 && options.allowWarm !== true) return;
       this.open(localPort, state.endpoint);
     } finally {
       this.connecting = false;
@@ -1161,7 +1175,15 @@ class ChatMachineLink {
       // gxserver has no replay: every open subscribes every follower, and each answers with a
       // fresh snapshot that replaces whatever a dropped socket lost.
       for (const follower of this.followers.values()) this.send(this.subscribeMessage(follower));
-      if (this.followers.size > 0) this.oweSnapshot();
+      if (this.followers.size > 0) {
+        this.oweSnapshot();
+      } else if (this.idleTimer === null) {
+        // Warmed before `follow()` arrived: close if no follower subscribes within the idle window.
+        this.idleTimer = setTimeout(() => {
+          this.idleTimer = null;
+          if (this.followers.size === 0) this.closeSocket();
+        }, IDLE_CLOSE_MS);
+      }
     };
     socket.onmessage = (event: WebSocketMessageEvent) => {
       if (generation !== this.socketGeneration) return;

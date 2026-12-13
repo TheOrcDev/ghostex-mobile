@@ -13,6 +13,7 @@ import { create } from 'zustand';
 
 import { logAppEvent } from '../app/appLog';
 import { clearStartupStorageCache, readStartupKey } from '../app/startupStorage';
+import { invalidateStorageKeyCache } from '../chat/rust/storage';
 import { MachineCopy } from '../copy';
 import {
   dedupeMachineRecords,
@@ -538,6 +539,7 @@ async function healDuplicateComputers(
     await AsyncStorage.setItem(MACHINES_STORAGE_KEY, JSON.stringify(deduped));
     // Drop preloaded startup keys so downstream stores read migrated values fresh from AsyncStorage.
     clearStartupStorageCache();
+    invalidateStorageKeyCache();
     void AsyncStorage.removeItem(CLEAN_HEAL_SIG_KEY).catch(() => undefined);
     await Promise.all([...renames.keys()].map((staleId) => deleteAllCredentials(staleId)));
     await forgetProvenServerKeys([...renames.keys()]);

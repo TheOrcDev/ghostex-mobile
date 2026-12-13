@@ -31,7 +31,7 @@ import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
 import { useSettingsStore } from '../../settings/store';
-import { readComposerBoot } from './boot';
+import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
 import { formatFrameEventJson } from './wasm-core/bridgeEncoding';
@@ -300,6 +300,9 @@ export class RustChatHost {
   private openTraceKey: string;
   private retainedTranscriptLoaded = false;
   private liveReadArrived = false;
+  /** Boot + retained snapshot reads kicked off in parallel with `start` so disk/AsyncStorage overlap WASM IPC. */
+  private prefetchedBoot: Promise<ComposerBootRead | null> | null = null;
+  private prefetchedSnapshot: Promise<string | null> | null = null;
   /** Backfills `theme` / `transparent` when running against an older bundled `gx-chat-wasm` core. */
   private readonly pageThumbnailRequestedTheme = new Map<string, PageThumbnailTheme>();
   private readonly pageThumbnailRpcMeta = new Map<
@@ -362,6 +365,14 @@ export class RustChatHost {
     this.core = core;
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const initialPresentation = presentationCache.get(this.retainedKey);
+    const link = chatMachineLink(this.target.machine);
+    const socketRouteReady = link.socketUp() || link.current() === 'socket';
+    // Warm the chat WebSocket in parallel with boot storage + WASM start so the WS snapshot arrives
+    // immediately and `lightSeed` avoids a duplicate 300-row HTTP `readSessionChat` on first open.
+    if (link.current() === 'socket' && !link.socketUp()) link.warmSocket();
+    const bootNowMs = Date.now();
+    this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs);
+    this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
     this.enqueue({
       type: 'start',
       config: {
@@ -370,11 +381,12 @@ export class RustChatHost {
         retainedKey: this.retainedKey,
         // The phone's field has no Enter-to-send; the core then names the tap and hold gestures.
         touchComposer: true,
-        // The warm socket is up, so its snapshot brings the transcript at once and the core's seed
-        // read asks for one row (gx-chat-core `issue_light_seed`); a cold open keeps the full seed.
-        ...(chatMachineLink(this.target.machine).socketUp() ? { lightSeed: true } : {}),
+        // The warm socket is up (or its socket route is already established and warming in parallel),
+        // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
+        // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
+        ...(socketRouteReady ? { lightSeed: true } : {}),
         // Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut.
-        ...(chatMachineLink(this.target.machine).capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true
+        ...(link.capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true
           ? { cutToolOutputs: true }
           : {}),
         ...(initialPresentation !== undefined ? { initialPresentation } : {}),
@@ -539,6 +551,8 @@ export class RustChatHost {
     this.queryInflight.clear();
     this.pageThumbnailRequestedTheme.clear();
     this.pageThumbnailRpcMeta.clear();
+    this.prefetchedBoot = null;
+    this.prefetchedSnapshot = null;
     // Last: what this core still answers is applied by nobody now (`drive`), so its recordings
     // can be asked for again.
     this.endDictationRequests();
@@ -1014,6 +1028,19 @@ export class RustChatHost {
           // still has open.
           for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index]!.event, effects);
           performing: for (const effects of handled) {
+            // If this round asks for both `readComposerBoot` and `readRetainedSnapshot` without an
+            // active start prefetch (e.g. a retry), kick off both reads in parallel while preserving
+            // exact effect and answer ordering.
+            if (
+              this.prefetchedBoot === null &&
+              this.prefetchedSnapshot === null &&
+              effects.some((e) => e.type === 'readComposerBoot') &&
+              effects.some((e) => e.type === 'readRetainedSnapshot')
+            ) {
+              const nowMs = Date.now();
+              this.prefetchedBoot = readComposerBoot(this.sessionKey, nowMs);
+              this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null);
+            }
             for (const effect of effects) {
               // The chat ended while an earlier effect was performed: nothing further of the
               // round is applied or stored. Its core was replaced under this chat: nothing the
@@ -1168,7 +1195,9 @@ export class RustChatHost {
         answers.push({ type: 'storageWritten', key: { store: effect.store, suffix: '' }, error: null });
         return;
       case 'readComposerBoot': {
-        const read = await readComposerBoot(this.sessionKey, nowMs);
+        const prefetched = this.prefetchedBoot;
+        this.prefetchedBoot = null;
+        const read = await (prefetched ?? readComposerBoot(this.sessionKey, nowMs));
         if (read === null) {
           answers.push({ type: 'composerBootFailed', error: BOOT_READ_FAILURE });
           return;
@@ -1187,7 +1216,9 @@ export class RustChatHost {
         return;
       }
       case 'readRetainedSnapshot': {
-        const value = await readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null);
+        const prefetched = this.prefetchedSnapshot;
+        this.prefetchedSnapshot = null;
+        const value = await (prefetched ?? readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null));
         this.retainedTranscriptLoaded = value !== null;
         answers.push({ type: 'retainedSnapshotLoaded', value });
         return;

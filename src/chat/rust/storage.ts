@@ -181,6 +181,44 @@ export async function readRecords(keys: readonly ChatStorageKey[], nowMs: number
   });
 }
 
+const storeWriteListeners = new Set<(storeId: string) => void>();
+
+/** Subscribes to writes/deletes on any catalog store (used by `boot.ts` to invalidate memoized global records). */
+export function onStorageStoreWritten(listener: (storeId: string) => void): () => void {
+  storeWriteListeners.add(listener);
+  return () => storeWriteListeners.delete(listener);
+}
+
+/**
+ * In-memory index of AsyncStorage keys populated once on first scan and kept in sync write-through
+ * by `writeRecord` / `evictOldest`. Eliminates repeated full-database `AsyncStorage.getAllKeys()`
+ * scans on every chat open (`sessionOptions`, `modelOutbox`, `draftOutbox`).
+ */
+let cachedAllKeys: Set<string> | null = null;
+let loadingAllKeys: Promise<Set<string>> | null = null;
+
+/** Drops the cached key index (e.g. after `healDuplicateComputers` migrates keys directly in AsyncStorage). */
+export function invalidateStorageKeyCache(): void {
+  cachedAllKeys = null;
+  loadingAllKeys = null;
+}
+
+async function allStorageKeys(): Promise<Set<string>> {
+  if (cachedAllKeys !== null) return cachedAllKeys;
+  if (loadingAllKeys !== null) return loadingAllKeys;
+  const load = AsyncStorage.getAllKeys()
+    .then((keys) => {
+      const set = new Set<string>(keys);
+      cachedAllKeys = set;
+      return set;
+    })
+    .finally(() => {
+      if (loadingAllKeys === load) loadingAllKeys = null;
+    });
+  loadingAllKeys = load;
+  return load;
+}
+
 /**
  * Writes one record, or deletes it when `value` is null. A value over the entry bound is REFUSED,
  * never truncated, the rule the desktop door keeps.
@@ -192,16 +230,22 @@ export async function writeRecord(key: ChatStorageKey, value: string | null, now
   try {
     if (value === null) {
       await AsyncStorage.removeItem(name);
+      cachedAllKeys?.delete(name);
+      for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (store.backend.kind === 'local') {
       if (storageBytes(name, value) > 64 * KIB) throw new StorageRefused('entry');
       await AsyncStorage.setItem(name, value);
+      cachedAllKeys?.add(name);
+      for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (storageBytes(name, value) > store.backend.maxEntryBytes) throw new StorageRefused('entry');
     const wrapped: Wrapped = { w: nowMs, v: value };
     await AsyncStorage.setItem(name, JSON.stringify(wrapped));
+    cachedAllKeys?.add(name);
+    for (const listener of storeWriteListeners) listener(key.store);
     if (store.backend.maxEntries !== null && store.collection) {
       await evictOldest(store, store.backend.maxEntries);
     }
@@ -212,7 +256,9 @@ export async function writeRecord(key: ChatStorageKey, value: string | null, now
 }
 
 async function evictOldest(store: CatalogStore, maxEntries: number): Promise<void> {
-  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(store.prefix));
+  const all = await allStorageKeys();
+  const keys: string[] = [];
+  for (const key of all) if (key.startsWith(store.prefix)) keys.push(key);
   if (keys.length <= maxEntries) return;
   const rows = await AsyncStorage.multiGet(keys);
   const stamped = rows.map(([key, raw]) => {
@@ -225,7 +271,9 @@ async function evictOldest(store: CatalogStore, maxEntries: number): Promise<voi
     return { key, written };
   });
   stamped.sort((left, right) => left.written - right.written);
-  await AsyncStorage.multiRemove(stamped.slice(0, stamped.length - maxEntries).map((row) => row.key));
+  const toRemove = stamped.slice(0, stamped.length - maxEntries).map((row) => row.key);
+  await AsyncStorage.multiRemove(toRemove);
+  for (const removed of toRemove) cachedAllKeys?.delete(removed);
 }
 
 /**
@@ -239,7 +287,10 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
   const prefix = `${store.prefix}${suffixPrefix}`;
   let rows: readonly (readonly [string, string | null])[];
   try {
-    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(prefix));
+    const all = await allStorageKeys();
+    const keys: string[] = [];
+    for (const key of all) if (key.startsWith(prefix)) keys.push(key);
+    if (keys.length === 0) return [];
     rows = await AsyncStorage.multiGet(keys);
   } catch {
     throw new StorageRefused('read');
@@ -248,6 +299,56 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
   for (const [key, stored] of rows) {
     const raw = store.backend.kind === 'local' ? stored : unwrap(stored, store.backend, nowMs);
     if (raw !== null) out.push([key.slice(store.prefix.length), raw]);
+  }
+  return out;
+}
+
+/**
+ * Scans multiple collection stores for `suffixPrefix` in one pass over the cached key index
+ * and at most one `AsyncStorage.multiGet` round trip (zero `multiGet` when no keys match).
+ */
+export async function scanMultipleStores(
+  storeIds: readonly string[],
+  suffixPrefix: string,
+  nowMs: number,
+): Promise<Record<string, [string, string][]>> {
+  const descriptors: { id: string; store: CatalogStore; prefix: string }[] = [];
+  const out: Record<string, [string, string][]> = {};
+  for (const id of storeIds) {
+    const store = catalogStore(id);
+    if (store === undefined) throw new StorageRefused('unregistered');
+    out[id] = [];
+    if (store.collection) descriptors.push({ id, store, prefix: `${store.prefix}${suffixPrefix}` });
+  }
+  if (descriptors.length === 0) return out;
+  let all: Set<string>;
+  try {
+    all = await allStorageKeys();
+  } catch {
+    throw new StorageRefused('read');
+  }
+  const matched: { key: string; descriptor: (typeof descriptors)[number] }[] = [];
+  for (const key of all) {
+    for (const descriptor of descriptors) {
+      if (key.startsWith(descriptor.prefix)) {
+        matched.push({ key, descriptor });
+        break;
+      }
+    }
+  }
+  if (matched.length === 0) return out;
+  let rows: readonly (readonly [string, string | null])[];
+  try {
+    rows = await AsyncStorage.multiGet(matched.map((entry) => entry.key));
+  } catch {
+    throw new StorageRefused('read');
+  }
+  for (let i = 0; i < matched.length; i += 1) {
+    const stored = rows[i]?.[1] ?? null;
+    const { key, descriptor } = matched[i]!;
+    const raw =
+      descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
+    if (raw !== null) out[descriptor.id]!.push([key.slice(descriptor.store.prefix.length), raw]);
   }
   return out;
 }
@@ -277,8 +378,32 @@ function snapshotFileName(retainedKey: string): string {
   return `${hash.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}.json`;
 }
 
+/**
+ * Matches `StoredSnapshot`'s leading `{"key":"...","savedAt":123...` layout emitted by
+ * `packages/gx-chat-core/src/session/persistence.rs`, avoiding full 2 MiB `JSON.parse` calls.
+ */
+const SNAPSHOT_SAVED_AT_HEAD_RE = /^\{"key":"(?:[^"\\]|\\.)*","savedAt":(-?\d+(?:\.\d+)?)[,}]/u;
+
+function snapshotKeyMatches(raw: string, retainedKey: string): boolean {
+  const expectedPrefix = `{"key":${JSON.stringify(retainedKey)}`;
+  if (raw.startsWith(expectedPrefix)) {
+    const next = raw.charCodeAt(expectedPrefix.length);
+    if (next === 44 || next === 125) return true;
+  }
+  try {
+    return (JSON.parse(raw) as { key?: unknown }).key === retainedKey;
+  } catch {
+    return false;
+  }
+}
+
 function savedAtOf(raw: string | null): number | null {
-  if (raw === null) return null;
+  if (raw === null || raw.length === 0) return null;
+  const match = SNAPSHOT_SAVED_AT_HEAD_RE.exec(raw.slice(0, 2048));
+  if (match !== null) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed)) return parsed;
+  }
   try {
     const savedAt = (JSON.parse(raw) as { savedAt?: unknown }).savedAt;
     return typeof savedAt === 'number' ? savedAt : null;
@@ -299,11 +424,7 @@ export async function readRetainedSnapshot(retainedKey: string, nowMs: number): 
   }
   const raw = await file.text();
   // A hash collision is another chat's record, which must not be adopted.
-  try {
-    if ((JSON.parse(raw) as { key?: unknown }).key !== retainedKey) return null;
-  } catch {
-    return null;
-  }
+  if (!snapshotKeyMatches(raw, retainedKey)) return null;
   return raw;
 }
 
