@@ -9,8 +9,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useState } from 'react';
 
 import { LevelChoices, SkipNoticeSheet } from '../../components/permissions/LevelChoices';
+import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { PermissionsCopy } from '../../copy/permissions';
-import { machineDisplayLabel, machineName } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { readAllowedFolders, type AllowedFoldersReading } from '../../settings/allowedFolders';
 import {
@@ -33,8 +33,14 @@ import {
 } from './SettingsControls';
 
 export default function PermissionsPage() {
+  const selection = usePermissionsComputer();
+  // A delayed read or an open Skip notice belongs only to the computer it started on.
+  return <ComputerPermissions key={selection.machine?.id} {...selection} />;
+}
+
+function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnType<typeof usePermissionsComputer>) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { machine, machines, pick: setPickedId } = usePermissionsComputer();
+  const label = usePermissionLabels();
   const [reading, setReading] = useState<LevelReading | null>(null);
   const [folders, setFolders] = useState<AllowedFoldersReading | null>(null);
   const [saving, setSaving] = useState(false);
@@ -48,6 +54,7 @@ export default function PermissionsPage() {
   }, [machine]);
 
   useEffect(() => {
+    setNoticeOpen(false);
     setReading(null);
     setFolders(null);
     setError(null);
@@ -66,13 +73,20 @@ export default function PermissionsPage() {
     }, [machine]),
   );
 
+  const values = reading?.kind === 'values' ? reading : null;
+  const computer = machine ? label(machine, false, values?.serverId) : '';
   const save = useCallback(
     async (level: PermissionLevel) => {
-      if (machine === null) return;
+      if (machine === null || !values) return;
       setSaving(true);
       setError(null);
       try {
-        const refused = await savePermissionLevel(machine, level, PermissionsCopy.notice.reason);
+        const refused = await savePermissionLevel(
+          machine,
+          level,
+          `${PermissionsCopy.notice.reason} (${computer})`,
+          values.serverId,
+        );
         if (refused !== null) setError({ level, message: refused });
       } catch (thrown) {
         // Face ID or the fingerprint was cancelled or failed: nothing was sent.
@@ -83,7 +97,7 @@ export default function PermissionsPage() {
         void read();
       }
     },
-    [machine, read],
+    [machine, read, computer, values],
   );
 
   if (machine === null)
@@ -98,7 +112,6 @@ export default function PermissionsPage() {
       </SettingsScreenLayout>
     );
 
-  const values = reading?.kind === 'values' ? reading : null;
   const pick = (level: PermissionLevel) => {
     if (values === null || saving) return;
     if (level === values.level && !values.custom) return;
@@ -108,14 +121,16 @@ export default function PermissionsPage() {
     }
     void save(level);
   };
-  const computer = machineName(machine);
 
   return (
     <SettingsScreenLayout>
       <SettingsSection name="settings:permissions:computer">
         <PickerRow
           label={PermissionsCopy.computerLabel}
-          options={machines.map((entry) => ({ value: entry.id, label: machineDisplayLabel(entry) }))}
+          options={machines.map((entry) => ({
+            value: entry.id,
+            label: label(entry, true, entry.id === machine.id ? values?.serverId : undefined),
+          }))}
           value={machine.id}
           onChange={setPickedId}
         />
@@ -170,6 +185,7 @@ export default function PermissionsPage() {
         </SettingsSection>
       ) : null}
       <SkipNoticeSheet
+        computer={computer}
         visible={noticeOpen}
         busy={saving}
         onCancel={() => setNoticeOpen(false)}

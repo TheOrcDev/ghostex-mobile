@@ -39,6 +39,16 @@ import {
 import { appearanceOffByPrimary } from './primary';
 import { useSyncedEntriesStore } from './syncedEntries';
 
+// Older servers synced this part of Skip permissions. Don't carry it from one computer to another.
+const localPermissionSettings = new Set([
+  'agentPermissionLevel', 'agentPermissionLevelProjects', 'agentPermissionLevelConfirmedAt',
+  'agentAcceptAllEnabled', 'agentApprovePlanExit', 'agentCheckDeletesWithSupervisor',
+  'nativeNeverStopApprovals', 'nativeNeverStopApprovalsConfirmedAt',
+  'trustProjectFoldersAutomatically', 'trustProjectFoldersConfirmedAt',
+]);
+function isPermissionEntry(key: string): boolean {
+  return key.includes('/setting/') && localPermissionSettings.has(key.slice(key.lastIndexOf('/') + 1));
+}
 const STORAGE_KEY = 'settingsSync.v1';
 const ROUND_MS = 30_000;
 const EXCHANGE_TIMEOUT_MS = 20_000;
@@ -144,6 +154,11 @@ async function load(): Promise<Stored> {
     serverIds: parsed.serverIds ?? {},
     appliedAppearanceHlcs: parsed.appliedAppearanceHlcs ?? {},
   };
+  for (const [key, entry] of Object.entries(stored.entries)) {
+    if (!entry || typeof entry.key !== 'string' || isPermissionEntry(key) || isPermissionEntry(entry.key)) {
+      delete stored.entries[key];
+    }
+  }
   useSettingsSyncStore.setState({ lastSyncAt: stored.lastSyncAt, refused: stored.refused });
   publishEntries(stored);
   if (applySyncedAppearance(stored)) {
@@ -189,6 +204,7 @@ async function round(): Promise<void> {
         if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
       }
       for (const entry of result.entries ?? []) {
+        if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
         // An edit made on this phone while the exchange was under way is newer than what came back.
         const current = state.entries[entry.key];
         if (current !== undefined && current.hlc > entry.hlc) continue;
@@ -275,6 +291,7 @@ export async function editSyncedEntries(
   const originName = pairingDeviceName();
   let changed = false;
   for (const [key, value] of updates) {
+    if (isPermissionEntry(key)) continue;
     const current = state.entries[key];
     if (current !== undefined && JSON.stringify(current.value ?? null) === JSON.stringify(value ?? null)) {
       if (recordAppliedAppearance) state.appliedAppearanceHlcs[key] = current.hlc;

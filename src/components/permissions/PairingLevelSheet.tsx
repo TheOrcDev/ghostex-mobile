@@ -13,7 +13,7 @@ import { chatMachineLink, onChatLinkHandshake } from '../../chat/rust/machine-li
 import { PermissionsCopy } from '../../copy/permissions';
 import { isDemoMachine } from '../../demo/identity';
 import { useJustPairedStore } from '../../machines/justPaired';
-import { machineName, useMachinesStore } from '../../machines/store';
+import { useMachinesStore } from '../../machines/store';
 import {
   PERMISSION_LEVELS_CAPABILITY,
   readPermissionLevel,
@@ -23,6 +23,7 @@ import {
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
 import { LevelChoices, SkipNoticeSheet } from './LevelChoices';
+import { usePermissionLabels } from './usePermissionLabels';
 
 const ASKED_STORAGE_KEY = 'ghostex.permissionLevelAsked.v1';
 
@@ -65,6 +66,9 @@ export function PairingLevelSheet({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const pairedId = useJustPairedStore((state) => state.machineId);
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === pairedId) ?? null);
+  const label = usePermissionLabels();
+  const [checkedId, setCheckedId] = useState<string>();
+  const computer = machine === null ? '' : label(machine, false, checkedId);
   const [shown, setShown] = useState<string | null>(null);
   const [level, setLevel] = useState<PermissionLevel>('ask-risky');
   const [noticeOpen, setNoticeOpen] = useState(false);
@@ -101,6 +105,8 @@ export function PairingLevelSheet({
         await markAsked(machine.id);
         return;
       }
+      setCheckedId(reading.serverId);
+      setNoticeOpen(false);
       setLevel('ask-risky');
       setShown(machine.id);
       onOpenChange(true);
@@ -120,10 +126,15 @@ export function PairingLevelSheet({
 
   const save = useCallback(
     async (picked: PermissionLevel) => {
-      if (machine === null || shown === null) return;
+      if (machine === null || machine.id !== shown) return;
       setBusy(true);
       try {
-        const refused = await savePermissionLevel(machine, picked, PermissionsCopy.notice.reason);
+        const refused = await savePermissionLevel(
+          machine,
+          picked,
+          `${PermissionsCopy.notice.reason} (${computer})`,
+          checkedId,
+        );
         if (refused !== null) {
           onError(refused);
           return;
@@ -132,7 +143,7 @@ export function PairingLevelSheet({
         setShown(null);
         setNoticeOpen(false);
         onOpenChange(false);
-        onSaved(`${PermissionsCopy.levels[picked].label} on ${machineName(machine)}.`);
+        onSaved(`${PermissionsCopy.levels[picked].label} on ${computer}.`);
       } catch (thrown) {
         // Face ID or the fingerprint was cancelled: the sheet stays so another level can be picked.
         onError(thrown instanceof Error ? thrown.message : String(thrown));
@@ -140,7 +151,7 @@ export function PairingLevelSheet({
         setBusy(false);
       }
     },
-    [machine, onError, onOpenChange, onSaved, shown],
+    [checkedId, computer, machine, onError, onOpenChange, onSaved, shown],
   );
 
   const proceed = () => {
@@ -153,7 +164,7 @@ export function PairingLevelSheet({
     <>
       <BottomSheet visible={visible && !noticeOpen} onClose={close}>
         <View style={styles.wrap} testID="pairing-level-sheet">
-          <Text style={styles.title}>{PermissionsCopy.sheet.title(machine === null ? '' : machineName(machine))}</Text>
+          <Text style={styles.title}>{PermissionsCopy.sheet.title(computer)}</Text>
           <Text style={styles.body}>{PermissionsCopy.sheet.body}</Text>
           <LevelChoices level={level} disabled={busy} onPick={setLevel} />
           <Text style={styles.body}>{PermissionsCopy.footer}</Text>
@@ -169,6 +180,7 @@ export function PairingLevelSheet({
         </View>
       </BottomSheet>
       <SkipNoticeSheet
+        computer={computer}
         visible={visible && noticeOpen}
         busy={busy}
         onCancel={() => setNoticeOpen(false)}

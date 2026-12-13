@@ -72,11 +72,13 @@ export function LevelChoices({
 
 /** Skip permissions' notice: what agents will do, whose responsibility it is, and what still asks. */
 export function SkipNoticeSheet({
+  computer,
   visible,
   busy,
   onCancel,
   onConfirm,
 }: {
+  computer: string;
   visible: boolean;
   /** The Face ID or fingerprint check, or the save, is running. */
   busy: boolean;
@@ -96,6 +98,7 @@ export function SkipNoticeSheet({
     <BottomSheet visible={visible} onClose={busy ? () => {} : onCancel}>
       <View style={styles.sheet} testID="skip-permissions-notice">
         <Text style={styles.sheetTitle}>{words.title}</Text>
+        <Text style={styles.noticeLabel}>{computer}</Text>
         <Text style={styles.body}>{words.body}</Text>
         <View style={styles.noticeBox}>
           {line(words.responsibilityLabel, words.responsibility)}
