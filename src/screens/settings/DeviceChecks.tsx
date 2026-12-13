@@ -3,7 +3,7 @@ import Svg, { G, Path } from 'react-native-svg';
 import { Pressable, Text, View } from 'react-native';
 
 import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
-import { linkStatusColor } from '../../components/sessions/ConnectionsSheet';
+import { mixHexColors } from '../../theme/palette';
 import type { ConnectionEntry } from '../../components/sessions/useConnectionEntries';
 import { useRemoteScreenEnabled } from '../../remoteScreen/api';
 import { linkComputers } from '../../machines/linkComputers';
@@ -11,7 +11,7 @@ import { isMachineEnabled, machineName } from '../../machines/store';
 import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { useAppearance } from '../../theme/useAppearance';
-import { Caption, LinkRow, SectionHeader, useSettingsStyles } from './SettingsControls';
+import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
 
 type Device = Record<string, unknown>;
 type Report = {
@@ -67,33 +67,126 @@ function route(d: Device) {
 }
 const proof = (v: unknown) => (v === true ? 'verified' : v === false ? 'failed' : 'untested');
 
-// A keyed component never carries another machine’s permission while waiting
-// for status. It only offers the standard viewer through the existing route.
-function ScreenAction({ entry, openScreen }: { entry: ConnectionEntry; openScreen: (id: string) => void }) {
+const icons = {
+  desktop: 'M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Zm8 13v4m-5 0h10',
+  laptop: 'M4 17V6q0-2 2-2h12q2 0 2 2v11M2 17h20l-1 3H3Z',
+  screen: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M9 9l7 3-4 1-1 4Z',
+  manage: 'M4 7h6m4 0h6M4 17h10m4 0h2M10 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M14 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+  refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
+  mesh: 'M10 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M18 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 16l6-8m2 0 6 8M6 18h12',
+};
+function SymbolIcon({ kind, color, size = 18 }: { kind: keyof typeof icons; color: string; size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d={icons[kind]} stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </Svg>
+  );
+}
+
+function Tool({
+  icon,
+  title,
+  onPress,
+  primary = false,
+  disabled = false,
+}: {
+  icon: keyof typeof icons;
+  title: string;
+  onPress: () => void;
+  primary?: boolean;
+  disabled?: boolean;
+}) {
+  const a = useAppearance();
+  const color = primary ? a.accentForeground : a.foreground;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        borderRadius: 11,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 12,
+        gap: 7,
+        minHeight: 44,
+        flexShrink: 1,
+        backgroundColor: primary ? a.accent : a.neutralFill,
+        opacity: pressed || disabled ? 0.68 : 1,
+      })}
+    >
+      <SymbolIcon kind={icon} color={color} />
+      <Text style={{ flexShrink: 1, fontSize: 14, fontWeight: '600', color }}>{title}</Text>
+    </Pressable>
+  );
+}
+
+// Only an entry saved on this phone can open a screen. A report from another
+// computer may draw a route but it never creates a viewer or a pairing target.
+function MachineActions({
+  entry,
+  openScreen,
+  openComputer,
+}: {
+  entry: ConnectionEntry;
+  openScreen: (id: string) => void;
+  openComputer: (id: string) => void;
+}) {
+  const a = useAppearance(),
+    styles = useSettingsStyles();
   const [showHelp, setShowHelp] = useState(false);
   const reachable = entry.status === 'connected' || entry.status === 'slow';
   const on = useRemoteScreenEnabled(reachable ? entry.machine : null);
   return (
-    <>
-      <LinkRow
-        title="Open screen"
-        description={
-          on && reachable
-            ? 'The owner may need to allow this phone.'
-            : 'Screen control is off or unavailable. See setup steps.'
-        }
-        onPress={() => (on && reachable ? openScreen(entry.machine.id) : setShowHelp(!showHelp))}
-      />
-      {showHelp ? (
-        <Caption>
-          On {entry.name}, open Settings → Remote → Remote screen and turn on Allow remote screen. Leave agent screen
-          access off. Return here and reopen the computer. Choose Allow once on {entry.name} when prompted.
-        </Caption>
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexGrow: 1, flexBasis: 128 }}>
+          <Tool
+            icon="screen"
+            title="Open screen"
+            primary
+            onPress={() => (on && reachable ? openScreen(entry.machine.id) : setShowHelp(!showHelp))}
+          />
+        </View>
+        <View style={{ flexGrow: 1, flexBasis: 102 }}>
+          <Tool icon="manage" title="Manage" onPress={() => openComputer(entry.machine.id)} />
+        </View>
+      </View>
+      {showHelp && !(on && reachable) ? (
+        <View style={{ gap: 6, padding: 12, backgroundColor: a.neutralFill, borderRadius: 10 }}>
+          <Text style={styles.linkTitle}>
+            {reachable ? 'Screen sharing is off or unavailable' : 'Reconnect this phone first'}
+          </Text>
+          {reachable ? (
+            <>
+              <Text style={styles.linkDescription}>
+                1 On {entry.name}, open Settings → Remote → Remote screen. Turn on Allow remote screen. Leave agent
+                screen access off.
+              </Text>
+              <Text style={styles.linkDescription}>
+                2 On this phone, reopen Remote and tap Open screen. Approve this phone on {entry.name} when prompted.
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.linkDescription}>
+              Open Manage to check this phone’s connection to {entry.name}, then try again.
+            </Text>
+          )}
+        </View>
       ) : null}
-    </>
+    </View>
   );
 }
 
+const phoneState = {
+  connected: 'Connected',
+  slow: 'Slow',
+  notConnected: 'Offline',
+  connecting: 'Connecting',
+  failed: 'Failed',
+};
 function Network({
   edges,
   selected,
@@ -103,6 +196,9 @@ function Network({
   openComputer,
   entries,
   openScreen,
+  checked,
+  busy,
+  recheck,
 }: {
   entries: ConnectionEntry[];
   openScreen: (id: string) => void;
@@ -111,146 +207,246 @@ function Network({
   stale: boolean;
   select: (id: string) => void;
   origins: Map<string, { name: string; machine: string }>;
-  openComputer: (machineId: string) => void;
+  openComputer: (id: string) => void;
+  checked: boolean;
+  busy: boolean;
+  recheck: () => void;
 }) {
   const a = useAppearance(),
     styles = useSettingsStyles();
-  const live = a.light ? '#087053' : linkStatusColor('connected', a),
-    failed = linkStatusColor('failed', a);
   const [width, setWidth] = useState(300);
   const [focus, setFocus] = useState('');
   const pcs = edges.filter((e) => e.device.kind === 'computer');
   const nodes = new Map<string, string>();
-  for (const [k, v] of origins) nodes.set(k, v.name);
-  for (const e of pcs)
-    if (!nodes.has(e.dest))
-      nodes.set(e.dest, e.device.routeOnly ? field(e.device, 'route') + ' · ' + e.target : e.target);
+  const direct = new Map<string, ConnectionEntry>();
+  for (const entry of entries) {
+    const k = [...origins].find(([, v]) => v.machine === entry.machine.id)?.[0] ?? 'direct:' + entry.machine.id;
+    nodes.set(k, entry.name);
+    direct.set(k, entry);
+  }
+  for (const e of pcs) if (!nodes.has(e.dest)) nodes.set(e.dest, e.target);
   const keys = [...nodes.keys()];
-  const active = nodes.has(focus) ? focus : keys[0];
-  const chosen = origins.get(active);
-  const direct = entries.find((e) => e.machine.id === chosen?.machine);
-  const wide = Math.min(width * 0.385, 175),
-    h = 68,
-    step = 123;
+  const chosen = edges.find((e) => e.id === selected);
+  const active = chosen ? chosen.dest : (keys.find((k) => (direct.get(k)?.machine.id ?? k) === focus) ?? keys[0]);
+  const entry = direct.get(active);
+  const live = a.connected,
+    failed = a.danger;
+  const edgeColor = (e: Edge) =>
+    stale ? a.muted : e.device.state === 'live' ? live : e.device.state === 'failed' ? failed : a.muted;
+  const wide = Math.min(width * 0.415, 164),
+    h = 88,
+    step = 160;
   const height = (Math.ceil(keys.length / 2) - 1) * step + h;
   const center = (i: number) => {
-    const first = keys.length % 2 === 1;
-    const idx = first ? i + 1 : i;
+    const first = keys.length % 2 === 1,
+      idx = first ? i + 1 : i;
     return {
       x: first && i === 0 ? width / 2 : idx % 2 === 0 ? wide / 2 : width - wide / 2,
       y: Math.floor(idx / 2) * step + h / 2,
     };
   };
-  if (!keys.length) return null;
+  const grid = Array.from({ length: Math.ceil(width / 16) }, (_, i) => 'M' + (i * 16 + 6) + ' 0v' + height).join(' ');
+  const count = keys.length;
+  const reach = entries.filter((e) => e.status === 'connected' || e.status === 'slow').length;
   return (
-    <View style={{ gap: 10 }} onLayout={(e) => setWidth(Math.max(1, e.nativeEvent.layout.width))}>
-      <View style={{ height, width: '100%' }}>
+    <View
+      style={{ borderRadius: 18, borderColor: a.border, borderWidth: 1, overflow: 'hidden', backgroundColor: a.card }}
+    >
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, gap: 8 }}
+      >
+        <View style={{ gap: 3, flex: 1 }}>
+          <Text style={{ fontWeight: '700', fontSize: 18, color: a.foreground }}>
+            {count} {count === 1 ? 'computer' : 'computers'}
+          </Text>
+          <Text style={styles.linkDescription}>{reach} connected to this phone</Text>
+        </View>
+        <Tool
+          icon="refresh"
+          title={busy ? 'Checking…' : checked ? 'Recheck all' : 'Check all'}
+          disabled={busy}
+          onPress={recheck}
+        />
+      </View>
+      <View
+        style={{ marginHorizontal: 10, height }}
+        onLayout={(e) => setWidth(Math.max(1, e.nativeEvent.layout.width))}
+      >
         <Svg width={width} height={height}>
+          <Path
+            d={grid}
+            stroke={a.muted}
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeDasharray="1 15"
+            opacity={0.22}
+          />
           {pcs.map((e) => {
             const i = keys.indexOf(e.origin),
               j = keys.indexOf(e.dest);
             if (i < 0 || j < 0 || i === j) return null;
             const p = center(i),
               q = center(j),
-              dx = q.x - p.x,
-              dy = q.y - p.y;
-            const length = Math.hypot(dx, dy) || 1,
-              ux = dx / length,
-              uy = dy / length;
-            const side = pcs.some((o) => o.dest === e.origin && o.origin === e.dest) ? 7 : 0;
-            const pad = Math.min((wide / 2 + 3) / (Math.abs(ux) || 0.001), (h / 2 + 3) / (Math.abs(uy) || 0.001));
-            const x = q.x - pad * ux - side * uy,
-              y = q.y - pad * uy + side * ux;
-            const d = 'M ' + (p.x + pad * ux - side * uy) + ' ' + (p.y + pad * uy + side * ux) + ' L ' + x + ' ' + y;
-            const color = stale
-              ? a.muted
-              : e.device.state === 'live'
-                ? live
-                : e.device.state === 'failed'
-                  ? failed
-                  : a.muted;
+              down = Math.sign(q.y - p.y),
+              right = Math.sign(q.x - p.x);
+            const both = pcs.some((o) => o.dest === e.origin && o.origin === e.dest);
+            // Horizontal links use the side ports. Vertical links curve through
+            // the space between rows, leaving both arrowheads outside the tiles.
+            const offset = both ? 10 : 0;
+            const inset = right * wide * 0.18;
+            const x1 = down ? p.x + inset - offset * down : p.x + right * (wide / 2 + 3);
+            const x2 = down ? q.x - inset - offset * down : q.x - right * (wide / 2 + 3);
+            const y1 = down ? p.y + down * (h / 2 + 3) : p.y + offset * right;
+            const y2 = down ? q.y - down * (h / 2 + 3) : q.y + offset * right;
+            const mid = (y1 + y2) / 2 + (both ? right * 10 : 0);
+            const lane = width / 2 - offset * down;
+            const d =
+              Math.abs(p.y - q.y) > step
+                ? `M${x1} ${y1} C${x1} ${y1 + down * 42} ${lane} ${y1 + down * 16} ${lane} ${y1 + down * 60} L${lane} ${y2 - down * 60} C${lane} ${y2 - down * 16} ${x2} ${y2 - down * 42} ${x2} ${y2}`
+                : down
+                  ? 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + mid + ' ' + x2 + ' ' + mid + ' ' + x2 + ' ' + y2
+                  : 'M' + x1 + ' ' + y1 + ' L' + x2 + ' ' + y2;
+            const color = edgeColor(e),
+              ux = down ? 0 : right,
+              uy = down;
+            const sel = e.id === selected;
             return (
-              <G key={e.id}>
+              <G key={e.id} opacity={chosen && !sel ? 0.45 : 1}>
+                {sel ? <Path d={d} fill="none" stroke={color} strokeWidth={8} opacity={0.18} /> : null}
                 <Path
                   d={d}
-                  stroke={color}
-                  strokeWidth={selected === e.id ? 3 : 1.8}
-                  strokeDasharray={color === a.muted ? '5 4' : undefined}
-                />
-                <Path
-                  d={`M${x - ux * 7 - uy * 4} ${y - uy * 7 + ux * 4} L${x} ${y} L${x - ux * 7 + uy * 4} ${y - uy * 7 - ux * 4}`}
-                  stroke={color}
-                  strokeWidth={2}
                   fill="none"
+                  stroke={color}
+                  strokeWidth={sel ? 3 : 2}
+                  strokeDasharray={color === a.muted ? '5 5' : undefined}
                 />
                 <Path
-                  d={d}
-                  stroke="transparent"
-                  strokeWidth={20}
-                  onPress={() => {
-                    setFocus(e.dest);
-                    select(e.id === selected ? '' : e.id);
-                  }}
+                  d={`M${x2 - ux * 8 - uy * 4} ${y2 - uy * 8 + ux * 4} L${x2} ${y2} L${x2 - ux * 8 + uy * 4} ${y2 - uy * 8 - ux * 4}`}
+                  stroke={color}
+                  strokeWidth={1.5}
+                  strokeLinejoin="round"
+                  fill={color}
                 />
+                <Path d={d} fill="none" stroke="transparent" strokeWidth={20} onPress={() => select(sel ? '' : e.id)} />
               </G>
             );
           })}
         </Svg>
         {keys.map((key, i) => {
-          const { x, y } = center(i);
+          const { x, y } = center(i),
+            pc = direct.get(key),
+            current = key === active;
+          const state = pc ? phoneState[pc.status] : 'Indirect';
+          const color =
+            pc?.status === 'connected'
+              ? live
+              : pc?.status === 'failed'
+                ? failed
+                : pc?.status === 'slow'
+                  ? a.working
+                  : a.muted;
+          const base = nodes.get(key);
+          const name = keys.some((k) => k !== key && nodes.get(k) === base) ? base + ' · ' + (i + 1) : base;
           return (
             <Pressable
               key={key}
               accessibilityRole="button"
-              accessibilityState={{ selected: key === active }}
+              accessibilityLabel={pc ? name + ', ' + state + ' on this phone' : name + ', indirect'}
+              accessibilityState={{ selected: current }}
               onPress={() => {
-                setFocus(key);
+                setFocus(pc?.machine.id ?? key);
                 select('');
               }}
-              style={{
+              style={({ pressed }) => ({
                 position: 'absolute',
                 top: y - h / 2,
                 left: x - wide / 2,
                 width: wide,
                 height: h,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: key === active ? a.accent : a.border,
-                backgroundColor: a.control,
+                borderRadius: 13,
+                borderWidth: current ? 1.5 : 1,
+                borderColor: current ? a.accent : a.border,
+                backgroundColor: mixHexColors(current ? a.accent : a.foreground, a.background, current ? 14 : 6),
                 alignItems: 'center',
                 justifyContent: 'center',
+                gap: 4,
                 paddingHorizontal: 5,
-              }}
+                opacity: pressed ? 0.75 : 1,
+              })}
             >
-              <Text numberOfLines={3} style={[styles.linkDescription, { color: a.foreground, textAlign: 'center' }]}>
-                {nodes.get(key)}
+              <SymbolIcon
+                kind={pc?.iconDrawing === 'laptop' ? 'laptop' : 'desktop'}
+                size={21}
+                color={current ? a.accent : a.foreground}
+              />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={{ fontSize: 14, fontWeight: '600', color: a.foreground }}
+              >
+                {name}
               </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
+                <Text maxFontSizeMultiplier={1.25} numberOfLines={1} style={{ fontSize: 12, color }}>
+                  {state}
+                </Text>
+              </View>
             </Pressable>
           );
         })}
       </View>
-      <Text style={styles.linkDescription}>
-        <Text style={{ color: live }}>Live</Text>
-        {'  ·  '}
-        <Text style={{ color: failed }}>Failed</Text> · Grey means no live proof
-      </Text>
-      {direct ? <ScreenAction key={direct.machine.id} entry={direct} openScreen={openScreen} /> : null}
-      {chosen ? (
-        <LinkRow
-          title={`Manage ${chosen.name}`}
-          description="Edit the connection or link to another computer."
-          onPress={() => openComputer(chosen.machine)}
-        />
-      ) : (
-        <Caption>No direct report from this device. Check the route below.</Caption>
-      )}
-      {edges
-        .filter((e) => e.id === selected)
-        .map((e) => (
-          <Text key={e.id} style={styles.linkTitle}>
-            {e.source} → {e.target} · {field(e.device, 'route')} · {status(e.device, stale)}
+      <View style={{ padding: 12, gap: 10 }}>
+        {pcs.length ? (
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: 9 }}
+          >
+            <Text style={{ fontSize: 12, color: a.muted }}>Arrows</Text>
+            {[
+              [live, 'Live'],
+              [failed, 'Failed'],
+              [a.muted, 'Unverified'],
+            ].map(([color, label]) => (
+              <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <View
+                  style={{
+                    width: 16,
+                    borderTopWidth: 2,
+                    borderStyle: label === 'Unverified' ? 'dashed' : 'solid',
+                    borderColor: color,
+                  }}
+                />
+                <Text style={{ color: a.muted, fontSize: 12 }}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <Text style={styles.linkDescription}>
+            {busy
+              ? 'Checking saved routes…'
+              : checked
+                ? 'No routes reported between computers.'
+                : 'Check all shows connections between computers. No agent starts.'}
           </Text>
-        ))}
+        )}
+        <View style={{ borderTopWidth: 1, borderColor: a.border, paddingTop: 10, gap: 4 }}>
+          <Text style={styles.linkTitle}>{chosen ? chosen.source + ' → ' + chosen.target : nodes.get(active)}</Text>
+          <Text style={styles.linkDescription}>
+            {chosen
+              ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
+              : entry
+                ? entry.reason || entry.route || phoneState[entry.status]
+                : 'No direct connection from this phone. Check the route below.'}
+          </Text>
+        </View>
+        {chosen?.device.fix && !stale ? (
+          <Text style={styles.linkDescription}>{field(chosen.device, 'fix')}</Text>
+        ) : null}
+        {entry && chosen ? <Text style={styles.linkTitle}>{entry.name}</Text> : null}
+        {entry ? (
+          <MachineActions key={entry.machine.id} entry={entry} openScreen={openScreen} openComputer={openComputer} />
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -524,42 +720,79 @@ export function DeviceChecks({
   return (
     <>
       <SectionHeader title="Remote" />
-      <LinkRow
-        title={busy ? 'Checking…' : reports.size ? 'Recheck all' : 'Check all'}
-        description="Check saved routes from connected computers. No agent starts."
-        onPress={() => void check()}
+      <Network
+        entries={computers}
+        openScreen={openScreen}
+        origins={origins}
+        openComputer={openComputer}
+        select={select}
+        edges={edges}
+        selected={selected}
+        stale={stale}
+        checked={reports.size > 0}
+        busy={busy}
+        recheck={() => void check()}
       />
       {stale ? <Caption>Over five minutes old. Recheck for current results.</Caption> : null}
-      {phone && !busy ? (
-        <Caption>This phone · Tailscale {phone} · Incoming agent access does not apply.</Caption>
-      ) : null}
+      {phone && !busy ? <Caption>This phone · Tailscale {phone}</Caption> : null}
       {origins.size ? (
         <View style={{ gap: 12, marginVertical: 10 }}>
-          <Network
-            entries={computers}
-            openScreen={openScreen}
-            origins={origins}
-            openComputer={openComputer}
-            select={select}
-            edges={edges}
-            selected={selected}
-            stale={stale}
-          />
           {computers.length > 1 && !linking && !busy ? (
             <>
-              {button(autoMesh ? 'Auto-mesh · On' : 'Auto-mesh · Off', () => {
-                setAutoMesh(!autoMesh);
-                setReview('');
-              })}
-              {autoMesh && candidates.length > 0 ? (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityLabel="Auto-mesh"
+                  accessibilityState={{ checked: autoMesh }}
+                  onPress={() => {
+                    setAutoMesh(!autoMesh);
+                    setReview('');
+                  }}
+                  style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
+                >
+                  <View
+                    style={{
+                      borderRadius: 15,
+                      width: 38,
+                      height: 23,
+                      padding: 3,
+                      backgroundColor: autoMesh ? appearance.accent : appearance.control,
+                      alignItems: autoMesh ? 'flex-end' : 'flex-start',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 17,
+                        height: 17,
+                        borderRadius: 9,
+                        backgroundColor: autoMesh ? appearance.accentForeground : appearance.controlThumb,
+                      }}
+                    />
+                  </View>
+                  <Text style={styles.linkTitle}>Auto-mesh</Text>
+                </Pressable>
+                <Tool
+                  title="Connect all"
+                  icon="mesh"
+                  onPress={() => setReview(signature)}
+                  disabled={review === signature}
+                />
+              </View>
+              {autoMesh && candidates.length > 0 && !review ? (
                 <Caption>
-                  {candidates.length === 1 ? '1 suggested pair' : candidates.length + ' suggested pairs'}. Only this
-                  phone’s paired computers with current reports are included.
+                  {candidates.length === 1 ? '1 suggested pair' : candidates.length + ' suggested pairs'} · Review
+                  before connecting.
                 </Caption>
               ) : null}
-              {review !== signature || !review ? (
-                button('Connect all', () => setReview(signature))
-              ) : (
+              {review === signature && !!review ? (
                 <View style={{ gap: 9, padding: 12, borderWidth: 1, borderColor: appearance.border, borderRadius: 10 }}>
                   {candidates.length ? (
                     <>
@@ -583,7 +816,7 @@ export function DeviceChecks({
                   )}
                   {button('Back to graph', () => setReview(''))}
                 </View>
-              )}
+              ) : null}
             </>
           ) : null}
           {progress ? <Caption>{progress}</Caption> : null}
@@ -608,14 +841,31 @@ export function DeviceChecks({
                   pressed && styles.rowPressed,
                 ]}
               >
-                <Text style={styles.linkTitle}>
-                  {source} → {target}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: stale
+                        ? appearance.muted
+                        : d.state === 'live'
+                          ? appearance.connected
+                          : d.state === 'failed'
+                            ? appearance.danger
+                            : appearance.muted,
+                    }}
+                  />
+                  <Text style={[styles.linkTitle, { flex: 1 }]}>
+                    {source} → {target}
+                  </Text>
+                  <Text style={{ color: appearance.muted, fontSize: 17 }}>{open ? '−' : '+'}</Text>
+                </View>
                 <Text style={[styles.linkDescription, { color: appearance.foreground }]}>
                   {field(d, 'route')} · {route(d)}
                   {status(d, stale) === route(d) ? '' : ` · ${status(d, stale)}`}
                 </Text>
-                {d.kind === 'computer' ? (
+                {open && d.kind === 'computer' ? (
                   <Text style={styles.linkDescription}>
                     List {proof(d.sessionList)} · Test message {proof(probe.message)} · Read back {proof(probe.read)}
                   </Text>
@@ -675,7 +925,9 @@ export function DeviceChecks({
                 )}
               </>
             ) : null}
-            {report.warnings?.map((w, i) => <Caption key={i}>{w}</Caption>)}
+            {report.warnings?.map((w, i) => (
+              <Caption key={i}>{w}</Caption>
+            ))}
           </View>
         );
       })}
