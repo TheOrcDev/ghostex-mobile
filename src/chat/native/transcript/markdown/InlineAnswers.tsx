@@ -92,7 +92,13 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
     const next = Math.ceil(event.nativeEvent.layout.width);
     setNaturalWidth((was) => (was === next ? was : next));
   }, []);
-  const stacked = lineWidth > 0 && naturalWidth > lineWidth;
+  /*
+   * CDXC:SessionChat 2026-12-14 SEE-ALSO: Five or more answers come marked `chips` (gx-chat-core
+   * transcript/inline_answers.rs `CHIP_CHOICES`, the decision there: Ghostex AI's getting-started picks) and are
+   * drawn as separate chips that wrap, as desktop inline_answers.rs does.
+   */
+  const chips = mark.chips === true;
+  const stacked = !chips && lineWidth > 0 && naturalWidth > lineWidth;
 
   let status: { text: string; link: string | null } | null = null;
   if (withdrawn) status = { text: 'Withdrawn', link: null };
@@ -147,9 +153,9 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
             ) : null}
           </View>
         </View>
-        <View style={[styles.pillWrap, stacked && styles.stackedPillWrap]}>
+        <View style={[styles.pillWrap, (stacked || chips) && styles.stackedPillWrap]}>
           <View
-            style={[styles.pill, stacked && styles.stackedPill, { borderColor: edge }]}
+            style={chips ? styles.chipRow : [styles.pill, stacked && styles.stackedPill, { borderColor: edge }]}
             accessibilityRole="radiogroup"
           >
             {choices.map((choice, index) => {
@@ -169,7 +175,9 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                   style={({ pressed }) => [
                     styles.segment,
                     stacked && styles.stackedSegment,
-                    index > 0 &&
+                    chips && [styles.chip, { borderColor: edge }],
+                    !chips &&
+                      index > 0 &&
                       (stacked
                         ? { borderTopWidth: divider, borderTopColor: edge }
                         : { borderLeftWidth: divider, borderLeftColor: edge }),
@@ -195,7 +203,9 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                 style={({ pressed }) => [
                   styles.segment,
                   stacked && styles.stackedSegment,
-                  choices.length > 0 &&
+                  chips && [styles.chip, { borderColor: edge }],
+                  !chips &&
+                    choices.length > 0 &&
                     (stacked
                       ? { borderTopWidth: divider, borderTopColor: edge }
                       : { borderLeftWidth: divider, borderLeftColor: edge }),
@@ -205,7 +215,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                 <Text style={[styles.label, stacked && styles.wrapped, { color: theme.cardMuted }]}>
                   {stacked ? `${own}  Write your own answer` : own}
                 </Text>
-                {stacked && hasReplyDraft ? (
+                {(stacked || chips) && hasReplyDraft ? (
                   <View
                     pointerEvents="none"
                     style={[styles.draftDotInset, { backgroundColor: theme.light ? theme.foreground : '#ffffff' }]}
@@ -214,7 +224,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
               </Pressable>
             ) : null}
           </View>
-          {!stacked && hasReplyDraft ? (
+          {!stacked && !chips && hasReplyDraft ? (
             <View
               pointerEvents="none"
               style={[styles.draftDot, { backgroundColor: theme.light ? theme.foreground : '#ffffff' }]}
@@ -252,6 +262,8 @@ const styles = chatTextSheet({
   measured: { flexShrink: 0, borderColor: 'transparent' },
   segment: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 32, paddingHorizontal: 13 },
   stackedSegment: { paddingVertical: 7 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, width: '100%' },
+  chip: { borderWidth: StyleSheet.hairlineWidth * 2, borderRadius: 999 },
   label: { fontSize: 13.5, fontWeight: '600' },
   wrapped: { flexShrink: 1 },
   dot: { width: 5, height: 5, borderRadius: 3 },
