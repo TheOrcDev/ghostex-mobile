@@ -209,7 +209,7 @@ function sortFilterItems(
     kind: 'item',
     key: 'pinned-order',
     label: 'Pinned order',
-    suffix: PINNED_ORDERS.find(([value]) => value === pinnedOrder)?.[1],
+    currentValue: PINNED_ORDERS.find(([value]) => value === pinnedOrder)?.[1],
     submenu: true,
     onPress: () => setOverlay({ kind: 'sortFilter', order: 'pinned' }),
   });
@@ -219,7 +219,7 @@ function sortFilterItems(
       kind: 'item',
       key: 'session-order',
       label: 'Session order',
-      suffix: sessionChoices.find(([value]) => value === sessionOrder)?.[1],
+      currentValue: sessionChoices.find(([value]) => value === sessionOrder)?.[1],
       submenu: true,
       onPress: () => setOverlay({ kind: 'sortFilter', order: 'session' }),
     });
