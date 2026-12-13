@@ -16,6 +16,8 @@ import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
 type Device = Record<string, unknown>;
 type Report = {
   complete?: boolean;
+  bound?: string | null;
+  checkedAt?: number;
   origin?: string;
   confirmation?: string;
   summary: string;
@@ -65,7 +67,6 @@ function route(d: Device) {
     ? 'Last contact only'
     : field(d, 'routeResult', d.sessionList === true ? 'Reached' : 'Untested');
 }
-const proof = (v: unknown) => (v === true ? 'verified' : v === false ? 'failed' : 'untested');
 
 const icons = {
   desktop: 'M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Zm8 13v4m-5 0h10',
@@ -188,6 +189,8 @@ const phoneState = {
   failed: 'Failed',
 };
 function Network({
+  pairs,
+  reviewing,
   edges,
   selected,
   stale,
@@ -200,6 +203,8 @@ function Network({
   busy,
   recheck,
 }: {
+  pairs: Pair[];
+  reviewing: boolean;
   entries: ConnectionEntry[];
   openScreen: (id: string) => void;
   edges: Edge[];
@@ -216,7 +221,9 @@ function Network({
     styles = useSettingsStyles();
   const [width, setWidth] = useState(300);
   const [focus, setFocus] = useState('');
-  const pcs = edges.filter((e) => e.device.kind === 'computer');
+  // A registered channel or fallback route alone is not a saved desktop direction.
+  const pcs = edges.filter((e) => isSaved(e.device));
+  const chosenPair = pairs.find((p) => p.id === selected);
   const nodes = new Map<string, string>();
   const direct = new Map<string, ConnectionEntry>();
   for (const entry of entries) {
@@ -234,8 +241,8 @@ function Network({
   const edgeColor = (e: Edge) =>
     stale ? a.muted : e.device.state === 'live' ? live : e.device.state === 'failed' ? failed : a.muted;
   const wide = Math.min(width * 0.415, 164),
-    h = 88,
-    step = 160;
+    h = 105,
+    step = 198;
   const height = (Math.ceil(keys.length / 2) - 1) * step + h;
   const center = (i: number) => {
     const first = keys.length % 2 === 1,
@@ -309,9 +316,9 @@ function Network({
             const color = edgeColor(e),
               ux = down ? 0 : right,
               uy = down;
-            const sel = e.id === selected;
+            const sel = e.id === selected || chosenPair?.forward === e.device || chosenPair?.reverse === e.device;
             return (
-              <G key={e.id} opacity={chosen && !sel ? 0.45 : 1}>
+              <G key={e.id} opacity={(chosen || chosenPair) && !sel ? 0.45 : 1}>
                 {sel ? <Path d={d} fill="none" stroke={color} strokeWidth={8} opacity={0.18} /> : null}
                 <Path
                   d={d}
@@ -332,10 +339,55 @@ function Network({
             );
           })}
         </Svg>
+        {pairs.map((pair) => {
+          if (!pair.forward || pair.state === 'Unknown') return null;
+          const edge = pcs.find((e) => e.device === pair.forward);
+          if (!edge) return null;
+          const i = keys.indexOf(edge.origin),
+            j = keys.indexOf(edge.dest);
+          if (i < 0 || j < 0 || i === j) return null;
+          const p = center(i),
+            q = center(j);
+          if (Math.abs(q.y - p.y) > step) return null;
+          const diagonal = p.y !== q.y && p.x !== q.x;
+          // Split the diagonal selectors when both diagonals meet.
+          const dx = diagonal && keys.length > 3 ? Math.sign(p.x - q.x) * 25 * Math.sign(p.y - q.y) : 0;
+          const color =
+            pair.forward.state === 'failed' || pair.reverse?.state === 'failed'
+              ? failed
+              : pair.forward.state === 'live' && (!pair.reverse || pair.reverse.state === 'live')
+                ? live
+                : a.muted;
+          return (
+            <Pressable
+              key={pair.id}
+              accessibilityRole="button"
+              accessibilityLabel={pairLabel(pair)}
+              onPress={() => select(edge.id)}
+              style={{
+                position: 'absolute',
+                width: 38,
+                height: 38,
+                top: (p.y + q.y) / 2 - 19,
+                left: (p.x + q.x) / 2 + dx - 19,
+                justifyContent: 'center',
+                alignItems: 'center',
+                borderRadius: 19,
+                borderWidth: pair === chosenPair ? 2 : 1,
+                borderColor: pair === chosenPair ? a.accent : a.border,
+                backgroundColor: a.card,
+              }}
+            >
+              <Text style={{ fontSize: 21, color, transform: [{ rotate: Math.atan2(q.y - p.y, q.x - p.x) + 'rad' }] }}>
+                {pair.reverse ? '↔' : '→'}
+              </Text>
+            </Pressable>
+          );
+        })}
         {keys.map((key, i) => {
           const { x, y } = center(i),
             pc = direct.get(key),
-            current = key === active;
+            current = !reviewing && key === active;
           const state = pc ? phoneState[pc.status] : 'Indirect';
           const color =
             pc?.status === 'connected'
@@ -366,7 +418,7 @@ function Network({
                 borderRadius: 13,
                 borderWidth: current ? 1.5 : 1,
                 borderColor: current ? a.accent : a.border,
-                backgroundColor: mixHexColors(current ? a.accent : a.foreground, a.background, current ? 14 : 6),
+                backgroundColor: mixHexColors(a.foreground, a.background, current ? 12 : 6) + 'D0',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 4,
@@ -380,7 +432,7 @@ function Network({
                 color={current ? a.accent : a.foreground}
               />
               <Text
-                numberOfLines={1}
+                numberOfLines={2}
                 maxFontSizeMultiplier={1.2}
                 style={{ fontSize: 14, fontWeight: '600', color: a.foreground }}
               >
@@ -396,57 +448,27 @@ function Network({
           );
         })}
       </View>
-      <View style={{ padding: 12, gap: 10 }}>
-        {pcs.length ? (
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: 9 }}
-          >
-            <Text style={{ fontSize: 12, color: a.muted }}>Arrows</Text>
-            {[
-              [live, 'Live'],
-              [failed, 'Failed'],
-              [a.muted, 'Unverified'],
-            ].map(([color, label]) => (
-              <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                <View
-                  style={{
-                    width: 16,
-                    borderTopWidth: 2,
-                    borderStyle: label === 'Unverified' ? 'dashed' : 'solid',
-                    borderColor: color,
-                  }}
-                />
-                <Text style={{ color: a.muted, fontSize: 12 }}>{label}</Text>
-              </View>
-            ))}
+      {!reviewing ? (
+        <View style={{ padding: 12, gap: 10 }}>
+          <View style={{ borderTopWidth: 1, borderColor: a.border, paddingTop: 10, gap: 4 }}>
+            <Text style={styles.linkTitle}>{chosen ? chosen.source + ' → ' + chosen.target : nodes.get(active)}</Text>
+            <Text style={styles.linkDescription}>
+              {chosen
+                ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
+                : entry
+                  ? entry.reason || entry.route || phoneState[entry.status]
+                  : 'No direct connection from this phone. Check the route below.'}
+            </Text>
           </View>
-        ) : (
-          <Text style={styles.linkDescription}>
-            {busy
-              ? 'Checking saved routes…'
-              : checked
-                ? 'No routes reported between computers.'
-                : 'Check all shows connections between computers. No agent starts.'}
-          </Text>
-        )}
-        <View style={{ borderTopWidth: 1, borderColor: a.border, paddingTop: 10, gap: 4 }}>
-          <Text style={styles.linkTitle}>{chosen ? chosen.source + ' → ' + chosen.target : nodes.get(active)}</Text>
-          <Text style={styles.linkDescription}>
-            {chosen
-              ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
-              : entry
-                ? entry.reason || entry.route || phoneState[entry.status]
-                : 'No direct connection from this phone. Check the route below.'}
-          </Text>
+          {chosen?.device.fix && !stale ? (
+            <Text style={styles.linkDescription}>{field(chosen.device, 'fix')}</Text>
+          ) : null}
+          {entry && chosen ? <Text style={styles.linkTitle}>{entry.name}</Text> : null}
+          {entry ? (
+            <MachineActions key={entry.machine.id} entry={entry} openScreen={openScreen} openComputer={openComputer} />
+          ) : null}
         </View>
-        {chosen?.device.fix && !stale ? (
-          <Text style={styles.linkDescription}>{field(chosen.device, 'fix')}</Text>
-        ) : null}
-        {entry && chosen ? <Text style={styles.linkTitle}>{entry.name}</Text> : null}
-        {entry ? (
-          <MachineActions key={entry.machine.id} entry={entry} openScreen={openScreen} openComputer={openComputer} />
-        ) : null}
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -480,7 +502,13 @@ async function readReport(entry: ConnectionEntry): Promise<Report> {
       const result = answer.result as Record<string, unknown> | null;
       if (result?.schemaVersion === 1 && Array.isArray(result.devices)) {
         return {
-          complete: result.checked === true && result.devices.every((d) => !!d && typeof d === 'object'),
+          checkedAt: Date.parse(field(result, 'checkedAt', '')),
+          bound: entry.machine.deviceId,
+          complete:
+            result.checked === true &&
+            Array.isArray(result.warnings) &&
+            result.warnings.every((w) => typeof w === 'string') &&
+            result.devices.every((d) => !!d && typeof d === 'object'),
           origin: field(result, 'origin', ''),
           confirmation: result.agentTrial === true ? field(result, 'confirmation', '') : '',
           summary: `Checked from ${entry.name} · ${field(result, 'checkedAt').slice(11, 16) || 'Unknown'} UTC`,
@@ -495,54 +523,126 @@ async function readReport(entry: ConnectionEntry): Promise<Report> {
   return { summary: 'No report. Check the connection and Ghostex version on this computer.', devices: [] };
 }
 
-// Only this phone's own paired, enabled computers are candidates. A row
-// supplied by a peer is never a credential or a device to connect to.
-function meshPairs(entries: ConnectionEntry[], reports: Map<string, Report>) {
-  const paired = entries.filter(
-    ({ machine, status }) =>
-      isMachineEnabled(machine) && !!machine.deviceId && (status === 'connected' || status === 'slow'),
-  );
-  const reportFor = (e: ConnectionEntry) => reports.get(e.machine.id);
-  const clear = (e: ConnectionEntry) => {
-    const r = reportFor(e);
-    return (
-      !!r?.complete &&
-      !!r.origin &&
-      r.devices[0]?.kind === 'local' &&
-      r.devices[0].id === r.origin &&
-      paired.filter((other) => reportFor(other)?.origin === r.origin).length === 1 &&
-      paired.filter((other) => other.name === e.name).length === 1 &&
-      !r.warnings?.length &&
-      r.devices
-        .slice(1)
-        .every(
-          (d) =>
-            d.kind === 'phone' ||
-            (d.kind === 'computer' &&
-              !!field(d, 'serverId', '') &&
-              d.routeOnly !== true &&
-              d.state !== 'waiting' &&
-              d.state !== 'off'),
-        )
-    );
-  };
-  const safe = paired.filter(clear);
-  const pairs: [ConnectionEntry, ConnectionEntry][] = [];
-  for (const [i, a] of safe.entries())
-    for (const b of safe.slice(i + 1)) {
-      const left = reportFor(a),
-        right = reportFor(b);
-      if (!left || !right || left.origin === right.origin) continue;
+// CDXC:RemotePairing 2026-12-13. A check can describe a peer, never authorize it.
+// Only stable, unique, paired entries on this phone may supply pairing targets.
+type Pair = {
+  id: string;
+  first: ConnectionEntry;
+  second: ConnectionEntry;
+  forward?: Device;
+  reverse?: Device;
+  state: 'Both ways' | 'One-way' | 'Missing' | 'Unknown';
+  plan?: { from: ConnectionEntry; to: ConnectionEntry; both: boolean; signature: string };
+};
+function reachable(e: ConnectionEntry) {
+  return e.status === 'connected' || e.status === 'slow';
+}
+function isSaved(d: Device) {
+  return d.kind === 'computer' && !!field(d, 'machineId', '') && d.routeOnly !== true;
+}
+function expired(r: Report) {
+  return !r.checkedAt || Math.abs(Date.now() - r.checkedAt) >= 300000;
+}
+function meshPairs(entries: ConnectionEntry[], reports: Map<string, Report>, stale: boolean): Pair[] {
+  const read = (e: ConnectionEntry) => reports.get(e.machine.id);
+  function own(e: ConnectionEntry) {
+    const r = read(e);
+    if (
+      stale ||
+      !r?.complete ||
+      expired(r) ||
+      !r.origin ||
+      r.devices[0]?.kind !== 'local' ||
+      r.devices[0].id !== r.origin ||
+      r.bound !== e.machine.deviceId ||
+      entries.filter((p) => read(p)?.origin === r.origin).length !== 1
+    )
+      return;
+    return r;
+  }
+  function direction(r: Report, other: Report): Device | false | undefined {
+    const rows = r.devices.slice(1);
+    const saved = rows.filter((d) => isSaved(d) && d.serverId === other.origin);
+    if (saved.length === 1) return saved[0];
+    if (saved.length || !r.warnings || r.warnings.length) return;
+    for (const d of rows) {
+      if (d.kind === 'phone' || d.kind === 'paired') continue;
       if (
-        left.devices.some((d) => d.serverId === right.origin || d.id === right.origin) ||
-        right.devices.some((d) => d.serverId === left.origin || d.id === left.origin)
+        d.kind !== 'computer' ||
+        !field(d, 'serverId', '') ||
+        (d.routeOnly === true && d.machineId != null) ||
+        (d.serverId === other.origin && (d.machineId != null || d.state === 'waiting' || d.state === 'off'))
       )
-        continue;
-      pairs.push([a, b]);
+        return;
+    }
+    return false;
+  }
+  const pairs: Pair[] = [];
+  for (const [i, a] of entries.entries())
+    for (const b of entries.slice(i + 1)) {
+      const left = own(a),
+        right = own(b);
+      const f = left && right && direction(left, right),
+        r = left && right && direction(right, left);
+      const state =
+        f === undefined || r === undefined ? 'Unknown' : f && r ? 'Both ways' : f || r ? 'One-way' : 'Missing';
+      const [first, second] = state === 'One-way' && r ? [b, a] : [a, b];
+      const id = JSON.stringify([a.machine.id, b.machine.id].sort());
+      const pair: Pair = {
+        id,
+        first,
+        second,
+        state,
+        forward: (first === a ? f : r) || undefined,
+        reverse: (first === a ? r : f) || undefined,
+      };
+      if (
+        (state === 'One-way' || state === 'Missing') &&
+        [first, second].every(
+          (e) =>
+            reachable(e) &&
+            isMachineEnabled(e.machine) &&
+            e.machine.deviceId &&
+            entries.filter((x) => x.name === e.name).length === 1 &&
+            entries.filter((x) => x.machine.id === e.machine.id).length === 1,
+        ) &&
+        !['off', 'waiting', 'failed', 'partial', 'stale'].includes(field(pair.forward ?? {}, 'state', ''))
+      ) {
+        const [from, to] = state === 'Missing' ? [first, second] : [second, first];
+        const signature = JSON.stringify([
+          state,
+          ...[from, to].map((e) => [e.machine.id, e.machine.deviceId, read(e)?.origin, e.name]),
+        ]);
+        pair.plan = { from, to, signature, both: state === 'Missing' };
+      }
+      pairs.push(pair);
     }
   return pairs;
 }
-
+function pairLabel(p: Pair) {
+  return (
+    p.state +
+    ' · ' +
+    p.first.name +
+    (p.state === 'Both ways' ? ' ↔ ' : p.state === 'One-way' ? ' → ' : ' · ') +
+    p.second.name
+  );
+}
+function directionStatus(row: Device | undefined, known: boolean) {
+  if (!row) return known ? 'Not set up' : 'Unverified';
+  return (
+    'Saved · ' +
+    (row.state === 'live'
+      ? 'Channel live'
+      : row.state === 'failed'
+        ? 'Check failed'
+        : row.state === 'off'
+          ? 'Agent access off'
+          : row.state === 'waiting'
+            ? 'Approval pending'
+            : 'Reachability unverified')
+  );
+}
 export function DeviceChecks({
   entries,
   openComputer,
@@ -572,8 +672,15 @@ export function DeviceChecks({
   const computers = entries
     .filter(({ machine }) => !isDemoMachine(machine))
     .map((entry) => ({ ...entry, name: machineName(entry.machine) }));
-  const [autoMesh, setAutoMesh] = useState(true);
-  const [review, setReview] = useState('');
+  const [showHints, setShowHints] = useState(true);
+  const [options, setOptions] = useState(false);
+  const [legend, setLegend] = useState(false);
+  const [hoverKey, setHoverKey] = useState(false);
+  const [focusKey, setFocusKey] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [review, setReview] = useState(false);
+  const [all, setAll] = useState(false);
+  const [approval, setApproval] = useState('');
   const [progress, setProgress] = useState('');
   const [linking, setLinking] = useState(false);
   const visible = useRef(true);
@@ -583,58 +690,66 @@ export function DeviceChecks({
       visible.current = false;
     };
   }, []);
-  const candidates = stale || !lastFull || busy ? [] : meshPairs(computers, reports);
-  const signature = JSON.stringify(
-    candidates.map((pair) =>
-      pair.map((e) => [e.machine.id, e.machine.deviceId, reports.get(e.machine.id)?.origin, e.name]),
-    ),
-  );
-  const currentPlan = useRef(signature);
-  currentPlan.current = signature;
-  async function connectAll() {
-    if (
-      !visible.current ||
-      lock.current ||
-      !review ||
-      review !== signature ||
-      !candidates.length ||
-      Date.now() - lastFull > 300000
-    )
-      return;
+  const pairs = meshPairs(computers, reports, stale || !lastFull || busy);
+  const active = pairs.find((p) => p.id === selected);
+  const plan = active?.plan;
+  const current = useRef('');
+  current.current = plan?.signature ?? '';
+  const latest = useRef(computers);
+  latest.current = computers;
+  function pick(key: string) {
+    if (lock.current) return;
+    select(key);
+    setApproval('');
+    setReview(false);
+    setProgress('');
+    setConfirm('');
+  }
+  async function upgrade() {
+    if (lock.current || !visible.current || !plan || approval !== plan.signature || !approval) return;
     lock.current = true;
     setLinking(true);
-    setReview('');
+    setApproval('');
     setConfirm('');
-    let completed = 0;
+    const { from, to, both, signature } = plan;
+    let outcome = 'Request finished. Verify the refreshed directions below.';
     try {
-      for (const [a, b] of candidates) {
-        if (!visible.current || currentPlan.current !== signature || Date.now() - lastFull > 300000)
-          throw new Error('Check all again for fresh reports.');
-        setProgress(`Connecting ${a.name} and ${b.name}…`);
-        await linkComputers({ ...a.machine, name: a.name }, { ...b.machine, name: b.name }, (step) =>
-          setProgress(`Adding ${step.added} on ${step.to}…`),
-        );
-        completed++;
-      }
-      setProgress('Pairing finished. Recheck all to verify access.');
-    } catch (error) {
-      setProgress(
-        `${completed} pairs completed. ${error instanceof Error ? error.message : 'Pairing stopped.'} Existing links stay in place. Check each direction before retrying.`,
+      if (Date.now() - lastFull >= 300000) throw new Error('The reports expired. Review again.');
+      setProgress('Verifying the missing direction…');
+      // A change while the user was reviewing must never turn an upgrade into
+      // a new pairing, or recreate a direction that already works.
+      const fresh = new Map(reports);
+      await Promise.all([from, to].map(async (e) => fresh.set(e.machine.id, await readReport(e))));
+      if (
+        !visible.current ||
+        Date.now() - lastFull >= 300000 ||
+        current.current !== signature ||
+        !meshPairs(latest.current, fresh, false).some((p) => p.plan?.signature === signature)
+      )
+        throw new Error('The reports changed. Review the current directions.');
+      await linkComputers(
+        { ...from.machine, name: from.name },
+        { ...to.machine, name: to.name },
+        (step) => setProgress('Adding ' + step.added + ' on ' + step.to + '…'),
+        both ? 'both' : 'one',
       );
+    } catch (e) {
+      outcome = (e instanceof Error ? e.message : 'Pairing stopped.') + ' Existing links stay in place.';
     } finally {
       setLinking(false);
-      setStale(true);
       lock.current = false;
+      if (visible.current) await check(undefined, outcome);
     }
   }
   if (!computers.length) return null;
 
-  const check = async (only?: string) => {
+  const check = async (only?: string, message = '') => {
     if (busy || lock.current) return;
-    select('');
     setConfirm('');
-    setProgress('');
-    setReview('');
+    setProgress(message);
+    setApproval('');
+    setReview(false);
+    setDetails(false);
     lock.current = true;
     if (!only) {
       setOutcomes({});
@@ -648,13 +763,14 @@ export function DeviceChecks({
       const [tailscale, results] = await Promise.all([
         withinCheckDeadline(tailscaleOnPhone()).catch(() => null),
         Promise.all(
-          computers
+          latest.current
             .filter((e) => !only || only === e.machine.id)
             .map(async (entry) => [entry.machine.id, await readReport(entry)] as const),
         ),
       ]);
       setPhone(tailscale == null ? 'Unknown' : tailscale ? 'Up' : 'Down');
       setReports((old) => new Map([...old, ...results]));
+      if (results.some(([, r]) => r.complete && expired(r))) setStale(true);
       if (!only) setLastFull(Date.now());
     } finally {
       lock.current = false;
@@ -690,7 +806,7 @@ export function DeviceChecks({
     const report = reports.get(machine.id);
     if (!report?.devices.length) continue;
     const source = deviceName(report.devices[0]);
-    const sid = field(report.devices[0], 'serverId', report.origin || '');
+    const sid = report.origin && report.devices[0].id === report.origin ? report.origin : '';
     const origin = sid && !origins.has(sid) ? sid : 'direct:' + machine.id;
     origins.set(origin, { name: source, machine: machine.id });
     for (const d of report.devices.slice(1)) {
@@ -708,6 +824,11 @@ export function DeviceChecks({
   const button = (title: string, act: () => void) => (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={title === 'ⓘ' ? 'Connection key' : title}
+      onHoverIn={title === 'ⓘ' ? () => setHoverKey(true) : undefined}
+      onHoverOut={title === 'ⓘ' ? () => setHoverKey(false) : undefined}
+      onFocus={title === 'ⓘ' ? () => setFocusKey(true) : undefined}
+      onBlur={title === 'ⓘ' ? () => setFocusKey(false) : undefined}
       onPress={act}
       style={({ pressed }) => [
         { paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: appearance.border },
@@ -717,220 +838,244 @@ export function DeviceChecks({
       <Text style={styles.linkTitle}>{title}</Text>
     </Pressable>
   );
+  const missing = pairs.filter((p) => p.state === 'Missing' || p.state === 'One-way');
+  function selectEdge(id: string) {
+    const edge = edges.find((e) => e.id === id);
+    const related = edge && pairs.find((p) => [p.forward, p.reverse].includes(edge.device));
+    pick(related?.id ?? id);
+  }
   return (
     <>
       <SectionHeader title="Remote" />
+      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+        {button('ⓘ', () => setLegend(!legend))}
+        {button('Display options', () => setOptions(!options))}
+      </View>
+      {legend || hoverKey || focusKey ? (
+        <Caption>
+          Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and Both
+          ways describe saved links. A missing report means unknown.
+        </Caption>
+      ) : null}
+
       <Network
         entries={computers}
         openScreen={openScreen}
         origins={origins}
         openComputer={openComputer}
-        select={select}
+        select={selectEdge}
+        reviewing={!!active || !!review}
+        pairs={pairs}
         edges={edges}
         selected={selected}
         stale={stale}
         checked={reports.size > 0}
-        busy={busy}
+        busy={busy || linking}
         recheck={() => void check()}
       />
-      {stale ? <Caption>Over five minutes old. Recheck for current results.</Caption> : null}
-      {phone && !busy ? <Caption>This phone · Tailscale {phone}</Caption> : null}
-      {origins.size ? (
-        <View style={{ gap: 12, marginVertical: 10 }}>
-          {computers.length > 1 && !linking && !busy ? (
-            <>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <Pressable
-                  accessibilityRole="switch"
-                  accessibilityLabel="Auto-mesh"
-                  accessibilityState={{ checked: autoMesh }}
-                  onPress={() => {
-                    setAutoMesh(!autoMesh);
-                    setReview('');
-                  }}
-                  style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 8 }}
-                >
-                  <View
+      <View style={{ gap: 9, marginTop: 8 }}>
+        {stale ? <Caption>Stale checks. Recheck before changing a connection.</Caption> : null}
+        {progress ? (
+          <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
+            {progress}
+          </Text>
+        ) : null}
+        {reports.size > 0 && !stale && !busy && !linking ? (
+          <>
+            {computers
+              .filter((e) => !reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length)
+              .map((e) => (
+                <Caption key={e.machine.id}>
+                  {e.name} · No complete report. Reconnect or update Ghostex there and retry.
+                </Caption>
+              ))}
+            {!active &&
+              pairs
+                .filter((p) =>
+                  review
+                    ? p.state === 'Missing' || p.state === 'One-way'
+                    : p.state === 'One-way' || (all && p.state === 'Both ways'),
+                )
+                .map((p) => (
+                  <Pressable
+                    key={p.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={pairLabel(p)}
+                    accessibilityState={{ selected: p.id === selected }}
+                    onPress={() => pick(p.id)}
                     style={{
-                      borderRadius: 15,
-                      width: 38,
-                      height: 23,
-                      padding: 3,
-                      backgroundColor: autoMesh ? appearance.accent : appearance.control,
-                      alignItems: autoMesh ? 'flex-end' : 'flex-start',
+                      padding: 12,
+                      borderWidth: 1,
+                      borderColor: p.id === selected ? appearance.foreground : appearance.border,
+                      borderRadius: 12,
+                      backgroundColor: appearance.neutralFill,
                     }}
                   >
-                    <View
-                      style={{
-                        width: 17,
-                        height: 17,
-                        borderRadius: 9,
-                        backgroundColor: autoMesh ? appearance.accentForeground : appearance.controlThumb,
-                      }}
-                    />
-                  </View>
-                  <Text style={styles.linkTitle}>Auto-mesh</Text>
-                </Pressable>
-                <Tool
-                  title="Connect all"
-                  icon="mesh"
-                  onPress={() => setReview(signature)}
-                  disabled={review === signature}
-                />
+                    <Text style={styles.linkTitle}>{pairLabel(p)}</Text>
+                  </Pressable>
+                ))}
+            {!active && !review && pairs.some((p) => p.state === 'Both ways')
+              ? button(
+                  all ? 'Hide two-way pairs' : 'Both ways · ' + pairs.filter((p) => p.state === 'Both ways').length,
+                  () => setAll(!all),
+                )
+              : null}
+            {active ? (
+              <View style={{ padding: 12, gap: 9, backgroundColor: appearance.neutralFill, borderRadius: 12 }}>
+                <Text style={styles.linkTitle}>{pairLabel(active)}</Text>
+                <Text style={styles.linkDescription}>
+                  {active.first.name} → {active.second.name} ·{' '}
+                  {directionStatus(active.forward, active.state !== 'Unknown')}
+                </Text>
+                <Text style={styles.linkDescription}>
+                  {active.second.name} → {active.first.name} ·{' '}
+                  {directionStatus(active.reverse, active.state !== 'Unknown')}
+                </Text>
+                {plan ? (
+                  <>
+                    <Text style={styles.linkDescription}>
+                      {plan.both
+                        ? 'Review both directions.'
+                        : 'Add only ' + plan.from.name + ' → ' + plan.to.name + '. Keep the existing direction.'}{' '}
+                      Agent access and screen permissions stay separate.
+                    </Text>
+                    {approval === plan.signature ? (
+                      <>
+                        <Text style={styles.linkTitle}>
+                          Allow {plan.from.name} to open chats and terminals on {plan.to.name}
+                          {plan.both ? ' and the reverse' : ''}?
+                        </Text>
+                        <Caption>This phone approves the matching request as owner. No agent starts.</Caption>
+                        <View style={{ gap: 8, flexDirection: 'row', flexWrap: 'wrap' }}>
+                          {button('Cancel', () => void check(undefined, 'Cancelled. Checking both directions.'))}
+                          <Tool
+                            title={plan.both ? 'Confirm both directions' : 'Confirm return link'}
+                            icon="mesh"
+                            primary
+                            onPress={() => void upgrade()}
+                          />
+                        </View>
+                      </>
+                    ) : (
+                      <Tool
+                        title={plan.both ? 'Review pairing' : 'Connect both ways'}
+                        icon="mesh"
+                        primary
+                        onPress={() => setApproval(plan.signature)}
+                      />
+                    )}
+                  </>
+                ) : active.state !== 'Both ways' ? (
+                  <Caption>
+                    Use a phone paired to both computers. Resolve failed checks, pending approval or duplicate names and
+                    recheck.
+                  </Caption>
+                ) : null}
+                {!approval ? button('Back to graph', () => pick('')) : null}
               </View>
-              {autoMesh && candidates.length > 0 && !review ? (
-                <Caption>
-                  {candidates.length === 1 ? '1 suggested pair' : candidates.length + ' suggested pairs'} · Review
-                  before connecting.
-                </Caption>
-              ) : null}
-              {review === signature && !!review ? (
-                <View style={{ gap: 9, padding: 12, borderWidth: 1, borderColor: appearance.border, borderRadius: 10 }}>
-                  {candidates.length ? (
-                    <>
-                      <Text style={styles.linkTitle}>Connect these computers both ways?</Text>
-                      {candidates.map(([a, b]) => (
-                        <Caption key={JSON.stringify([a.machine.id, b.machine.id])}>
-                          {a.name} ↔ {b.name}
-                        </Caption>
-                      ))}
-                      <Caption>
-                        Each can open the other’s chats and terminals. New computers may allow agent access. Confirm
-                        only computers you own and recognize. Each side still enforces its approvals.
-                      </Caption>
-                      {button('Confirm these pairs', () => void connectAll())}
-                    </>
-                  ) : (
-                    <Caption>
-                      No eligible new pairs. Recheck all on a phone paired to both. Manage an existing one-way link from
-                      the computer’s page. Unverified or disabled records are skipped.
-                    </Caption>
-                  )}
-                  {button('Back to graph', () => setReview(''))}
-                </View>
-              ) : null}
-            </>
-          ) : null}
-          {progress ? <Caption>{progress}</Caption> : null}
-          <Text style={styles.linkTitle}>Connection results · {edges.length}</Text>
-          {edges.map(({ source, target, id, device: d }) => {
-            const open = selected === id;
-            const probe = (d.probe ?? {}) as Device;
-            return (
-              <Pressable
-                key={id}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                onPress={() => select(open ? '' : id)}
-                style={({ pressed }) => [
-                  {
-                    gap: 5,
-                    borderRadius: 10,
-                    borderWidth: 1,
-                    padding: 12,
-                    borderColor: open ? appearance.accent : appearance.border,
-                  },
-                  pressed && styles.rowPressed,
-                ]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 4,
-                      backgroundColor: stale
-                        ? appearance.muted
-                        : d.state === 'live'
-                          ? appearance.connected
-                          : d.state === 'failed'
-                            ? appearance.danger
-                            : appearance.muted,
-                    }}
-                  />
-                  <Text style={[styles.linkTitle, { flex: 1 }]}>
+            ) : null}
+            {showHints && missing.length > 0 && !review && !active ? (
+              <Caption>
+                {missing.length} {missing.length === 1 ? 'pair has' : 'pairs have'} a missing direction. Review before
+                pairing.
+              </Caption>
+            ) : null}
+            {review && !missing.length ? (
+              <Caption>No gaps confirmed. Incomplete reports never prove that a link is missing.</Caption>
+            ) : null}
+            {!active &&
+              button(review ? 'Back to all connections' : 'Review missing connections · ' + missing.length, () => {
+                pick('');
+                setReview(!review);
+              })}
+          </>
+        ) : null}
+        {options ? (
+          <>
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: showHints }}
+              onPress={() => setShowHints((v) => !v)}
+              style={{ paddingVertical: 10 }}
+            >
+              <Text style={styles.linkTitle}>Show suggestions · {showHints ? 'On' : 'Off'}</Text>
+            </Pressable>
+            <Caption>Only the hint changes. Review stays available. Nothing connects automatically.</Caption>
+          </>
+        ) : null}
+        {reports.size ? button(details ? 'Hide details' : 'Technical details', () => setDetails(!details)) : null}
+        {details && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
+        {details
+          ? edges
+              .filter(
+                (e) =>
+                  e.id === selected ||
+                  active?.forward === e.device ||
+                  active?.reverse === e.device ||
+                  !isSaved(e.device),
+              )
+              .map(({ id, source, target, device: d }) => (
+                <View key={id} style={{ gap: 4 }}>
+                  <Text style={styles.linkTitle}>
                     {source} → {target}
                   </Text>
-                  <Text style={{ color: appearance.muted, fontSize: 17 }}>{open ? '−' : '+'}</Text>
+                  <Caption>
+                    {field(d, 'route')} · {route(d)} · {status(d, stale)}
+                  </Caption>
+                  <Caption>
+                    {field(d, 'detail', '')} {field(d, 'fix', '')}
+                  </Caption>
                 </View>
-                <Text style={[styles.linkDescription, { color: appearance.foreground }]}>
-                  {field(d, 'route')} · {route(d)}
-                  {status(d, stale) === route(d) ? '' : ` · ${status(d, stale)}`}
-                </Text>
-                {open && d.kind === 'computer' ? (
-                  <Text style={styles.linkDescription}>
-                    List {proof(d.sessionList)} · Test message {proof(probe.message)} · Read back {proof(probe.read)}
-                  </Text>
-                ) : null}
-                {d.fix ? <Text style={styles.linkDescription}>{field(d, 'fix')}</Text> : null}
-                {open ? (
-                  <Text style={styles.linkDescription}>
-                    {field(d, 'detail', '')} {'\n'}Last seen {field(d, 'lastSeen')}
-                  </Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
-          <Caption>
-            Channel live means Ghostex read the session list and verified a temporary message. SSH login and real agents
-            are separate.
-          </Caption>
-        </View>
-      ) : null}
-      {computers.map(({ machine: { id }, name }) => {
-        const report = reports.get(id);
-        if (!report) return null;
-        const local = report.devices[0];
-        return (
-          <View key={id} style={{ gap: 8, marginVertical: 10 }}>
-            <Text style={styles.linkTitle}>{local ? deviceName(local) : name}</Text>
-            <Caption>{report.summary}</Caption>
-            {local ? (
-              <>
-                <Caption>
-                  Local only · Tailscale {field(local, 'tailscale')} {field(local, 'address', '')} · Easy Connect{' '}
-                  {field(local, 'easyConnect')} · SSH {field(local, 'ssh')}
-                </Caption>
-                {local.fix ? <Caption>{field(local, 'fix')}</Caption> : null}
-                {!busy && !trial && !stale && confirm !== id
-                  ? button('Recheck routes from here', () => void check(id))
-                  : null}
-                {busy ? null : trial === id ? (
-                  <Caption>Testing Codex…</Caption>
-                ) : outcomes[id] ? (
-                  <Caption>{outcomes[id]} Recheck before another test.</Caption>
-                ) : !report.confirmation || stale ? (
-                  <Caption>Real agent untested. A current owner connection and supported server are required.</Caption>
-                ) : trial ? null : confirm === id ? (
-                  <>
+              ))
+          : null}
+      </View>
+      {details &&
+        computers.map(({ machine: { id }, name }) => {
+          const report = reports.get(id);
+          if (!report) return null;
+          const local = report.devices[0];
+          return (
+            <View key={id} style={{ gap: 8, marginVertical: 10 }}>
+              <Text style={styles.linkTitle}>{local ? deviceName(local) : name}</Text>
+              <Caption>{report.summary}</Caption>
+              {local ? (
+                <>
+                  <Caption>
+                    Local only · Tailscale {field(local, 'tailscale')} {field(local, 'address', '')} · Easy Connect{' '}
+                    {field(local, 'easyConnect')} · SSH {field(local, 'ssh')}
+                  </Caption>
+                  {local.fix ? <Caption>{field(local, 'fix')}</Caption> : null}
+                  {!busy && !trial && !stale && confirm !== id
+                    ? button('Recheck routes from here', () => void check(id))
+                    : null}
+                  {busy ? null : trial === id ? (
+                    <Caption>Testing Codex…</Caption>
+                  ) : outcomes[id] ? (
+                    <Caption>{outcomes[id]} Recheck before another test.</Caption>
+                  ) : !report.confirmation || stale ? (
                     <Caption>
-                      Run one temporary, read-only Codex turn on {name}? This may use quota and leave logs. No existing
-                      chat is used.
+                      Real agent untested. A current owner connection and supported server are required.
                     </Caption>
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                      {button('Cancel', () => setConfirm(''))}
-                      {button('Run once', () => void run(id, report))}
-                    </View>
-                  </>
-                ) : (
-                  button('Test Codex…', () => setConfirm(id))
-                )}
-              </>
-            ) : null}
-            {report.warnings?.map((w, i) => (
-              <Caption key={i}>{w}</Caption>
-            ))}
-          </View>
-        );
-      })}
+                  ) : trial ? null : confirm === id ? (
+                    <>
+                      <Caption>
+                        Run one temporary, read-only Codex turn on {name}? This may use quota and leave logs. No
+                        existing chat is used.
+                      </Caption>
+                      <View style={{ flexDirection: 'row', gap: 10 }}>
+                        {button('Cancel', () => setConfirm(''))}
+                        {button('Run once', () => void run(id, report))}
+                      </View>
+                    </>
+                  ) : (
+                    button('Test Codex…', () => setConfirm(id))
+                  )}
+                </>
+              ) : null}
+              {report.warnings?.map((w, i) => <Caption key={i}>{w}</Caption>)}
+            </View>
+          );
+        })}
     </>
   );
 }
