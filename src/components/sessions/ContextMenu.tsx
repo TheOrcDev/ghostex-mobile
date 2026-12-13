@@ -692,6 +692,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     lineHeight: 18,
   },
   itemValue: {
+    opacity: 0.8,
     flex: 0,
     maxWidth: '50%',
     textAlign: 'right',
