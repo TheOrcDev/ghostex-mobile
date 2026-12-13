@@ -33,7 +33,7 @@ import ConnectionsSheet from '../../components/sessions/ConnectionsSheet';
 import ContextMenu, { type ContextMenuItem } from '../../components/sessions/ContextMenu';
 import { ProjectMachineIcons } from '../../components/sessions/rows';
 import DelayedSendDialog from '../../components/sessions/DelayedSendDialog';
-import { FilterGlyph } from '../../components/sessions/icons';
+import { ChevronLeftGlyph, FilterGlyph } from '../../components/sessions/icons';
 import type { useConnectionEntries } from '../../components/sessions/useConnectionEntries';
 import ExportTranscriptSheet from '../../components/terminal/ExportTranscriptSheet';
 import { HOME_LABEL } from '../../contract/chief';
@@ -44,7 +44,7 @@ import type { recentProjectsWithoutGbots } from '../../contract/gbotsFilter';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
-import { ProgressCopy, RenameCopy, SessionGroupsCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
+import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
@@ -92,6 +92,17 @@ function projectSessionOrderShown(orderSummary: GhostexMobileSummary | null): Pr
   return takesProjectSessionOrder(orderSummary) ? currentSidebarOrganization(orderSummary).projectSessionOrder : null;
 }
 
+const SESSION_ORDERS = [
+  ['recent', 'Recent activity'],
+  ['alphabetical', 'Alphabetical'],
+  ['created', 'Created'],
+] as const;
+const PROJECT_ORDERS = [...SESSION_ORDERS, ['manual', 'Manual']] as const;
+const PINNED_ORDERS = [
+  ['manual', 'Manual'],
+  ['recent', 'Last updated'],
+] as const;
+
 /**
  * The desktop's More › Sort & Filter (gx-core sidebar_menu/navigation.rs `more_menu`): the view switch, the list's
  * organization (synced with the computers through Sidebar organization sync) and, in the Project list, the tag
@@ -105,9 +116,36 @@ function sortFilterItems(
    * The Project sidebar's Session order as the main computer, else the open one, has it (sessionOrderComputer.ts);
    * null when that computer's Ghostex is older and takes none.
    */
-  sessionOrder: ProjectSessionOrder | null,
+  projectOrder: ProjectSessionOrder | null,
+  order: 'session' | 'pinned' | undefined,
+  foreground: string,
 ): ContextMenuItem[] {
   const pinnedOrder = summary?.pinnedSessionOrder === 'recent' ? 'recent' : 'manual';
+  const sessionOrder = unifiedOn ? (summary?.unifiedSessionOrder ?? 'recent') : projectOrder;
+  const sessionChoices = unifiedOn ? SESSION_ORDERS : PROJECT_ORDERS;
+  if (order !== undefined) {
+    const choices = order === 'pinned' ? PINNED_ORDERS : sessionOrder === null ? [] : sessionChoices;
+    const setting =
+      order === 'pinned' ? 'pinnedSessionOrder' : unifiedOn ? 'unifiedSessionOrder' : 'projectSessionOrder';
+    const selected = order === 'pinned' ? pinnedOrder : sessionOrder;
+    return [
+      {
+        kind: 'item',
+        key: 'back',
+        label: 'Back',
+        icon: <ChevronLeftGlyph size={14} color={foreground} />,
+        onPress: () => setOverlay({ kind: 'sortFilter' }),
+      },
+      { kind: 'separator', key: 'sep-back' },
+      ...choices.map(([value, label]): ContextMenuItem => ({
+        kind: 'item',
+        key: `${setting}-${value}`,
+        label,
+        selected: selected === value,
+        onPress: () => setSidebarSetting(setting, value),
+      })),
+    ];
+  }
   const items: ContextMenuItem[] = [
     {
       kind: 'item',
@@ -133,7 +171,7 @@ function sortFilterItems(
       {
         kind: 'item',
         key: 'group-by-tags',
-        label: SessionGroupsCopy.switchLabel,
+        label: 'Group by tags',
         selected: grouping,
         onPress: () => setGroupSessionsByTags(!grouping, summary),
       },
@@ -148,77 +186,44 @@ function sortFilterItems(
         onPress: () => setSidebarSetting('unifiedWorkingSection', summary?.unifiedWorkingSection === false),
       });
     }
-    // Session order, as the desktop's Sort & Filter lists it (CDXC:Sidebar 2026-11-17 in gx-core
-    // unified_sidebar/build.rs `unified_session_cmp`).
-    const sessionOrder = summary?.unifiedSessionOrder ?? 'recent';
-    items.push({ kind: 'heading', key: 'session-order-heading', label: 'Session order' });
-    for (const [value, label] of [
-      ['recent', 'Recent activity'],
-      ['alphabetical', 'Alphabetical'],
-      ['created', 'Created'],
-    ] as const) {
-      items.push({
-        kind: 'item',
-        key: `session-order-${value}`,
-        label,
-        selected: sessionOrder === value,
-        onPress: () => setSidebarSetting('unifiedSessionOrder', value),
-      });
-    }
   } else {
     items.push(
       {
         kind: 'item',
         key: 'group-working',
-        label: 'Group Working Sessions',
+        label: 'Group working sessions',
         selected: summary?.groupWorkingSessions === true,
         onPress: () => setSidebarSetting('groupWorkingSessions', summary?.groupWorkingSessions !== true),
       },
       {
         kind: 'item',
         key: 'hide-empty',
-        label: 'Hide Projects Without Sessions',
+        label: 'Hide empty projects',
         selected: hideProjects,
         onPress: () => setSidebarSetting('sidebarHideProjectsWithoutSessions', !hideProjects),
       },
     );
-    // The Project sidebar's Session order, as the desktop's Sort & Filter lists it; none for a computer with an
-    // older Ghostex (CDXC:Sidebar 2026-12-05 in settingsSync/sidebarOrganization.ts `takesProjectSessionOrder`).
-    if (sessionOrder !== null) {
-      items.push({ kind: 'heading', key: 'project-session-order-heading', label: 'Session order' });
-      for (const [value, label] of [
-        ['recent', 'Recent activity'],
-        ['alphabetical', 'Alphabetical'],
-        ['created', 'Created'],
-        ['manual', 'Manual'],
-      ] as const) {
-        items.push({
-          kind: 'item',
-          key: `project-session-order-${value}`,
-          label,
-          selected: sessionOrder === value,
-          onPress: () => setSidebarSetting('projectSessionOrder', value),
-        });
-      }
-    }
   }
-  items.push(
-    { kind: 'heading', key: 'pinned-heading', label: 'Pinned order' },
-    {
+  items.push({ kind: 'separator', key: 'sep-order' });
+  items.push({
+    kind: 'item',
+    key: 'pinned-order',
+    label: 'Pinned order',
+    suffix: PINNED_ORDERS.find(([value]) => value === pinnedOrder)?.[1],
+    submenu: true,
+    onPress: () => setOverlay({ kind: 'sortFilter', order: 'pinned' }),
+  });
+  // Older computers have no Project ordering preference. Pinned order is independent.
+  if (sessionOrder !== null) {
+    items.push({
       kind: 'item',
-      key: 'pinned-manual',
-      label: 'Manual',
-      selected: pinnedOrder === 'manual',
-      onPress: () => setSidebarSetting('pinnedSessionOrder', 'manual'),
-    },
-    {
-      kind: 'item',
-      key: 'pinned-recent',
-      label: 'Most recently updated',
-      selected: pinnedOrder === 'recent',
-      onPress: () => setSidebarSetting('pinnedSessionOrder', 'recent'),
-    },
-  );
+      key: 'session-order',
+      label: 'Session order',
+      suffix: sessionChoices.find(([value]) => value === sessionOrder)?.[1],
+      submenu: true,
+      onPress: () => setOverlay({ kind: 'sortFilter', order: 'session' }),
+    });
+  }
   // The tag rows are their own screen, Show only tagged (CDXC:Sidebar 2026-12-05 in ./sort-filter-tags.tsx).
   if (!unifiedOn && offeredTagFilters.length > 0) {
     items.push(
@@ -588,13 +593,25 @@ export function SessionsScreenOverlays({
       {overlay.kind === 'sortFilter' ? (
         <ContextMenu
           visible
-          title="Sort & Filter"
-          subtitle={tagFilters.length > 0 ? `Showing ${tagFilters.map(tagLabel).join(' or ')}` : undefined}
+          title={
+            overlay.order === 'session'
+              ? 'Session order'
+              : overlay.order === 'pinned'
+                ? 'Pinned order'
+                : 'Sort & Filter'
+          }
+          subtitle={
+            overlay.order === undefined && tagFilters.length > 0
+              ? `Showing ${tagFilters.map(tagLabel).join(' or ')}`
+              : undefined
+          }
           items={sortFilterItems(
             sortFilter,
             unified.on,
             setOverlay,
             projectSessionOrderShown(currentSessionOrderComputer(machine?.id ?? null)?.summary ?? null),
+            overlay.order,
+            sidebarAppearance.foreground,
           )}
           onClose={() => setOverlay(NONE)}
         />

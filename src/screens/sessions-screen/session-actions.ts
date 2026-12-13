@@ -102,7 +102,7 @@ export type Overlay =
   /** The ☰ menu's More: Automations, Import from computer, Links, Send Bug / Feedback, Logs. */
   | { kind: 'appMenuMore'; anchor?: MenuAnchor }
   /** The desktop's More › Sort & Filter: how the list is organized (synced) and the tag filter (this phone's). */
-  | { kind: 'sortFilter' }
+  | { kind: 'sortFilter'; order?: 'session' | 'pinned' }
   /** Sort & Filter › Show only tagged: the Project list's tag filter rows (./sort-filter-tags.tsx). */
   | { kind: 'sortFilterTags' }
   /** The ☰ menu's Links: the phone's saved links (src/links/LinksSheet.tsx). */
