@@ -1,6 +1,6 @@
-import { useEffect, useState, useRef } from 'react';
+import { type ReactNode, useEffect, useState, useRef } from 'react';
 import Svg, { G, Path } from 'react-native-svg';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
 import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
@@ -15,6 +15,7 @@ import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useSettingsStore } from '../../settings/store';
+import { SwitchRow } from '../../components/common/SwitchRow';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
 import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
@@ -89,6 +90,7 @@ const icons = {
   manage: 'M4 7h6m4 0h6M4 17h10m4 0h2M10 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M14 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
   mesh: 'M10 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M18 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M5 16l6-8m2 0 6 8M6 18h12',
+  info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 11v5M12 8h.01',
 };
 function SymbolIcon({ kind, color, size = 18 }: { kind: keyof typeof icons; color: string; size?: number }) {
   return (
@@ -134,6 +136,80 @@ function Tool({
     >
       <SymbolIcon kind={icon} color={color} />
       <Text style={{ flexShrink: 1, fontSize: 14, fontWeight: '600', color }}>{title}</Text>
+    </Pressable>
+  );
+}
+
+// One row of the list under the graph. Rows share one card, split by hairlines.
+function ListRow({
+  title,
+  description,
+  onPress,
+  first,
+  selected,
+  expanded,
+  badge,
+}: {
+  title: string;
+  description?: string;
+  onPress: () => void;
+  first: boolean;
+  selected?: boolean;
+  expanded?: boolean;
+  badge?: number;
+}) {
+  const a = useAppearance(),
+    styles = useSettingsStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={badge ? title + ', ' + badge : title}
+      accessibilityState={{ selected, expanded }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        {
+          minHeight: 48,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 10,
+          borderTopWidth: first ? 0 : StyleSheet.hairlineWidth,
+          borderColor: a.border,
+        },
+        (pressed || selected) && styles.rowPressed,
+      ]}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={styles.linkTitle}>{title}</Text>
+        {description ? <Text style={styles.linkDescription}>{description}</Text> : null}
+      </View>
+      {badge ? (
+        <Text
+          style={{
+            minWidth: 24,
+            paddingHorizontal: 7,
+            paddingVertical: 2,
+            borderRadius: 11,
+            overflow: 'hidden',
+            textAlign: 'center',
+            fontSize: 12,
+            fontWeight: '600',
+            color: a.foreground,
+            backgroundColor: a.neutralFill,
+          }}
+        >
+          {badge}
+        </Text>
+      ) : null}
+      <Text
+        style={[
+          styles.chevron,
+          expanded !== undefined && { transform: [{ rotate: expanded ? '-90deg' : '90deg' }] },
+        ]}
+      >
+        ›
+      </Text>
     </Pressable>
   );
 }
@@ -307,7 +383,11 @@ function Network({
   checked,
   busy,
   recheck,
+  keyButton,
+  notice,
 }: {
+  keyButton: ReactNode;
+  notice: ReactNode;
   focus: string;
   setFocus: (s: string) => void;
   pairs: Pair[];
@@ -381,6 +461,7 @@ function Network({
           </Text>
           <Text style={styles.linkDescription}>{reach} connected to this phone</Text>
         </View>
+        {keyButton}
         <Tool
           icon="refresh"
           title={busy ? 'Checking…' : checked ? 'Recheck all' : 'Check all'}
@@ -388,6 +469,7 @@ function Network({
           onPress={recheck}
         />
       </View>
+      {notice ? <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}>{notice}</View> : null}
       <View
         style={{ marginHorizontal: 10, height }}
         onLayout={(e) => setWidth(Math.max(1, e.nativeEvent.layout.width))}
@@ -958,18 +1040,21 @@ export function DeviceChecks({
   const button = (title: string, act: () => void) => (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={title === 'ⓘ' ? 'Connection key' : title}
-      onHoverIn={title === 'ⓘ' ? () => setHoverKey(true) : undefined}
-      onHoverOut={title === 'ⓘ' ? () => setHoverKey(false) : undefined}
-      onFocus={title === 'ⓘ' ? () => setFocusKey(true) : undefined}
-      onBlur={title === 'ⓘ' ? () => setFocusKey(false) : undefined}
+      accessibilityLabel={title}
       onPress={act}
       style={({ pressed }) => [
-        { paddingHorizontal: 12, paddingVertical: 12, borderRadius: 8, borderWidth: 1, borderColor: appearance.border },
+        {
+          minHeight: 44,
+          justifyContent: 'center',
+          alignItems: 'center',
+          paddingHorizontal: 14,
+          borderRadius: 11,
+          backgroundColor: appearance.neutralFill,
+        },
         pressed && styles.rowPressed,
       ]}
     >
-      <Text style={styles.linkTitle}>{title}</Text>
+      <Text style={{ fontSize: 14, fontWeight: '600', color: appearance.foreground }}>{title}</Text>
     </Pressable>
   );
   const chosenEdge = edges.find((e) => e.id === selected);
@@ -981,22 +1066,148 @@ export function DeviceChecks({
     const related = edge && pairs.find((p) => [p.forward, p.reverse].includes(edge.device));
     pick(related?.id ?? id);
   }
+  const keyOpen = legend || hoverKey || focusKey;
+  const keyButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Connection key"
+      accessibilityState={{ expanded: keyOpen }}
+      onHoverIn={() => setHoverKey(true)}
+      onHoverOut={() => setHoverKey(false)}
+      onFocus={() => setFocusKey(true)}
+      onBlur={() => setFocusKey(false)}
+      onPress={() => setLegend(!legend)}
+      style={({ pressed }) => ({
+        width: 44,
+        height: 44,
+        borderRadius: 11,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: keyOpen ? appearance.neutralFill : 'transparent',
+        opacity: pressed ? 0.68 : 1,
+      })}
+    >
+      <SymbolIcon kind="info" color={appearance.foreground} />
+    </Pressable>
+  );
+  // CDXC:RemoteMachines 2026-12-13 DECISION: the user found Remote "very ugly and disorganized" and asked for a cleanup on desktop and phone. The connection key sits beside Check all, and the pairs, missing connections, details and display options are rows of one list under the graph instead of separate bordered buttons and notes.
+  const ready = reports.size > 0 && !stale && !busy && !linking;
+  const both = pairs.filter((p) => p.state === 'Both ways').length;
+  const rows: { key: string; render: (first: boolean) => ReactNode }[] = [];
+  if (ready && !active) {
+    for (const p of pairs.filter((p) =>
+      review ? p.state === 'Missing' || p.state === 'One-way' : p.state === 'One-way' || (all && p.state === 'Both ways'),
+    ))
+      rows.push({
+        key: p.id,
+        render: (first) => (
+          <ListRow first={first} title={pairLabel(p)} selected={p.id === selected} onPress={() => pick(p.id)} />
+        ),
+      });
+    if (!review && both)
+      rows.push({
+        key: 'both',
+        render: (first) => (
+          <ListRow
+            first={first}
+            title={all ? 'Hide two-way pairs' : 'Both ways · ' + both}
+            expanded={all}
+            onPress={() => setAll(!all)}
+          />
+        ),
+      });
+    if (review || missing.length)
+      rows.push({
+        key: 'review',
+        render: (first) => (
+          <ListRow
+            first={first}
+            title={review ? 'Back to all connections' : 'Review missing connections'}
+            description={
+              !review && showHints
+                ? (missing.length === 1 ? '1 pair has' : missing.length + ' pairs have') +
+                  ' a missing direction. Nothing connects until you review it.'
+                : undefined
+            }
+            badge={review ? undefined : missing.length}
+            onPress={() => {
+              pick('');
+              setReview(!review);
+            }}
+          />
+        ),
+      });
+  }
+  if (reports.size)
+    rows.push({
+      key: 'details',
+      render: (first) => (
+        <ListRow
+          first={first}
+          title="Connection details"
+          expanded={details}
+          onPress={() => setDetails(!details)}
+        />
+      ),
+    });
+  rows.push({
+    key: 'options',
+    render: (first) => (
+      <ListRow first={first} title="Display options" expanded={options} onPress={() => setOptions(!options)} />
+    ),
+  });
+  if (options)
+    rows.push({
+      key: 'hints',
+      render: () => (
+        <SwitchRow
+          value={showHints}
+          onValueChange={setShowHints}
+          label="Show suggestions"
+          pressedStyle={styles.rowPressed}
+          style={{
+            minHeight: 48,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderColor: appearance.border,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.linkTitle}>Show suggestions</Text>
+            <Text style={styles.linkDescription}>
+              Only the hint changes. Review stays available. Nothing connects automatically.
+            </Text>
+          </View>
+          <Switch
+            value={showHints}
+            onValueChange={setShowHints}
+            trackColor={{ false: appearance.control, true: appearance.accent }}
+            thumbColor={
+              showHints ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb
+            }
+            ios_backgroundColor={appearance.control}
+          />
+        </SwitchRow>
+      ),
+    });
   return (
     <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
       <ScreenArtBackdrop baseColor={appearance.background} area="chat" lightOverride={appearance.light} />
       <SectionHeader title="Remote" />
-      <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-        {button('ⓘ', () => setLegend(!legend))}
-        {button('Display options', () => setOptions(!options))}
-      </View>
-      {legend || hoverKey || focusKey ? (
-        <Caption>
-          Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and Both
-          ways describe saved links. A missing report means unknown.
-        </Caption>
-      ) : null}
-
       <Network
+        keyButton={keyButton}
+        notice={
+          keyOpen ? (
+            <Caption>
+              Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and
+              Both ways describe saved links. A missing report means unknown.
+            </Caption>
+          ) : null
+        }
         focus={focus}
         setFocus={setFocus}
         entries={computers}
@@ -1020,7 +1231,7 @@ export function DeviceChecks({
             {progress}
           </Text>
         ) : null}
-        {reports.size > 0 && !stale && !busy && !linking ? (
+        {ready ? (
           <>
             {computers
               .filter((e) => !reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length)
@@ -1029,55 +1240,30 @@ export function DeviceChecks({
                   {e.name} · No complete report. Reconnect or update Ghostex there and retry.
                 </Caption>
               ))}
-            {!active &&
-              pairs
-                .filter((p) =>
-                  review
-                    ? p.state === 'Missing' || p.state === 'One-way'
-                    : p.state === 'One-way' || (all && p.state === 'Both ways'),
-                )
-                .map((p) => (
-                  <Pressable
-                    key={p.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={pairLabel(p)}
-                    accessibilityState={{ selected: p.id === selected }}
-                    onPress={() => pick(p.id)}
-                    style={{
-                      padding: 12,
-                      borderWidth: 1,
-                      borderColor: p.id === selected ? appearance.foreground : appearance.border,
-                      borderRadius: 12,
-                      backgroundColor: composerBackground,
-                    }}
-                  >
-                    <Text style={styles.linkTitle}>{pairLabel(p)}</Text>
-                  </Pressable>
-                ))}
-            {!active && !review && pairs.some((p) => p.state === 'Both ways')
-              ? button(
-                  all ? 'Hide two-way pairs' : 'Both ways · ' + pairs.filter((p) => p.state === 'Both ways').length,
-                  () => setAll(!all),
-                )
-              : null}
             {active ? (
               <View
                 style={{
-                  padding: 12,
-                  gap: 9,
+                  padding: 14,
+                  gap: 10,
                   backgroundColor: composerBackground,
-                  borderRadius: 12,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: appearance.border,
                 }}
               >
-                <Text style={styles.linkTitle}>{pairLabel(active)}</Text>
-                <Text style={styles.linkDescription}>
-                  {active.first.name} → {active.second.name} ·{' '}
-                  {directionStatus(active.forward, active.state !== 'Unknown')}
+                <Text style={{ fontSize: 16, fontWeight: '700', color: appearance.foreground }}>
+                  {pairLabel(active)}
                 </Text>
-                <Text style={styles.linkDescription}>
-                  {active.second.name} → {active.first.name} ·{' '}
-                  {directionStatus(active.reverse, active.state !== 'Unknown')}
-                </Text>
+                <View style={{ gap: 3 }}>
+                  <Text style={styles.linkDescription}>
+                    {active.first.name} → {active.second.name} ·{' '}
+                    {directionStatus(active.forward, active.state !== 'Unknown')}
+                  </Text>
+                  <Text style={styles.linkDescription}>
+                    {active.second.name} → {active.first.name} ·{' '}
+                    {directionStatus(active.reverse, active.state !== 'Unknown')}
+                  </Text>
+                </View>
                 {plan ? (
                   <>
                     <Text style={styles.linkDescription}>
@@ -1121,36 +1307,24 @@ export function DeviceChecks({
                 {!approval ? button('Back to graph', () => pick('')) : null}
               </View>
             ) : null}
-            {showHints && missing.length > 0 && !review && !active ? (
-              <Caption>
-                {missing.length} {missing.length === 1 ? 'pair has' : 'pairs have'} a missing direction. Review before
-                pairing.
-              </Caption>
-            ) : null}
             {review && !missing.length ? (
               <Caption>No gaps confirmed. Incomplete reports never prove that a link is missing.</Caption>
             ) : null}
-            {!active &&
-              button(review ? 'Back to all connections' : 'Review missing connections · ' + missing.length, () => {
-                pick('');
-                setReview(!review);
-              })}
           </>
         ) : null}
-        {options ? (
-          <>
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityState={{ checked: showHints }}
-              onPress={() => setShowHints((v) => !v)}
-              style={{ paddingVertical: 10 }}
-            >
-              <Text style={styles.linkTitle}>Show suggestions · {showHints ? 'On' : 'Off'}</Text>
-            </Pressable>
-            <Caption>Only the hint changes. Review stays available. Nothing connects automatically.</Caption>
-          </>
-        ) : null}
-        {reports.size ? button(details ? 'Hide details' : 'Connection details', () => setDetails(!details)) : null}
+        <View
+          style={{
+            borderRadius: 14,
+            borderWidth: 1,
+            borderColor: appearance.border,
+            backgroundColor: composerBackground,
+            overflow: 'hidden',
+          }}
+        >
+          {rows.map((row, i) => (
+            <View key={row.key}>{row.render(i === 0)}</View>
+          ))}
+        </View>
         {details && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
         {details
           ? edges
