@@ -151,12 +151,20 @@ async function addOneWay(host: LinkComputer, joiner: LinkComputer, onProgress: (
   }
 }
 
-/** Connects `first` and `second` both ways; throws with a plain sentence when a step fails. */
+/** CDXC:RemotePairing 2026-12-13: the selected computer opens the other
+ * first. A return-only action must never recreate the working direction.
+ * Use the existing paired-device authorization and approval for each leg. */
+export type LinkDirection = 'both' | 'one' | 'return';
 export async function linkComputers(
   first: LinkComputer,
   second: LinkComputer,
   onProgress: (progress: LinkProgress) => void,
+  direction: LinkDirection = 'both',
+  onForward?: () => void,
 ): Promise<void> {
-  await addOneWay(first, second, onProgress);
-  await addOneWay(second, first, onProgress);
+  if (direction !== 'return') {
+    await addOneWay(second, first, onProgress);
+    onForward?.();
+  }
+  if (direction !== 'one') await addOneWay(first, second, onProgress);
 }

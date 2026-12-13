@@ -958,6 +958,13 @@ export function SessionsScreenOverlays({
             navigation.navigate('MachineForm', { machineId });
           }}
           onLogs={(machineId) => setOverlay({ kind: 'logs', exportNow: machineId !== null })}
+          onDeviceChecks={() => {
+            setOverlay(NONE);
+            navigation.navigate('SettingsPage', {
+              page: 'connection',
+              focus: { section: '', target: { kind: 'header', label: 'Remote' }, at: Date.now() },
+            });
+          }}
           onConnectionSettings={() => {
             setOverlay(NONE);
             navigation.navigate('SettingsPage', { page: 'connection' });

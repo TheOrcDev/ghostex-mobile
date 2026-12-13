@@ -93,7 +93,11 @@ export default function ConnectionPage() {
           </SettingsSearchAnchor>
         );
       })}
-      <DeviceChecks entries={entries} />
+      <DeviceChecks
+        entries={entries}
+        openScreen={(machineId) => navigation.navigate('RemoteScreen', { machineId })}
+        openComputer={(machineId) => navigation.navigate('MachineForm', { machineId })}
+      />
       <SectionHeader title="Options" />
       <SettingToggle settingKey="autoReconnect" label="Auto-reconnect on disconnect" />
       <Caption>Reconnects when the connection to your computer drops, and reopens interrupted agent terminals.</Caption>

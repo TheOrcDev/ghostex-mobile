@@ -23,6 +23,7 @@ import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
 import { useVerticalBarSpace } from '../common/verticalBar/VerticalBarArea';
 import { SetupButton } from '../onboarding/SetupPrimitives';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
+import { isDemoMachine } from '../../demo/identity';
 import { groupConnectionEntries, type ProblemGroup } from './connectionProblems';
 import { CloudGlyph, RefreshGlyph, SettingsGlyph } from './icons';
 import { SpinningLoader } from './MachineTabs';
@@ -39,6 +40,7 @@ export type ConnectionsSheetProps = {
   /** Opens the Logs sheet; `machineId` is the computer it was opened from, null from the foot. */
   onLogs: (machineId: string | null) => void;
   onConnectionSettings: () => void;
+  onDeviceChecks: () => void;
 };
 
 /**
@@ -82,6 +84,7 @@ export default function ConnectionsSheet({
   onRemoteSettings,
   onLogs,
   onConnectionSettings,
+  onDeviceChecks,
 }: ConnectionsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -274,6 +277,11 @@ export default function ConnectionsSheet({
               <View style={styles.box}>{fine.map((entry, index) => row(entry, index === 0, null))}</View>
             ) : null}
           </ScrollView>
+          {entries.some(({ machine }) => !isDemoMachine(machine)) ? (
+            <View style={styles.foot}>
+              <SetupButton label="Remote" onPress={onDeviceChecks} />
+            </View>
+          ) : null}
           <View style={styles.foot}>
             <SetupButton label={ConnectionsCopy.logs} onPress={() => onLogs(null)} />
             <SetupButton label={ConnectionsCopy.connectionSettings} onPress={onConnectionSettings} />

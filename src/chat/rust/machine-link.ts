@@ -813,14 +813,14 @@ class ChatMachineLink {
   }
 
   /** Device checks observe the existing link. Never run request's repair or token recovery. */
-  async deviceChecks(): Promise<RpcAnswer | null> {
+  async deviceChecks(trial?: ConfirmedTrial): Promise<RpcAnswer | null> {
     const state = this.state;
     if (state.kind !== 'socket' || state.endpoint.box) return null;
     // startPortForward can replace a listener. Only use the existing pair
     // of ports established for this authenticated endpoint.
     const { port, localPort } = state.endpoint;
     if (!localPort) return null;
-    const deadline = Date.now() + 18_000;
+    const deadline = Date.now() + (trial ? 45_000 : 18_000);
     const forwards = await GhostexNative.listPortForwards(this.machine.id);
     if (
       state !== this.state ||
@@ -830,7 +830,13 @@ class ChatMachineLink {
       return null;
     const remaining = deadline - Date.now();
     if (remaining <= 0) return null;
-    const result = await this.attemptOnce(state.endpoint, 'deviceChecks', { check: true }, remaining, localPort);
+    const result = await this.attemptOnce(
+      state.endpoint,
+      trial ? 'deviceAgentTrial' : 'deviceChecks',
+      trial ?? { check: true, offerTrial: true },
+      remaining,
+      localPort,
+    );
     if (state !== this.state) return null;
     return result.kind === 'answered' ? result.answer : null;
   }
@@ -1275,8 +1281,9 @@ export function chatMachineLink(machine: MachineConnectionTarget): ChatMachineLi
 }
 
 /** A check must not create or retarget a link, even for a configured machine. */
-export function checkExistingDeviceLink(machineId: string): Promise<RpcAnswer | null> {
-  return links.get(machineId)?.deviceChecks() ?? Promise.resolve(null);
+type ConfirmedTrial = { confirmedAgentTrial: string; confirmation: string };
+export function checkExistingDeviceLink(machineId: string, trial?: ConfirmedTrial): Promise<RpcAnswer | null> {
+  return links.get(machineId)?.deviceChecks(trial) ?? Promise.resolve(null);
 }
 
 export type { ChatMachineLink };
