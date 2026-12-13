@@ -15,13 +15,14 @@ import { logAppEvent } from '../app/appLog';
 import { withoutGlobalQuickActions, type GhostexMobileSummary } from '../contract/mobileSummary';
 import { hasPassword } from '../machines/credentials';
 import { reconnectMachine, replacedByPhoneSince } from '../remote/connection';
+import { connectionGeneration } from '../remote/channelBudget';
 import { dialWaitMs } from '../remote/dialBackoff';
 import { restoreAttachTabs } from '../terminal/sessions';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
 import { FailureCopy } from '../copy';
 import { fetchInventory, summarizeFailureDetailed, type FailureReasonCode } from './client';
 import { keepUnchanged } from './keepUnchanged';
-import { closePushedList, closePushedLists, onPushedListChanged, pushedSummary } from './summaryStream';
+import { closePushedList, closePushedLists, onPushedListChanged, pushedSummary, setPushedListsAllowed } from './summaryStream';
 export { keepUnchanged };
 import { pairingEpoch, samePairing, onPairingChanged } from '../machines/pairingEpoch';
 import {
@@ -163,10 +164,12 @@ type InventoryState = {
   /**
    * Forget the computer's cached Global Actions and capability, keeping everything else on screen; for a connection
    * that is recovered outside this store (the automatic reconnect, the check on returning to the foreground). A list
-   * read already under way was sent over the connection being recovered: its answer is discarded, and the next
-   * read starts anew.
+   * read already under way is discarded unless `keepInFlight` is true and that refresh belongs to the current
+   * connection (e.g. `onConnectionState('connected')` firing for the connect that refresh initiated).
    */
-  dropGlobalQuickActions: (machineId: string) => void;
+  dropGlobalQuickActions: (machineId: string, options?: { keepInFlight?: boolean }) => void;
+  /** True when a live (non-cache) summary already succeeded on `machineId`'s current connection generation. */
+  loadedOnCurrentConnection: (machineId: string) => boolean;
   /**
    * Optimistically clear a session's attention state (desktop-parity instant
    * dot clear on tap). Drops the fingerprint so the next poll always swaps the
@@ -188,6 +191,8 @@ function applyOptimisticMutations(
 
 let nextMutationNumber = 1;
 const inFlightRefreshes = new Map<string, Promise<void>>();
+const inFlightMeta = new Map<string, { connecting: boolean; execGeneration: number }>();
+const lastLoadedGeneration = new Map<string, number>();
 const refreshRevisions = new Map<string, number>();
 const retryRequests = new Map<string, Promise<void>>();
 
@@ -195,6 +200,7 @@ const retryRequests = new Map<string, Promise<void>>();
 function forgetInFlightRefresh(machineId: string): void {
   refreshRevisions.set(machineId, (refreshRevisions.get(machineId) ?? 0) + 1);
   inFlightRefreshes.delete(machineId);
+  inFlightMeta.delete(machineId);
 }
 
 export const useInventoryStore = create<InventoryState>()((set, get) => {
@@ -339,13 +345,21 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
         patchMachine(machine.id, { refreshing: true });
       }
       const startedAt = Date.now();
+      const meta = { connecting: true, execGeneration: connectionGeneration(machine.id) };
 
       const refresh = (async (): Promise<void> => {
         try {
           const fresh = freshReads.delete(machine.id);
-          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, { fresh });
+          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, {
+            fresh,
+            onConnected: () => {
+              meta.connecting = false;
+              meta.execGeneration = connectionGeneration(machine.id);
+            },
+          });
           if (refreshRevisions.get(machine.id) !== refreshRevision) return;
           if (pairedAgain()) return;
+          lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];
           const reconciled = reconcileOptimisticMutations(serverSummary, previousPending, refreshRevision);
@@ -474,9 +488,11 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       })();
 
       inFlightRefreshes.set(machine.id, refresh);
+      inFlightMeta.set(machine.id, meta);
       const clearRefresh = (): void => {
         if (inFlightRefreshes.get(machine.id) === refresh) {
           inFlightRefreshes.delete(machine.id);
+          inFlightMeta.delete(machine.id);
         }
       };
       void refresh.then(clearRefresh, clearRefresh);
@@ -534,9 +550,25 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       return request;
     },
 
-    dropGlobalQuickActions: (machineId) => {
-      forgetInFlightRefresh(machineId);
+    dropGlobalQuickActions: (machineId, options) => {
+      const meta = inFlightMeta.get(machineId);
+      const keepCurrent =
+        options?.keepInFlight === true &&
+        meta !== undefined &&
+        (meta.connecting || meta.execGeneration === connectionGeneration(machineId));
+      if (!keepCurrent) forgetInFlightRefresh(machineId);
       dropGlobalQuickActions(machineId);
+    },
+
+    loadedOnCurrentConnection: (machineId) => {
+      const inv = get().inventoriesByMachineId[machineId];
+      return (
+        inv !== undefined &&
+        inv.hasLoaded &&
+        !inv.fromCache &&
+        inv.lastError === null &&
+        lastLoadedGeneration.get(machineId) === connectionGeneration(machineId)
+      );
     },
 
     refreshAll: async () => {
@@ -558,6 +590,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     },
 
     setPolling: (polling) => {
+      setPushedListsAllowed(polling);
       if (!polling) {
         for (const timer of notAnsweringRetries.values()) clearTimeout(timer);
         notAnsweringRetries.clear();
@@ -571,6 +604,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       retryRequests.delete(machineId);
       closePushedList(machineId);
       deleteCachedInventory(machineId);
+      lastLoadedGeneration.delete(machineId);
       const next = { ...get().inventoriesByMachineId };
       const nextPending = { ...get().pendingMutationsByMachineId };
       delete next[machineId];

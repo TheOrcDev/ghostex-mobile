@@ -21,7 +21,7 @@ import { logAppEvent } from '../app/appLog';
 import { FailureCopy } from '../copy';
 import { readablePowerShellError } from '../remote/powershell';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { pushedSummary, pushedSummaryFresh, type PushedSummary } from './summaryStream';
+import { pushedSummaryFresh, pushedSummaryOrWait, type PushedSummary } from './summaryStream';
 
 export const INVENTORY_EXEC_TIMEOUT_MS = 20000;
 
@@ -37,16 +37,20 @@ export type InventoryFetchResult = {
  */
 export async function fetchInventory(
   machine: MachineConnectionTarget,
-  options: { fresh?: boolean } = {},
+  options: { fresh?: boolean; onConnected?: () => void } = {},
 ): Promise<InventoryFetchResult> {
   // A computer that pushes its list (summaryStream.ts) is read from the stream; a fresh read asks it to
   // build the list now. Anything the stream cannot answer goes over SSH as before.
-  const pushed = options.fresh === true ? await pushedSummaryFresh(machine) : pushedSummary(machine);
+  const pushed = options.fresh === true ? await pushedSummaryFresh(machine) : await pushedSummaryOrWait(machine);
   if (pushed !== null) {
     const summary = parsePushedSummary(machine.id, pushed);
-    if (summary !== null) return { summary, fingerprint: pushed.fingerprint };
+    if (summary !== null) {
+      options.onConnected?.();
+      return { summary, fingerprint: pushed.fingerprint };
+    }
   }
   await ensureConnected(machine);
+  options.onConnected?.();
   const result = await execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS);
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.exitCode !== 0) {

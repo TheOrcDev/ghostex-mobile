@@ -50,9 +50,16 @@ import { noteConnected } from './connectionTrace';
 import { refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
 import { whereTheAppIs } from '../app/foregroundClock';
 
-type Attempt = { promise: Promise<void>; reset: boolean; verify: boolean };
+type Attempt = { promise: Promise<void>; reset: boolean; verify: boolean; dialed: boolean };
 const attempts = new Map<string, Attempt>();
 const revisions = new Map<string, number>();
+/** Machines whose SSH connection this JS run has already initiated a dial for (not inherited from before an OTA reload). */
+const dialedInThisRun = new Set<string>();
+
+/** True once this JS process has started dialing `machineId` (so a native socket cannot be an inherited pre-reload one). */
+export function wasDialedInThisRun(machineId: string): boolean {
+  return dialedInThisRun.has(machineId);
+}
 
 export function cancelConnectionAttempt(machineId: string): void {
   revisions.set(machineId, (revisions.get(machineId) ?? 0) + 1);
@@ -182,7 +189,10 @@ export function ensureConnected(
   if (existing && (!options.reset || existing.reset)) {
     return options.verify && !existing.verify && !existing.reset
       ? existing.promise.then(() =>
-          ensureConnected(machine, { verify: true, ...(options.reason ? { reason: options.reason } : {}) }),
+          // If the in-flight attempt actually dialed a brand new connection, verifying it 1 ms later with `echo` is redundant.
+          existing.dialed
+            ? undefined
+            : ensureConnected(machine, { verify: true, ...(options.reason ? { reason: options.reason } : {}) }),
         )
       : existing.promise;
   }
@@ -212,10 +222,18 @@ export function ensureConnected(
     // A connection that comes up after the attempt was replaced is dropped before the next attempt's change.
     connect: (config) =>
       changeConnection(machine.id, assertCurrent, async () => {
+        dialedInThisRun.add(machine.id);
         await GhostexNative.connect(machine.id, config);
         await assertKept();
       }),
     disconnect: () => changeConnection(machine.id, assertCurrent, () => GhostexNative.disconnect(machine.id)),
+  };
+  let attemptDialed = false;
+  const attempt: Attempt = {
+    promise: Promise.resolve(),
+    reset: options.reset === true,
+    verify: options.verify === true,
+    dialed: false,
   };
   const dialing = (async () => {
     let replaceExisting = options.reset === true;
@@ -293,6 +311,9 @@ export function ensureConnected(
     const config = await resolveSshConfig(machine);
     assertCurrent();
     forgetRemoteEnvironment(machine.id);
+    attemptDialed = true;
+    attempt.dialed = true;
+    dialedInThisRun.add(machine.id);
     try {
       await dial(machine, config, epoch, steps, assertKept);
     } catch (error) {
@@ -312,7 +333,8 @@ export function ensureConnected(
     noteConnected(machine, Date.now() - dialStartedAt);
   })();
   const promise = withAttemptDeadline(machine.id, revision, dialing);
-  const attempt = { promise, reset: options.reset === true, verify: options.verify === true };
+  attempt.promise = promise;
+  attempt.dialed = attemptDialed;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
     if (attempts.get(machine.id) === attempt) attempts.delete(machine.id);

@@ -115,9 +115,10 @@ function recoverMachine(machineId: string, verify = false, reason = 'retry'): Pr
   if (!target || !canRecover(machineId)) return Promise.resolve();
   logAppEvent(`Connection: ${machineId} recovering (${reason}${verify ? ', checking first' : ''})`);
   cancelRetry(machineId);
-  // Global Actions are shown and run only from a summary read over the recovered connection; a list read already
-  // under way is discarded, and the read that follows in the foreground brings them back.
-  useInventoryStore.getState().dropGlobalQuickActions(machineId);
+  // Global Actions are shown and run only from a summary read over the recovered connection.
+  // When `onConnectionState('connected')` fires because an in-flight refresh initiated this
+  // connect, keep that refresh alive instead of discarding it and downloading a second summary.
+  useInventoryStore.getState().dropGlobalQuickActions(machineId, { keepInFlight: reason === 'connected' });
   const request = (async () => {
     try {
       await ensureConnected(target, { verify, reason });
@@ -129,7 +130,11 @@ function recoverMachine(machineId: string, verify = false, reason = 'retry'): Pr
       }
       // A slow/offline second computer must not delay restoring this one's tabs.
       await restoreAttachTabs(machineId);
-      await useInventoryStore.getState().refreshMachine(target);
+      // Skip a redundant summary download when `onConnectionState('connected')` fired for a
+      // connection whose live summary already succeeded on this same connection generation.
+      if (reason !== 'connected' || !useInventoryStore.getState().loadedOnCurrentConnection(machineId)) {
+        await useInventoryStore.getState().refreshMachine(target);
+      }
       const failedTabs = useTerminalStore
         .getState()
         .tabs.some((tab) => tab.machineId === machineId && tab.kind === 'attach' && tab.state === 'failed');
@@ -237,8 +242,10 @@ export function redialAfterServerStop(machineId: string): void {
 }
 
 /** Validate existing sockets after resume or route changes, then resume bounded retries. */
-export function recoverConnections(reason = 'back in front'): void {
+export function recoverConnections(reason = 'back in front', machineIds?: readonly string[]): void {
+  const filter = machineIds === undefined ? null : new Set(machineIds);
   for (const machine of enabledMachines(useMachinesStore.getState())) {
+    if (filter !== null && !filter.has(machine.id)) continue;
     // Back in front, a network change or a new start may reach a computer that did not answer before.
     clearDialBackoff(machine.id, reason);
     void recoverMachine(machine.id, true, reason);
