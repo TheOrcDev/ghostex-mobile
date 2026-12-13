@@ -13,7 +13,7 @@ import { sessionsListCommand } from '../commands/ghostexCli';
 import { parseAgentNotInstalled } from '../agents/missingAgent';
 import {
   normalizeMobileSummary,
-  parseMobileSummary,
+  parseMobileSummaryWithFingerprint,
   scanJsonObjects,
   type GhostexMobileSummary,
 } from '../contract/mobileSummary';
@@ -56,12 +56,11 @@ export async function fetchInventory(
   if (result.exitCode !== 0) {
     throw new Error(output.length > 0 ? output : FailureCopy.emptyOutput);
   }
-  const summary = parseMobileSummary(result.stdout);
-  if (summary === null) {
+  const parsed = parseMobileSummaryWithFingerprint(result.stdout);
+  if (parsed === null) {
     throw new Error(output.length > 0 ? output : FailureCopy.noJson);
   }
-  const fingerprint = fingerprintForOutput(result.stdout);
-  return { summary, fingerprint };
+  return parsed;
 }
 
 /** Each computer's last pushed list normalized, so an unchanged list is not normalized again on every poll tick. */
@@ -73,26 +72,6 @@ function parsePushedSummary(machineId: string, pushed: PushedSummary): GhostexMo
   const summary = normalizeMobileSummary(pushed.summary);
   if (summary !== null) pushedParses.set(machineId, { fingerprint: pushed.fingerprint, summary });
   return summary;
-}
-
-/** The matched summary JSON text (falls back to the whole stdout). */
-function fingerprintForOutput(stdout: string): string {
-  const matched = scanJsonObjects<string>(stdout, (text, start) => {
-    try {
-      const parsed: unknown = JSON.parse(text);
-      if (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        Array.isArray((parsed as Record<string, unknown>).sessions)
-      ) {
-        return { done: true, result: text };
-      }
-      return { done: false, nextIndex: start + text.length };
-    } catch {
-      return { done: false, nextIndex: start + 1 };
-    }
-  });
-  return matched ?? stdout;
 }
 
 /**
