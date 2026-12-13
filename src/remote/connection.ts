@@ -12,6 +12,7 @@ import {
   noteEasyConnectDial,
   refreshEasyConnectAddressesSoon,
 } from '../machines/easyConnectDial';
+import type { DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
 import { applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
@@ -501,16 +502,13 @@ async function connectEitherRoute(
   steps: AttemptSteps,
 ): Promise<void> {
   // Easy Connect only where the person chose to fall back to it (CDXC:RemotePairing 2026-11-13 in
-  // machines/easyConnectRoute.ts) and the computer said its switch is on, checked before any relay
-  // is probed; otherwise only the route the person set up, with its full time (CDXC:RemotePairing
-  // 2026-11-13 in machines/routeChoice.ts).
-  const easyConnectUsable =
-    (await fallbackChoice(machine.id)) === 'yes' &&
-    (await knownEasyConnectOn(machine.id)) === true &&
-    (await easyConnectConfig(machine, config)) !== null &&
-    (await easyConnectDialCandidates(machine.id)).length > 0;
+  // machines/easyConnectRoute.ts) and the computer said its switch is on; otherwise only the route
+  // the person set up, with its full time (CDXC:RemotePairing 2026-11-13 in machines/routeChoice.ts).
+  // Do not read Easy Connect credentials or dial candidates before attempting Tailscale.
+  const [choice, ecOn] = await Promise.all([fallbackChoice(machine.id), knownEasyConnectOn(machine.id)]);
   steps.assertCurrent();
-  if (!easyConnectUsable) {
+  const easyConnectAllowed = choice === 'yes' && ecOn === true;
+  if (!easyConnectAllowed) {
     await refuseWhileTailscaleOff(machine);
     steps.assertCurrent();
     await steps.connect(config);
@@ -532,12 +530,29 @@ async function connectEitherRoute(
         // The Easy Connect tunnel of an earlier connect is not needed on Tailscale.
         await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
       } else {
-        const routeConfig = await easyConnectConfig(machine, config);
-        if (routeConfig === null) throw new Error(`No Easy Connect key is saved for ${machineNameById(machine.id)}.`);
-        if ((await easyConnectDialCandidates(machine.id)).length === 0) {
-          throw new Error(`No Easy Connect address is saved for ${machineNameById(machine.id)}.`);
+        const [routeConfig, candidates] = await Promise.all([
+          easyConnectConfig(machine, config),
+          easyConnectDialCandidates(machine.id),
+        ]);
+        steps.assertCurrent();
+        if (routeConfig === null || candidates.length === 0) {
+          // If Easy Connect was tried first (Tailscale off on phone) but has no saved key/address,
+          // preserve the Tailscale-only path so the user gets the Tailscale-off error instead.
+          if (index === 0) {
+            await refuseWhileTailscaleOff(machine);
+            steps.assertCurrent();
+            await steps.connect(config);
+            await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
+            setActiveRoute(machine.id, 'tailscale');
+            return;
+          }
+          throw new Error(
+            routeConfig === null
+              ? `No Easy Connect key is saved for ${machineNameById(machine.id)}.`
+              : `No Easy Connect address is saved for ${machineNameById(machine.id)}.`,
+          );
         }
-        await connectEasyConnect(machine, routeConfig, steps);
+        await connectEasyConnect(machine, routeConfig, steps, candidates);
       }
       setActiveRoute(machine.id, route);
       logAppEvent(`Connection: ${machine.id} connected over ${route} in ${Date.now() - startedAt}ms`);
@@ -568,12 +583,13 @@ async function connectEasyConnect(
   machine: MachineConnectionTarget,
   config: SshConfig,
   steps: AttemptSteps,
+  preloadedCandidates?: DialCandidate[],
 ): Promise<string | null> {
   // What a connect proves counts for the pairing it began under (machines/provenComputer.ts): the
   // paired tailcat address for Easy Connect, or host:port for a Tailscale/SSH fallback route.
   const pairedAddress =
     machine.transport === 'tailcat' ? await getTailcatToken(machine.id) : sshProofScope(machine);
-  const candidates = await easyConnectDialCandidates(machine.id);
+  const candidates = preloadedCandidates ?? (await easyConnectDialCandidates(machine.id));
   steps.assertCurrent();
   // This computer's own key once it accepted one, the phone's shared key otherwise (easyConnectLinkKeyState.ts).
   await applyEasyConnectLinkKey(machine.id);

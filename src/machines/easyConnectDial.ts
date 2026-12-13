@@ -44,49 +44,54 @@ const REFRESH_RETRY_MS = 60 * 60 * 1000;
 
 const failedAt = new Map<string, number>();
 const relayChecks = new Map<string, { at: number; up: boolean }>();
+const relayChecksInFlight = new Set<string>();
 const refreshing = new Set<string>();
 const lastRefreshAttempt = new Map<string, number>();
 /** The last address each machine gave up on, until the machine has been told. */
 const unreportedFailures = new Map<string, FailedDialReport>();
 
-/** Whether the relay answers derper's empty `/generate_204`, cached for a minute. */
-async function relayAnswers(relay: string): Promise<boolean> {
+/** Whether `relay` was recently observed down by a non-blocking background probe. */
+function cachedRelayDown(relay: string): boolean {
   const cached = relayChecks.get(relay);
-  if (cached !== undefined && Date.now() - cached.at < RELAY_CHECK_TTL_MS) return cached.up;
+  return cached !== undefined && !cached.up && Date.now() - cached.at < RELAY_CHECK_TTL_MS;
+}
+
+/**
+ * Checks in the background whether a non-public relay answers derper's `/generate_204`.
+ * Never awaited before dialing: a live dial already proves the relay up, and probing only
+ * after a failed dial avoids blocking every connect on a 551 ms–3,000 ms HTTPS round trip.
+ */
+function probeRelayInBackground(relay: string): void {
+  const cached = relayChecks.get(relay);
+  if (cached !== undefined && Date.now() - cached.at < RELAY_CHECK_TTL_MS) return;
+  if (relayChecksInFlight.has(relay)) return;
+  relayChecksInFlight.add(relay);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RELAY_CHECK_TIMEOUT_MS);
-  let up = false;
-  try {
-    const response = await fetch(`https://${relay}/generate_204`, { method: 'GET', signal: controller.signal });
-    up = response.status === 204 || response.ok;
-  } catch {
-    up = false;
-  } finally {
-    clearTimeout(timer);
-  }
-  relayChecks.set(relay, { at: Date.now(), up });
-  if (!up) console.info(`[easy-connect] relay ${relay} did not answer its check; dialing it last`);
-  return up;
+  void fetch(`https://${relay}/generate_204`, { method: 'GET', signal: controller.signal })
+    .then(
+      (response) => response.status === 204 || response.ok,
+      () => false,
+    )
+    .then((up) => {
+      relayChecks.set(relay, { at: Date.now(), up });
+      if (!up) console.info(`[easy-connect] relay ${relay} did not answer its check; dialing it last`);
+    })
+    .finally(() => {
+      clearTimeout(timer);
+      relayChecksInFlight.delete(relay);
+    });
 }
 
 /** The addresses to dial for an Easy Connect machine, best first; empty when none is saved. */
 export async function easyConnectDialCandidates(machineId: string): Promise<DialCandidate[]> {
   const [paired, savedText] = await Promise.all([getTailcatToken(machineId), getEasyConnectAddresses(machineId)]);
   const saved = decodeSavedAddresses(savedText, paired);
-  const relays = [
-    ...new Set((saved?.addresses ?? []).filter((entry) => entry.kind !== 'public').map((entry) => entry.relay)),
-  ];
-  const down = new Set<string>();
-  await Promise.all(
-    relays.map(async (relay) => {
-      if (!(await relayAnswers(relay))) down.add(relay);
-    }),
-  );
   return easyConnectDialOrder({
     paired,
     saved,
     failedRecently: (address) => Date.now() - (failedAt.get(address) ?? 0) < FAILURE_HOLD_MS,
-    relayDown: (relay) => down.has(relay),
+    relayDown: cachedRelayDown,
   });
 }
 
@@ -103,6 +108,9 @@ export function noteEasyConnectDial(
 ): void {
   if (outcome.ok) {
     failedAt.delete(candidate.address);
+    if (candidate.kind !== 'public' && candidate.kind !== 'paired') {
+      relayChecks.set(candidate.relay, { at: Date.now(), up: true });
+    }
     console.info(
       `[easy-connect] ${machineId} connected via ${candidate.relay} (${candidate.kind}) in ${outcome.elapsedMs}ms`,
     );
@@ -110,6 +118,9 @@ export function noteEasyConnectDial(
   }
   const now = Date.now();
   failedAt.set(candidate.address, now);
+  if (candidate.kind !== 'public' && candidate.kind !== 'paired') {
+    probeRelayInBackground(candidate.relay);
+  }
   const error = dialErrorText(outcome.error ?? 'unknown');
   unreportedFailures.set(machineId, {
     relay: candidate.relay,
