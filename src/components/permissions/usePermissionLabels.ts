@@ -17,7 +17,7 @@ export function usePermissionLabels() {
   const machines = useMachinesStore((state) => state.machines);
   const facts = useComputerIconsStore((state) => state.facts);
   const serverIds = useSyncedEntriesStore((state) => state.serverIdByMachine);
-  return (machine: MachineRecord, picker = false, checkedId?: string) => {
+  return (machine: MachineRecord, picker = false, checkedId?: string, compact = false) => {
     const name = machineName(machine);
     const label = machineDisplayLabel(machine);
     const duplicate = machines.some(
@@ -36,6 +36,8 @@ export function usePermissionLabels() {
         : system?.platform === 'linux' && system.logo === 'windows'
           ? 'WSL'
           : null;
+    // Remote uses the same system facts without exposing the address or server ID on a node.
+    if (compact) return platform ? name + ' · ' + platform : name;
     const address =
       machine.transport === 'tailcat' ? machine.id : `${machine.username}@${machine.host}:${machine.port}`;
     const id = checkedId || serverIds[machine.id];

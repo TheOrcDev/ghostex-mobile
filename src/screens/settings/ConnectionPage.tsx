@@ -20,10 +20,11 @@ import { ConnectionsCopy } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
+import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { useAppearance } from '../../theme/useAppearance';
-import { DeviceChecks } from './DeviceChecks';
+import { DeviceChecks, ForgetComputer } from './DeviceChecks';
 import { MemoryGuardRows } from './MemoryGuardRows';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { openAddComputer } from './openAddComputer';
@@ -41,6 +42,7 @@ export default function ConnectionPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
   const styles = useSettingsStyles();
+  const label = usePermissionLabels();
   const saved = useMachinesStore((state) => state.machines);
   const machines = useMemo(() => saved.filter(isMachineEnabled), [saved]);
   const [tailscale, setTailscale] = useState<boolean | null>(null);
@@ -58,7 +60,7 @@ export default function ConnectionPage() {
         openComputer={(machineId) => navigation.navigate('MachineForm', { machineId })}
       />
       <SectionHeader title={ConnectionsCopy.computers} />
-      {entries.length === 0 ? (
+      {saved.length === 0 ? (
         <NoticeCard
           icon="device-desktop"
           title={ConnectionsCopy.noComputers}
@@ -98,6 +100,18 @@ export default function ConnectionPage() {
           </SettingsSearchAnchor>
         );
       })}
+      {saved
+        .filter((m) => !isMachineEnabled(m))
+        .map((machine) => (
+          <SettingsSearchAnchor key={machine.id} label={label(machine, false, undefined, true)}>
+            <LinkRow
+              title={label(machine, false, undefined, true)}
+              description="Disabled on this phone · Manage connection"
+              onPress={() => navigation.navigate('MachineForm', { machineId: machine.id })}
+            />
+            <ForgetComputer machine={machine} />
+          </SettingsSearchAnchor>
+        ))}
       <SectionHeader title="Options" />
       <SettingToggle settingKey="autoReconnect" label="Auto-reconnect on disconnect" />
       <Caption>Reconnects when the connection to your computer drops, and reopens interrupted agent terminals.</Caption>

@@ -7,9 +7,12 @@ import { mixHexColors } from '../../theme/palette';
 import type { ConnectionEntry } from '../../components/sessions/useConnectionEntries';
 import { useRemoteScreenEnabled } from '../../remoteScreen/api';
 import { linkComputers } from '../../machines/linkComputers';
-import { isMachineEnabled, machineName } from '../../machines/store';
+import * as Clipboard from 'expo-clipboard';
+import { removeComputerFromPhone } from '../../machines/removeComputer';
+import { isMachineEnabled, machineName, type MachineRecord, useMachinesStore } from '../../machines/store';
 import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
+import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useAppearance } from '../../theme/useAppearance';
 import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
 
@@ -126,6 +129,93 @@ function Tool({
 
 // Only an entry saved on this phone can open a screen. A report from another
 // computer may draw a route but it never creates a viewer or a pairing target.
+export function ForgetComputer({ machine }: { machine: MachineRecord }) {
+  const a = useAppearance(),
+    styles = useSettingsStyles();
+  const [pending, setPending] = useState<MachineRecord | null>(null);
+  const [error, setError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const label = usePermissionLabels();
+  if (isDemoMachine(machine)) return null;
+  const name = label(pending ?? machine, false, undefined, true);
+  async function forget() {
+    if (!pending || lock.current) return;
+    const matches = useMachinesStore.getState().machines.filter((m) => m.id === pending.id);
+    if (
+      matches.length !== 1 ||
+      matches[0].deviceId !== pending.deviceId ||
+      matches[0].pairedAt !== pending.pairedAt ||
+      machineName(matches[0]) !== machineName(pending) ||
+      matches[0].transport !== pending.transport ||
+      matches[0].port !== pending.port ||
+      matches[0].gxserverPort !== pending.gxserverPort ||
+      matches[0].host !== pending.host ||
+      matches[0].username !== pending.username
+    ) {
+      setError(true);
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    try {
+      await removeComputerFromPhone(pending.id);
+      if (useMachinesStore.getState().machines.some((m) => m.id === pending.id)) setError(true);
+      else setPending(null);
+    } catch {
+      setError(true);
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  function button(title: string, press: () => void, danger = false) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        onPress={press}
+        style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10 }}
+      >
+        <Text style={[styles.linkTitle, danger && { color: a.danger }]}>{title}</Text>
+      </Pressable>
+    );
+  }
+  if (!pending)
+    return button(
+      'Remove computer',
+      () => {
+        setError(false);
+        setPending(machine);
+      },
+      true,
+    );
+  return (
+    <View
+      style={{ backgroundColor: mixHexColors(a.foreground, a.background, 7), gap: 8, padding: 12, borderRadius: 12 }}
+    >
+      <Text style={styles.linkTitle}>Remove {name}?</Text>
+      <Text style={styles.linkDescription}>
+        Disconnect and forget this phone’s saved keys and cached lists for {name}. Files, sessions and links between
+        computers stay in place. Pair again to reconnect.
+      </Text>
+      {error ? (
+        <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
+          Removal couldn’t be verified. Check the saved entry before trying again.
+        </Text>
+      ) : null}
+      {busy ? (
+        <Caption>Removing…</Caption>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {button(error ? 'Back' : 'Cancel', () => setPending(null))}
+          {!error ? button('Remove computer', () => void forget(), true) : null}
+        </View>
+      )}
+    </View>
+  );
+}
+
 function MachineActions({
   entry,
   openScreen,
@@ -155,6 +245,7 @@ function MachineActions({
           <Tool icon="manage" title="Manage" onPress={() => openComputer(entry.machine.id)} />
         </View>
       </View>
+      <ForgetComputer machine={entry.machine} />
       {showHelp && !(on && reachable) ? (
         <View style={{ gap: 6, padding: 12, backgroundColor: a.neutralFill, borderRadius: 10 }}>
           <Text style={styles.linkTitle}>
@@ -163,8 +254,8 @@ function MachineActions({
           {reachable ? (
             <>
               <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Settings → Remote → Remote screen. Turn on Allow remote screen. Leave agent
-                screen access off.
+                1 On {entry.name}, open Remote → Screen sharing. Turn on Allow remote screen. Leave agent screen access
+                off.
               </Text>
               <Text style={styles.linkDescription}>
                 2 On this phone, reopen Remote and tap Open screen. Approve this phone on {entry.name} when prompted.
@@ -189,6 +280,8 @@ const phoneState = {
   failed: 'Failed',
 };
 function Network({
+  focus,
+  setFocus,
   pairs,
   reviewing,
   edges,
@@ -203,6 +296,8 @@ function Network({
   busy,
   recheck,
 }: {
+  focus: string;
+  setFocus: (s: string) => void;
   pairs: Pair[];
   reviewing: boolean;
   entries: ConnectionEntry[];
@@ -220,7 +315,7 @@ function Network({
   const a = useAppearance(),
     styles = useSettingsStyles();
   const [width, setWidth] = useState(300);
-  const [focus, setFocus] = useState('');
+
   // A registered channel or fallback route alone is not a saved desktop direction.
   const pcs = edges.filter((e) => isSaved(e.device));
   const chosenPair = pairs.find((p) => p.id === selected);
@@ -257,7 +352,13 @@ function Network({
   const reach = entries.filter((e) => e.status === 'connected' || e.status === 'slow').length;
   return (
     <View
-      style={{ borderRadius: 18, borderColor: a.border, borderWidth: 1, overflow: 'hidden', backgroundColor: a.card }}
+      style={{
+        borderRadius: 18,
+        borderColor: a.border,
+        borderWidth: 1,
+        overflow: 'hidden',
+        backgroundColor: mixHexColors(a.foreground, a.background, 4),
+      }}
     >
       <View
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, gap: 8 }}
@@ -375,7 +476,7 @@ function Network({
                 borderRadius: 19,
                 borderWidth: pair === chosenPair ? 2 : 1,
                 borderColor: pair === chosenPair ? a.accent : a.border,
-                backgroundColor: a.card,
+                backgroundColor: mixHexColors(a.foreground, a.background, 4),
               }}
             >
               <Text style={{ fontSize: 21, color, transform: [{ rotate: Math.atan2(q.y - p.y, q.x - p.x) + 'rad' }] }}>
@@ -418,7 +519,7 @@ function Network({
                 borderRadius: 13,
                 borderWidth: current ? 1.5 : 1,
                 borderColor: current ? a.accent : a.border,
-                backgroundColor: mixHexColors(a.foreground, a.background, current ? 12 : 6) + 'D0',
+                backgroundColor: mixHexColors(a.foreground, a.background, current ? 12 : 6),
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 4,
@@ -457,7 +558,7 @@ function Network({
                 ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
                 : entry
                   ? entry.reason || entry.route || phoneState[entry.status]
-                  : 'No direct connection from this phone. Check the route below.'}
+                  : 'No direct connection from this phone. Manage this connection on the computer where it was saved.'}
             </Text>
           </View>
           {chosen?.device.fix && !stale ? (
@@ -603,6 +704,7 @@ function meshPairs(entries: ConnectionEntry[], reports: Map<string, Report>, sta
             reachable(e) &&
             isMachineEnabled(e.machine) &&
             e.machine.deviceId &&
+            entries.filter((x) => machineName(x.machine) === machineName(e.machine)).length === 1 &&
             entries.filter((x) => x.name === e.name).length === 1 &&
             entries.filter((x) => x.machine.id === e.machine.id).length === 1,
         ) &&
@@ -655,6 +757,24 @@ export function DeviceChecks({
   const appearance = useAppearance();
   const styles = useSettingsStyles();
   const [selected, select] = useState('');
+  const [focus, setFocus] = useState('');
+  const [copied, setCopied] = useState('');
+  const identities = JSON.stringify(entries.map(({ machine: m }) => [m.id, m.deviceId, m.pairedAt]));
+  const lastIdentities = useRef(identities);
+  useEffect(() => {
+    if (lastIdentities.current === identities) return;
+    lastIdentities.current = identities;
+    select('');
+    setFocus('');
+    setConfirm('');
+    setReview(false);
+    setDetails(false);
+    setReports(new Map());
+    setLastFull(0);
+    setApproval('');
+    setProgress('');
+    setOutcomes({});
+  }, [identities]);
   const [confirm, setConfirm] = useState('');
   const [trial, setTrial] = useState('');
   const lock = useRef(false);
@@ -669,9 +789,10 @@ export function DeviceChecks({
     const timeout = setTimeout(() => setStale(true), 300_000);
     return () => clearTimeout(timeout);
   }, [lastFull]);
+  const label = usePermissionLabels();
   const computers = entries
     .filter(({ machine }) => !isDemoMachine(machine))
-    .map((entry) => ({ ...entry, name: machineName(entry.machine) }));
+    .map((entry) => ({ ...entry, name: label(entry.machine, false, undefined, true) }));
   const [showHints, setShowHints] = useState(true);
   const [options, setOptions] = useState(false);
   const [legend, setLegend] = useState(false);
@@ -838,6 +959,9 @@ export function DeviceChecks({
       <Text style={styles.linkTitle}>{title}</Text>
     </Pressable>
   );
+  const chosenEdge = edges.find((e) => e.id === selected);
+  const focused = origins.get(chosenEdge?.origin ?? '')?.machine ?? (focus || computers[0]?.machine.id);
+  const relevant = active ? [active.first.machine.id, active.second.machine.id] : [focused];
   const missing = pairs.filter((p) => p.state === 'Missing' || p.state === 'One-way');
   function selectEdge(id: string) {
     const edge = edges.find((e) => e.id === id);
@@ -859,6 +983,8 @@ export function DeviceChecks({
       ) : null}
 
       <Network
+        focus={focus}
+        setFocus={setFocus}
         entries={computers}
         openScreen={openScreen}
         origins={origins}
@@ -908,7 +1034,7 @@ export function DeviceChecks({
                       borderWidth: 1,
                       borderColor: p.id === selected ? appearance.foreground : appearance.border,
                       borderRadius: 12,
-                      backgroundColor: appearance.neutralFill,
+                      backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
                     }}
                   >
                     <Text style={styles.linkTitle}>{pairLabel(p)}</Text>
@@ -921,7 +1047,14 @@ export function DeviceChecks({
                 )
               : null}
             {active ? (
-              <View style={{ padding: 12, gap: 9, backgroundColor: appearance.neutralFill, borderRadius: 12 }}>
+              <View
+                style={{
+                  padding: 12,
+                  gap: 9,
+                  backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                  borderRadius: 12,
+                }}
+              >
                 <Text style={styles.linkTitle}>{pairLabel(active)}</Text>
                 <Text style={styles.linkDescription}>
                   {active.first.name} → {active.second.name} ·{' '}
@@ -1003,46 +1136,87 @@ export function DeviceChecks({
             <Caption>Only the hint changes. Review stays available. Nothing connects automatically.</Caption>
           </>
         ) : null}
-        {reports.size ? button(details ? 'Hide details' : 'Technical details', () => setDetails(!details)) : null}
+        {reports.size ? button(details ? 'Hide details' : 'Connection details', () => setDetails(!details)) : null}
         {details && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
         {details
           ? edges
-              .filter(
-                (e) =>
-                  e.id === selected ||
-                  active?.forward === e.device ||
-                  active?.reverse === e.device ||
-                  !isSaved(e.device),
+              .filter((e) =>
+                active
+                  ? active.forward === e.device || active.reverse === e.device
+                  : chosenEdge
+                    ? e === chosenEdge
+                    : origins.get(e.origin)?.machine === focused || origins.get(e.dest)?.machine === focused,
               )
-              .map(({ id, source, target, device: d }) => (
-                <View key={id} style={{ gap: 4 }}>
-                  <Text style={styles.linkTitle}>
-                    {source} → {target}
-                  </Text>
-                  <Caption>
-                    {field(d, 'route')} · {route(d)} · {status(d, stale)}
-                  </Caption>
-                  <Caption>
-                    {field(d, 'detail', '')} {field(d, 'fix', '')}
-                  </Caption>
-                </View>
-              ))
+              .map(({ id, source, target, device: d, origin }) => {
+                const r = reports.get(origins.get(origin)?.machine ?? '');
+                const old = stale || !!(r && expired(r));
+                const result = (v: unknown) => (v === true ? 'verified' : v === false ? 'failed' : 'untested');
+                const probe = d.probe as Device | undefined;
+                const facts =
+                  'Session list ' +
+                  result(d.sessionList) +
+                  ' · Diagnostic send ' +
+                  result(probe?.message) +
+                  ' · Read ' +
+                  result(probe?.read);
+                return (
+                  <View
+                    key={id}
+                    style={{
+                      padding: 12,
+                      gap: 6,
+                      backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                      borderRadius: 12,
+                    }}
+                  >
+                    <Text style={styles.linkTitle}>
+                      {source} → {target}
+                    </Text>
+                    <Caption>
+                      {status(d, old)} · {field(d, 'route')} · {route(d)}
+                    </Caption>
+                    {d.kind === 'computer' ? (
+                      <>
+                        <Caption>{facts}</Caption>
+                        <Caption>These checks don’t run an agent or sign in over SSH.</Caption>
+                        {button(
+                          copied === id ? 'Copied without names or addresses' : 'Copy check results',
+                          () =>
+                            void Clipboard.setStringAsync('Ghostex' + (old ? ' · Out of date' : '') + '\n' + facts)
+                              .then((ok) => setCopied(ok ? id : 'error'))
+                              .catch(() => setCopied('error')),
+                        )}
+                        {copied === 'error' ? <Caption>Clipboard unavailable</Caption> : null}
+                      </>
+                    ) : null}
+                  </View>
+                );
+              })
           : null}
       </View>
       {details &&
         computers.map(({ machine: { id }, name }) => {
           const report = reports.get(id);
-          if (!report) return null;
+          if (!report || !relevant.includes(id)) return null;
           const local = report.devices[0];
           return (
-            <View key={id} style={{ gap: 8, marginVertical: 10 }}>
+            <View
+              key={id}
+              style={{
+                gap: 8,
+                marginVertical: 10,
+                backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                padding: 12,
+                borderRadius: 12,
+              }}
+            >
               <Text style={styles.linkTitle}>{local ? deviceName(local) : name}</Text>
               <Caption>{report.summary}</Caption>
               {local ? (
                 <>
                   <Caption>
-                    Local only · Tailscale {field(local, 'tailscale')} {field(local, 'address', '')} · Easy Connect{' '}
-                    {field(local, 'easyConnect')} · SSH {field(local, 'ssh')}
+                    Local only · Tailscale {field(local, 'tailscale')} · Easy Connect {field(local, 'easyConnect')} ·
+                    SSH {field(local, 'ssh')}
                   </Caption>
                   {local.fix ? <Caption>{field(local, 'fix')}</Caption> : null}
                   {!busy && !trial && !stale && confirm !== id
