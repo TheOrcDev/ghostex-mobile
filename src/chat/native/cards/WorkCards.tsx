@@ -946,7 +946,6 @@ export function WorkDock({
                           setSnoozedOpen((was) => !was);
                         }}
                       >
-                        <Glyph name="moon" size={13} color={P.cardMuted} />
                         <View style={styles.dockSnoozedMain}>
                           <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
                             Snoozed
@@ -976,7 +975,6 @@ export function WorkDock({
                           setRecentOpen((was) => !was);
                         }}
                       >
-                        <StatusMarker status="finished" size={13} />
                         <View style={styles.dockSnoozedMain}>
                           <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
                             Recent

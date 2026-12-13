@@ -101,7 +101,6 @@ export function StatusesSection({
       style={({ pressed }) => [styles.head, pressed && { backgroundColor: P.ink(0.04) }]}
       onPress={toggleSection}
     >
-      <Glyph name={str(value, 'id') === 'suggestions' ? 'bulb' : 'file'} size={13} color={P.cardMuted} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${str(value, 'label') || 'Statuses'}, ${str(value, 'countLabel')}`}
@@ -112,7 +111,15 @@ export function StatusesSection({
         <Text style={styles.headLabel} numberOfLines={1}>
           {str(value, 'label') || 'Statuses'}
         </Text>
-        <CountBadge count={count} light={P.light} />
+        {/* CDXC:Coordinators 2026-12-13 SEE-ALSO: no header icons, Finished's count green, Pings'
+          pink (main repo apps/desktop/src/app/native_chat/work_cards.rs `dock_group_label`). */}
+        <CountBadge
+          count={count}
+          light={P.light}
+          {...(str(value, 'id') === 'finished'
+            ? { color: '#2fa865', backgroundColor: 'rgba(47,168,101,0.14)' }
+            : {})}
+        />
       </Pressable>
       {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
           (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}

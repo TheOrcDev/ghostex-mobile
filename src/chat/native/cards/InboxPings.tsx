@@ -82,7 +82,6 @@ export function PingsHeader({
           dispatch(toggle as never);
         }}
       >
-        <Glyph name="circle-dot" size={13} color={P.cardMuted} />
         <View style={styles.headMain}>
           <Text style={styles.headLabel} numberOfLines={1}>
             {label}
@@ -90,7 +89,7 @@ export function PingsHeader({
           {/* CDXC:Coordinators 2026-12-10 SEE-ALSO: the count badge sets section headers apart
             (apps/desktop/src/app/native_chat/work_cards.rs `dock_sticky`). */}
           {typeof value.count === 'number' && value.count > 0 ? (
-            <CountBadge count={value.count} light={P.light} />
+            <CountBadge count={value.count} light={P.light} color="#f472b6" backgroundColor="rgba(244,114,182,0.14)" />
           ) : null}
         </View>
         <DockHeaderEnd open={open} />
