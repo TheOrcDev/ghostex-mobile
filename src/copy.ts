@@ -2186,7 +2186,10 @@ export const NotificationsCopy = localized({
   untitledSession: 'Session',
   /** The Notifications list in the desktop panel's words (`titlebar_notifications_panel.rs`). */
   feed: {
-    /** The footer's kind word (`GpuiNotificationFeedKind::label`). */
+    deviceId: 'Device ID',
+    showFullText: 'Show full text',
+    showLess: 'Show less',
+    /** The card's kind word (`GpuiNotificationFeedKind::label`). */
     kind: {
       finished: 'Finished',
       needsInput: 'Needs input',

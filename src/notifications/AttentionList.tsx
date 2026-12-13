@@ -2,8 +2,8 @@
  * The Notifications list, drawn as the desktop's Notifications panel (`titlebar_notifications_panel.rs` in the Ghostex
  * repo; the rules in `feedPanel.ts`, CDXC:Notifications 2026-11-12): two icon buttons at the top right, Mark all
  * read and Clear all; then the computer's feed rows in two groups, Unread and Read, newest first. A row is the desktop's
- * card: the agent's icon (or the kind's) in a square tile, the bold title followed by its computer's icon (with several
- * computers, as a session row ends with it) and the time, a two-line body, and "project · kind" as its footer, with
+ * card: the agent's icon (or the kind's) in a square tile, the kind, computer icon and time over the bold title,
+ * a two-line body, and a disclosure in the footer, with
  * the blue accent wash while unread (red for an approval, a failure, a message not sent and an expiring reset), dimmed
  * once read.
  *
@@ -58,7 +58,7 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../component
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
-import { MoreGlyph } from '../components/sessions/icons';
+import { ChevronRightGlyph, MoreGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -87,6 +87,7 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { sessionKey, type AttentionInbox } from './attentionRows';
 import { attentionInboxOf, type Notice } from './attentionInbox';
 import {
+  feedKindLabel,
   feedRelativeTime,
   feedRowCanBeDone,
   feedRowMeta,
@@ -235,6 +236,19 @@ function RowContent({
   const unread = !row.read;
   const accent = accentOf(row);
   const time = feedRelativeTime(row.createdAt, now);
+  // CDXC:Notifications 2026-12-13 DECISION:
+  // User (Q1582): layout A with a bounded title and description. On touch the
+  // disclosure reveals all three fields without opening or acknowledging the row.
+  const [expanded, setExpanded] = useState(false);
+  const kind = feedKindLabel(row.kind);
+  const deviceId = row.kind === 'security' && /^[0-9a-f]{32}$/i.test(row.subtitle);
+  const disclosure = deviceId
+    ? NotificationsCopy.feed.deviceId
+    : row.subtitle && row.subtitle !== kind
+      ? row.subtitle
+      : expanded
+        ? NotificationsCopy.feed.showLess
+        : NotificationsCopy.feed.showFullText;
   // The footer takes the card's accent while unread, as on the desktop, moved toward the text colour until it reads.
   const footerColor = !unread ? ink.muted : feedRowUrgent(row) ? ink.danger : ink.attention;
   return (
@@ -249,9 +263,7 @@ function RowContent({
       </View>
       <View style={styles.text}>
         <View style={styles.firstLine}>
-          <Text testID="attention-card-title" style={[styles.title, { color: ink.foreground }]} numberOfLines={1}>
-            {feedRowTitle(row)}
-          </Text>
+          <Text style={[styles.kind, { color: ink.muted }]}>{kind}</Text>
           <RowComputerIcon row={row} color={colorWithOpacity(appearance.foreground, 55)} />
           <View style={styles.titleGap} />
           {time.length > 0 ? (
@@ -260,17 +272,54 @@ function RowContent({
             </Text>
           ) : null}
         </View>
+        <Text
+          testID="attention-card-title"
+          style={[styles.title, { color: ink.foreground }]}
+          numberOfLines={expanded ? undefined : 2}
+          ellipsizeMode="tail"
+        >
+          {feedRowTitle(row)}
+        </Text>
         {(row.body ?? '').length > 0 ? (
-          <Text testID="attention-card-body" style={[styles.body, { color: ink.muted }]} numberOfLines={2}>
+          <Text
+            testID="attention-card-body"
+            style={[styles.body, { color: ink.muted }]}
+            numberOfLines={expanded ? undefined : 2}
+            ellipsizeMode="tail"
+          >
             {row.body}
           </Text>
         ) : null}
-        <View style={styles.footerLine}>
-          <Text testID="attention-card-footer" style={[styles.footer, { color: footerColor }]} numberOfLines={1}>
-            {feedRowMeta(row)}
+        {trailing ? (
+          <View style={styles.footerLine}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={disclosure}
+              accessibilityState={{ expanded }}
+              testID={`attention-row-details-${row.id}`}
+              onPress={(event) => {
+                event.stopPropagation();
+                setExpanded((previous) => !previous);
+              }}
+              style={({ pressed }) => [styles.disclosure, pressed && { backgroundColor: appearance.cardActive }]}
+            >
+              <ChevronRightGlyph size={14} color={footerColor} rotated={expanded} />
+              <Text
+                testID="attention-card-footer"
+                style={[styles.footer, { color: footerColor }]}
+                numberOfLines={expanded ? undefined : 1}
+              >
+                {disclosure}
+              </Text>
+            </Pressable>
+            {trailing}
+          </View>
+        ) : null}
+        {(expanded && deviceId) || (!trailing && row.subtitle && row.subtitle !== kind) ? (
+          <Text style={[styles.body, { color: ink.muted }]} numberOfLines={expanded ? undefined : 1}>
+            {row.subtitle}
           </Text>
-          {trailing}
-        </View>
+        ) : null}
       </View>
     </>
   );
@@ -1043,24 +1092,35 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1, minWidth: 0, gap: 6 },
   firstLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { flexShrink: 1, minWidth: 0, fontSize: 15, lineHeight: 20, fontWeight: '700' },
-  // Pushes the time to the line's end after the title and its computer's icon.
+  kind: { flexShrink: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  title: { fontSize: 15, lineHeight: 20, fontWeight: '700' },
+  // Pushes the time to the line's end after the kind and its computer's icon.
   titleGap: { flex: 1 },
   computerIcon: { marginLeft: -2 },
   time: { fontSize: GhostexUiScale.textTime, fontVariant: ['tabular-nums'] },
   body: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
-  footerLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 16 },
+  footerLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  disclosure: {
+    flexDirection: 'row',
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 96,
+    minHeight: 36,
+    alignItems: 'center',
+    gap: 3,
+    borderRadius: 6,
+  },
   footer: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '500' },
   // The check and the ⋯ end the footer's line, in the card's bottom-right corner where the desktop's check floats.
-  cardButtons: { flexDirection: 'row', gap: CARD_BUTTON_GAP, marginVertical: -4 },
+  cardButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: CARD_BUTTON_GAP, marginLeft: 'auto' },
   cardTextButton: {
-    height: CARD_BUTTON_SIZE,
+    minHeight: CARD_BUTTON_SIZE,
     paddingHorizontal: 10,
     borderRadius: 7,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cardTextButtonLabel: { fontSize: 13, fontWeight: '600' },
+  cardTextButtonLabel: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
   cardButton: {
     width: CARD_BUTTON_SIZE,
     height: CARD_BUTTON_SIZE,
