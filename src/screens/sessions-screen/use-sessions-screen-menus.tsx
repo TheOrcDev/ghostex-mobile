@@ -600,6 +600,21 @@ export function useSessionsScreenMenus({
   /** Saves an editor's copy in one `ghostex coordinator edit`; a failure stays in the open sheet. */
   const saveCoordinatorDetails = async (ctx: SessionContext, edit: CoordinatorDetailsEdit): Promise<void> => {
     await runGhostexCli(ctx.machine, coordinatorEditCommand(ctx.item.session.globalRef, edit));
+    if (edit.standingRules !== undefined) {
+      const answer = await chatMachineLink(ctx.machine).rpc(
+        'coordinatorControlPanel',
+        {
+          projectId: ctx.item.session.projectId,
+          sessionId: ctx.item.session.sessionId,
+          op: 'ruleSave',
+          rules: edit.standingRules,
+        },
+        15_000,
+      );
+      if (answer.error !== null) {
+        throw new Error(answer.error.message);
+      }
+    }
     setOverlay(NONE);
     setTransientStatus(COORDINATOR_UPDATED_NOTICE);
   };

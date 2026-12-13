@@ -19,11 +19,63 @@ import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAw
 import { XGlyph } from '../../components/sessions/icons';
 import { GhostexStrokeWidth } from '../../theme/palette';
 
+export type StandingRuleTrigger =
+  | 'always'
+  | 'after-merge'
+  | 'after-done'
+  | 'after-approval'
+  | 'before-done'
+  | 'when-unowned';
+
+export type StandingRule = {
+  id: string;
+  when: StandingRuleTrigger;
+  text: string;
+  confirmed: boolean;
+  confirmTag?: string;
+};
+
+const STANDING_TRIGGERS: { key: StandingRuleTrigger; label: string }[] = [
+  { key: 'always', label: 'Always' },
+  { key: 'after-merge', label: 'After merge to main' },
+  { key: 'after-done', label: 'After any task finishes' },
+  { key: 'after-approval', label: 'After your approval' },
+  { key: 'before-done', label: 'Before marking done' },
+  { key: 'when-unowned', label: 'When a task sits unowned' },
+];
+
+function normalizeTrigger(raw: unknown): StandingRuleTrigger {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  const hit = STANDING_TRIGGERS.find((t) => t.key === s);
+  return hit ? hit.key : 'always';
+}
+
+function triggerLabel(when: StandingRuleTrigger): string {
+  return STANDING_TRIGGERS.find((t) => t.key === when)?.label ?? 'Always';
+}
+
+function nextTrigger(when: StandingRuleTrigger): StandingRuleTrigger {
+  const idx = STANDING_TRIGGERS.findIndex((t) => t.key === when);
+  return STANDING_TRIGGERS[(idx + 1) % STANDING_TRIGGERS.length]!.key;
+}
+
 export type CoordinatorDetailsMode = 'goal' | 'memory';
 
-export type CoordinatorDetails = { title: string; goal: string; instructions: string; notes: string[] };
+export type CoordinatorDetails = {
+  title: string;
+  goal: string;
+  instructions: string;
+  notes: string[];
+  standingRules: StandingRule[];
+  hasStandingRules: boolean;
+};
 
-export type CoordinatorDetailsEdit = { goal?: string; instructions?: string; notes?: string[] };
+export type CoordinatorDetailsEdit = {
+  goal?: string;
+  instructions?: string;
+  notes?: string[];
+  standingRules?: StandingRule[];
+};
 
 /** The `coordinator` object of `ghostex coordinator status --json`. */
 export function parseCoordinatorDetails(json: unknown): CoordinatorDetails {
@@ -34,6 +86,23 @@ export function parseCoordinatorDetails(json: unknown): CoordinatorDetails {
       : {};
   const text = (key: string): string => (typeof coordinator[key] === 'string' ? (coordinator[key] as string) : '');
   const memory = Array.isArray(coordinator.memory) ? coordinator.memory : [];
+  const hasStandingRules = Array.isArray(coordinator.standingRules);
+  const rawRules = hasStandingRules ? (coordinator.standingRules as unknown[]) : [];
+  const standingRules: StandingRule[] = rawRules.flatMap((entry) => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const obj = entry as Record<string, unknown>;
+    const body = typeof obj.text === 'string' ? obj.text.trim() : '';
+    if (body.length === 0) return [];
+    return [
+      {
+        id: typeof obj.id === 'string' ? obj.id : '',
+        when: normalizeTrigger(obj.when),
+        text: body,
+        confirmed: obj.confirmed !== false,
+        confirmTag: typeof obj.confirmTag === 'string' ? obj.confirmTag : undefined,
+      },
+    ];
+  });
   return {
     title: text('title'),
     goal: text('goal'),
@@ -42,7 +111,20 @@ export function parseCoordinatorDetails(json: unknown): CoordinatorDetails {
       const value = typeof note === 'object' && note !== null ? (note as Record<string, unknown>).text : undefined;
       return typeof value === 'string' ? [value] : [];
     }),
+    standingRules,
+    hasStandingRules,
   };
+}
+
+function withRule(rules: StandingRule[], when: StandingRuleTrigger, raw: string): StandingRule[] {
+  const text = raw.split(/\s+/).filter(Boolean).join(' ');
+  if (
+    text.length === 0 ||
+    rules.some((r) => r.when === when && r.text.toLowerCase() === text.toLowerCase())
+  ) {
+    return rules;
+  }
+  return [...rules, { id: '', when, text, confirmed: true }];
 }
 
 /** One line, deduplicated case-insensitively against the notes already listed. */
@@ -68,6 +150,9 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
   const [instructions, setInstructions] = useState('');
   const [notes, setNotes] = useState<string[]>([]);
   const [note, setNote] = useState('');
+  const [rules, setRules] = useState<StandingRule[]>([]);
+  const [ruleWhen, setRuleWhen] = useState<StandingRuleTrigger>('always');
+  const [ruleText, setRuleText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,6 +165,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
         setGoal(loaded.goal);
         setInstructions(loaded.instructions);
         setNotes(loaded.notes);
+        setRules(loaded.standingRules);
       },
       (loadError: unknown) => {
         if (!cancelled) setError(loadError instanceof Error ? loadError.message : String(loadError));
@@ -97,13 +183,23 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
     setNote('');
   };
 
+  const addRule = (): void => {
+    setRules(withRule(rules, ruleWhen, ruleText));
+    setRuleText('');
+  };
+
   const save = (): void => {
     if (details === null || busy) return;
     setBusy(true);
     setError(null);
-    // A note typed but not added yet is saved too, rather than dropped silently.
+    // A note or rule typed but not added yet is saved too, rather than dropped silently.
     const edit: CoordinatorDetailsEdit =
-      mode === 'goal' ? { goal: goal.trim(), instructions: instructions.trim() } : { notes: withNote(notes, note) };
+      mode === 'goal'
+        ? { goal: goal.trim(), instructions: instructions.trim() }
+        : {
+            notes: withNote(notes, note),
+            ...(details.hasStandingRules ? { standingRules: withRule(rules, ruleWhen, ruleText) } : {}),
+          };
     onSave(edit).catch((saveError: unknown) => {
       setBusy(false);
       setError(saveError instanceof Error ? saveError.message : String(saveError));
@@ -162,6 +258,81 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
               ) : null}
               {details !== null && mode === 'memory' ? (
                 <>
+                  {details.hasStandingRules ? (
+                    <>
+                      <Text style={styles.sectionTitle}>Standing rules</Text>
+                      {rules.length === 0 ? (
+                        <Text style={styles.empty}>
+                          No standing rules yet. Prompt this coordinator in chat to add one, or add one below.
+                        </Text>
+                      ) : null}
+                      {rules.map((entry, index) => (
+                        <View key={`sr:${index}:${entry.id}:${entry.when}`} style={styles.ruleCard}>
+                          <View style={styles.ruleHeader}>
+                            <Pressable
+                              accessibilityRole="button"
+                              style={styles.triggerPill}
+                              onPress={() =>
+                                setRules(
+                                  rules.map((r, pos) => (pos === index ? { ...r, when: nextTrigger(r.when) } : r)),
+                                )
+                              }
+                            >
+                              <Text style={styles.triggerLabel}>{`When: ${triggerLabel(entry.when)}`}</Text>
+                            </Pressable>
+                            {!entry.confirmed ? <Text style={styles.pendingPill}>Pending confirm</Text> : null}
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Remove standing rule ${index + 1}`}
+                              hitSlop={8}
+                              style={styles.noteRemove}
+                              onPress={() => setRules(rules.filter((_, pos) => pos !== index))}
+                            >
+                              <XGlyph size={14} color={appearance.muted} />
+                            </Pressable>
+                          </View>
+                          <Text style={styles.noteText}>{entry.text}</Text>
+                        </View>
+                      ))}
+                      <Pressable
+                        accessibilityRole="button"
+                        style={[styles.triggerPill, styles.newTriggerPill]}
+                        onPress={() => setRuleWhen(nextTrigger(ruleWhen))}
+                      >
+                        <Text style={styles.triggerLabel}>{`New rule trigger: ${triggerLabel(ruleWhen)}`}</Text>
+                      </Pressable>
+                      <View style={styles.addRow}>
+                        <TextInput
+                          keyboardAppearance={appearance.light ? 'light' : 'dark'}
+                          accessibilityLabel="New standing rule"
+                          style={[styles.input, styles.addInput]}
+                          value={ruleText}
+                          onChangeText={setRuleText}
+                          onSubmitEditing={addRule}
+                          returnKeyType="done"
+                          placeholder="What this coordinator should always do"
+                          placeholderTextColor={appearance.muted}
+                        />
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={ruleText.trim().length === 0}
+                          style={({ pressed }) => [
+                            styles.addButton,
+                            pressed && styles.cancelButtonPressed,
+                            ruleText.trim().length === 0 ? styles.buttonDisabled : null,
+                          ]}
+                          onPress={addRule}
+                        >
+                          <Text style={styles.cancelLabel}>Add</Text>
+                        </Pressable>
+                      </View>
+                      <Text style={styles.hint}>
+                        Hard safety guards (UI approval before merge, serial health-checked restarts, sign-in safety
+                        checks, Autopilot draft-only) always stay enforced.
+                      </Text>
+                      <Text style={styles.sectionTitle}>Memory notes</Text>
+                    </>
+                  ) : null}
                   {notes.length === 0 ? (
                     <Text style={styles.empty}>
                       No notes yet. The coordinator saves the lasting preferences you confirm, and you can add one
@@ -311,6 +482,47 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginTop: 14,
+  },
+  sectionTitle: {
+    color: appearance.foreground,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 14,
+  },
+  ruleCard: {
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: appearance.card,
+    gap: 6,
+  },
+  ruleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  triggerPill: {
+    borderRadius: 6,
+    borderWidth: GhostexStrokeWidth,
+    borderColor: appearance.border,
+    backgroundColor: appearance.neutralFill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+  },
+  newTriggerPill: {
+    marginTop: 10,
+  },
+  triggerLabel: {
+    color: appearance.foreground,
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  pendingPill: {
+    color: appearance.muted,
+    fontSize: 11,
   },
   noteRow: {
     flexDirection: 'row',

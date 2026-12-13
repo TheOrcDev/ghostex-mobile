@@ -13,6 +13,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { chatMachineLink } from '../../chat/rust/machine-link';
 import {
   coordinatorEditCommand,
   coordinatorStatusCommand,
@@ -236,6 +237,21 @@ export function useSessionMenuRunner({
         }
         onSave={async (edit) => {
           await runGhostexCli(machine, coordinatorEditCommand(session.globalRef, edit));
+          if (edit.standingRules !== undefined) {
+            const answer = await chatMachineLink(machine).rpc(
+              'coordinatorControlPanel',
+              {
+                projectId: session.projectId,
+                sessionId: session.sessionId,
+                op: 'ruleSave',
+                rules: edit.standingRules,
+              },
+              15_000,
+            );
+            if (answer.error !== null) {
+              throw new Error(answer.error.message);
+            }
+          }
           close();
           notify(COORDINATOR_UPDATED_NOTICE, false);
         }}
