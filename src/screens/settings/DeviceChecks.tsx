@@ -3,7 +3,8 @@ import Svg, { G, Path } from 'react-native-svg';
 import { Pressable, Text, View } from 'react-native';
 
 import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
-import { mixHexColors } from '../../theme/palette';
+import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
+import { transcriptThemeFor } from '../../chat/native/transcript/theme';
 import type { ConnectionEntry } from '../../components/sessions/useConnectionEntries';
 import { useRemoteScreenEnabled } from '../../remoteScreen/api';
 import { linkComputers } from '../../machines/linkComputers';
@@ -13,8 +14,18 @@ import { isMachineEnabled, machineName, type MachineRecord, useMachinesStore } f
 import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
-import { useAppearance } from '../../theme/useAppearance';
+import { useSettingsStore } from '../../settings/store';
+import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
+import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
 import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
+
+// Settings follows the app’s light/dark choice even if chat has a separate override.
+// Resolve the chat box role for that surface so its text and background stay paired.
+function useRemoteCardFill() {
+  const light = useAppearanceIsLight();
+  const theme = useSettingsStore(({ settings }) => transcriptThemeFor(themeColourSettings(settings), light));
+  return useChatGlassFills(theme).composerBackground;
+}
 
 type Device = Record<string, unknown>;
 type Report = {
@@ -130,6 +141,7 @@ function Tool({
 // Only an entry saved on this phone can open a screen. A report from another
 // computer may draw a route but it never creates a viewer or a pairing target.
 export function ForgetComputer({ machine }: { machine: MachineRecord }) {
+  const composerBackground = useRemoteCardFill();
   const a = useAppearance(),
     styles = useSettingsStyles();
   const [pending, setPending] = useState<MachineRecord | null>(null);
@@ -192,7 +204,7 @@ export function ForgetComputer({ machine }: { machine: MachineRecord }) {
     );
   return (
     <View
-      style={{ backgroundColor: mixHexColors(a.foreground, a.background, 7), gap: 8, padding: 12, borderRadius: 12 }}
+      style={{ backgroundColor: composerBackground, gap: 8, padding: 12, borderRadius: 12 }}
     >
       <Text style={styles.linkTitle}>Remove {name}?</Text>
       <Text style={styles.linkDescription}>
@@ -312,6 +324,7 @@ function Network({
   busy: boolean;
   recheck: () => void;
 }) {
+  const composerBackground = useRemoteCardFill();
   const a = useAppearance(),
     styles = useSettingsStyles();
   const [width, setWidth] = useState(300);
@@ -357,7 +370,6 @@ function Network({
         borderColor: a.border,
         borderWidth: 1,
         overflow: 'hidden',
-        backgroundColor: mixHexColors(a.foreground, a.background, 4),
       }}
     >
       <View
@@ -476,7 +488,7 @@ function Network({
                 borderRadius: 19,
                 borderWidth: pair === chosenPair ? 2 : 1,
                 borderColor: pair === chosenPair ? a.accent : a.border,
-                backgroundColor: mixHexColors(a.foreground, a.background, 4),
+                backgroundColor: composerBackground,
               }}
             >
               <Text style={{ fontSize: 21, color, transform: [{ rotate: Math.atan2(q.y - p.y, q.x - p.x) + 'rad' }] }}>
@@ -519,7 +531,7 @@ function Network({
                 borderRadius: 13,
                 borderWidth: current ? 1.5 : 1,
                 borderColor: current ? a.accent : a.border,
-                backgroundColor: mixHexColors(a.foreground, a.background, current ? 12 : 6),
+                backgroundColor: composerBackground,
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 4,
@@ -754,6 +766,7 @@ export function DeviceChecks({
   entries: ConnectionEntry[];
   openComputer: (id: string) => void;
 }) {
+  const composerBackground = useRemoteCardFill();
   const appearance = useAppearance();
   const styles = useSettingsStyles();
   const [selected, select] = useState('');
@@ -969,7 +982,8 @@ export function DeviceChecks({
     pick(related?.id ?? id);
   }
   return (
-    <>
+    <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
+      <ScreenArtBackdrop baseColor={appearance.background} area="chat" lightOverride={appearance.light} />
       <SectionHeader title="Remote" />
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
         {button('ⓘ', () => setLegend(!legend))}
@@ -1034,7 +1048,7 @@ export function DeviceChecks({
                       borderWidth: 1,
                       borderColor: p.id === selected ? appearance.foreground : appearance.border,
                       borderRadius: 12,
-                      backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                      backgroundColor: composerBackground,
                     }}
                   >
                     <Text style={styles.linkTitle}>{pairLabel(p)}</Text>
@@ -1051,7 +1065,7 @@ export function DeviceChecks({
                 style={{
                   padding: 12,
                   gap: 9,
-                  backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                  backgroundColor: composerBackground,
                   borderRadius: 12,
                 }}
               >
@@ -1165,7 +1179,7 @@ export function DeviceChecks({
                     style={{
                       padding: 12,
                       gap: 6,
-                      backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                      backgroundColor: composerBackground,
                       borderRadius: 12,
                     }}
                   >
@@ -1205,7 +1219,7 @@ export function DeviceChecks({
               style={{
                 gap: 8,
                 marginVertical: 10,
-                backgroundColor: mixHexColors(appearance.foreground, appearance.background, 6),
+                backgroundColor: composerBackground,
                 padding: 12,
                 borderRadius: 12,
               }}
@@ -1250,6 +1264,6 @@ export function DeviceChecks({
             </View>
           );
         })}
-    </>
+    </View>
   );
 }
