@@ -979,7 +979,7 @@ export function SessionsScreenOverlays({
             setOverlay(NONE);
             navigation.navigate('SettingsPage', {
               page: 'connection',
-              focus: { section: '', target: { kind: 'header', label: 'Remote' }, at: Date.now() },
+              focus: { section: '', target: { kind: 'header', label: 'Devices' }, at: Date.now() },
             });
           }}
           onConnectionSettings={() => {

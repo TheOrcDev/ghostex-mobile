@@ -168,7 +168,7 @@ export const PairingCopy = localized({
           'They show in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
       },
       {
-        title: 'Open Settings > Remote there',
+        title: 'Open Settings > Devices there',
         detail: 'A phone that waits for approval is listed there, with its words and Approve.',
       },
       {
@@ -564,7 +564,7 @@ export const EasyConnectFallbackCopy = localized({
   waiting: (computer: string) => `Asking ${computer} to add this phone to Easy Connect.`,
   notAdded: (computer: string) => `${computer} hasn't added this phone to Easy Connect yet.`,
   computerOff: (computer: string) =>
-    `Easy Connect is off on ${computer}. Turn it on in Ghostex Settings › Remote there.`,
+    `Easy Connect is off on ${computer}. Turn it on in Ghostex Settings › Devices there.`,
   askAgain: 'Ask again',
 } as const);
 
@@ -1058,7 +1058,7 @@ export const StripCopy = localized({
     whatCanICheck: 'What can I check?',
     moveLeft: 'Move left',
     moveRight: 'Move right',
-    allMachines: 'All machines',
+    allMachines: 'All devices',
     addProject: 'Add Project',
   },
 } as const);
@@ -2597,7 +2597,7 @@ export const LinkComputersCopy = localized({
   connect: 'Connect',
   confirmTitle: (first: string, second: string) => `Connect ${first} and ${second}?`,
   confirmBody: (first: string, second: string) =>
-    `Each will be able to open the other's chats and terminals. You may be asked to approve on this phone. Remove either one any time in Settings > Remote on ${first} or ${second}.`,
+    `Each will be able to open the other's chats and terminals. You may be asked to approve on this phone. Remove either one any time in Settings > Devices on ${first} or ${second}.`,
   confirmLabel: 'Connect both ways',
   asking: (added: string, to: string) => `Asking ${to} to add ${added}…`,
   approving: (added: string, to: string) => `Approving ${to} on ${added}…`,
