@@ -1728,7 +1728,14 @@ export default function SessionsScreen({ navigation }: Props) {
         <MachineTabs
           items={machineTabs}
           selectedMachineId={machine === null ? null : machine.id}
-          onSelect={(machineId) => selectMachine(machineId)}
+          onSelect={(machineId) => {
+            // The tab you are already on opens its menu, Open screen first (remoteScreen/OpenScreenMenuRow.tsx).
+            if (machine !== null && machineId === machine.id) {
+              setOverlay({ kind: 'machineMenu', ctx: { machine } });
+              return;
+            }
+            selectMachine(machineId);
+          }}
           onLongPress={(machineId) => {
             const target = machineById(machineId);
             if (target === null) return;

@@ -133,6 +133,7 @@ import {
 import { useSettingsStore } from '../../settings/store';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import type { RootStackParamList } from '../../navigation/types';
+import { OpenScreenMenuRow } from '../../remoteScreen/OpenScreenMenuRow';
 
 import { useAppearance } from '../../theme/useAppearance';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
@@ -1557,6 +1558,20 @@ export function useSessionsScreenMenus({
           ]
         : [];
     return [
+      // Open screen first while that computer has Remote screen on (remoteScreen/OpenScreenMenuRow.tsx).
+      {
+        kind: 'custom',
+        key: 'open-screen',
+        render: () => (
+          <OpenScreenMenuRow
+            machine={target}
+            onOpen={() => {
+              setOverlay(NONE);
+              navigation.navigate('RemoteScreen', { machineId: target.id });
+            }}
+          />
+        ),
+      },
       ...(useInventoryStore.getState().inventoriesByMachineId[target.id]?.lastError != null
         ? [
             {
