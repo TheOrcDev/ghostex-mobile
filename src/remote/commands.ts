@@ -46,6 +46,8 @@ const environments = new Map<string, Promise<RemoteEnvironment>>();
 const resolved = new Map<string, RemoteEnvironment>();
 /** Machines whose cached environment has already succeeded on the current connection. */
 const verifiedThisConnection = new Set<string>();
+/** Machines forgotten via `forgetRemoteEnvironment` before persisted cache hydration settled. */
+const forgottenEnvs = new Set<string>();
 let persistedEnvsLoaded: Promise<void> | null = null;
 let persistedEnvs: Record<string, RemoteEnvironment> = {};
 const PROBE_TIMEOUT = 15000;
@@ -76,11 +78,19 @@ function loadPersistedEnvironments(): Promise<void> {
       if (raw === null) return;
       const parsed: unknown = JSON.parse(raw);
       if (typeof parsed !== 'object' || parsed === null) return;
+      let pruned = false;
       for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+        if (forgottenEnvs.has(id)) {
+          pruned = true;
+          continue;
+        }
         if (isValidRemoteEnvironment(entry)) {
-          persistedEnvs[id] = entry;
+          if (!(id in persistedEnvs)) persistedEnvs[id] = entry;
           if (!resolved.has(id)) resolved.set(id, entry);
         }
+      }
+      if (pruned) {
+        void AsyncStorage.setItem(REMOTE_ENV_STORAGE_KEY, JSON.stringify(persistedEnvs)).catch(() => undefined);
       }
     })
     .catch(() => undefined);
@@ -90,9 +100,11 @@ function loadPersistedEnvironments(): Promise<void> {
 function persistEnvironment(machineId: string, env: RemoteEnvironment | null): void {
   if (!shouldPersistEnv(machineId)) return;
   if (env === null) {
+    forgottenEnvs.add(machineId);
     if (!(machineId in persistedEnvs)) return;
     delete persistedEnvs[machineId];
   } else {
+    forgottenEnvs.delete(machineId);
     const existing = persistedEnvs[machineId];
     if (existing !== undefined && sameRemoteEnvironment(existing, env)) return;
     persistedEnvs[machineId] = env;
@@ -310,6 +322,7 @@ async function uploadToWindows(
 }
 
 export function forgetRemoteEnvironment(machineId: string): void {
+  forgottenEnvs.add(machineId);
   environments.delete(machineId);
   resolved.delete(machineId);
   verifiedThisConnection.delete(machineId);
@@ -370,20 +383,6 @@ export function remoteEnvironment(machineId: string): Promise<RemoteEnvironment>
   });
   environments.set(machineId, request);
   return request;
-}
-
-/** True when a non-zero exit on an unverified cached environment might mean the remote shell/OS changed. */
-function mayBeEnvironmentMismatch(result: ExecResult): boolean {
-  if (result.exitCode === 0) return false;
-  const combined = `${result.stdout}\n${result.stderr}`;
-  // Recognised Ghostex CLI/daemon output proves the shell wrapper already reached Ghostex.
-  if (
-    /\b(?:ghostex|gxserver)\b|\{"(?:ok|sessions|port|icons|error|bridgeOk)"/iu.test(combined) &&
-    !/command not found|not recognized as an internal or external|cannot find the path/iu.test(combined)
-  ) {
-    return false;
-  }
-  return true;
 }
 
 async function probeEnvironment(machineId: string): Promise<RemoteEnvironment> {
@@ -471,11 +470,11 @@ function runCommandForEnv(
 
 export async function execRemoteCommand(machineId: string, command: string, timeoutMs: number): Promise<ExecResult> {
   if (isDemoMachineId(machineId)) return execDemoCommand(command);
-  const wasVerified = verifiedThisConnection.has(machineId);
   const target = await remoteEnvironment(machineId);
+  const wasVerified = verifiedThisConnection.has(machineId);
   const result = await runCommandForEnv(machineId, target, command, timeoutMs);
   if (wasVerified) return result;
-  if (!mayBeEnvironmentMismatch(result)) {
+  if (result.exitCode === 0) {
     verifiedThisConnection.add(machineId);
     return result;
   }
@@ -510,11 +509,11 @@ export async function execRemoteScript(
   timeoutMs: number,
 ): Promise<ExecResult> {
   if (isDemoMachineId(machineId)) return execDemoCommand(script.posix);
-  const wasVerified = verifiedThisConnection.has(machineId);
   const target = await remoteEnvironment(machineId);
+  const wasVerified = verifiedThisConnection.has(machineId);
   const result = await runScriptForEnv(machineId, target, script, timeoutMs);
   if (wasVerified) return result;
-  if (!mayBeEnvironmentMismatch(result)) {
+  if (result.exitCode === 0) {
     verifiedThisConnection.add(machineId);
     return result;
   }

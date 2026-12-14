@@ -53,6 +53,9 @@ type InMemoryEndpoint = CachedEndpointMeta & {
 const reportedPorts = new Map<string, number>();
 /** Full last-known endpoint per machine in memory (survives transient SSH reconnects). */
 const inMemoryEndpoints = new Map<string, InMemoryEndpoint>();
+/** Machines forgotten via `forgetCachedServerEndpoint` before persisted hydration settled. */
+const forgottenEndpointIds = new Set<string>();
+const endpointForgetGen = new Map<string, number>();
 let persistedMetaLoaded: Promise<void> | null = null;
 let persistedMeta: Record<string, CachedEndpointMeta> = {};
 
@@ -78,12 +81,18 @@ function loadPersistedEndpointMeta(): Promise<void> {
       if (raw === null) return;
       const parsed: unknown = JSON.parse(raw);
       if (typeof parsed !== 'object' || parsed === null) return;
+      let pruned = false;
       for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+        if (forgottenEndpointIds.has(id)) {
+          pruned = true;
+          continue;
+        }
         if (isValidCachedMeta(entry)) {
-          persistedMeta[id] = entry;
+          if (!(id in persistedMeta)) persistedMeta[id] = entry;
           if (!reportedPorts.has(id)) reportedPorts.set(id, entry.port);
         }
       }
+      if (pruned) savePersistedEndpointMeta();
     })
     .catch(() => undefined);
   return persistedMetaLoaded;
@@ -100,6 +109,8 @@ export function hydrateServerEndpointCache(): Promise<void> {
 
 /** Drops cached endpoint port/token/capabilities for a machine (re-paired, 401 token refused, port moved). */
 export function forgetCachedServerEndpoint(machineId: string): void {
+  forgottenEndpointIds.add(machineId);
+  endpointForgetGen.set(machineId, (endpointForgetGen.get(machineId) ?? 0) + 1);
   reportedPorts.delete(machineId);
   inMemoryEndpoints.delete(machineId);
   if (machineId in persistedMeta) {
@@ -220,7 +231,9 @@ export async function probeServerHealth(
 export async function tryFastPathServerEndpoint(
   machine: MachineConnectionTarget,
 ): Promise<FastPathEndpointResult | null> {
+  const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await loadPersistedEndpointMeta();
+  if ((endpointForgetGen.get(machine.id) ?? 0) !== startGen) return null;
   const mem = inMemoryEndpoints.get(machine.id);
   const persisted = persistedMeta[machine.id];
   const cached = mem ?? persisted;
@@ -266,6 +279,7 @@ export async function tryFastPathServerEndpoint(
   if (cached.buildIdentity !== undefined && health.buildIdentity !== null && health.buildIdentity !== cached.buildIdentity) {
     return null;
   }
+  if ((endpointForgetGen.get(machine.id) ?? 0) !== startGen) return null;
   if (health.version !== null) {
     noteGxserverVersion(machine.id, health.version);
     noteServerEndpointIdentity(machine.id, cached.port, health.version, health.buildIdentity ?? undefined);
@@ -298,6 +312,7 @@ export async function tryFastPathServerEndpoint(
  * the phone's chat link (`machine-link.ts`) uses the answer as its handshake.
  */
 export async function readServerEndpoint(machine: MachineConnectionTarget): Promise<ServerEndpointAnswer> {
+  const startGen = endpointForgetGen.get(machine.id) ?? 0;
   await ensureConnected(machine);
   /*
   CDXC:RemotePairing 2026-10-25 DECISION:
@@ -319,17 +334,23 @@ export async function readServerEndpoint(machine: MachineConnectionTarget): Prom
       : storedDeviceToken;
   const authToken = deviceToken ?? (typeof answer?.authToken === 'string' ? answer.authToken : null);
   if (port !== null && authToken !== null) {
-    reportedPorts.set(machine.id, port);
     const protocolVersion = typeof answer?.protocolVersion === 'number' ? answer.protocolVersion : null;
     // Older daemons print no list; they promise nothing beyond the port and token.
     const capabilities = Array.isArray(answer?.capabilities)
       ? answer.capabilities.filter((entry): entry is string => typeof entry === 'string')
       : [];
-    if (protocolVersion === PROTOCOL_VERSION) {
-      inMemoryEndpoints.set(machine.id, { port, authToken, protocolVersion, capabilities });
-      await loadPersistedEndpointMeta();
-      persistedMeta[machine.id] = { port, protocolVersion, capabilities };
-      savePersistedEndpointMeta();
+    const stillCurrent = (endpointForgetGen.get(machine.id) ?? 0) === startGen;
+    if (stillCurrent) {
+      reportedPorts.set(machine.id, port);
+      if (protocolVersion === PROTOCOL_VERSION) {
+        inMemoryEndpoints.set(machine.id, { port, authToken, protocolVersion, capabilities });
+        await loadPersistedEndpointMeta();
+        if ((endpointForgetGen.get(machine.id) ?? 0) === startGen) {
+          forgottenEndpointIds.delete(machine.id);
+          persistedMeta[machine.id] = { port, protocolVersion, capabilities };
+          savePersistedEndpointMeta();
+        }
+      }
     }
     return { kind: 'endpoint', port, authToken, protocolVersion, capabilities };
   }

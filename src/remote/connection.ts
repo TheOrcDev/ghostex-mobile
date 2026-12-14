@@ -230,7 +230,6 @@ export function ensureConnected(
       }),
     disconnect: () => changeConnection(machine.id, assertCurrent, () => GhostexNative.disconnect(machine.id)),
   };
-  let attemptDialed = false;
   const attempt: Attempt = {
     promise: Promise.resolve(),
     reset: options.reset === true,
@@ -311,7 +310,6 @@ export function ensureConnected(
     assertCurrent();
     const config = await resolveSshConfig(machine);
     assertCurrent();
-    attemptDialed = true;
     attempt.dialed = true;
     dialedInThisRun.add(machine.id);
     try {
@@ -334,7 +332,6 @@ export function ensureConnected(
   })();
   const promise = withAttemptDeadline(machine.id, revision, dialing);
   attempt.promise = promise;
-  attempt.dialed = attemptDialed;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
     if (attempts.get(machine.id) === attempt) attempts.delete(machine.id);
@@ -534,21 +531,22 @@ async function connectEitherRoute(
         ]);
         steps.assertCurrent();
         if (routeConfig === null || candidates.length === 0) {
-          // If Easy Connect was tried first (Tailscale off on phone) but has no saved key/address,
-          // preserve the Tailscale-only path so the user gets the Tailscale-off error instead.
-          if (index === 0) {
+          // No saved Easy Connect key/candidates: fall back to the Tailscale-only path with its full
+          // connect timeout so Tailscale-first attempts (which only got `TAILSCALE_HEAD_START_SEC`)
+          // and Easy-Connect-first attempts both preserve prior Tailscale-only behavior.
+          try {
             await refuseWhileTailscaleOff(machine);
             steps.assertCurrent();
             await steps.connect(config);
             await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
             setActiveRoute(machine.id, 'tailscale');
+            logAppEvent(`Connection: ${machine.id} connected over tailscale in ${Date.now() - startedAt}ms`);
             return;
+          } catch (fallbackError) {
+            steps.assertCurrent();
+            setActiveRoute(machine.id, null);
+            throw fallbackError;
           }
-          throw new Error(
-            routeConfig === null
-              ? `No Easy Connect key is saved for ${machineNameById(machine.id)}.`
-              : `No Easy Connect address is saved for ${machineNameById(machine.id)}.`,
-          );
         }
         await connectEasyConnect(machine, routeConfig, steps, candidates);
       }
