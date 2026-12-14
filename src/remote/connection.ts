@@ -514,6 +514,7 @@ async function connectEitherRoute(
   const order = routeDialOrder(await tailscaleOnPhone());
   steps.assertCurrent();
   let firstError: unknown = null;
+  let fallbackError: { error: unknown } | null = null;
   for (const [index, route] of order.entries()) {
     const startedAt = Date.now();
     // Easy Connect went first and failed; Tailscale, off on this phone, would only run out its time (tailscaleOff.ts).
@@ -531,9 +532,9 @@ async function connectEitherRoute(
         ]);
         steps.assertCurrent();
         if (routeConfig === null || candidates.length === 0) {
-          // No saved Easy Connect key/candidates: fall back to the Tailscale-only path with its full
-          // connect timeout so Tailscale-first attempts (which only got `TAILSCALE_HEAD_START_SEC`)
-          // and Easy-Connect-first attempts both preserve prior Tailscale-only behavior.
+          // No saved Easy Connect key/candidates: fall back to the Tailscale-only path once with its
+          // full connect timeout so Tailscale-first attempts (2s head start) and Easy-Connect-first
+          // attempts both preserve prior Tailscale-only behavior without dialing Tailscale twice.
           try {
             await refuseWhileTailscaleOff(machine);
             steps.assertCurrent();
@@ -542,10 +543,10 @@ async function connectEitherRoute(
             setActiveRoute(machine.id, 'tailscale');
             logAppEvent(`Connection: ${machine.id} connected over tailscale in ${Date.now() - startedAt}ms`);
             return;
-          } catch (fallbackError) {
+          } catch (error) {
             steps.assertCurrent();
-            setActiveRoute(machine.id, null);
-            throw fallbackError;
+            fallbackError = { error };
+            break;
           }
         }
         await connectEasyConnect(machine, routeConfig, steps, candidates);
@@ -567,7 +568,7 @@ async function connectEitherRoute(
     }
   }
   setActiveRoute(machine.id, null);
-  throw firstError;
+  throw fallbackError !== null ? fallbackError.error : firstError;
 }
 
 /**

@@ -81,7 +81,7 @@ export async function readAllCachedInventories(nowMs = Date.now()): Promise<Cach
       files.map(async (file): Promise<CachedMachineSummary | null> => {
         try {
           const modified = file.modificationTime;
-          if (typeof modified === 'number' && nowMs - modified > INVENTORY_CACHE_MAX_AGE_MS) {
+          if (typeof modified === 'number' && modified > 0 && nowMs - modified > INVENTORY_CACHE_MAX_AGE_MS) {
             file.delete();
             return null;
           }
