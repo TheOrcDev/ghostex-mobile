@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useSettingsStore, type GhostexSettings } from '../settings/store';
@@ -184,18 +184,10 @@ export function themeColourSettings(settings: GhostexSettings): ThemeColourSetti
  *
  * CDXC:Theming WHY: The colours come from the desktop's model (the phone copies the Mac app's theme functions): the saved appearance (System follows the device) picks the dark or light colour settings, and the drawer reads this same hook instead of a second resolver.
  */
-/**
- * Colours a screen hands to everything drawn inside it in place of the resolved appearance: the Settings-glass
- * screens (./settingsBackdrop.tsx) give their page and cards see-through fills over the theme's artwork this way.
- */
-export const AppearanceOverride = createContext<Appearance | null>(null);
-
 export function useAppearance(): Appearance {
-  const override = useContext(AppearanceOverride);
   const theme = useSettingsStore(useShallow(({ settings }) => themeColourSettings(settings)));
   const light = useAppearanceIsLight();
-  const resolved = useMemo(() => resolveAppearance(theme, light), [theme, light]);
-  return override ?? resolved;
+  return useMemo(() => resolveAppearance(theme, light), [theme, light]);
 }
 
 /**
