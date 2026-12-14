@@ -78,8 +78,10 @@ import {
 } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
-import { type Appearance } from '../theme/useAppearance';
-import { useAppearanceHeader } from './settings/useAppearanceHeader';
+import { AppearanceOverride, type Appearance } from '../theme/useAppearance';
+import { useHeaderHeight } from '@react-navigation/elements';
+import { ScreenArtBackdrop } from '../theme/ScreenArtBackdrop';
+import { useSettingsBackdrop } from '../theme/settingsBackdrop';
 import { machineTargetFor } from './terminal-screen/session-lookups';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Automations'>;
@@ -118,8 +120,10 @@ function initialScope(params: RootStackParamList['Automations']): AutomationsSco
 }
 
 export default function AutomationsScreen({ navigation, route }: Props) {
-  const appearance = useAppearanceHeader();
+  // The Settings window's look (theme/settingsBackdrop.tsx): `content` paints the page and cards.
+  const { appearance: screenAppearance, content: appearance, overArt } = useSettingsBackdrop();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const listEdges = useScrollToBarEdges();
 
@@ -899,9 +903,14 @@ export default function AutomationsScreen({ navigation, route }: Props) {
   };
 
   return (
-    <View style={styles.screen}>
-      {controlsHeader}
-      <View style={styles.body}>{renderBody()}</View>
+    <View style={[styles.screen, { backgroundColor: screenAppearance.background }]}>
+      <ScreenArtBackdrop baseColor={screenAppearance.background} area="sidebar" lightOverride={screenAppearance.light} />
+      <AppearanceOverride.Provider value={appearance}>
+        <View style={[styles.screen, overArt ? { paddingTop: headerHeight } : null]}>
+          {controlsHeader}
+          <View style={styles.body}>{renderBody()}</View>
+        </View>
+      </AppearanceOverride.Provider>
 
       <AutomationDetailsBottomSheet
         target={detailSheetTarget}

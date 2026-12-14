@@ -17,12 +17,12 @@
  */
 
 import { useMemo, useCallback, useState } from 'react';
-import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { AppearanceOverride, type Appearance } from '../theme/useAppearance';
+import { SettingsBackdropScreen, useSettingsBackdrop } from '../theme/settingsBackdrop';
 
 import { useFocusEffect } from '@react-navigation/native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import ConfirmDialog from '../components/common/ConfirmDialog';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -56,7 +56,8 @@ type Overlay = { kind: 'none' } | { kind: 'remove'; machine: MachineRecord };
 const NONE: Overlay = { kind: 'none' };
 
 export default function MachinesScreen({ navigation }: Props) {
-  const appearance = useAppearance();
+  // The Settings window's look (theme/settingsBackdrop.tsx): `content` paints the page and cards.
+  const { appearance: screen, content: appearance, overArt } = useSettingsBackdrop();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const machines = useMachinesStore((state) => state.machines);
   // The list reaches under the iPhone Duo's side bar, its content keeps clear of it.
@@ -110,8 +111,9 @@ export default function MachinesScreen({ navigation }: Props) {
   const hasRealComputer = machines.some((machine) => !isDemoMachine(machine));
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView style={edges.scroll} contentContainerStyle={[styles.content, edges.content]}>
+    <SettingsBackdropScreen appearance={screen} overArt={overArt}>
+      <AppearanceOverride.Provider value={appearance}>
+        <ScrollView style={edges.scroll} contentContainerStyle={[styles.content, edges.content]}>
         {machines.length > 0 ? (
           <View style={styles.cards}>
             {machines.map((machine) => {
@@ -184,7 +186,8 @@ export default function MachinesScreen({ navigation }: Props) {
             />
           )}
         </View>
-      </ScrollView>
+        </ScrollView>
+      </AppearanceOverride.Provider>
 
       {overlay.kind === 'remove' ? (
         <ConfirmDialog
@@ -198,7 +201,7 @@ export default function MachinesScreen({ navigation }: Props) {
           onCancel={() => setOverlay(NONE)}
         />
       ) : null}
-    </SafeAreaView>
+    </SettingsBackdropScreen>
   );
 }
 
