@@ -22,6 +22,8 @@ import {
   tailcatServerKey,
 } from './computerIdentity';
 import {
+  CLEAN_HEAL_SIG_KEY,
+  clearCleanHealSignature,
   clearSessionPassword,
   deleteAllCredentials,
   deleteSavedPassword,
@@ -64,7 +66,6 @@ export function tailcatSyntheticHost(machineId: string): string {
 
 const MACHINES_STORAGE_KEY = 'machines.v1';
 const SELECTED_MACHINE_STORAGE_KEY = 'machines.selectedId';
-const CLEAN_HEAL_SIG_KEY = 'machines.cleanHealSig.v1';
 
 /** User-facing name of the `tailcat` transport. */
 export const EASY_CONNECT_LABEL = 'Easy Connect';
@@ -469,41 +470,47 @@ function cleanHealSignature(machines: readonly MachineRecord[], proofsRaw: strin
   return `${summary}\n${proofsRaw ?? ''}`;
 }
 
+async function findDuplicateComputerMerges(machines: MachineRecord[]) {
+  const nonDemoCount = machines.filter((machine) => machine.transport !== 'demo').length;
+  if (nonDemoCount <= 1 || !machines.some((machine) => machine.transport === 'tailcat')) {
+    return null;
+  }
+  const [tokens, sshKeys] = await Promise.all([loadTailcatTokens(machines), loadSshEasyConnectKeys(machines)]);
+  const scopeById = new Map<string, string>();
+  for (const machine of machines) {
+    if (machine.transport === 'demo') continue;
+    if (machine.transport === 'tailcat') {
+      const token = tokens.get(machine.id);
+      if (token !== undefined) scopeById.set(machine.id, token);
+    } else {
+      const scope = sshProofScope(machine);
+      if (scope !== null) scopeById.set(machine.id, scope);
+    }
+  }
+  // Records under different addresses are one computer when earlier connects proved it or an
+  // SSH/Tailscale entry fetched the same Easy Connect server keys from the computer itself
+  // (provenComputer.ts, computerIdentity.ts).
+  const proofs = await loadMachineProofs((id) => scopeById.get(id) ?? null);
+  return dedupeMachineRecords(
+    machines,
+    (id) => tokens.get(id) ?? null,
+    (id) => {
+      const proven = proofs[id]?.keys ?? [];
+      const saved = sshKeys.get(id) ?? [];
+      return saved.length === 0 ? proven : [...new Set([...proven, ...saved])];
+    },
+    (id) => proofs[id]?.connectedAt ?? null,
+  );
+}
+
 async function healDuplicateComputers(
   machines: MachineRecord[],
   cleanSig?: string,
 ): Promise<{ machines: MachineRecord[]; merged: boolean }> {
   try {
-    const nonDemoCount = machines.filter((machine) => machine.transport !== 'demo').length;
-    if (nonDemoCount <= 1 || !machines.some((machine) => machine.transport === 'tailcat')) {
-      return { machines, merged: false };
-    }
-    const [tokens, sshKeys] = await Promise.all([loadTailcatTokens(machines), loadSshEasyConnectKeys(machines)]);
-    const scopeById = new Map<string, string>();
-    for (const machine of machines) {
-      if (machine.transport === 'demo') continue;
-      if (machine.transport === 'tailcat') {
-        const token = tokens.get(machine.id);
-        if (token !== undefined) scopeById.set(machine.id, token);
-      } else {
-        const scope = sshProofScope(machine);
-        if (scope !== null) scopeById.set(machine.id, scope);
-      }
-    }
-    // Records under different addresses are one computer when earlier connects proved it or an
-    // SSH/Tailscale entry fetched the same Easy Connect server keys from the computer itself
-    // (provenComputer.ts, computerIdentity.ts).
-    const proofs = await loadMachineProofs((id) => scopeById.get(id) ?? null);
-    const { machines: dedupedRaw, merges } = dedupeMachineRecords(
-      machines,
-      (id) => tokens.get(id) ?? null,
-      (id) => {
-        const proven = proofs[id]?.keys ?? [];
-        const saved = sshKeys.get(id) ?? [];
-        return saved.length === 0 ? proven : [...new Set([...proven, ...saved])];
-      },
-      (id) => proofs[id]?.connectedAt ?? null,
-    );
+    const found = await findDuplicateComputerMerges(machines);
+    if (found === null) return { machines, merged: false };
+    const { machines: dedupedRaw, merges } = found;
     if (merges.length === 0) {
       if (cleanSig !== undefined) void AsyncStorage.setItem(CLEAN_HEAL_SIG_KEY, cleanSig).catch(() => undefined);
       return { machines, merged: false };
@@ -617,14 +624,17 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     if (deferredHeal) {
       setTimeout(() => {
         const current = get().machines;
-        void healDuplicateComputers(current).then((outcome) => {
-          if (!outcome.merged) return;
-          const nextMachines = normalizeDemo(outcome.machines);
-          set({
-            machines: nextMachines,
-            selectedMachineId: resolveSelectedMachineId(nextMachines, get().selectedMachineId),
-          });
-        });
+        // Read-only safety check: if external Keychain/SecureStore changes ever introduced duplicates
+        // without invalidating `CLEAN_HEAL_SIG_KEY`, clear the cached signature so the next launch
+        // runs synchronous pre-connect heal before tunnels start or downstream stores hydrate.
+        void findDuplicateComputerMerges(current)
+          .then((found) => {
+            if (get().machines !== current) return;
+            if (found !== null && found.merges.length > 0) {
+              clearCleanHealSignature();
+            }
+          })
+          .catch(() => undefined);
       }, 1_500);
     }
   },
@@ -651,6 +661,7 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     await persistTailcatToken(machine.id, normalized.transport, normalized.tailcatToken);
     const nextMachines = [...get().machines, machine];
     const selectedMachineId = get().selectedMachineId ?? machine.id;
+    clearCleanHealSignature();
     set({ machines: nextMachines, selectedMachineId });
     persistMachines(nextMachines);
     persistSelectedMachineId(selectedMachineId);
@@ -734,6 +745,7 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
     await persistTailcatToken(machine.id, normalized.transport, normalized.tailcatToken);
     if (computerMayDiffer) await forgetProvenServerKeys([machine.id]);
     const nextMachines = get().machines.map((entry) => (entry.id === id ? machine : entry));
+    clearCleanHealSignature();
     set({ machines: nextMachines });
     persistMachines(nextMachines);
     return { ok: true, machine };
@@ -779,6 +791,7 @@ export const useMachinesStore = create<MachinesState>()((set, get) => ({
       nextMachines,
       get().selectedMachineId === id ? null : get().selectedMachineId,
     );
+    clearCleanHealSignature();
     set({ machines: nextMachines, selectedMachineId });
     persistMachines(nextMachines);
     persistSelectedMachineId(selectedMachineId);

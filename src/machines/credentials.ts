@@ -8,10 +8,19 @@
  *   for this app run.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 import type { SshConfig } from '../../modules/ghostex-native/src';
 import { useSettingsStore } from '../settings/store';
+
+/** AsyncStorage key caching the last clean duplicate-computer heal signature (`machines/store.ts`). */
+export const CLEAN_HEAL_SIG_KEY = 'machines.cleanHealSig.v1';
+
+/** Invalidates the cached clean-heal signature so the next launch runs full pre-connect deduplication. */
+export function clearCleanHealSignature(): void {
+  void AsyncStorage.removeItem(CLEAN_HEAL_SIG_KEY).catch(() => undefined);
+}
 
 type CredentialKind =
   | 'password'
@@ -129,9 +138,16 @@ export async function removeSshKey(machineId: string): Promise<void> {
   await Promise.all(
     (['sshkey', 'publickey', 'passphrase'] as const).map(async (kind) => {
       const key = credentialKey(machineId, kind);
-      bumpCredentialVersion(key);
+      const startVersion = bumpCredentialVersion(key);
+      credentialCache.delete(key);
       await SecureStore.deleteItemAsync(key);
-      credentialCache.set(key, null);
+      if (credentialWriteVersion.get(key) === startVersion) {
+        bumpCredentialVersion(key);
+        credentialCache.set(key, null);
+      } else {
+        credentialCache.delete(key);
+        credentialInFlight.delete(key);
+      }
     }),
   );
 }
@@ -142,20 +158,40 @@ async function setCredential(machineId: string, kind: CredentialKind, value: str
     return;
   }
   const key = credentialKey(machineId, kind);
-  bumpCredentialVersion(key);
+  const startVersion = bumpCredentialVersion(key);
+  credentialCache.delete(key);
   await SecureStore.setItemAsync(key, value);
-  credentialCache.set(key, value);
+  if (credentialWriteVersion.get(key) === startVersion) {
+    // Bump again right before committing so any read started during `setItemAsync` cannot
+    // resolve afterward with the pre-write value and poison `credentialCache`.
+    bumpCredentialVersion(key);
+    credentialCache.set(key, value);
+  } else {
+    credentialCache.delete(key);
+    credentialInFlight.delete(key);
+  }
 }
 
 async function deleteCredential(machineId: string, kind: CredentialKind): Promise<void> {
   const key = credentialKey(machineId, kind);
-  bumpCredentialVersion(key);
+  const startVersion = bumpCredentialVersion(key);
+  credentialCache.delete(key);
   try {
     await SecureStore.deleteItemAsync(key);
-    credentialCache.set(key, null);
+    if (credentialWriteVersion.get(key) === startVersion) {
+      bumpCredentialVersion(key);
+      credentialCache.set(key, null);
+    } else {
+      credentialCache.delete(key);
+      credentialInFlight.delete(key);
+    }
   } catch {
     // Missing entries are fine; drop from cache rather than assuming null on a transient error.
+    if (credentialWriteVersion.get(key) === startVersion) {
+      bumpCredentialVersion(key);
+    }
     credentialCache.delete(key);
+    credentialInFlight.delete(key);
   }
 }
 
@@ -200,6 +236,7 @@ export function getTailcatToken(machineId: string): Promise<string | null> {
 }
 
 export function setTailcatToken(machineId: string, token: string): Promise<void> {
+  clearCleanHealSignature();
   return setCredential(machineId, 'tailcattoken', token);
 }
 
@@ -237,6 +274,7 @@ export function getEasyConnectAddresses(machineId: string): Promise<string | nul
 }
 
 export function setEasyConnectAddresses(machineId: string, encoded: string): Promise<void> {
+  clearCleanHealSignature();
   return setCredential(machineId, 'easyconnectaddresses', encoded);
 }
 
@@ -262,6 +300,7 @@ export function setEasyConnectPublicKey(machineId: string, publicKey: string): P
 
 /** Remove every stored credential for a machine (used when deleting it). */
 export async function deleteAllCredentials(machineId: string): Promise<void> {
+  clearCleanHealSignature();
   clearSessionPassword(machineId);
   await Promise.all([
     deleteCredential(machineId, 'password'),
