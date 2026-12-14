@@ -2313,7 +2313,7 @@ export function useSessionsScreenMenus({
     },
     {
       key: 'manage',
-      label: 'Manage machines',
+      label: 'Manage devices',
       onPress: () => {
         setOverlay(NONE);
         navigation.navigate('Machines');

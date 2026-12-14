@@ -1,6 +1,6 @@
 /**
  * Which one computer pushes the Live Activity while the phone is locked (its "banner computer"). That computer
- * covers itself and every computer connected to it (Settings › Remote on the computer), so the phone hands its
+ * covers itself and every computer connected to it (Settings › Devices on the computer), so the phone hands its
  * Live Activity tokens to one computer only and never to two (`liveActivityPush.ts`).
  *
  * Among the computers that answered and can push the banner (their `ghostex server endpoint` lists

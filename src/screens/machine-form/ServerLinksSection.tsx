@@ -1,7 +1,7 @@
 /**
  * CDXC:ServerLinks 2026-11-19 DECISION:
  * User (Q4194, 5A on the server link work, GitHub #674): the phone gets the computer's Paired
- * computers like the desktop's Settings > Remote: each server link the computer keeps with another
+ * computers like the desktop's Settings > Devices: each server link the computer keeps with another
  * computer (two headless servers linked with `ghostex computers add`), where it stands, a row-wide
  * Agent access switch and Remove, which ends the link on both computers. It asks that computer's
  * own gxserver (`serverLinks` over the chat link, with this phone's own token). A gxserver without

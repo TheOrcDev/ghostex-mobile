@@ -8,7 +8,7 @@
  * computer's Updates page instead, which has the steps.
  *
  * CDXC:Updates 2026-12-04 DECISION: User (notice cards page, "Update it from here"): every "Update Ghostex
- * on a computer" notice is a card whose button updates that computer from the card, as Settings › Remote
+ * on a computer" notice is a card whose button updates that computer from the card, as Settings › Devices
  * already can; when the computer is too old even for that, the button opens its page with the steps.
  * SEE-ALSO: src/components/common/NoticeCard.tsx (the card), src/screens/machine-form/AppUpdateSection.tsx
  * (the computer's Updates page).

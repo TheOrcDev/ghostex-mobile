@@ -6,7 +6,7 @@
 /** Machines list (docs/2026-09-03/mobile-setup/mobile-07-machines.html). */
 import { localized } from '../i18n';
 export const MachinesCopy = localized({
-  title: 'Machines',
+  title: 'Devices',
   badge: {
     connected: 'Connected',
     failed: "Can't reach",
@@ -75,7 +75,7 @@ export const SshAccessCopy = localized({
         'Turn on Remote Login.',
         'Under Remote Login, make sure your user is allowed access.',
       ],
-      note: 'Or let Ghostex do it: on the computer, Settings → Remote → Turn on SSH access. macOS asks for an admin password once.',
+      note: 'Or let Ghostex do it: on the computer, Settings → Devices → Turn on SSH access. macOS asks for an admin password once.',
     },
     windows: {
       title: 'Turn on SSH access on Windows',
@@ -84,7 +84,7 @@ export const SshAccessCopy = localized({
         'Install OpenSSH Server.',
         'Open Services, start OpenSSH SSH Server, and set its startup type to Automatic.',
       ],
-      note: 'Or let Ghostex do it: on the computer, Settings → Remote → Turn on SSH access. Windows asks for admin approval once.',
+      note: 'Or let Ghostex do it: on the computer, Settings → Devices → Turn on SSH access. Windows asks for admin approval once.',
     },
     linux: {
       title: 'Turn on SSH access on Linux',
@@ -92,7 +92,7 @@ export const SshAccessCopy = localized({
         'Install the OpenSSH server: sudo apt install openssh-server (Debian, Ubuntu) or sudo dnf install openssh-server (Fedora).',
         'Start it and keep it on: sudo systemctl enable --now ssh (or sshd on Fedora).',
       ],
-      note: 'Or let Ghostex do it: on the computer, Settings → Remote → Turn on SSH access. It asks for sudo once.',
+      note: 'Or let Ghostex do it: on the computer, Settings → Devices → Turn on SSH access. It asks for sudo once.',
     },
   },
 } as const);
@@ -112,7 +112,7 @@ export const TailscaleFormCopy = localized({
     tailscaleOnPhoneOn: 'Connected',
     sshAccess: 'SSH access is on, on the computer',
     sshAccessDetail:
-      "Ghostex on the computer can turn it on: Settings → Remote → Turn on SSH access. To do it by hand, pick the computer's system:",
+      "Ghostex on the computer can turn it on: Settings → Devices → Turn on SSH access. To do it by hand, pick the computer's system:",
   },
   computerLabel: 'Your computer',
   scanInstead: 'Scan the code from the computer instead',
@@ -123,7 +123,7 @@ export const TailscaleFormCopy = localized({
     address: 'Address',
     addressPlaceholder: '100.x.y.z or name.tailnet.ts.net',
     addressHint:
-      'Ghostex on the computer shows this under Settings → Remote → Tailscale, or copy it from the Tailscale menu.',
+      'Ghostex on the computer shows this under Settings → Devices → Tailscale, or copy it from the Tailscale menu.',
     username: 'Username',
     usernamePlaceholder: 'Your username on that computer',
     password: 'Password',
@@ -133,7 +133,7 @@ export const TailscaleFormCopy = localized({
     pairingAddress: 'Pairing address',
     pairingAddressPlaceholder: 'Paste the Easy Connect pairing address (tc…)',
     pairingAddressHint:
-      'Scan the code from Settings → Remote on the computer, or paste the pairing address from Advanced. Addresses are case-sensitive and start with "tc".',
+      'Scan the code from Settings → Devices on the computer, or paste the pairing address from Advanced. Addresses are case-sensitive and start with "tc".',
   },
   advanced: {
     title: 'Advanced',
@@ -263,7 +263,7 @@ export const ComputerPageCopy = localized({
     easyConnectDetail: (inUse: boolean) => (inUse ? 'In use' : "When Tailscale doesn't answer"),
     /** Easy Connect is off on the computer: this phone can't use it, whatever key it holds. */
     easyConnectOff: (computer: string) =>
-      `Off on ${computer}. Turn it on in Ghostex Settings › Remote there to use it.`,
+      `Off on ${computer}. Turn it on in Ghostex Settings › Devices there to use it.`,
     /** The computer hasn't said yet whether Easy Connect is on there. */
     easyConnectUnknown: 'Not checked yet',
     /** Fall back to Easy Connect is off (or not chosen yet) for this computer. */
@@ -454,7 +454,7 @@ export const CantReachCopy = localized({
     },
     easyConnectOn: {
       title: 'Is Easy Connect still on?',
-      detail: 'On the computer, open Settings → Remote and check that Easy Connect says Running and SSH access is on.',
+      detail: 'On the computer, open Settings → Devices and check that Easy Connect says Running and SSH access is on.',
     },
     unpaired: {
       title: 'Was this phone unpaired?',

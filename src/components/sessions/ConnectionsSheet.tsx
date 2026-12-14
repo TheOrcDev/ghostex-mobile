@@ -279,7 +279,7 @@ export default function ConnectionsSheet({
           </ScrollView>
           {entries.some(({ machine }) => !isDemoMachine(machine)) ? (
             <View style={styles.foot}>
-              <SetupButton label="Remote" onPress={onDeviceChecks} />
+              <SetupButton label="Devices" onPress={onDeviceChecks} />
             </View>
           ) : null}
           <View style={styles.foot}>

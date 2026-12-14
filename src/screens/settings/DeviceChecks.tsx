@@ -342,11 +342,11 @@ function MachineActions({
           {reachable ? (
             <>
               <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Remote → Screen sharing. Turn on Allow remote screen. Leave agent screen access
+                1 On {entry.name}, open Settings → Devices → Screen sharing. Turn on Allow remote screen. Leave agent screen access
                 off.
               </Text>
               <Text style={styles.linkDescription}>
-                2 On this phone, reopen Remote and tap Open screen. Approve this phone on {entry.name} when prompted.
+                2 On this phone, reopen Devices and tap Open screen. Approve this phone on {entry.name} when prompted.
               </Text>
             </>
           ) : (
@@ -1197,7 +1197,7 @@ export function DeviceChecks({
   return (
     <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
       <ScreenArtBackdrop baseColor={appearance.background} area="chat" lightOverride={appearance.light} />
-      <SectionHeader title="Remote" />
+      <SectionHeader title="Devices" />
       <Network
         keyButton={keyButton}
         notice={
