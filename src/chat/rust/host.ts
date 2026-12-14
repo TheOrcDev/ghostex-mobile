@@ -371,7 +371,7 @@ export class RustChatHost {
     // immediately and `lightSeed` avoids a duplicate 300-row HTTP `readSessionChat` on first open.
     if (link.current() === 'socket' && !link.socketUp()) link.warmSocket();
     const bootNowMs = Date.now();
-    this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs);
+    this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs).catch(() => null);
     this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
     this.enqueue({
       type: 'start',
@@ -1038,7 +1038,7 @@ export class RustChatHost {
               effects.some((e) => e.type === 'readRetainedSnapshot')
             ) {
               const nowMs = Date.now();
-              this.prefetchedBoot = readComposerBoot(this.sessionKey, nowMs);
+              this.prefetchedBoot = readComposerBoot(this.sessionKey, nowMs).catch(() => null);
               this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null);
             }
             for (const effect of effects) {

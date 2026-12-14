@@ -196,20 +196,36 @@ export function onStorageStoreWritten(listener: (storeId: string) => void): () =
  */
 let cachedAllKeys: Set<string> | null = null;
 let loadingAllKeys: Promise<Set<string>> | null = null;
+let allKeysGeneration = 0;
 
 /** Drops the cached key index (e.g. after `healDuplicateComputers` migrates keys directly in AsyncStorage). */
 export function invalidateStorageKeyCache(): void {
+  allKeysGeneration += 1;
   cachedAllKeys = null;
   loadingAllKeys = null;
+}
+
+function noteAllKeysMutated(mutate: (keys: Set<string>) => void): void {
+  if (cachedAllKeys !== null) {
+    mutate(cachedAllKeys);
+  } else {
+    // A write/delete landed while `allStorageKeys()` may be in flight: prevent its pre-write
+    // snapshot from populating `cachedAllKeys` when it resolves.
+    allKeysGeneration += 1;
+    loadingAllKeys = null;
+  }
 }
 
 async function allStorageKeys(): Promise<Set<string>> {
   if (cachedAllKeys !== null) return cachedAllKeys;
   if (loadingAllKeys !== null) return loadingAllKeys;
+  const startGeneration = allKeysGeneration;
   const load = AsyncStorage.getAllKeys()
     .then((keys) => {
       const set = new Set<string>(keys);
-      cachedAllKeys = set;
+      if (allKeysGeneration === startGeneration) {
+        cachedAllKeys = set;
+      }
       return set;
     })
     .finally(() => {
@@ -230,21 +246,21 @@ export async function writeRecord(key: ChatStorageKey, value: string | null, now
   try {
     if (value === null) {
       await AsyncStorage.removeItem(name);
-      cachedAllKeys?.delete(name);
+      noteAllKeysMutated((keys) => keys.delete(name));
       for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (store.backend.kind === 'local') {
       if (storageBytes(name, value) > 64 * KIB) throw new StorageRefused('entry');
       await AsyncStorage.setItem(name, value);
-      cachedAllKeys?.add(name);
+      noteAllKeysMutated((keys) => keys.add(name));
       for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (storageBytes(name, value) > store.backend.maxEntryBytes) throw new StorageRefused('entry');
     const wrapped: Wrapped = { w: nowMs, v: value };
     await AsyncStorage.setItem(name, JSON.stringify(wrapped));
-    cachedAllKeys?.add(name);
+    noteAllKeysMutated((keys) => keys.add(name));
     for (const listener of storeWriteListeners) listener(key.store);
     if (store.backend.maxEntries !== null && store.collection) {
       await evictOldest(store, store.backend.maxEntries);
@@ -273,7 +289,9 @@ async function evictOldest(store: CatalogStore, maxEntries: number): Promise<voi
   stamped.sort((left, right) => left.written - right.written);
   const toRemove = stamped.slice(0, stamped.length - maxEntries).map((row) => row.key);
   await AsyncStorage.multiRemove(toRemove);
-  for (const removed of toRemove) cachedAllKeys?.delete(removed);
+  noteAllKeysMutated((allKeys) => {
+    for (const removed of toRemove) allKeys.delete(removed);
+  });
 }
 
 /**
@@ -384,9 +402,18 @@ function snapshotFileName(retainedKey: string): string {
  */
 const SNAPSHOT_SAVED_AT_HEAD_RE = /^\{"key":"(?:[^"\\]|\\.)*","savedAt":(-?\d+(?:\.\d+)?)[,}]/u;
 
+function endsWithClosingBrace(raw: string): boolean {
+  for (let i = raw.length - 1; i >= 0; i -= 1) {
+    const code = raw.charCodeAt(i);
+    if (code === 125) return true;
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 13) return false;
+  }
+  return false;
+}
+
 function snapshotKeyMatches(raw: string, retainedKey: string): boolean {
   const expectedPrefix = `{"key":${JSON.stringify(retainedKey)}`;
-  if (raw.startsWith(expectedPrefix)) {
+  if (raw.startsWith(expectedPrefix) && endsWithClosingBrace(raw)) {
     const next = raw.charCodeAt(expectedPrefix.length);
     if (next === 44 || next === 125) return true;
   }
@@ -399,10 +426,12 @@ function snapshotKeyMatches(raw: string, retainedKey: string): boolean {
 
 function savedAtOf(raw: string | null): number | null {
   if (raw === null || raw.length === 0) return null;
-  const match = SNAPSHOT_SAVED_AT_HEAD_RE.exec(raw.slice(0, 2048));
-  if (match !== null) {
-    const parsed = Number(match[1]);
-    if (Number.isFinite(parsed)) return parsed;
+  if (endsWithClosingBrace(raw)) {
+    const match = SNAPSHOT_SAVED_AT_HEAD_RE.exec(raw.slice(0, 2048));
+    if (match !== null) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed)) return parsed;
+    }
   }
   try {
     const savedAt = (JSON.parse(raw) as { savedAt?: unknown }).savedAt;
@@ -418,7 +447,7 @@ export async function readRetainedSnapshot(retainedKey: string, nowMs: number): 
   const file = new File(snapshotDirectory(), snapshotFileName(retainedKey));
   if (!file.exists) return null;
   const modified = file.modificationTime;
-  if (typeof modified === 'number' && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
+  if (typeof modified === 'number' && modified > 0 && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
     file.delete();
     return null;
   }
@@ -456,10 +485,14 @@ function pruneSnapshots(directory: Directory, nowMs: number): void {
   const files = directory.list().filter((entry): entry is File => entry instanceof File);
   const dated = files.map((file) => ({ file, modified: file.modificationTime ?? 0 }));
   for (const entry of dated) {
-    if (nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
+    if (entry.modified > 0 && nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
   }
-  const live = dated.filter((entry) => nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
+  const live = dated.filter((entry) => entry.modified <= 0 || nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
   if (live.length <= SNAPSHOT_MAX_ENTRIES) return;
-  live.sort((left, right) => left.modified - right.modified);
+  live.sort((left, right) => {
+    const lm = left.modified > 0 ? left.modified : nowMs;
+    const rm = right.modified > 0 ? right.modified : nowMs;
+    return lm - rm;
+  });
   for (const entry of live.slice(0, live.length - SNAPSHOT_MAX_ENTRIES)) entry.file.delete();
 }
