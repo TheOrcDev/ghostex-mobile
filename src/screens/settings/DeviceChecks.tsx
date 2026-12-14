@@ -337,12 +337,12 @@ function MachineActions({
       {showHelp && !(on && reachable) ? (
         <View style={{ gap: 6, padding: 12, backgroundColor: a.neutralFill, borderRadius: 10 }}>
           <Text style={styles.linkTitle}>
-            {reachable ? 'Screen sharing is off or unavailable' : 'Reconnect this phone first'}
+            {reachable ? 'Remote screen is off or unavailable' : 'Reconnect this phone first'}
           </Text>
           {reachable ? (
             <>
               <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Settings → Devices → Screen sharing. Turn on Allow remote screen. Leave agent screen access
+                1 On {entry.name}, open Settings → Devices → Remote screen. Turn on Allow remote screen. Leave agent screen access
                 off.
               </Text>
               <Text style={styles.linkDescription}>

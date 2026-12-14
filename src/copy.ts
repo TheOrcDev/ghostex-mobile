@@ -2700,7 +2700,7 @@ export const RemoteScreenCopy = localized({
     computer === ''
       ? 'Allow this phone on the computer to see its screen.'
       : `Allow this phone on ${computer} to see its screen.`,
-  declinedTitle: 'Screen sharing declined',
+  declinedTitle: 'Remote screen declined',
   declinedBody: (computer: string) =>
     `${computer === '' ? 'The computer' : computer} said no. Ask again from the computer's page.`,
   timeoutTitle: (computer: string) => (computer === '' ? 'No answer from the computer' : `No answer from ${computer}`),
