@@ -81,7 +81,13 @@ export default function FeedbackScreen() {
   const connected = useInventoryStore((state) => {
     if (machineId === undefined) return false;
     const inventory = state.inventoriesByMachineId[machineId];
-    return inventory !== undefined && inventory.summary !== null && inventory.lastError === null;
+    return (
+      inventory !== undefined &&
+      inventory.hasLoaded &&
+      !inventory.fromCache &&
+      inventory.summary !== null &&
+      inventory.lastError === null
+    );
   });
 
   const updateAction = useUpdateAction();

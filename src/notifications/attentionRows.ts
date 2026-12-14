@@ -133,14 +133,14 @@ export function cannotReach(feedStatus: string | undefined, inventoryError: stri
 export function machineFeed(
   machine: { id: string; label: string },
   feed: { status: string; rows: readonly FeedRow[] } | undefined,
-  inventory: { summary: GhostexMobileSummary | null; lastError: string | null } | undefined,
+  inventory: { summary: GhostexMobileSummary | null; lastError: string | null; fromCache?: boolean } | undefined,
   closed: readonly ClosedSession[],
 ): MachineFeed {
   return {
     machineId: machine.id,
     machineLabel: machine.label,
     rows: feed?.rows ?? [],
-    summary: inventory?.summary ?? null,
+    summary: inventory?.fromCache === true ? null : (inventory?.summary ?? null),
     offline: cannotReach(feed?.status, inventory?.lastError),
     closed,
   };

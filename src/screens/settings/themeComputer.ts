@@ -9,8 +9,16 @@ import { isDemoMachine } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, useMachinesStore, type MachineRecord } from '../../machines/store';
 
-function isMachineOnline(inventory: { summary: unknown; lastError: string | null } | undefined): boolean {
-  return inventory !== undefined && inventory.summary !== null && inventory.lastError === null;
+function isMachineOnline(
+  inventory: { summary: unknown; lastError: string | null; hasLoaded?: boolean; fromCache?: boolean } | undefined,
+): boolean {
+  return (
+    inventory !== undefined &&
+    inventory.hasLoaded !== false &&
+    inventory.fromCache !== true &&
+    inventory.summary !== null &&
+    inventory.lastError === null
+  );
 }
 
 export function useThemeComputer(): MachineRecord | null {

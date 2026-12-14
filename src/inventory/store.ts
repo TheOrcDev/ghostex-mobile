@@ -111,9 +111,14 @@ export type MachineInventory = {
   fingerprint: string | null;
   /**
    * When `summary` was last read from the computer (epoch ms), the data time the Live Activity shows;
-   * null before the first successful read. Failed reads keep the old time.
+   * null before the first successful live read. Failed reads keep the old time.
    */
   loadedAt: number | null;
+  /**
+   * When a cold-launch disk cache snapshot was saved (epoch ms), used only to show stale-age copy
+   * if the first live connect fails before any live read succeeds; null once live data loads or uncached.
+   */
+  cachedAt: number | null;
 };
 
 export function emptyMachineInventory(): MachineInventory {
@@ -128,6 +133,7 @@ export function emptyMachineInventory(): MachineInventory {
     retrying: false,
     fingerprint: null,
     loadedAt: null,
+    cachedAt: null,
   };
 }
 
@@ -269,7 +275,8 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
           serverSummary: entry.summary,
           hasLoaded: false,
           fromCache: true,
-          loadedAt: entry.savedAt,
+          loadedAt: null,
+          cachedAt: entry.savedAt,
           fingerprint: null,
         };
       }
@@ -303,6 +310,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
         !freshReads.has(machine.id) &&
         before !== undefined &&
         before.hasLoaded &&
+        !before.fromCache &&
         before.lastError === null &&
         before.summary !== null &&
         (get().pendingMutationsByMachineId[machine.id]?.length ?? 0) === 0
@@ -405,6 +413,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
               lastError: null,
               lastErrorCode: null,
               loadedAt: now,
+              cachedAt: null,
             });
             return;
           }
@@ -423,6 +432,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
                 lastError: null,
                 lastErrorCode: null,
                 loadedAt: Date.now(),
+                cachedAt: null,
               },
             },
             pendingMutationsByMachineId: setPendingMutations(machine.id, reconciled.pending),

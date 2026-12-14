@@ -44,6 +44,7 @@ export function useOpenProjectDraftsOnArrival(
     }
     const nowMs = Date.now();
     for (const [machineId, inventory] of Object.entries(inventoriesByMachineId)) {
+      if (!inventory.hasLoaded || inventory.fromCache) continue;
       const sessions = inventory.summary?.sessions;
       if (sessions === undefined) continue;
       const drafts: DraftRow[] = sessions

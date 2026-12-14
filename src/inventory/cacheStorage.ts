@@ -33,6 +33,14 @@ type PendingWrite = {
 
 const pendingWrites = new Map<string, PendingWrite>();
 const lastWritten = new Map<string, { fingerprint: string; at: number }>();
+const writeGen = new Map<string, number>();
+const inFlightWrites = new Map<string, Promise<void>>();
+
+function bumpWriteGen(machineId: string): number {
+  const next = (writeGen.get(machineId) ?? 0) + 1;
+  writeGen.set(machineId, next);
+  return next;
+}
 
 function cacheDirectory(): Directory | null {
   try {
@@ -129,32 +137,55 @@ export function schedulePersistCachedInventory(
   pendingWrites.set(machineId, entry);
 }
 
-async function writeCachedInventoryNow(
+function writeCachedInventoryNow(
   machineId: string,
   summary: GhostexMobileSummary,
   fingerprint: string,
 ): Promise<void> {
-  try {
-    const now = Date.now();
-    const encoded = encodeCachedSummary(machineId, summary, now);
-    const directory = cacheDirectory();
-    if (directory === null) return;
-    const file = new File(directory, cacheFileName(machineId));
-    if (encoded === null) {
-      if (file.exists) file.delete();
-      return;
-    }
-    if (!file.exists) file.create({ intermediates: true, overwrite: true });
-    await file.write(encoded);
-    lastWritten.set(machineId, { fingerprint, at: now });
-    pruneCacheFiles(directory, now);
-  } catch {
-    // Disk cache is best-effort; never fail an inventory refresh.
-  }
+  const gen = writeGen.get(machineId) ?? 0;
+  const previous = inFlightWrites.get(machineId) ?? Promise.resolve();
+  const run = previous
+    .catch(() => undefined)
+    .then(async () => {
+      if ((writeGen.get(machineId) ?? 0) !== gen) return;
+      try {
+        const now = Date.now();
+        const encoded = encodeCachedSummary(machineId, summary, now);
+        const directory = cacheDirectory();
+        if (directory === null) return;
+        const file = new File(directory, cacheFileName(machineId));
+        if (encoded === null) {
+          if (file.exists) file.delete();
+          return;
+        }
+        if ((writeGen.get(machineId) ?? 0) !== gen) return;
+        if (!file.exists) file.create({ intermediates: true, overwrite: true });
+        await file.write(encoded);
+        if ((writeGen.get(machineId) ?? 0) !== gen) {
+          // Machine cache was deleted/re-paired while `file.write` was in flight: remove recreated file.
+          try {
+            if (file.exists) file.delete();
+          } catch {
+            // Best-effort cleanup.
+          }
+          return;
+        }
+        lastWritten.set(machineId, { fingerprint, at: now });
+        pruneCacheFiles(directory, now);
+      } catch {
+        // Disk cache is best-effort; never fail an inventory refresh.
+      }
+    });
+  inFlightWrites.set(machineId, run);
+  void run.finally(() => {
+    if (inFlightWrites.get(machineId) === run) inFlightWrites.delete(machineId);
+  });
+  return run;
 }
 
 /** Removes one machine's cached inventory file and cancels any queued write. Never throws. */
 export function deleteCachedInventory(machineId: string): void {
+  bumpWriteGen(machineId);
   const pending = pendingWrites.get(machineId);
   if (pending !== undefined) {
     if (pending.timer !== null) clearTimeout(pending.timer);
@@ -198,11 +229,15 @@ function pruneCacheFiles(directory: Directory, nowMs: number): void {
       .filter((entry): entry is File => entry instanceof File && entry.name.endsWith('.json'));
     const dated = files.map((file) => ({ file, modified: file.modificationTime ?? 0 }));
     for (const entry of dated) {
-      if (nowMs - entry.modified > INVENTORY_CACHE_MAX_AGE_MS) entry.file.delete();
+      if (entry.modified > 0 && nowMs - entry.modified > INVENTORY_CACHE_MAX_AGE_MS) entry.file.delete();
     }
-    const live = dated.filter((entry) => nowMs - entry.modified <= INVENTORY_CACHE_MAX_AGE_MS);
+    const live = dated.filter((entry) => entry.modified <= 0 || nowMs - entry.modified <= INVENTORY_CACHE_MAX_AGE_MS);
     if (live.length <= CACHE_MAX_ENTRIES) return;
-    live.sort((left, right) => left.modified - right.modified);
+    live.sort((left, right) => {
+      const lm = left.modified > 0 ? left.modified : nowMs;
+      const rm = right.modified > 0 ? right.modified : nowMs;
+      return lm - rm;
+    });
     for (const entry of live.slice(0, live.length - CACHE_MAX_ENTRIES)) entry.file.delete();
   } catch {
     // Best-effort pruning.

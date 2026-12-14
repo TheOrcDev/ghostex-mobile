@@ -1992,7 +1992,16 @@ export function useSessionsScreenMenus({
     const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId) ?? null;
     const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
     const summary = inventory?.summary ?? null;
-    if (machine === null || summary === null || (inventory?.lastError ?? null) !== null) return false;
+    if (
+      machine === null ||
+      inventory === undefined ||
+      !inventory.hasLoaded ||
+      inventory.fromCache ||
+      summary === null ||
+      inventory.lastError !== null
+    ) {
+      return false;
+    }
     const headerOf = (projectId: string): ProjectHeaderItem | null =>
       projectHeaderOf(machineId, summary, projectId, { throughCollections: true });
     const homeId = noProjectIdIn(summary);
