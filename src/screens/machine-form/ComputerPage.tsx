@@ -115,7 +115,12 @@ function ComputerPageBody({
   const inventory = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]);
   const status = machineCardStatus(machine, inventory);
   const easyConnect = machine.transport === 'tailcat';
-  const reachable = isMachineEnabled(machine) && inventory?.lastError === null && inventory.summary !== null;
+  const reachable =
+    isMachineEnabled(machine) &&
+    inventory?.hasLoaded === true &&
+    !inventory.fromCache &&
+    inventory.lastError === null &&
+    inventory.summary !== null;
   const connectedNow =
     reachable &&
     machine.lastConnectedAt !== null &&

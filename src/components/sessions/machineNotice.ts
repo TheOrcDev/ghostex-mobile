@@ -85,7 +85,7 @@ export function machineNotice(
       reason: inventory.lastError,
       failureKey,
       retrying: inventory.retrying,
-      staleSince: inventory.summary !== null ? inventory.loadedAt : null,
+      staleSince: inventory.summary !== null ? (inventory.loadedAt ?? inventory.cachedAt) : null,
     };
   }
   if (connectionState === 'busy') {

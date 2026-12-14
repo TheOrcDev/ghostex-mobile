@@ -59,6 +59,7 @@ export {
   normalizeMobileSummary,
   parseCustomSessionTags,
   parseMobileSummary,
+  parseMobileSummaryWithFingerprint,
   parseProjectCollections,
   parseSidebarSpaces,
   parseWorkspaces,

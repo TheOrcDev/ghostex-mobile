@@ -47,7 +47,7 @@ export function projectChoiceInputsNow(): UnifiedChoiceMachineInput[] {
     inputs.push({
       machine: machine.id,
       label,
-      connected: (inventory?.lastError ?? null) === null,
+      connected: inventory !== undefined && inventory.hasLoaded && !inventory.fromCache && inventory.lastError === null,
       projects: projects.map((project) => ({
         ...project,
         hasSessions: withSessions.has(project.projectId),
@@ -181,7 +181,7 @@ export function newSessionComputersNow(): NewSessionComputer[] {
     const inventory = inventories[machine.id];
     return {
       label: machineDisplayLabel(machine),
-      read: (inventory?.summary ?? null) !== null,
+      read: inventory !== undefined && inventory.hasLoaded && !inventory.fromCache && inventory.summary !== null,
       failed: (inventory?.lastError ?? null) !== null,
     };
   });

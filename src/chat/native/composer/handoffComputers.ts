@@ -24,7 +24,7 @@ export function handoffComputersFor(machineId: string, projectId: string): Hando
       machineId: machine.id,
       // The button says this, so a plain name: not Easy Connect's transport tag.
       label: machine.name.length > 0 ? machine.name : machineDisplayLabel(machine),
-      connected: (inventory?.lastError ?? null) === null,
+      connected: inventory !== undefined && inventory.hasLoaded && !inventory.fromCache && inventory.lastError === null,
       // A GBot's folder is no place to hand work to; only the chat's own stays, so it can be ranked as the source.
       projects: summary.projects
         .filter((project) => !isHiddenProject(project) || (machine.id === machineId && project.projectId === projectId))

@@ -39,8 +39,16 @@ type Status =
   | { readonly kind: 'undone'; readonly machineId: string }
   | { readonly kind: 'error'; readonly message: string };
 
-function isOnline(inventory: { summary: unknown; lastError: string | null } | undefined): boolean {
-  return inventory !== undefined && inventory.summary !== null && inventory.lastError === null;
+function isOnline(
+  inventory: { summary: unknown; lastError: string | null; hasLoaded?: boolean; fromCache?: boolean } | undefined,
+): boolean {
+  return (
+    inventory !== undefined &&
+    inventory.hasLoaded !== false &&
+    inventory.fromCache !== true &&
+    inventory.summary !== null &&
+    inventory.lastError === null
+  );
 }
 
 /** The computers a look can come from: enabled, not the demo, online ones first. */

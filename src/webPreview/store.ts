@@ -10,6 +10,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
 import { isValidPort } from './urls';
+import { readStartupKey } from '../app/startupStorage';
 
 const WEB_PREVIEW_STORAGE_KEY = 'webPreview.v1';
 
@@ -50,7 +51,7 @@ export const useWebPreviewStore = create<WebPreviewState>()((set, get) => {
       const lastPortByMachine: Record<string, number> = {};
       const desktopSites: Record<string, true> = {};
       try {
-        const raw = await AsyncStorage.getItem(WEB_PREVIEW_STORAGE_KEY);
+        const raw = await readStartupKey(WEB_PREVIEW_STORAGE_KEY);
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw);
           if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {

@@ -446,7 +446,19 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, selectedSessionKey, view, storeReady, inventoriesReady]);
-  useOpenUnifiedDraftsOnArrival(view.drafts, on);
+  const liveUnifiedDrafts = useMemo(
+    () =>
+      view.drafts.filter((row) => {
+        const inv = inventoriesByMachineId[row.machine];
+        return inv !== undefined && inv.hasLoaded && !inv.fromCache;
+      }),
+    [view.drafts, inventoriesByMachineId],
+  );
+  const anyLiveComputer = computers.some((computer) => {
+    const inv = inventoriesByMachineId[computer.machineId];
+    return inv !== undefined && inv.hasLoaded && !inv.fromCache;
+  });
+  useOpenUnifiedDraftsOnArrival(liveUnifiedDrafts, on && anyLiveComputer);
   const layout = { groupByProject: organization.unifiedGroupByProject, projectOrder: organization.unifiedProjectOrder };
   const groups = useMemo(
     (): UnifiedGroup<GhostexSession>[] =>
@@ -471,10 +483,11 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       computers.map((computer) => {
         const { projects, sessions } = unifiedMachineInput(computer, false);
         const withSessions = new Set(sessions.filter((session) => !session.isBrowser).map((session) => session.projectId));
+        const inv = inventoriesByMachineId[computer.machineId];
         return {
           machine: computer.machineId,
           label: computer.label,
-          connected: (inventoriesByMachineId[computer.machineId]?.lastError ?? null) === null,
+          connected: inv !== undefined && inv.hasLoaded && !inv.fromCache && inv.lastError === null,
           projects: projects.map((project) => ({ ...project, hasSessions: withSessions.has(project.projectId) })),
         };
       }),

@@ -84,7 +84,12 @@ export function subscribeSessionComputer(
   const recheck = () => {
     const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
     // A poll that loaded again ends a silent check.
-    if (inventory?.lastError === null && checks.get(machineId)?.silent === true) {
+    if (
+      inventory?.hasLoaded === true &&
+      !inventory.fromCache &&
+      inventory.lastError === null &&
+      checks.get(machineId)?.silent === true
+    ) {
       checks.set(machineId, { ...checks.get(machineId), silent: false });
     }
     const next = sessionComputer(machineId, projectId, sessionId);

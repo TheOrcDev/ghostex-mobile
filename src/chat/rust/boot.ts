@@ -1,13 +1,18 @@
 /**
  * `readComposerBoot`: the one read the core waits for before it publishes anything. Port of the
  * desktop host's `apps/desktop/src/app/gx_chat/boot.rs`, key for key.
+ *
+ * Global singleton boot keys (`statusLineDefault`, `chatClient`, `modelCatalog`, and per-agent
+ * `contextPreferences`) are memoized in memory after the first read and automatically invalidated
+ * whenever `writeRecord` mutates any of those stores, avoiding redundant `multiGet` round-trips
+ * and repeated ~79 KiB `modelCatalog` parses on every chat open.
  */
 
 import { composerRowSettings } from '../../settings/experience';
 import type { PhoneQuietView } from '../../settings/store';
 import type { ChatStorageKey } from './events';
 import { decodeStoredDraft, nextDraftVersion, type StoredDraft } from './host-records';
-import { readRecords, scanRecords, writeRecord } from './storage';
+import { onStorageStoreWritten, readRecords, scanMultipleStores, writeRecord } from './storage';
 import { useSettingsStore } from '../../settings/store';
 
 /** `ComposerBootRead` in `packages/gx-chat-core/src/event.rs`. */
@@ -95,52 +100,36 @@ const RECOMMENDED_STATUS_LINES: Record<string, { shown: Record<string, boolean>;
   basicContext: { shown: {}, starred: ['repo', 'branch'] },
 };
 
-/**
- * Writes each agent's recommended status line into a record that was never saved, once, for a
- * person who already used the chat, so the new default that pins nothing never takes their line
- * away. Twin of `keep_status_line_for_existing_users` in the desktop's
- * `apps/desktop/src/app/gx_chat/boot.rs`: someone who used the chat before has this phone's chat
- * client id, a new install has none yet and gets the empty default, and the `statusLineDefault`
- * record says this ran. A refused read or write leaves the marker unwritten so the next boot tries
- * again, and a record the person saved is never overwritten.
- */
-async function keepStatusLineForExistingUsers(nowMs: number, reads: BootReads): Promise<void> {
-  const stores = Object.keys(RECOMMENDED_STATUS_LINES);
-  const keys: ChatStorageKey[] = [
-    { store: 'statusLineDefault', suffix: '' },
-    { store: 'chatClient', suffix: '' },
-    ...stores.map((store) => ({ store, suffix: '' })),
-  ];
-  reads.attempts += keys.length;
-  let raws: (string | null)[];
-  try {
-    raws = await readRecords(keys, nowMs);
-  } catch {
-    reads.errors += keys.length;
-    return;
-  }
-  const [marker, client, ...records] = raws.map((raw) => (raw === null || raw.length === 0 ? null : raw));
-  if (marker !== null) return;
-  const existing = client !== null;
-  try {
-    if (existing) {
-      for (const [index, store] of stores.entries()) {
-        if (records[index] !== null) continue;
-        const { shown, starred } = RECOMMENDED_STATUS_LINES[store];
-        const record = {
-          shown,
-          starred: Object.fromEntries(starred.map((id) => [id, true])),
-          order: {},
-          starredOrder: starred,
-        };
-        await writeRecord({ store, suffix: '' }, JSON.stringify(record), nowMs);
-      }
-    }
-    await writeRecord({ store: 'statusLineDefault', suffix: '' }, existing ? 'kept' : 'new', nowMs);
-  } catch {
-    reads.errors += 1;
-  }
-}
+const CONTEXT_STORE_IDS = [
+  'claudeContext',
+  'codexContext',
+  'cursorContext',
+  'hermesContext',
+  'piContext',
+  'basicContext',
+] as const;
+
+const GLOBAL_BOOT_STORES: ReadonlySet<string> = new Set([
+  'statusLineDefault',
+  'chatClient',
+  'modelCatalog',
+  ...CONTEXT_STORE_IDS,
+]);
+
+type GlobalBootCache = {
+  clientId: string;
+  modelCatalog: unknown;
+  contextPreferences: ComposerBootRead['contextPreferences'];
+};
+
+let globalBootCache: GlobalBootCache | null = null;
+let globalBootCacheGeneration = 0;
+
+onStorageStoreWritten((storeId) => {
+  if (!GLOBAL_BOOT_STORES.has(storeId)) return;
+  globalBootCache = null;
+  globalBootCacheGeneration += 1;
+});
 
 /** `Number.prototype.toString(36)` of a random 53-bit value. */
 function base36Random(): string {
@@ -148,7 +137,7 @@ function base36Random(): string {
 }
 
 /** `sessionChatDraftClientId()`: this phone's persisted draft-origin id, minted on first sight. */
-async function clientId(stored: string | null, nowMs: number, reads: BootReads): Promise<string> {
+async function ensureClientId(stored: string | null, nowMs: number, reads: BootReads): Promise<string> {
   if (stored !== null) return stored;
   const created = `gx-${base36Random()}${Math.max(0, nowMs).toString(36)}`;
   reads.attempts += 1;
@@ -176,21 +165,7 @@ function entryWithVersion(stored: StoredDraft | null): Record<string, unknown> {
   };
 }
 
-/** `{ "<sessionKey>[#<scope>]": value }` for every stored record of this session. */
-async function scoped(
-  store: string,
-  sessionKey: string,
-  nowMs: number,
-  reads: BootReads,
-): Promise<Record<string, unknown>> {
-  reads.attempts += 1;
-  let rows: [string, string][];
-  try {
-    rows = await scanRecords(store, sessionKey, nowMs);
-  } catch {
-    reads.errors += 1;
-    return {};
-  }
+function decodeScopedRows(rows: readonly [string, string][], sessionKey: string): Record<string, unknown> {
   const states: Record<string, unknown> = {};
   for (const [suffix, raw] of rows) {
     // A prefix scan also returns sibling sessions (`p:s` against `p:s2`).
@@ -219,60 +194,121 @@ function decodeVerbose(raw: string | null): boolean | null {
  */
 export async function readComposerBoot(sessionKey: string, nowMs: number): Promise<ComposerBootRead | null> {
   const reads: BootReads = { attempts: 0, errors: 0 };
-  await keepStatusLineForExistingUsers(nowMs, reads);
-  // One multiGet for the records and the two prefix scans beside it, instead of thirteen reads
-  // one after another: the cached transcript cannot paint before this read answers.
-  const [records, optionStates, modelOutboxes] = await Promise.all([
-    loadAll(
-      [
-        { store: 'chatClient', suffix: '' },
-        { store: 'drafts', suffix: sessionKey },
-        { store: 'modelCatalog', suffix: '' },
-        { store: 'claudeContext', suffix: '' },
-        { store: 'codexContext', suffix: '' },
-        { store: 'cursorContext', suffix: '' },
-        { store: 'hermesContext', suffix: '' },
-        { store: 'piContext', suffix: '' },
-        { store: 'basicContext', suffix: '' },
-        { store: 'notices', suffix: sessionKey },
-        { store: 'summary', suffix: sessionKey },
-        { store: 'verbose', suffix: sessionKey },
-        { store: 'simple', suffix: sessionKey },
-        { store: 'quietView', suffix: sessionKey },
-        { store: 'viewSync', suffix: sessionKey },
-      ],
-      nowMs,
-      reads,
-    ),
-    scoped('sessionOptions', sessionKey, nowMs, reads),
-    scoped('modelOutbox', sessionKey, nowMs, reads),
+  const cachedGlobal = globalBootCache;
+  const startGeneration = globalBootCacheGeneration;
+
+  const sessionKeys: ChatStorageKey[] = [
+    { store: 'drafts', suffix: sessionKey },
+    { store: 'notices', suffix: sessionKey },
+    { store: 'summary', suffix: sessionKey },
+    { store: 'verbose', suffix: sessionKey },
+    { store: 'simple', suffix: sessionKey },
+    { store: 'quietView', suffix: sessionKey },
+    { store: 'viewSync', suffix: sessionKey },
+  ];
+
+  const keysToRead: ChatStorageKey[] =
+    cachedGlobal !== null
+      ? sessionKeys
+      : [
+          ...sessionKeys,
+          { store: 'statusLineDefault', suffix: '' },
+          { store: 'chatClient', suffix: '' },
+          { store: 'modelCatalog', suffix: '' },
+          ...CONTEXT_STORE_IDS.map((store) => ({ store, suffix: '' })),
+        ];
+
+  const loadScoped = async (): Promise<{
+    optionStates: Record<string, unknown>;
+    modelOutboxes: Record<string, unknown>;
+  }> => {
+    reads.attempts += 2;
+    try {
+      const scanned = await scanMultipleStores(['sessionOptions', 'modelOutbox'], sessionKey, nowMs);
+      return {
+        optionStates: decodeScopedRows(scanned.sessionOptions ?? [], sessionKey),
+        modelOutboxes: decodeScopedRows(scanned.modelOutbox ?? [], sessionKey),
+      };
+    } catch {
+      reads.errors += 2;
+      return { optionStates: {}, modelOutboxes: {} };
+    }
+  };
+
+  // Single batched multiGet + single key-index scan (zero extra getAllKeys after first boot).
+  const [records, { optionStates, modelOutboxes }] = await Promise.all([
+    loadAll(keysToRead, nowMs, reads),
+    loadScoped(),
   ]);
-  const [
-    storedClientId,
-    storedRaw,
-    catalogRaw,
-    claudeRaw,
-    codexRaw,
-    cursorRaw,
-    hermesRaw,
-    piRaw,
-    basicRaw,
-    noticeRaw,
-    summaryRaw,
-    verboseRaw,
-    simpleRaw,
-    quietViewRaw,
-    viewSyncRaw,
-  ] = records;
-  const id = await clientId(storedClientId, nowMs, reads);
+
+  const [storedRaw, noticeRaw, summaryRaw, verboseRaw, simpleRaw, quietViewRaw, viewSyncRaw] = records;
+
+  let resolvedGlobal: GlobalBootCache;
+  if (cachedGlobal !== null) {
+    resolvedGlobal = cachedGlobal;
+  } else {
+    const statusLineMarker = records[7] ?? null;
+    const storedClientId = records[8] ?? null;
+    const catalogRaw = records[9] ?? null;
+    const contextRaws: (string | null)[] = [
+      records[10] ?? null,
+      records[11] ?? null,
+      records[12] ?? null,
+      records[13] ?? null,
+      records[14] ?? null,
+      records[15] ?? null,
+    ];
+
+    // One-time migration for existing users (same rule as desktop `keep_status_line_for_existing_users`),
+    // folded into the single boot read instead of running a sequential `multiGet` on every chat open.
+    let statusLineMigrated = statusLineMarker !== null;
+    if (!statusLineMigrated && reads.errors < reads.attempts) {
+      const existing = storedClientId !== null;
+      try {
+        if (existing) {
+          for (const [index, store] of CONTEXT_STORE_IDS.entries()) {
+            if (contextRaws[index] !== null) continue;
+            const { shown, starred } = RECOMMENDED_STATUS_LINES[store]!;
+            const record = {
+              shown,
+              starred: Object.fromEntries(starred.map((id) => [id, true])),
+              order: {},
+              starredOrder: starred,
+            };
+            const serialized = JSON.stringify(record);
+            await writeRecord({ store, suffix: '' }, serialized, nowMs);
+            contextRaws[index] = serialized;
+          }
+        }
+        await writeRecord({ store: 'statusLineDefault', suffix: '' }, existing ? 'kept' : 'new', nowMs);
+        statusLineMigrated = true;
+      } catch {
+        reads.errors += 1;
+      }
+    }
+
+    const id = await ensureClientId(storedClientId, nowMs, reads);
+    resolvedGlobal = {
+      clientId: id,
+      modelCatalog: parse(catalogRaw),
+      contextPreferences: {
+        claude: parse(contextRaws[0]!),
+        codex: parse(contextRaws[1]!),
+        cursor: parse(contextRaws[2]!),
+        hermes: parse(contextRaws[3]!),
+        pi: parse(contextRaws[4]!),
+        basic: parse(contextRaws[5]!),
+      },
+    };
+    // Memoize once storage answered cleanly and no external write invalidated our snapshot in flight.
+    if (statusLineMigrated && reads.errors === 0 && globalBootCacheGeneration === startGeneration) {
+      globalBootCache = resolvedGlobal;
+    }
+  }
+
+  if (reads.attempts > 0 && reads.errors === reads.attempts) return null;
+
   const entry = entryWithVersion(storedRaw === null ? null : decodeStoredDraft(storedRaw));
-  const modelCatalog = parse(catalogRaw);
-  const claude = parse(claudeRaw);
-  const codex = parse(codexRaw);
-  const cursor = parse(cursorRaw);
-  const hermes = parse(hermesRaw);
-  const pi = parse(piRaw);
-  const basic = parse(basicRaw);
   const dismissedNotice = parse(noticeRaw);
   const summaryMode = decodeSummary(summaryRaw);
   const verboseOverride = decodeVerbose(verboseRaw);
@@ -281,15 +317,16 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
   const simpleOverride = decodeVerbose(simpleRaw);
   const quietView = decodeVerbose(quietViewRaw);
   const viewSync = parse(viewSyncRaw);
-  if (reads.attempts > 0 && reads.errors === reads.attempts) return null;
+  const settings = useSettingsStore.getState().settings;
+
   return {
     sessionKey,
-    clientId: id,
+    clientId: resolvedGlobal.clientId,
     entry,
     nextVersion: nextDraftVersion(),
     optionStates,
     modelOutboxes,
-    modelCatalog,
+    modelCatalog: resolvedGlobal.modelCatalog,
     // CDXC:Mobile 2026-09-24 WHY:
     // The phone has no "Hide account emails" setting and no session title lookup, which is the
     // same pair of answers the desktop brain reached through its boot read before that setting
@@ -299,20 +336,18 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     chatSettings: {
       hideAccountEmails: false,
       title: null,
-      toolCards: useSettingsStore.getState().settings.chatToolCallLines,
-      detailedDefault: useSettingsStore.getState().settings.sessionChatDetailedView,
+      toolCards: settings.chatToolCallLines,
+      detailedDefault: settings.sessionChatDetailedView,
       // The status line under the chat box is the one the chat's computer shows, which its reads
       // carry; this phone's own pins stay for a computer that sends none (gx-chat-core
       // `menus/context/computer_pins.rs`, CDXC:SessionChat 2026-11-12).
       statusLineFromComputer: true,
       // Settings › Experience on this phone: the chat box row, and its own Quiet View once it set one
       // (src/settings/experience.ts); without one each chat keeps its computer's.
-      composerRow: composerRowSettings(useSettingsStore.getState().settings),
-      ...(useSettingsStore.getState().settings.chatQuietView === null
-        ? {}
-        : { quietView: useSettingsStore.getState().settings.chatQuietView as PhoneQuietView }),
+      composerRow: composerRowSettings(settings),
+      ...(settings.chatQuietView === null ? {} : { quietView: settings.chatQuietView as PhoneQuietView }),
     },
-    contextPreferences: { claude, codex, cursor, hermes, pi, basic },
+    contextPreferences: resolvedGlobal.contextPreferences,
     dismissedNotice,
     summaryMode,
     verboseOverride,

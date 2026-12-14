@@ -9,6 +9,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { useCrashPromptStore } from '../app/crashReports';
 import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashReports';
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
@@ -991,7 +992,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (get().hydrated) return;
     let settings = defaultSettings();
     try {
-      const raw = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
+      const raw = await readStartupKey(SETTINGS_STORAGE_KEY);
       if (raw !== null) settings = sanitizeSettings(JSON.parse(raw));
     } catch {
       // Corrupt persisted settings fall back to defaults.

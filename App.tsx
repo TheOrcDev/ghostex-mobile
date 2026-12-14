@@ -23,6 +23,9 @@ import { flushPendingDeepLink, initDeepLinks, navigationRef } from './src/app/de
 import { initShareTarget } from './src/share/shareTarget';
 import { initAppLifecycle } from './src/app/lifecycle';
 import { reconcileInheritedNative } from './src/app/inheritedNative';
+import { preloadStartupStorage } from './src/app/startupStorage';
+import { hydrateRemoteEnvironments } from './src/remote/commands';
+import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
 import { initLiveActivity } from './src/notifications/liveActivity';
@@ -31,6 +34,7 @@ import { initWidgets } from './src/notifications/widgets';
 import { initPersistentNotification } from './src/app/persistentNotification';
 import { securityNoticeTarget } from './src/app/securityNotice';
 import { useMachinesStore } from './src/machines/store';
+import { useInventoryStore } from './src/inventory/store';
 import { initAttentionNotifications } from './src/notifications/feedStore';
 import { initPaneLayouts } from './src/panes/store';
 import { initPushNotifications } from './src/notifications/pushStore';
@@ -174,6 +178,24 @@ export default function App() {
   const hasMachines = useMachinesStore((state) => state.machines.length > 0);
 
   useEffect(() => {
+    // One batched AsyncStorage.multiGet for all small startup stores & caches before they hydrate,
+    // replacing ~13 separate AsyncStorage/SQLite bridge round trips with a single transaction.
+    void preloadStartupStorage([
+      'machines.v1',
+      'machines.selectedId',
+      'machines.cleanHealSig.v1',
+      'machines.provenServerKeys.v1',
+      'settings.v1',
+      'extraKeys.v1',
+      'agentHotkeys.v1',
+      'verticalBar.geometry.v1',
+      'webPreview.v1',
+      'terminal.fontSizes.v1',
+      'terminal.sessionViewModes.v1',
+      'widgets.snapshotMayHoldNames.v1',
+      'remoteEnv.cache.v1',
+      'serverEndpoint.cache.v1',
+    ]);
     initTerminalEvents();
     initTabTitleSync();
     initNotSentKeys();
@@ -203,12 +225,20 @@ export default function App() {
     initOverTheAirUpdates();
     initVoice();
     void checkForCrashReport().catch(() => undefined);
+    // Hydrate slim per-machine session inventory cache and remote endpoint/env caches in parallel
+    // with machine/settings stores so the Sessions list paints immediately and connects skip probes.
+    const cachedInventoryLoaded = useInventoryStore.getState().hydrateFromCache();
+    void hydrateRemoteEnvironments();
+    void hydrateServerEndpointCache();
     // Stores keyed by machine id load after the machine list, whose load may merge duplicate
     // records and move their saved data to the record it keeps (healDuplicateComputers).
     const terminalsLoaded = useMachinesStore
       .getState()
       .hydrate()
       .finally(() => {
+        void cachedInventoryLoaded.finally(() => {
+          useInventoryStore.getState().pruneCachedMachines(useMachinesStore.getState().machines.map((m) => m.id));
+        });
         void useWebPreviewStore.getState().hydrate();
         return useTerminalStore.getState().hydrate();
       });
@@ -225,17 +255,19 @@ export default function App() {
     void Promise.allSettled([terminalsLoaded, settingsLoaded]).then(() => reconcileInheritedNative());
   }, []);
 
-  if (!hydrated) {
-    return <View style={[styles.splash, { backgroundColor: appearance.background }]} />;
-  }
-
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        {/* The chat core's hidden WebView, the phone's chat brain: 1×1, under the screens, never touched. */}
+        {/* The chat core's hidden WebView, the phone's chat brain: 1×1, under the screens, never touched.
+            Mounted immediately (never gated behind `hydrated`) so the hidden WebView and WASM warm
+            in parallel with startup hydration, keeping the exact same fiber position across renders. */}
         <ChatCoreWebViewHost />
-        {/* The screens stay clear of the iPhone Duo's side status bar (VerticalBarArea). */}
-        <VerticalBarArea>
+        {!hydrated ? (
+          <View style={[styles.splash, { backgroundColor: appearance.background }]} />
+        ) : (
+          <>
+            {/* The screens stay clear of the iPhone Duo's side status bar (VerticalBarArea). */}
+            <VerticalBarArea>
           <NavigationContainer
             ref={navigationRef}
             theme={navigationTheme}
@@ -451,8 +483,10 @@ export default function App() {
         <TestFlightNotice />
         {/* Short notices (src/components/common/appToast.tsx). */}
         <ToastHost />
-        {/* `alert()` questions while no sheet is open (src/components/common/dialog/AlertHost.tsx). */}
-        <AlertHost />
+            {/* `alert()` questions while no sheet is open (src/components/common/dialog/AlertHost.tsx). */}
+            <AlertHost />
+          </>
+        )}
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

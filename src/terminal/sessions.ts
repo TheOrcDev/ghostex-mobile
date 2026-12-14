@@ -12,6 +12,7 @@ import { remoteTerminalCommand, remoteShellCommand } from '../remote/commands';
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readStartupKey } from '../app/startupStorage';
 import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
@@ -600,10 +601,13 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
     hydrate: async () => {
       if (get().hydrated) return;
       let fontSizeBySessionKey: Record<string, number> = {};
+      const [fontSizesRaw, viewModesRaw] = await Promise.all([
+        readStartupKey(FONT_SIZES_STORAGE_KEY).catch(() => null),
+        readStartupKey(SESSION_VIEW_MODES_STORAGE_KEY).catch(() => null),
+      ]);
       try {
-        const raw = await AsyncStorage.getItem(FONT_SIZES_STORAGE_KEY);
-        if (raw !== null) {
-          const parsed: unknown = JSON.parse(raw);
+        if (fontSizesRaw !== null) {
+          const parsed: unknown = JSON.parse(fontSizesRaw);
           if (isFontSizeMap(parsed)) fontSizeBySessionKey = parsed;
         }
       } catch {
@@ -611,9 +615,8 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       }
       let sessionViewModeBySessionKey: Record<string, PreferredAgentInterface> = {};
       try {
-        const raw = await AsyncStorage.getItem(SESSION_VIEW_MODES_STORAGE_KEY);
-        if (raw !== null) {
-          const parsed: unknown = JSON.parse(raw);
+        if (viewModesRaw !== null) {
+          const parsed: unknown = JSON.parse(viewModesRaw);
           if (isSessionViewModeMap(parsed)) sessionViewModeBySessionKey = parsed;
         } else {
           // One-time migration: sessions the user had switched to chat under

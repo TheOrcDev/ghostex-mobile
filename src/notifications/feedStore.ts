@@ -858,7 +858,8 @@ function refreshSessionList(machineId: string): Promise<void> | null {
     if (asks) void readSessionList(machineId);
     return null;
   }
-  const unread = (useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary ?? null) === null;
+  const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
+  const unread = inventory === undefined || !inventory.hasLoaded || inventory.fromCache || inventory.summary === null;
   return asks || unread || sessionListReads.has(machineId) ? readSessionList(machineId) : null;
 }
 
@@ -1447,8 +1448,11 @@ export function initAttentionNotifications(): void {
   // re-pair made void keep it, with the facts of the last read.
   useInventoryStore.subscribe((state, previous) => {
     for (const id of [...heldByChoice.keys()]) {
-      const loadedAt = state.inventoriesByMachineId[id]?.loadedAt ?? null;
-      if (loadedAt !== null && loadedAt !== previous.inventoriesByMachineId[id]?.loadedAt) announceHeld(id);
+      const nextInv = state.inventoriesByMachineId[id];
+      const prevInv = previous.inventoriesByMachineId[id];
+      const loadedAt = nextInv !== undefined && nextInv.hasLoaded && !nextInv.fromCache ? nextInv.loadedAt : null;
+      const prevLoadedAt = prevInv !== undefined && prevInv.hasLoaded && !prevInv.fromCache ? prevInv.loadedAt : null;
+      if (loadedAt !== null && loadedAt !== prevLoadedAt) announceHeld(id);
     }
   });
   // Back from the background iOS goes through `inactive` before `active`: the source forgets what it saw at

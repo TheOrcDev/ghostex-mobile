@@ -155,11 +155,16 @@ export default function SessionSearchSheet({
   const reporting = useMemo(
     () =>
       visible
-        ? machines.filter(
-            (machine) =>
-              inventoriesByMachineId[machine.id]?.summary != null &&
-              (historyMachineId === null || machine.id === historyMachineId),
-          )
+        ? machines.filter((machine) => {
+            const inventory = inventoriesByMachineId[machine.id];
+            return (
+              inventory !== undefined &&
+              inventory.hasLoaded &&
+              !inventory.fromCache &&
+              inventory.summary !== null &&
+              (historyMachineId === null || machine.id === historyMachineId)
+            );
+          })
         : [],
     [visible, machines, inventoriesByMachineId, historyMachineId],
   );

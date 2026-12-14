@@ -21,6 +21,7 @@ export function machineCardStatus(machine: MachineRecord, inventory: MachineInve
   if (!isMachineEnabled(machine)) return 'hidden';
   if (inventory === undefined || !inventory.hasLoaded) return 'notConnected';
   if (inventory.lastError !== null) return 'failed';
+  if (inventory.fromCache) return 'notConnected';
   if (inventory.summary !== null) return 'connected';
   return 'notConnected';
 }

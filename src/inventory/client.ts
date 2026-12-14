@@ -13,7 +13,7 @@ import { sessionsListCommand } from '../commands/ghostexCli';
 import { parseAgentNotInstalled } from '../agents/missingAgent';
 import {
   normalizeMobileSummary,
-  parseMobileSummary,
+  parseMobileSummaryWithFingerprint,
   scanJsonObjects,
   type GhostexMobileSummary,
 } from '../contract/mobileSummary';
@@ -21,7 +21,7 @@ import { logAppEvent } from '../app/appLog';
 import { FailureCopy } from '../copy';
 import { readablePowerShellError } from '../remote/powershell';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { pushedSummary, pushedSummaryFresh, type PushedSummary } from './summaryStream';
+import { pushedSummaryFresh, pushedSummaryOrWait, type PushedSummary } from './summaryStream';
 
 export const INVENTORY_EXEC_TIMEOUT_MS = 20000;
 
@@ -37,27 +37,30 @@ export type InventoryFetchResult = {
  */
 export async function fetchInventory(
   machine: MachineConnectionTarget,
-  options: { fresh?: boolean } = {},
+  options: { fresh?: boolean; onConnected?: () => void } = {},
 ): Promise<InventoryFetchResult> {
   // A computer that pushes its list (summaryStream.ts) is read from the stream; a fresh read asks it to
   // build the list now. Anything the stream cannot answer goes over SSH as before.
-  const pushed = options.fresh === true ? await pushedSummaryFresh(machine) : pushedSummary(machine);
+  const pushed = options.fresh === true ? await pushedSummaryFresh(machine) : await pushedSummaryOrWait(machine);
   if (pushed !== null) {
     const summary = parsePushedSummary(machine.id, pushed);
-    if (summary !== null) return { summary, fingerprint: pushed.fingerprint };
+    if (summary !== null) {
+      options.onConnected?.();
+      return { summary, fingerprint: pushed.fingerprint };
+    }
   }
   await ensureConnected(machine);
+  options.onConnected?.();
   const result = await execRemoteCommand(machine.id, sessionsListCommand(), INVENTORY_EXEC_TIMEOUT_MS);
   const output = `${result.stdout}\n${result.stderr}`.trim();
   if (result.exitCode !== 0) {
     throw new Error(output.length > 0 ? output : FailureCopy.emptyOutput);
   }
-  const summary = parseMobileSummary(result.stdout);
-  if (summary === null) {
+  const parsed = parseMobileSummaryWithFingerprint(result.stdout);
+  if (parsed === null) {
     throw new Error(output.length > 0 ? output : FailureCopy.noJson);
   }
-  const fingerprint = fingerprintForOutput(result.stdout);
-  return { summary, fingerprint };
+  return parsed;
 }
 
 /** Each computer's last pushed list normalized, so an unchanged list is not normalized again on every poll tick. */
@@ -69,26 +72,6 @@ function parsePushedSummary(machineId: string, pushed: PushedSummary): GhostexMo
   const summary = normalizeMobileSummary(pushed.summary);
   if (summary !== null) pushedParses.set(machineId, { fingerprint: pushed.fingerprint, summary });
   return summary;
-}
-
-/** The matched summary JSON text (falls back to the whole stdout). */
-function fingerprintForOutput(stdout: string): string {
-  const matched = scanJsonObjects<string>(stdout, (text, start) => {
-    try {
-      const parsed: unknown = JSON.parse(text);
-      if (
-        typeof parsed === 'object' &&
-        parsed !== null &&
-        Array.isArray((parsed as Record<string, unknown>).sessions)
-      ) {
-        return { done: true, result: text };
-      }
-      return { done: false, nextIndex: start + text.length };
-    } catch {
-      return { done: false, nextIndex: start + 1 };
-    }
-  });
-  return matched ?? stdout;
 }
 
 /**

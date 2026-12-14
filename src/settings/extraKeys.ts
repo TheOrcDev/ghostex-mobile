@@ -10,6 +10,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 import type { KeyModifiers, TerminalKey } from '../../modules/ghostex-native/src';
 
 const EXTRA_KEYS_STORAGE_KEY = 'extraKeys.v1';
@@ -307,7 +309,7 @@ export const useExtraKeysStore = create<ExtraKeysState>()((set, get) => ({
     let layout = defaultExtraKeysLayout();
     let migrated = false;
     try {
-      const raw = await AsyncStorage.getItem(EXTRA_KEYS_STORAGE_KEY);
+      const raw = await readStartupKey(EXTRA_KEYS_STORAGE_KEY);
       if (raw !== null) {
         const sanitized = sanitizeLayout(JSON.parse(raw));
         if (sanitized !== null) {

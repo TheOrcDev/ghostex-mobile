@@ -22,7 +22,7 @@ export type AttentionInboxInputs = {
   feeds: Readonly<Record<string, MachineFeedState>>;
   closed: Readonly<Record<string, readonly ClosedSession[]>>;
   machines: readonly MachineRecord[];
-  inventories: Readonly<Record<string, Pick<MachineInventory, 'summary' | 'lastError'>>>;
+  inventories: Readonly<Record<string, Pick<MachineInventory, 'summary' | 'lastError'> & { fromCache?: boolean }>>;
   settingsLoaded: boolean;
   removedKeys: readonly string[];
 };

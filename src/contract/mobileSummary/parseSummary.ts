@@ -637,11 +637,26 @@ export function normalizeMobileSummary(root: unknown): GhostexMobileSummary | nu
 
 /**
  * Scan stdout for the first complete JSON object containing a `sessions` array
- * (brace-matching scan tolerant of shell banners before/after) and normalize
- * it. Returns null when no such object exists.
+ * (fast-pathing clean JSON stdout without char-by-char brace scanning, falling
+ * back to a brace-matching scan tolerant of shell banners before/after) and
+ * return both the normalized summary and its matched JSON text fingerprint in
+ * a single pass. Returns null when no such object exists.
  */
-export function parseMobileSummary(stdout: string): GhostexMobileSummary | null {
-  return scanJsonObjects<GhostexMobileSummary>(stdout, (text, start) => {
+export function parseMobileSummaryWithFingerprint(
+  stdout: string,
+): { summary: GhostexMobileSummary; fingerprint: string } | null {
+  const trimmed = stdout.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isObject(parsed) && Array.isArray(parsed.sessions)) {
+        return { summary: normalizeRoot(parsed), fingerprint: trimmed };
+      }
+    } catch {
+      // Multiple JSON objects or shell banner around braces; fall through to brace scan.
+    }
+  }
+  return scanJsonObjects<{ summary: GhostexMobileSummary; fingerprint: string }>(stdout, (text, start) => {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -649,8 +664,17 @@ export function parseMobileSummary(stdout: string): GhostexMobileSummary | null 
       return { done: false, nextIndex: start + 1 };
     }
     if (isObject(parsed) && Array.isArray(parsed.sessions)) {
-      return { done: true, result: normalizeRoot(parsed) };
+      return { done: true, result: { summary: normalizeRoot(parsed), fingerprint: text } };
     }
     return { done: false, nextIndex: start + text.length };
   });
+}
+
+/**
+ * Scan stdout for the first complete JSON object containing a `sessions` array
+ * (brace-matching scan tolerant of shell banners before/after) and normalize
+ * it. Returns null when no such object exists.
+ */
+export function parseMobileSummary(stdout: string): GhostexMobileSummary | null {
+  return parseMobileSummaryWithFingerprint(stdout)?.summary ?? null;
 }
