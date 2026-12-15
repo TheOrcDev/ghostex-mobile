@@ -1723,6 +1723,7 @@ function DockRow({
         isPage={page}
         details={details}
         iconOnly={!opened && !isThreadWait}
+        replyIconOnly={opened}
         context={obj(row.context)}
       />
     ) : null;

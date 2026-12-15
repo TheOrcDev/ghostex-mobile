@@ -425,10 +425,7 @@ export function WorkButton({
       )}
       {iconOnly === true ? null : trailing}
       {hasDot === true ? (
-        <View
-          pointerEvents="none"
-          style={[styles.draftDot, { backgroundColor: P.light ? P.foreground : '#ffffff' }]}
-        />
+        <View pointerEvents="none" style={[styles.draftDot, { backgroundColor: P.light ? P.foreground : '#ffffff' }]} />
       ) : null}
     </Pressable>
   );
@@ -635,6 +632,7 @@ export function WorkAnswerLine({
   isPage = false,
   details = null,
   iconOnly = false,
+  replyIconOnly = false,
   context = null,
   fit = false,
 }: {
@@ -682,6 +680,9 @@ export function WorkAnswerLine({
    * should be just icon buttons. Same for details ... Let's just unify the icon details for all of
    * them" (desktop `dock_row_icon_action`). */
   iconOnly?: boolean;
+  /** Reply alone as an icon button (the opened card; desktop dock_ask_modal.rs, user: "let's make
+   * the reply button an icon button with tooltip instead of the word Reply to save space"). */
+  replyIconOnly?: boolean;
   /** Jump to context, just before Reply so Reply is always the rightmost button: what opens the
    * chat that asked when that is another chat, today a thread's to-do (gx-chat-core
    * `work_cards::context_of`; desktop `dock_context_icon`). A computer that sends none draws no
@@ -748,14 +749,15 @@ export function WorkAnswerLine({
   const given = answers.some((answer) => isTrue(answer, 'picked'));
   const locked = given || answers.some((answer) => isTrue(answer, 'locked'));
   const lineRoom = lineWidth > 0 && !fit ? lineWidth : room > 0 ? room : width + room;
+  const replyIcon = iconOnly || replyIconOnly;
   const replyButton =
     reply !== null ? (
       <WorkButton
         key="reply"
         keep={replied.length === 0}
-        iconOnly={iconOnly}
-        hasDot={!iconOnly && replied.length === 0 && !locked && replyDraftText.trim().length > 0}
-        accessibilityLabel={iconOnly && replied.length > 0 ? `Replied: ${replied}` : undefined}
+        iconOnly={replyIcon}
+        hasDot={!replyIcon && replied.length === 0 && !locked && replyDraftText.trim().length > 0}
+        accessibilityLabel={replyIcon && replied.length > 0 ? `Replied: ${replied}` : undefined}
         label={replyLabel(replied)}
         icon={replied.length > 0 ? 'check' : 'arrow-back-up'}
         disabled={(busy || locked) && replied.length === 0}
@@ -790,8 +792,7 @@ export function WorkAnswerLine({
     detailsButton !== null
       ? (measured.details ?? (iconOnly ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
       : 0;
-  const contextWidth =
-    detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
+  const contextWidth = detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
   const hasLead = pills.length > 0 || logos != null;
   const leadingWidth = leading != null ? (measured.leading ?? 30) + 6 : 0;
   const leadingNode =
@@ -810,8 +811,8 @@ export function WorkAnswerLine({
     const alone =
       (open != null
         ? (iconOnly ? ICON_BUTTON : buttonWidth(openLabel, true, false, fontScale)) +
-          (replyButton !== null ? 6 + (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
-        : iconOnly
+          (replyButton !== null ? 6 + (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
+        : replyIcon
           ? ICON_BUTTON
           : replyWidthOf(replied, fontScale)) + contextWidth;
     const lead = (
@@ -952,7 +953,7 @@ export function WorkAnswerLine({
           (answerDescription(choice).length > 0 ? 20 : 0)),
   );
   const replyAlone =
-    reply !== null ? (measured[replyKey] ?? (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
+    reply !== null ? (measured[replyKey] ?? (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
   const replyWidth = (reply !== null ? replyAlone + 6 + (divider ? 13 : 0) : 0) + contextWidth;
   const chooseWidth = measured.choose ?? buttonWidth(chooseLabel, true, false, fontScale);
   const answersWidth = widths.reduce((sum, value) => sum + value, 0) + 6 * Math.max(0, widths.length - 1);
@@ -997,7 +998,12 @@ export function WorkAnswerLine({
   return (
     <View style={fit ? styles.columnFit : styles.column} onLayout={onLine}>
       {/* Every button at its whole width, unseen, to measure the line by (`measured`). */}
-      <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        style={styles.measure}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         {answers.map((choice, index) => (
           <View key={`m:${index}`} style={styles.measureItem} onLayout={measure(answerKey(choice))}>
             {answerButton(choice, index, true)}
@@ -1181,7 +1187,11 @@ export function workMenuRows(
   // --paste`). One line only, as Paste takes; a `! ` before it is for the agent.
   const pasted = command.startsWith('!') && command.slice(1).trim().length > 0 ? command.slice(1).trim() : command;
   if (pasted.length > 0 && !/[\u0000-\u001f\u007f]/.test(pasted)) {
-    rows.push({ label: 'Paste in terminal', icon: 'terminal-2', command: { type: 'pasteInTerminal', command: pasted } });
+    rows.push({
+      label: 'Paste in terminal',
+      icon: 'terminal-2',
+      command: { type: 'pasteInTerminal', command: pasted },
+    });
   }
   const show = obj(actions.showInChat);
   if (show !== null) rows.push({ label: 'Show in chat', icon: 'message-share', command: show });
@@ -1334,7 +1344,14 @@ const useStyles = themedStyles((P) => ({
     gap: 6,
   },
   buttonLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: 20, fontWeight: '400' },
-  iconButton: { width: ICON_BUTTON, height: ICON_BUTTON, minHeight: ICON_BUTTON, paddingHorizontal: 0, paddingVertical: 0, flexShrink: 0 },
+  iconButton: {
+    width: ICON_BUTTON,
+    height: ICON_BUTTON,
+    minHeight: ICON_BUTTON,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    flexShrink: 0,
+  },
   // A button the line was measured to hold: it keeps its words' whole width.
   kept: { flexShrink: 0 },
   // The line's item pills and logos: the part that gives way, clipped rather than pushing a button.
