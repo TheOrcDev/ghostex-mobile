@@ -83,6 +83,22 @@ function route(d: Device) {
     : field(d, 'routeResult', d.sessionList === true ? 'Reached' : 'Untested');
 }
 
+type StepState = 'passed' | 'failed' | 'notRun';
+function proofStep(v: unknown): [StepState, string] {
+  return v === true ? ['passed', 'Verified'] : v === false ? ['failed', 'Failed'] : ['notRun', 'Not run'];
+}
+function reachStep(d: Device): [StepState, string] {
+  const v = route(d);
+  if (v === 'Reached' || v === 'Ghostex answered') return ['passed', v];
+  if (v === 'No response') return ['failed', v];
+  return ['notRun', v === 'Untested' ? 'Not run' : v];
+}
+/** The sentence a connection card leads with: what went wrong and what to do, in the report's words. */
+function adviceSentence(d: Device, old: boolean) {
+  if (old) return 'These results are out of date. Recheck before relying on them.';
+  return field(d, 'fix', '') || field(d, 'detail', '') || 'Not checked yet.';
+}
+
 const icons = {
   desktop: 'M4 4h16q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V6q0-2 2-2Zm8 13v4m-5 0h10',
   laptop: 'M4 17V6q0-2 2-2h12q2 0 2 2v11M2 17h20l-1 3H3Z',
@@ -114,7 +130,8 @@ function Tool({
   disabled?: boolean;
 }) {
   const a = useAppearance();
-  const color = primary ? a.accentForeground : a.foreground;
+  // CDXC:RemoteMachines 2026-12-15 DECISION: Soft tint (Q1639): the main action is one step brighter than the others with a hairline border, never a solid accent fill beside plain buttons.
+  const color = a.foreground;
   return (
     <Pressable
       accessibilityRole="button"
@@ -130,7 +147,9 @@ function Tool({
         gap: 7,
         minHeight: 44,
         flexShrink: 1,
-        backgroundColor: primary ? a.accent : a.neutralFill,
+        backgroundColor: primary ? (pressed ? a.primaryFillPressed : a.primaryFill) : a.neutralFill,
+        borderWidth: primary ? 1 : 0,
+        borderColor: a.border,
         opacity: pressed || disabled ? 0.68 : 1,
       })}
     >
@@ -868,6 +887,7 @@ export function DeviceChecks({
   const [selected, select] = useState('');
   const [focus, setFocus] = useState('');
   const [copied, setCopied] = useState('');
+  const [steps, setSteps] = useState<Set<string>>(new Set());
   const identities = JSON.stringify(entries.map(({ machine: m }) => [m.id, m.deviceId, m.pairedAt]));
   const lastIdentities = useRef(identities);
   useEffect(() => {
@@ -1372,45 +1392,98 @@ export function DeviceChecks({
               .map(({ id, source, target, device: d, origin }) => {
                 const r = reports.get(origins.get(origin)?.machine ?? '');
                 const old = stale || !!(r && expired(r));
-                const result = (v: unknown) => (v === true ? 'verified' : v === false ? 'failed' : 'untested');
                 const probe = d.probe as Device | undefined;
-                const facts =
-                  'Session list ' +
-                  result(d.sessionList) +
-                  ' · Diagnostic send ' +
-                  result(probe?.message) +
-                  ' · Read ' +
-                  result(probe?.read);
+                const checks: [StepState, string, string][] = [
+                  [...reachStep(d), 'Reach ' + target] as [StepState, string, string],
+                  [...proofStep(d.sessionList), 'Read its session list'] as [StepState, string, string],
+                  [...proofStep(probe?.message), 'Send a test message'] as [StepState, string, string],
+                  [...proofStep(probe?.read), 'Read it back'] as [StepState, string, string],
+                ];
+                const facts = checks
+                  .map(([, value, title]) => title.replace(target, 'computer') + ': ' + value)
+                  .join('\n');
+                const open = steps.has(id);
+                const seen =
+                  typeof d.lastSeen === 'string'
+                    ? field(d, 'lastSeen').slice(0, 16).replace('T', ' ') + ' UTC'
+                    : 'never';
+                const stepColor = (s: StepState) =>
+                  s === 'passed' ? appearance.connected : s === 'failed' ? appearance.danger : appearance.muted;
+                // CDXC:RemoteMachines 2026-12-15 DECISION: "One sentence, steps on demand" (Q1638), with the checks drawn as the checklist when expanded, as on the desktop.
                 return (
                   <View
                     key={id}
                     style={{
                       padding: 12,
-                      gap: 6,
+                      gap: 8,
                       backgroundColor: composerBackground,
                       borderRadius: 12,
                     }}
                   >
-                    <Text style={styles.linkTitle}>
-                      {source} → {target}
-                    </Text>
-                    <Caption>
-                      {status(d, old)} · {field(d, 'route')} · {route(d)}
-                    </Caption>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <Text style={[styles.linkTitle, { flexShrink: 1 }]}>
+                        {source} → {target}
+                      </Text>
+                      <Text
+                        style={{ fontSize: 13, color: d.state === 'failed' ? appearance.danger : appearance.muted }}
+                      >
+                        {status(d, old)}
+                      </Text>
+                    </View>
                     {d.kind === 'computer' ? (
                       <>
-                        <Caption>{facts}</Caption>
-                        <Caption>These checks don’t run an agent or sign in over SSH.</Caption>
-                        {button(
-                          copied === id ? 'Copied without names or addresses' : 'Copy check results',
-                          () =>
-                            void Clipboard.setStringAsync('Ghostex' + (old ? ' · Out of date' : '') + '\n' + facts)
-                              .then((ok) => setCopied(ok ? id : 'error'))
-                              .catch(() => setCopied('error')),
-                        )}
+                        <Text style={{ fontSize: 14, color: appearance.foreground }}>{adviceSentence(d, old)}</Text>
+                        <Caption>
+                          Last contact: {seen} · Route: {field(d, 'route')}
+                        </Caption>
+                        {open ? (
+                          <View style={{ gap: 8 }}>
+                            {checks.map(([state, value, title]) => (
+                              <View key={title} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                <View
+                                  style={{
+                                    width: 18,
+                                    height: 18,
+                                    borderRadius: 9,
+                                    backgroundColor: stepColor(state),
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: '700', color: appearance.background }}>
+                                    {state === 'passed' ? '✓' : state === 'failed' ? '✕' : '–'}
+                                  </Text>
+                                </View>
+                                <Text style={{ flex: 1, fontSize: 14, color: appearance.foreground }}>{title}</Text>
+                                <Caption>{value}</Caption>
+                              </View>
+                            ))}
+                            <Caption>These checks don’t run an agent or sign in over SSH.</Caption>
+                          </View>
+                        ) : null}
+                        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                          {button(open ? 'Hide the checks' : 'Show the 4 checks', () =>
+                            setSteps((old) => {
+                              const next = new Set(old);
+                              if (!next.delete(id)) next.add(id);
+                              return next;
+                            }),
+                          )}
+                          {button(
+                            copied === id ? 'Copied without names or addresses' : 'Copy check results',
+                            () =>
+                              void Clipboard.setStringAsync('Ghostex' + (old ? ' · Out of date' : '') + '\n' + facts)
+                                .then((ok) => setCopied(ok ? id : 'error'))
+                                .catch(() => setCopied('error')),
+                          )}
+                        </View>
                         {copied === 'error' ? <Caption>Clipboard unavailable</Caption> : null}
                       </>
-                    ) : null}
+                    ) : (
+                      <Caption>
+                        {field(d, 'route')} · {route(d)}
+                      </Caption>
+                    )}
                   </View>
                 );
               })
