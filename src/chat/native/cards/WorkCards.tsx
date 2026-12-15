@@ -1043,6 +1043,10 @@ export function WorkDock({
                 row={sheetRow}
                 chat={chat}
                 scope={scope}
+                // The card takes its row's mark: a finished row under Recent is gray there.
+                grayIcon={
+                  str(sheetRow, 'kind') === 'finished' && recent.some((row) => str(row, 'key') === str(sheetRow, 'key'))
+                }
                 onClose={() => setSheetKey(null)}
                 afterSheet={replyAfterSheet}
               />
