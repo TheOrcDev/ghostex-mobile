@@ -1053,6 +1053,58 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['main computer', 'primary computer', 'settings from', 'gbots'],
   },
 
+  // Background model
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:model',
+    group: 'Model',
+    title: 'Background model',
+    description:
+      'Small, fast model for naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, board items & GBot memory.',
+    catalog: 'titleGenerationAgent',
+    keywords: ['title agent', 'title generation', 'quick tasks', 'quick tasks model', 'helper model'],
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:model',
+    group: 'Model',
+    title: 'Test model',
+    description: 'Send a quick 1-line check to confirm the Background model responds.',
+    keywords: ['test background model', 'check model'],
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Auto-name sessions & coordinators',
+    description: 'Automatically name unnamed sessions and coordinators.',
+    catalog: 'backgroundModelAutoNameSessions',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Name untitled board items',
+    description: 'Generate a short task title when you create a board or Beads item without one.',
+    catalog: 'backgroundModelNameBoardItems',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'GBot memory reflection',
+    description: 'After a GBot finishes a turn and goes quiet, save up to three lasting notes.',
+    catalog: 'backgroundModelGbotMemory',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Git commit messages',
+    description: 'Write commit messages with the Background model instead of Default Prompt Agent.',
+    catalog: 'backgroundModelCommitMessages',
+  },
+
   // Coordinators
   {
     page: 'coordinators',

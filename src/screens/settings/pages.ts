@@ -34,6 +34,7 @@ export type SettingsPageId =
   | 'liveActivity'
   | 'connection'
   | 'sync'
+  | 'backgroundModel'
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
@@ -84,6 +85,10 @@ export const SETTINGS_PAGES: Readonly<
       : 'Your computers, their routes, reconnecting, memory and logs.',
   },
   sync: { title: 'Sync', description: 'Carrying Spaces and settings between your computers.' },
+  backgroundModel: {
+    title: 'Background model',
+    description: "Small, fast model for Ghostex's automatic and on-demand jobs.",
+  },
   coordinators: {
     title: 'Coordinators',
     description: 'What threads start on, when usage runs low, and the playbook.',
@@ -137,6 +142,7 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   ...(LIVE_ACTIVITY_SUPPORTED ? (['liveActivity'] as const) : []),
   'connection',
   'sync',
+  'backgroundModel',
   'coordinators',
   'permissions',
   'autopilot',

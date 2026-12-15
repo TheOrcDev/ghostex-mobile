@@ -5,6 +5,7 @@ import DemoSettingsPage from '../../demo/DemoSettingsPage';
 import AdvancedPage from './AdvancedPage';
 import AllowedFoldersPage from './AllowedFoldersPage';
 import AutopilotPage from './AutopilotPage';
+import BackgroundModelPage from './BackgroundModelPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
@@ -95,6 +96,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <ConnectionPage />;
     case 'sync':
       return <SyncPage />;
+    case 'backgroundModel':
+      return <BackgroundModelPage />;
     case 'coordinators':
       return <CoordinatorsPage />;
     case 'permissions':
