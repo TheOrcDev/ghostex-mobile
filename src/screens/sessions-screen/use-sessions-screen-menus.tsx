@@ -459,7 +459,8 @@ export function useSessionsScreenMenus({
   const pinnedPeersFor = (ctx: SessionContext): readonly PinnedPeer[] => {
     if (ctx.unified === true) return ctx.pinnedPeers ?? [];
     const summary = summaryFor(ctx.machine.id);
-    if (!ctx.item.session.isPinned || summary?.pinnedSessionOrder === 'recent' || !writesPinnedOrder(summary)) return [];
+    if (!ctx.item.session.isPinned || summary?.pinnedSessionOrder === 'recent' || !writesPinnedOrder(summary))
+      return [];
     const peer = (session: GhostexSession): PinnedPeer => ({
       machineId: ctx.machine.id,
       sessionId: session.sessionId,
@@ -486,11 +487,13 @@ export function useSessionsScreenMenus({
         while (inRun(first - 1)) first--;
         let last = blockIndex;
         while (inRun(last + 1)) last++;
-        return entries.slice(first, last + 1).flatMap((other) =>
-          other.kind === 'row' && other.item.type === 'SESSION' && other.item.session.isPinned
-            ? [peer(other.item.session)]
-            : [],
-        );
+        return entries
+          .slice(first, last + 1)
+          .flatMap((other) =>
+            other.kind === 'row' && other.item.type === 'SESSION' && other.item.session.isPinned
+              ? [peer(other.item.session)]
+              : [],
+          );
       }
       const cards = block.kind === 'project' ? [block.card] : block.projects;
       for (const card of cards) {
@@ -1165,6 +1168,8 @@ export function useSessionsScreenMenus({
      * CDXC:Projects 2026-11-27 DECISION:
      * User (Q5282 A): No project's menu is New Chat and Hide only (gx-core sidebar_menu/project.rs). The phone hides
      * no project, so it keeps New Chat alone.
+     * CDXC:Projects 2026-12-15 DECISION: User (Q1605 notes): No project's menu also has Configure, which opens the
+     * folder its chats start in; on the phone that field is on Settings › Chat (screens/settings/NoProjectFolderRows.tsx).
      */
     if (header.isNoProject === true) {
       return {
@@ -1179,6 +1184,16 @@ export function useSessionsScreenMenus({
               const primary = resolvePrimaryAgent(header);
               if (primary !== null) launchAgent(ctx.machine, header, primary);
               else setOverlay({ kind: 'agentMenu', ctx });
+            },
+          },
+          {
+            kind: 'item',
+            key: 'configure',
+            label: 'Configure',
+            icon: <SettingsGlyph size={14} color={menuIconColor} />,
+            onPress: () => {
+              setOverlay(NONE);
+              navigation.navigate('SettingsPage', { page: 'chat' });
             },
           },
         ],
@@ -1868,7 +1883,9 @@ export function useSessionsScreenMenus({
         target,
         createAgentCommand(agent.agentId, header.projectId, undefined, chatFirst, true),
         ProgressCopy.startingAgent(agentName, header.title),
-        chatFirst ? { agentId: iconId, projectId: header.projectId, title: agentName, trackUntouchedDraft: true } : undefined,
+        chatFirst
+          ? { agentId: iconId, projectId: header.projectId, title: agentName, trackUntouchedDraft: true }
+          : undefined,
       );
     },
     [agentChoiceContext, runCreationFlow, setTransientStatus],
