@@ -106,6 +106,8 @@ import {
   SuggestionFoot,
   dockStatusCount,
   dockStatuses,
+  StatusRowMark,
+  statusRowInFinished,
 } from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import {
@@ -1772,9 +1774,9 @@ function DockRow({
               <Glyph name="alert-triangle" size={14} color={STATUS_COLOR.moving} />
             ) : kind === 'thread' && str(row, 'agentIcon').length > 0 ? (
               <AgentMark icon={str(row, 'agentIcon')} size={13} />
-            ) : isTrue(row, 'note') ? (
-              // A to-do style status: the to-do's checkbox, gray as the Statuses marks are.
-              <Glyph name="checkbox" size={14} color={P.cardMuted} />
+            ) : kind === 'status' ? (
+              // A status: the same mark and colour as its Inbox row (InboxStatuses `StatusRowMark`).
+              <StatusRowMark row={row} inFinished={statusRowInFinished(row)} size={14} />
             ) : isTrue(row, 'reminder') && str(row, 'status') === 'needs' ? (
               // Only a reminder of something already asked (gx-chat-core `work_cards::reminder_of`,
               // where the user's decision is; desktop `row_mark`): a clock in the same pink.
