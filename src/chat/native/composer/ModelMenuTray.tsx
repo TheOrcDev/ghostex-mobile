@@ -4,7 +4,7 @@
  * side list opens as a page of the sheet, so it stays on screen on a narrow phone.
  */
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Glyph, type GlyphName } from './icons';
@@ -115,9 +115,10 @@ export function ModelMenuTray({
       </View>
       {footerLines(buttons.map((setting, at) => ({ setting, at }))).map((line, lineIndex) => {
         // CDXC:ModelPicker 2026-12-15 DECISION:
-        // User (Q1634, Q1635) picked Option A ("Adaptive labeled row") for the model sheet footer:
-        // 1 control draws as a full-width labeled menu row, 2 controls draw as two equal framed
-        // cells with short label + value, and 3+ controls keep the compact centered icon bar.
+        // User (Q1634, Q1635, Q1647) picked Option A ("Adaptive labeled row") for the model sheet
+        // footer: 1 control draws as a full-width labeled menu row, 2 controls draw as two flat
+        // labeled halves with a short vertical divider line between them (no boxed frames), and 3+
+        // controls keep the compact centered icon bar.
         const isSingle = line.length === 1;
         const isDual = line.length === 2;
         const labeled = isSingle || isDual;
@@ -130,7 +131,7 @@ export function ModelMenuTray({
             );
         return (
           <View key={lineIndex} style={styles.line} onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}>
-            {line.map(({ setting, at }) => {
+            {line.map(({ setting, at }, idx) => {
               const icon = str(setting, 'icon');
               const glyph = BUTTON_GLYPHS[icon];
               const toggle = icon === 'fast' || icon === 'plan';
@@ -167,28 +168,28 @@ export function ModelMenuTray({
                   </Pressable>
                 ) : null;
               return (
-                <Pressable
-                  key={`${at}:${str(setting, 'id')}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={value.length > 0 ? `${label}: ${value}` : label}
-                  accessibilityState={{ disabled: off }}
-                  disabled={off}
-                  onPress={() => onActivate(at, false)}
-                  {...(sessionScope ? { onLongPress: () => onActivate(at, true) } : {})}
-                  style={({ pressed }) => [
-                    styles.button,
-                    isSingle
-                      ? styles.singleButton
-                      : isDual
-                        ? styles.dualButton
-                        : keepsWidth
-                          ? styles.keepsWidth
-                          : styles.givesWay,
-                    isDual && on ? styles.dualButtonOn : null,
-                    on || pressed ? styles.lit : null,
-                    off ? styles.off : null,
-                  ]}
-                >
+                <Fragment key={`${at}:${str(setting, 'id')}`}>
+                  {isDual && idx === 1 ? <View style={styles.dualDivider} /> : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={value.length > 0 ? `${label}: ${value}` : label}
+                    accessibilityState={{ disabled: off }}
+                    disabled={off}
+                    onPress={() => onActivate(at, false)}
+                    {...(sessionScope ? { onLongPress: () => onActivate(at, true) } : {})}
+                    style={({ pressed }) => [
+                      styles.button,
+                      isSingle
+                        ? styles.singleButton
+                        : isDual
+                          ? styles.dualButton
+                          : keepsWidth
+                            ? styles.keepsWidth
+                            : styles.givesWay,
+                      on || pressed ? styles.lit : null,
+                      off ? styles.off : null,
+                    ]}
+                  >
                   {isSingle ? (
                     <>
                       <View style={styles.singleLeft}>
@@ -248,7 +249,8 @@ export function ModelMenuTray({
                       {hintButton}
                     </>
                   )}
-                </Pressable>
+                  </Pressable>
+                </Fragment>
               );
             })}
           </View>
@@ -307,7 +309,7 @@ const useStyles = themedStyles((P) => ({
   measure: { position: 'absolute', flexDirection: 'row', overflow: 'hidden', opacity: 0, left: 0, right: 0 },
   measureText: { fontSize: 14, flexShrink: 0 },
   check: { position: 'absolute', bottom: -5, right: -5 },
-  line: { flexDirection: 'row', gap: GAP },
+  line: { flexDirection: 'row', alignItems: 'center', gap: GAP },
   button: {
     flexGrow: 1,
     flexBasis: 'auto',
@@ -335,12 +337,11 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'space-between',
     paddingHorizontal: 10,
     gap: 6,
-    backgroundColor: P.ink(0.045),
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: P.ink(0.1),
   },
-  dualButtonOn: {
-    borderColor: P.primary,
+  dualDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 18,
+    backgroundColor: P.ink(0.14),
   },
   dualLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
   dualRight: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
