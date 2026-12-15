@@ -1119,8 +1119,11 @@ export function ProjectHeaderRow({
   noProject = false,
   folderProblem,
   onFolderMark,
+  foldersChip,
 }: {
   title: string;
+  /** The folder count chip of a project with extra folders (./ProjectFolders.tsx), right after the name. */
+  foldersChip?: ReactNode;
   /**
    * The project's folder is missing: the slashed computer after its name, amber (grey while its drive is away), whose
    * tap opens the project's sheet (CDXC:Projects 2026-11-20 in contract/folderProblem.ts).
@@ -1181,6 +1184,7 @@ export function ProjectHeaderRow({
       onToggle={onToggle}
       onMenu={home !== undefined ? () => home.onMenu() : onMenu}
     >
+      {home === undefined && !noProject ? foldersChip : null}
       {folderProblem !== undefined && home === undefined ? (
         <HeaderButton
           accessibilityLabel={

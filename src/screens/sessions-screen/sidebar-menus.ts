@@ -86,7 +86,13 @@ export type SidebarMenuMessage =
   | { type: 'wakeProjectSleepingSessions'; groupId: string }
   | { type: 'sleepInactiveProjectSessions'; groupId: string }
   | { type: 'fullReloadProjectZmxSessions'; groupId: string }
-  | { type: 'closeInactiveProjectSessions'; groupId: string };
+  | { type: 'closeInactiveProjectSessions'; groupId: string }
+  /** Copy Path on one of a project's folders: its path, with the Path copied notice. */
+  | { type: 'copyProjectFolderPath'; path: string }
+  /** A project's extra folder becomes its main folder (`ghostex project-folder main`). */
+  | { type: 'setProjectMainFolder'; groupId: string; folder: string }
+  /** A project's extra folder leaves the project; nothing on disk changes (`ghostex project-folder remove`). */
+  | { type: 'removeProjectFolder'; groupId: string; folder: string };
 
 export type SidebarMenuCommand =
   | { type: 'command'; message: SidebarMenuMessage }
@@ -1258,7 +1264,72 @@ export type ProjectMenuInput = {
   own: readonly ProjectOwnAction[];
   /** Own rows drawn but greyed (Move Project Up on the first project…). */
   ownDisabled: readonly ProjectOwnAction[];
+  /** The project's folders for its Folders row; null for a project without one (a bot's, Main Hub, No project). */
+  folders: ProjectFoldersInput | null;
 };
+
+/** A project's main folder and its extra folders, in order (`GhostexProject.path` and `extraFolders`). */
+export type ProjectFoldersInput = { main: string; extras: readonly string[] };
+
+/** The last part of a folder's path, either separator (gx-core sidebar_menu/project_folders.rs `folder_display_name`). */
+export function folderDisplayName(path: string): string {
+  const trimmed = path.replace(/[/\\]+$/u, '');
+  const parts = trimmed.split(/[/\\]/u);
+  return parts[parts.length - 1] || trimmed;
+}
+
+/**
+ * Each folder's name in the Folders submenu, main folder first. The phone opens a submenu by its label, so two folders
+ * with one name show their parent folder too ("a/src", "b/src").
+ */
+export function projectFolderLabels(folders: ProjectFoldersInput): string[] {
+  const paths = [folders.main, ...folders.extras];
+  const names = paths.map(folderDisplayName);
+  return paths.map((path, index) => {
+    const name = names[index];
+    if (names.filter((other) => other === name).length < 2) return name;
+    const parts = path.replace(/[/\\]+$/u, '').split(/[/\\]/u);
+    return parts.slice(-2).join('/');
+  });
+}
+
+/**
+ * What a long press on one of the project's folder rows shows (gx-core `project_folder_menu`): `folder` is null for the
+ * main folder. The phone has no Open Folder (it cannot open the computer's folder), so the main folder has Copy Path
+ * alone; an extra folder has Make Main Folder, Copy Path and Remove from Project.
+ */
+export function projectFolderMenu(
+  groupId: string,
+  folders: ProjectFoldersInput,
+  folder: string | null,
+): SidebarMenuItem[] {
+  if (folder === null) {
+    return [row('Copy Path', 'copy', command({ type: 'copyProjectFolderPath', path: folders.main }))];
+  }
+  return [
+    row('Make Main Folder', 'star', command({ type: 'setProjectMainFolder', groupId, folder })),
+    row('Copy Path', 'copy', command({ type: 'copyProjectFolderPath', path: folder })),
+    separator(),
+    {
+      ...row('Remove from Project', 'folder-minus', command({ type: 'removeProjectFolder', groupId, folder })),
+      danger: true,
+    },
+  ];
+}
+
+/**
+ * The Folders submenu's rows (gx-core `folder_rows`): the starred main folder, then each extra folder. No Add Folder…
+ * on the phone: it has no picker for the computer's disk.
+ */
+function projectFolderRows(groupId: string, folders: ProjectFoldersInput): SidebarMenuItem[] {
+  const labels = projectFolderLabels(folders);
+  return [
+    { ...submenu(labels[0], 'star', projectFolderMenu(groupId, folders, null)), suffix: 'main' },
+    ...folders.extras.map((extra, index) =>
+      submenu(labels[index + 1], 'folder', projectFolderMenu(groupId, folders, extra)),
+    ),
+  ];
+}
 
 /** Project Group (gx-core `project_membership_menu`); Spaces is off on the desktop's defaults. */
 function projectMembershipMenu(input: ProjectMenuInput, layout: SessionMenuLayout): SidebarMenuItem[] {
@@ -1361,6 +1432,10 @@ export function buildProjectMenu(input: ProjectMenuInput, layout: SessionMenuLay
       }
       case 'copyPath':
         return [copyPath];
+      case 'projectFolders':
+        return input.folders === null || input.folders.main.length === 0
+          ? []
+          : [layoutSubmenu(layout, 'projectFolders', projectFolderRows(groupId, input.folders))];
       case 'projectGroup':
         return projectMembershipMenu(input, layout);
       // CDXC:WorkMode 2026-10-24 DECISION: User: Issues Workflow has "No switch", so the phone's project menu drops its Work Mode row like the desktop's (supersedes the 2026-10-09 tick-row decisions).

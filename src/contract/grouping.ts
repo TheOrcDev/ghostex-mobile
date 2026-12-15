@@ -185,6 +185,8 @@ export type ProjectHeaderItem = {
   defaultCopyProjectId?: string;
   /** The project's folder is missing: the slashed computer after its name and the sheet it opens (folderProblem.ts). */
   folderProblem?: FolderProblemView;
+  /** The project's extra folders beside `projectPath`: the header's folder chip (components/sessions/ProjectFolders.tsx). */
+  extraFolders?: string[];
 };
 
 /** One folder of a merged project (`ProjectHeaderItem.copies`). */
@@ -1429,6 +1431,9 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
         project !== null
           ? folderProblemOf(projectTitle, projectPath, project.pathState, project.pathProblem)
           : undefined,
+      ...(project?.extraFolders !== undefined && project.worktreeParentProjectId.length === 0
+        ? { extraFolders: project.extraFolders }
+        : {}),
     });
     if (collapsed) return;
 

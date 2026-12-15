@@ -36,6 +36,7 @@ import {
 } from '../../components/sessions/rows';
 import { SessionKindLabelRow } from '../../components/sessions/SectionKindLabelRow';
 import { ChiefPlaceholderRow } from '../../components/sessions/ChiefRow';
+import { ProjectFolderRows, ProjectFoldersChip } from '../../components/sessions/ProjectFolders';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import SessionRow, { treeAnchorBelowRow } from '../../components/sessions/SessionRow';
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
@@ -76,6 +77,8 @@ export type DrawerBlockActions = {
   agentMenu: (machineId: string, header: ProjectHeaderItem) => void;
   /** The slashed computer of a project whose folder is missing: its sheet (contract/folderProblem.ts). */
   folderMark: (machineId: string, header: ProjectHeaderItem) => void;
+  /** A press on one of a project's folder rows (components/sessions/ProjectFolders.tsx): its menu; null is the main folder. */
+  folderMenu: (machineId: string, header: ProjectHeaderItem, folder: string | null) => void;
   /** Main Hub's "Start here" row: starts the computer's Chief of Staff on its default agent. */
   openHomeChief: (machineId: string, header: ProjectHeaderItem) => void;
   /** Main Hub's "Start here" row long press: opens Earlier Chats even while no chat is open. */
@@ -334,6 +337,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
           primaryAgent={primaryAgent}
           folderProblem={header.folderProblem}
           onFolderMark={() => actions.folderMark(machineId, header)}
+          foldersChip={<ProjectFoldersChip machineId={machineId} header={header} />}
           onToggle={() => actions.toggleProject(machineId, header)}
           onMenu={() => actions.projectMenu(...acting(header))}
           onLaunchPrimary={() => {
@@ -353,6 +357,12 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
             machineLabel={homeMachineLabel(machineId)}
           />
         ) : null}
+        {/* The folders are this list's own copy's, so their menu acts there, not on `actionTarget`. */}
+        <ProjectFolderRows
+          machineId={machineId}
+          header={header}
+          onMenu={(folder) => actions.folderMenu(machineId, { ...header, actionTarget: undefined }, folder)}
+        />
         {!header.collapsed && card.children.length > 0 ? projectFold(card) : null}
       </View>
     );

@@ -871,6 +871,19 @@ export function relocateProjectCommand(projectId: string, folder: string): strin
   );
 }
 
+/**
+ * A project's extra folder (server/src/ghostex_cli/project_folders.rs, gxserver's `/api/removeProjectFolder` and
+ * `/api/setProjectMainFolder`): `ghostex project-folder remove|main <folder> --project-id <id> --json`. `remove` takes
+ * the folder out of the project (nothing on disk changes); `main` swaps it with the main folder. Only a computer that
+ * sends `extraFolders` has the verb, and the phone offers these rows only for folders it listed.
+ */
+export function projectFolderCommand(action: 'remove' | 'main', projectId: string, folder: string): string {
+  return (
+    `ghostex project-folder ${action} ${shellQuote(requirePositional(folder, 'folder'))}` +
+    ` --project-id ${shellQuote(requireId(projectId, 'project id'))} --json`
+  );
+}
+
 /** Close project: `ghostex remove-project --project-id <id> --json`. */
 export function removeProjectCommand(projectId: string): string {
   return `ghostex remove-project --project-id ${shellQuote(requireId(projectId, 'project id'))} --json`;

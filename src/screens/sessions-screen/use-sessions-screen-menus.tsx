@@ -74,6 +74,7 @@ import {
   coordinatorEditCommand,
   coordinatorStatusCommand,
   moveProjectCommand,
+  projectFolderCommand,
   removeProjectCommand,
   setSessionWorkLinksCommand,
   workLinkCandidatesCommand,
@@ -201,6 +202,8 @@ import { beadsOnIn } from '../../beads/featureSwitch';
 import {
   buildProjectMenu,
   buildSessionMenu,
+  projectFolderMenu,
+  type ProjectFoldersInput,
   isInactiveSession,
   isSleepableSession,
   isRunningSession as isRunningMenuSession,
@@ -211,6 +214,20 @@ import {
 } from './sidebar-menus';
 
 type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
+
+/**
+ * The folders a project's Folders row and folder rows list: none for a worktree (its chats use the main project's),
+ * Main Hub, No project or a project with no folder; a project the summary gave no id lists its main folder alone,
+ * since Make Main Folder and Remove from Project name the project by its id (gx-core sidebar_menu/project.rs).
+ */
+function projectFoldersOf(header: ProjectHeaderItem): ProjectFoldersInput | null {
+  if (header.icon.isWorktree || header.isHome === true || header.isNoProject === true) return null;
+  if (header.projectPath.length === 0) return null;
+  // In the one list of every computer the menu acts on another copy (`actionTarget`), whose extra folders the list
+  // does not carry, so that menu lists the main folder alone.
+  const own = header.projectId.length > 0 && header.actionTarget === undefined;
+  return { main: header.projectPath, extras: own ? (header.extraFolders ?? []) : [] };
+}
 
 /**
  * The session id in `ghostex coordinator create`'s "Created coordinator <ref>, but its agent did not start" refusal
@@ -776,6 +793,9 @@ export function useSessionsScreenMenus({
       case 'copyText':
         copyToClipboard(message.text, COPY_NOTICES.text);
         return;
+      case 'copyProjectFolderPath':
+        copyToClipboard(message.path, COPY_NOTICES.path);
+        return;
       case 'setSessionWorkLinks': {
         const { session } = requireSession().item;
         setOverlay(NONE);
@@ -788,6 +808,13 @@ export function useSessionsScreenMenus({
       case 'removeWorkspaceProjectForGroup': {
         const { header } = requireProject();
         void runSessionCommand(machine, removeProjectCommand(header.projectId));
+        return;
+      }
+      case 'setProjectMainFolder':
+      case 'removeProjectFolder': {
+        const { header } = requireProject();
+        const action = message.type === 'setProjectMainFolder' ? 'main' : 'remove';
+        void runSessionCommand(machine, projectFolderCommand(action, header.projectId, message.folder));
         return;
       }
       case 'wakeProjectSleepingSessions': {
@@ -1210,6 +1237,9 @@ export function useSessionsScreenMenus({
     const ownDisabled: ProjectOwnAction[] = [];
     if (!order.canMoveUp) ownDisabled.push('moveProjectUp');
     if (!order.canMoveDown) ownDisabled.push('moveProjectDown');
+    const bot = summary?.projects.some(
+      (project) => project.projectId === header.projectId && project.gbotsProject === true,
+    );
     const menu = buildProjectMenu(
       {
         groupId: header.projectKey,
@@ -1220,6 +1250,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        folders: home || bot === true ? null : projectFoldersOf(header),
       },
       sessionMenuLayout,
     );
@@ -1237,6 +1268,25 @@ export function useSessionsScreenMenus({
     );
     // CDXC:ProjectHeader 2026-11-26: no "Project" under the name; the root shows the project's computer icons there.
     return view.openedLabel !== null ? { subtitle: view.openedLabel, items: view.items } : { items: view.items };
+  };
+
+  /**
+   * A long press on one of the project's folder rows (components/sessions/ProjectFolders.tsx): that folder's rows of the
+   * project menu's Folders submenu (`projectFolderMenu`); `folder` is null for the main folder.
+   */
+  const projectFolderMenuView = (ctx: ProjectContext, folder: string | null): ContextMenuItem[] => {
+    const folders = projectFoldersOf(ctx.header);
+    if (folders === null) return [];
+    const view = sidebarMenuView(
+      projectFolderMenu(ctx.header.projectKey, folders, folder),
+      [],
+      {
+        openPath: () => undefined,
+        run: (menuCommand) => runMenuCommand(ctx.machine, menuCommand, { project: ctx }),
+      },
+      appearance.foreground,
+    );
+    return view.items;
   };
 
   /** COLLECTION header menu root — desktop project-collection menu. */
@@ -2366,6 +2416,7 @@ export function useSessionsScreenMenus({
     runCollectionsUpdate,
     sessionMenuView,
     projectMenuView,
+    projectFolderMenuView,
     startTranscriptConversation,
     loadWorkLinkCandidates,
     saveWorkLinks,

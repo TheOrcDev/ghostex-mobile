@@ -25,6 +25,8 @@ type PersistedMachineDisclosure = {
   collapsedSessionKinds?: string[];
   /** Coordinators whose older threads are listed (default tucked away). */
   expandedCoordinatorOlder?: string[];
+  /** Projects whose folder rows are unfolded under the header (default folded; components/sessions/ProjectFolders.tsx). */
+  expandedProjectFolders?: string[];
 };
 
 type PersistedDisclosure = Record<string, PersistedMachineDisclosure>;
@@ -59,6 +61,8 @@ type CollapseState = {
    * their "N older threads" row (coordinatorTree.ts, the user's 2026-10-07 decision in gx-chat-core).
    */
   expandedCoordinatorOlderByMachine: Record<string, string[]>;
+  /** Persisted per machine: projects (projectKey) whose folder rows the folder chip unfolded. */
+  expandedProjectFoldersByMachine: Record<string, string[]>;
   /** In-memory per project: Parked always starts collapsed after an app restart. */
   expandedParkedSessionKeysByMachine: Record<string, string[]>;
   /** Drafts starts collapsed on every app launch, like Parked. */
@@ -73,6 +77,10 @@ type CollapseState = {
   toggleSessionKind: (machineId: string, kindCollapseKey: string) => void;
   toggleCoordinator: (machineId: string, coordinatorKey: string) => void;
   toggleCoordinatorOlder: (machineId: string, coordinatorKey: string) => void;
+  /** The project header's folder chip: folds or unfolds the project's folder rows. */
+  toggleProjectFolders: (machineId: string, projectKey: string) => void;
+  /** The folder chip on a closed project: opens the project with its folder rows unfolded. */
+  openProjectFolders: (machineId: string, projectKey: string) => void;
   toggleMachine: (machineId: string) => void;
   /**
    * Opens a project and its Drafts heading for a session that just arrived in Drafts
@@ -97,6 +105,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       expandedGroupsByMachine,
       collapsedSessionKindsByMachine,
       expandedCoordinatorOlderByMachine,
+      expandedProjectFoldersByMachine,
     } = get();
     const persisted: PersistedDisclosure = {};
     const machineIds = new Set([
@@ -105,6 +114,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       ...Object.keys(expandedGroupsByMachine),
       ...Object.keys(collapsedSessionKindsByMachine),
       ...Object.keys(expandedCoordinatorOlderByMachine),
+      ...Object.keys(expandedProjectFoldersByMachine),
     ]);
     for (const machineId of machineIds) {
       persisted[machineId] = {
@@ -113,6 +123,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
         expandedGroups: expandedGroupsByMachine[machineId] ?? [],
         collapsedSessionKinds: collapsedSessionKindsByMachine[machineId] ?? [],
         expandedCoordinatorOlder: expandedCoordinatorOlderByMachine[machineId] ?? [],
+        expandedProjectFolders: expandedProjectFoldersByMachine[machineId] ?? [],
       };
     }
     void AsyncStorage.setItem(DISCLOSURE_STORAGE_KEY, JSON.stringify(persisted));
@@ -124,7 +135,8 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       | 'expandedCollectionsByMachine'
       | 'expandedGroupsByMachine'
       | 'collapsedSessionKindsByMachine'
-      | 'expandedCoordinatorOlderByMachine',
+      | 'expandedCoordinatorOlderByMachine'
+      | 'expandedProjectFoldersByMachine',
     machineId: string,
     key: string,
   ): void => {
@@ -146,6 +158,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
     collapsedSessionKindsByMachine: {},
     expandedCoordinatorsByMachine: {},
     expandedCoordinatorOlderByMachine: {},
+    expandedProjectFoldersByMachine: {},
     expandedParkedSessionKeysByMachine: {},
     expandedDraftSessionKeysByMachine: {},
     collapsedMachineIds: [],
@@ -157,6 +170,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       let expandedGroups: Record<string, string[]> = {};
       let collapsedSessionKinds: Record<string, string[]> = {};
       let expandedCoordinatorOlder: Record<string, string[]> = {};
+      let expandedProjectFolders: Record<string, string[]> = {};
       try {
         const raw = await AsyncStorage.getItem(DISCLOSURE_STORAGE_KEY);
         if (raw !== null) {
@@ -182,6 +196,10 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
                 ...expandedCoordinatorOlder,
                 [machineId]: stringArray(record.expandedCoordinatorOlder),
               };
+              expandedProjectFolders = {
+                ...expandedProjectFolders,
+                [machineId]: stringArray(record.expandedProjectFolders),
+              };
             }
           }
         }
@@ -195,6 +213,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
         expandedGroupsByMachine: expandedGroups,
         collapsedSessionKindsByMachine: collapsedSessionKinds,
         expandedCoordinatorOlderByMachine: expandedCoordinatorOlder,
+        expandedProjectFoldersByMachine: expandedProjectFolders,
       });
     },
 
@@ -240,6 +259,24 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
 
     toggleCoordinatorOlder: (machineId, coordinatorKey) =>
       toggleIn('expandedCoordinatorOlderByMachine', machineId, coordinatorKey),
+
+    toggleProjectFolders: (machineId, projectKey) => toggleIn('expandedProjectFoldersByMachine', machineId, projectKey),
+
+    openProjectFolders: (machineId, projectKey) => {
+      const { expandedProjectsByMachine: projects, expandedProjectFoldersByMachine: folders } = get();
+      const projectOpen = (projects[machineId] ?? []).includes(projectKey);
+      const foldersOpen = (folders[machineId] ?? []).includes(projectKey);
+      if (projectOpen && foldersOpen) return;
+      set({
+        expandedProjectsByMachine: projectOpen
+          ? projects
+          : { ...projects, [machineId]: [...(projects[machineId] ?? []), projectKey] },
+        expandedProjectFoldersByMachine: foldersOpen
+          ? folders
+          : { ...folders, [machineId]: [...(folders[machineId] ?? []), projectKey] },
+      });
+      persist();
+    },
 
     openDrafts: (machineId, projectKey) => {
       const draftsKey = `${projectKey}|drafts`;

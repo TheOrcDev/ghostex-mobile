@@ -70,10 +70,20 @@ function parseProjects(value: unknown): GhostexProject[] {
       gitRepositoryRootPath: trimmedValue(entry, 'gitRepositoryRootPath') || undefined,
       pathState: trimmedValue(entry, 'pathState') || undefined,
       pathProblem: parsePathProblem(entry.pathProblem),
+      extraFolders: parseExtraFolders(entry.extraFolders),
     });
   }
   parsedProjectsCache.set(value, projects);
   return projects;
+}
+
+/** `extraFolders: [path, …]`, the non-empty strings kept, or undefined when there are none. */
+function parseExtraFolders(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const folders = value.flatMap((folder) =>
+    typeof folder === 'string' && folder.trim().length > 0 ? [folder.trim()] : [],
+  );
+  return folders.length > 0 ? folders : undefined;
 }
 
 /** `repos: [{name, rel, kind}]` to the repos' names, or undefined when the project has one repo. */

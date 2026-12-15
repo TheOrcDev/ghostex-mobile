@@ -129,6 +129,12 @@ export type GhostexProject = {
    */
   pathState?: string;
   pathProblem?: GhostexPathProblem;
+  /**
+   * The project's extra folders beside its main folder `path`, absolute and in order (server/src/domain/project_folders.rs).
+   * Absent for a one-folder project and from an older computer; the header's folder chip reads it
+   * (components/sessions/ProjectFolders.tsx).
+   */
+  extraFolders?: string[];
 };
 
 /** A GBot's look and place, as the computer publishes it on its project (`gbotsBot`). */

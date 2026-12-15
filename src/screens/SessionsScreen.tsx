@@ -1396,6 +1396,12 @@ export default function SessionsScreen({ navigation }: Props) {
           ProgressCopy.creatingTerminal(item.title),
         );
       }),
+    folderMenu: (machineId, header, folder) =>
+      withMachine(
+        machineId,
+        (target) => setOverlay({ kind: 'projectFolderMenu', ctx: { machine: target, header }, folder }),
+        true,
+      ),
     folderMark: (machineId, header) =>
       withMachine(machineId, (target) =>
         setOverlay({ kind: 'folderProblem', ctx: { machine: target, header }, busy: false }),

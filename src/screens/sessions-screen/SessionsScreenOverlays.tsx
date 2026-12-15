@@ -32,6 +32,7 @@ import type { useLiveMenuAnchor } from '../../components/common/verticalBar/Vert
 import ConnectionsSheet from '../../components/sessions/ConnectionsSheet';
 import ContextMenu, { type ContextMenuItem } from '../../components/sessions/ContextMenu';
 import { ProjectMachineIcons } from '../../components/sessions/rows';
+import { projectFolderLabel } from '../../components/sessions/ProjectFolders';
 import DelayedSendDialog from '../../components/sessions/DelayedSendDialog';
 import { ChevronLeftGlyph, FilterGlyph } from '../../components/sessions/icons';
 import type { useConnectionEntries } from '../../components/sessions/useConnectionEntries';
@@ -308,6 +309,7 @@ export function SessionsScreenOverlays({
     runCollectionsUpdate,
     sessionMenuView,
     projectMenuView,
+    projectFolderMenuView,
     startTranscriptConversation,
     loadWorkLinkCandidates,
     saveWorkLinks,
@@ -489,6 +491,16 @@ export function SessionsScreenOverlays({
             ) : undefined
           }
           {...projectMenuView(overlay.ctx, overlay.menuPath)}
+          onClose={() => setOverlay(NONE)}
+        />
+      ) : null}
+
+      {overlay.kind === 'projectFolderMenu' ? (
+        <ContextMenu
+          visible
+          title={projectFolderLabel(overlay.ctx.header, overlay.folder)}
+          subtitle={overlay.ctx.header.title}
+          items={projectFolderMenuView(overlay.ctx, overlay.folder)}
           onClose={() => setOverlay(NONE)}
         />
       ) : null}

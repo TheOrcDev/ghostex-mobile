@@ -80,6 +80,8 @@ export type Overlay =
   /** Handoff / Export's result: the exported path and the follow-up conversation. */
   | { kind: 'exportedTranscript'; exported: ExportedTranscript; projectTitle: string }
   | { kind: 'projectMenu'; ctx: ProjectContext; menuPath: readonly string[] }
+  /** A long press on one of a project's folder rows (components/sessions/ProjectFolders.tsx): null is the main folder. */
+  | { kind: 'projectFolderMenu'; ctx: ProjectContext; folder: string | null }
   | { kind: 'projectDetails'; ctx: ProjectContext }
   /** The sheet of a project whose folder is missing (contract/folderProblem.ts). */
   | { kind: 'folderProblem'; ctx: ProjectContext; busy: boolean }
