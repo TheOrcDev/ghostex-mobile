@@ -786,11 +786,11 @@ export function WorkAnswerLine({
   // style and size as Reply (icon button when `iconOnly` is set).
   const detailsButton =
     details != null ? (
-      <WorkButton key="details" keep iconOnly={iconOnly} label="Details" icon={DETAILS_GLYPH} onPress={details} />
+      <WorkButton key="details" keep iconOnly={replyIcon} label="Details" icon={DETAILS_GLYPH} onPress={details} />
     ) : null;
   const detailsWidth =
     detailsButton !== null
-      ? (measured.details ?? (iconOnly ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
+      ? (measured.details ?? (replyIcon ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
       : 0;
   const contextWidth = detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
   const hasLead = pills.length > 0 || logos != null;

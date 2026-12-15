@@ -306,15 +306,34 @@ export function SuggestionFoot({
  * Quiet neutral availability badge on a Done status card (Q1088 `plain-pill`), matching desktop
  * `dock_ask_modal.rs::status_availability_badge`.
  */
-export function StatusAvailabilityPill({ text }: { text: string }) {
+export function StatusAvailabilityPill({ text, inline = false }: { text: string; inline?: boolean }) {
   const styles = useStyles();
   if (text.trim().length === 0) return null;
   return (
-    <View style={styles.availabilityWrap}>
+    <View style={inline ? styles.availabilityInline : styles.availabilityWrap}>
       <View style={styles.availabilityPill}>
         <View style={styles.availabilityDot} />
         <Text style={styles.availabilityText}>{text}</Text>
       </View>
+    </View>
+  );
+}
+
+/** The opened card's Details, shown under the text while its foot's Details icon is on. */
+export function StatusDetailsBox({
+  details,
+  title,
+  dispatch,
+}: {
+  details: string;
+  title: string;
+  dispatch: (action: never) => void;
+}) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  return (
+    <View style={[styles.detailsBox, { marginTop: 8 }]}>
+      <WorkDescription text={details} color={P.muted} title={title} dispatch={dispatch} />
     </View>
   );
 }
@@ -470,6 +489,7 @@ const useStyles = themedStyles((P) => ({
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
+  availabilityInline: { flexDirection: 'row', flexShrink: 0, marginLeft: 8, alignSelf: 'flex-start' },
   availabilityPill: {
     flexDirection: 'row',
     alignItems: 'center',
