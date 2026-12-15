@@ -281,6 +281,10 @@ function PageCardBody({
           <Text numberOfLines={1} style={[styles.title, styles.compactTitle, { color: theme.foreground }]}>
             {title}
           </Text>
+          {/* The ⋯ sits at the end of the title so the answer chip and the open arrow keep the
+              card's right edge, as on the desktop (CDXC:SessionChat 2026-12-15 DECISION in
+              apps/desktop/src/app/native_chat/page_card.rs); touch has no hover, so it always shows. */}
+          {menu}
           {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
           {shared ? <Glyph name="world" size={12} color={good} /> : null}
           <View style={[styles.answered, { backgroundColor: `${color}24` }]}>
@@ -290,7 +294,6 @@ function PageCardBody({
           </View>
           <Glyph name="arrow-up-right" size={15} color={theme.foreground} />
         </Pressable>
-        {menu}
         {shareSheet}
       </View>
     );
