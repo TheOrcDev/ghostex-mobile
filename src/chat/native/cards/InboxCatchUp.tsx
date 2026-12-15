@@ -11,6 +11,10 @@
  * page), and the bar at the bottom holds Later, Snooze, Not needed and the card's next step. The
  * desktop's list beside the card is left out here; the progress line says where the run is.
  *
+ * Since 2026-12-15 (W510 on gx-chat-core's inbox_catch_up.rs) the run goes through every ping and
+ * every Finished status, not only pages: one that is not a page shows what its floating card says
+ * (`RowContent`: description, Details, link) with its answers and Reply in the bar.
+ *
  * CDXC:Coordinators 2026-12-06 SEE-ALSO: the user's decision lives in the main repo's
  * packages/gx-chat-core/src/extras/inbox_catch_up.rs; the desktop draws the same run
  * (apps/desktop/src/app/native_chat/inbox_catch_up.rs).
@@ -24,7 +28,8 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { openWorkReply } from './workItemParts';
+import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
+import { openWorkReply, WorkDescription } from './workItemParts';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 type Dispatch = (action: never) => void;
@@ -208,7 +213,18 @@ function Bar({
     left = (
       <FilledButton icon="clock" label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />
     );
-    right = <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => run(obj(card.read))} />;
+    const read = <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => run(obj(card.read))} />;
+    // A to-do style status (`note`): its Reply beside Read, as its floating card's.
+    const reply = replyButton(obj(card.row), onReply);
+    right =
+      reply !== null ? (
+        <>
+          {reply}
+          {read}
+        </>
+      ) : (
+        read
+      );
   } else if (phase === 'ask' && ask !== null) {
     const dismiss = obj(ask.dismiss);
     const isPage = obj(obj(obj(ask.open)?.page))?.url !== undefined;
@@ -241,29 +257,15 @@ function Bar({
             />
           ))}
         </>
-      ) : (
+      ) : obj(ask.open) !== null ? (
         <FilledButton label="Open page" onPress={() => run(obj(ask.open))} />
-      );
-    // Reply beside Done and the other answers, as the Inbox row's reply arrow; once replied it shows
-    // the words sent and takes no second reply (desktop `reply_answer`).
-    const row = obj(ask.row);
-    const replyTarget = obj(row?.reply);
-    if (replyTarget !== null) {
-      const replied = str(row, 'replied');
-      const label =
-        replied.length === 0
-          ? 'Reply'
-          : `Replied: ${replied.length > 32 ? `${replied.slice(0, 31).trimEnd()}…` : replied}`;
+      ) : null;
+    const reply = replyButton(obj(ask.row), onReply);
+    if (reply !== null) {
       right = (
         <>
           {right}
-          <FilledButton
-            icon={replied.length === 0 ? 'arrow-back-up' : 'check'}
-            label={label}
-            onPress={() => {
-              if (replied.length === 0) onReply(replyTarget);
-            }}
-          />
+          {reply}
         </>
       );
     }
@@ -284,7 +286,47 @@ function Bar({
   );
 }
 
-/** An ask in the card: its thread, its question and its whole description. */
+/** Reply beside the answers, as the Inbox row's reply arrow; once replied it shows the words sent
+ * and takes no second reply (desktop `reply_answer`). */
+function replyButton(row: JsonRecord | null, onReply: (reply: JsonRecord) => void): ReactNode {
+  const replyTarget = obj(row?.reply);
+  if (replyTarget === null) return null;
+  const replied = str(row, 'replied');
+  const label =
+    replied.length === 0 ? 'Reply' : `Replied: ${replied.length > 32 ? `${replied.slice(0, 31).trimEnd()}…` : replied}`;
+  return (
+    <FilledButton
+      icon={replied.length === 0 ? 'arrow-back-up' : 'check'}
+      label={label}
+      onPress={() => {
+        if (replied.length === 0) onReply(replyTarget);
+      }}
+    />
+  );
+}
+
+/**
+ * What a ping or a to-do style status that is not a page says, as its floating card says it
+ * (desktop dock_row_card.rs, the phone's Inbox sheet): its whole description, who it is for,
+ * the Details fold and its link.
+ */
+function RowContent({ row, dispatch }: { row: JsonRecord; dispatch: Dispatch }) {
+  const P = useTranscriptTheme();
+  const title = str(row, 'title');
+  const body = str(row, 'body');
+  return (
+    <>
+      {body.length > 0 ? <WorkDescription text={body} color={P.cardMuted} title={title} dispatch={dispatch} /> : null}
+      <StatusAvailabilityPill text={str(row, 'availability')} />
+      <StatusDetailsFold rowKey={str(row, 'key')} details={str(row, 'detailsBody')} title={title} dispatch={dispatch} />
+      {obj(row.statusAction) !== null ? (
+        <StatusActionButton action={obj(row.statusAction)} dispatch={dispatch} />
+      ) : null}
+    </>
+  );
+}
+
+/** A ping in the card: its thread, its title and what its floating card says. */
 function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
@@ -292,18 +334,19 @@ function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
   const open = obj(ask.open);
   const isPage = obj(obj(open?.page))?.url !== undefined;
   const thread = str(row, 'thread');
-  const detail = str(row, 'body');
+  const asks = isTrue(row, 'needs');
+  const word = asks ? 'Ask' : 'Ping';
   return (
     <View style={styles.card}>
       <View style={styles.cardTop}>
-        <Glyph name="help-circle" size={13} color="#f472b6" />
+        <Glyph name={asks ? 'help-circle' : 'bell'} size={13} color={asks ? '#f472b6' : P.cardMuted} />
         <Text style={styles.cardThread} numberOfLines={1}>
-          {thread.length > 0 ? `Ask · ${thread}` : 'Ask'}
+          {thread.length > 0 ? `${word} · ${thread}` : word}
         </Text>
       </View>
       <Text style={styles.askTitle}>{str(ask, 'title')}</Text>
       <GoneNotice gone={obj(ask.gone)} dispatch={dispatch} />
-      {detail.length > 0 ? <Text style={styles.askDetail}>{detail}</Text> : null}
+      {!isPage ? <RowContent row={row} dispatch={dispatch} /> : null}
       {isPage ? (
         <Pressable
           accessibilityRole="button"
@@ -350,7 +393,9 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
   const tx = useRef(new Animated.Value(0)).current;
   const actions = useRef({ read, later });
   actions.current = { read, later };
-  const pageId = str(card, 'pageId');
+  // A to-do style status has no page: it shows what its floating card says (`row`).
+  const note = isTrue(card, 'note') ? obj(card.row) : null;
+  const pageId = str(card, 'id') || str(card, 'pageId');
   useEffect(() => {
     tx.setValue(0);
   }, [pageId, tx]);
@@ -385,17 +430,20 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
           </Text>
           <Text style={styles.muted}>{str(card, 'place')}</Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open page"
-          onPress={() => open !== null && dispatch(open as never)}
-          style={({ pressed }) => [styles.picture, pressed && { backgroundColor: P.ink(0.06) }]}
-        >
-          <Glyph name="file" size={22} color={P.cardMuted} />
-          <Text style={styles.muted}>Open page</Text>
-        </Pressable>
+        {note === null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open page"
+            onPress={() => open !== null && dispatch(open as never)}
+            style={({ pressed }) => [styles.picture, pressed && { backgroundColor: P.ink(0.06) }]}
+          >
+            <Glyph name="file" size={22} color={P.cardMuted} />
+            <Text style={styles.muted}>Open page</Text>
+          </Pressable>
+        ) : null}
         <Text style={styles.cardTitle}>{str(card, 'title')}</Text>
         <GoneNotice gone={obj(card.gone)} dispatch={dispatch} />
+        {note !== null ? <RowContent row={note} dispatch={dispatch} /> : null}
         <View style={styles.sentLine}>
           <Glyph name="file" size={13} color={P.cardMuted} />
           <Text style={styles.muted}>{str(card, 'sent')}</Text>
@@ -563,7 +611,6 @@ const useStyles = themedStyles((P) => ({
   },
   barSpacer: { flex: 1 },
   askTitle: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: P.foreground },
-  askDetail: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   progress: { flexDirection: 'row', gap: 4 },
   segment: { flex: 1, height: 3, borderRadius: 2 },
   card: {
