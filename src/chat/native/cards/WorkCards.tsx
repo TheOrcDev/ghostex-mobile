@@ -102,10 +102,13 @@ import {
   StatusAvailabilityPill,
   StatusCount,
   StatusDetailsFold,
+  StatusDetailsBox,
   StatusesSection,
   SuggestionFoot,
   dockStatusCount,
   dockStatuses,
+  StatusRowMark,
+  statusRowInFinished,
 } from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import {
@@ -1041,6 +1044,10 @@ export function WorkDock({
                 row={sheetRow}
                 chat={chat}
                 scope={scope}
+                // The card takes its row's mark: a finished row under Recent is gray there.
+                grayIcon={
+                  str(sheetRow, 'kind') === 'finished' && recent.some((row) => str(row, 'key') === str(sheetRow, 'key'))
+                }
                 onClose={() => setSheetKey(null)}
                 afterSheet={replyAfterSheet}
               />
@@ -1585,8 +1592,18 @@ function DockRow({
   // `details_fields`) showed. So a row with any detail (`hasDetail`) gets Details too, its answers
   // staying beside it. A computer too old to send `hasDetail` keeps today's row. `DockRow` is only
   // the Inbox: the Work sheet's cards (`CoordinatorBoard`) still draw the short detail as text.
+  // CDXC:Coordinators 2026-12-15 DECISION:
+  // User (Q1636) picked "Posted by title, Details as icon" for the opened card: the availability
+  // chip follows the title and a Details icon beside Seen and Reply opens the details under the
+  // text (desktop dock_ask_modal.rs).
+  const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
+  const statusDetails = opened ? str(row, 'detailsBody') : '';
   const details =
-    !opened && (isTrue(row, 'details') || isTrue(row, 'hasDetail')) && onShow !== undefined ? onShow : null;
+    statusDetails.trim().length > 0
+      ? () => setStatusDetailsOpen((was) => !was)
+      : !opened && (isTrue(row, 'details') || isTrue(row, 'hasDetail')) && onShow !== undefined
+        ? onShow
+        : null;
   // An approval row's answers take no tap for a moment after it appears, so a tap meant for the row
   // that was there before lands on nothing (desktop `approval_armed`).
   const shownAt = useRef<{ key: string; at: number }>({ key: '', at: 0 });
@@ -1717,6 +1734,7 @@ function DockRow({
         isPage={page}
         details={details}
         iconOnly={!opened && !isThreadWait}
+        replyIconOnly={opened}
         context={obj(row.context)}
       />
     ) : null;
@@ -1772,9 +1790,9 @@ function DockRow({
               <Glyph name="alert-triangle" size={14} color={STATUS_COLOR.moving} />
             ) : kind === 'thread' && str(row, 'agentIcon').length > 0 ? (
               <AgentMark icon={str(row, 'agentIcon')} size={13} />
-            ) : isTrue(row, 'note') ? (
-              // A to-do style status: the to-do's checkbox, gray as the Statuses marks are.
-              <Glyph name="checkbox" size={14} color={P.cardMuted} />
+            ) : kind === 'status' ? (
+              // A status: the same mark and colour as its Inbox row (InboxStatuses `StatusRowMark`).
+              <StatusRowMark row={row} inFinished={statusRowInFinished(row)} size={14} />
             ) : isTrue(row, 'reminder') && str(row, 'status') === 'needs' ? (
               // Only a reminder of something already asked (gx-chat-core `work_cards::reminder_of`,
               // where the user's decision is; desktop `row_mark`): a clock in the same pink.
@@ -1820,6 +1838,9 @@ function DockRow({
                   </Text>
                 )}
               </Pressable>
+              {opened && str(row, 'availability').trim().length > 0 ? (
+                <StatusAvailabilityPill text={str(row, 'availability')} inline />
+              ) : null}
               {str(row, 'answeredBy').length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1915,13 +1936,19 @@ function DockRow({
                 <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
               </View>
             ) : null}
-            <StatusAvailabilityPill text={str(row, 'availability')} />
-            <StatusDetailsFold
-              rowKey={str(row, 'key')}
-              details={str(row, 'detailsBody')}
-              title={str(row, 'title')}
-              dispatch={dispatch}
-            />
+            {opened ? null : <StatusAvailabilityPill text={str(row, 'availability')} />}
+            {opened ? (
+              statusDetailsOpen ? (
+                <StatusDetailsBox details={statusDetails} title={str(row, 'title')} dispatch={dispatch} />
+              ) : null
+            ) : (
+              <StatusDetailsFold
+                rowKey={str(row, 'key')}
+                details={str(row, 'detailsBody')}
+                title={str(row, 'title')}
+                dispatch={dispatch}
+              />
+            )}
             {arr(row.detail)
               .map((line) => (typeof line === 'string' ? line : ''))
               .filter((line) => line.length > 0)

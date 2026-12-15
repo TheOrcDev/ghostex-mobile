@@ -30,6 +30,34 @@ import { WorkButton, WorkDescription, WorkMenuList, openWorkReply, type WorkMenu
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
+/**
+ * A status row's mark and colour, shared by its Inbox row and its opened card so the two always
+ * match (desktop inbox_statuses.rs `status_row_mark`): a to-do the checkbox (a suggestion the
+ * bulb), a page the file, in Finished's green when the row sits under Finished, else gray.
+ *
+ * CDXC:Coordinators 2026-12-15 DECISION:
+ * User, of an opened Finished card whose mark was gray: "should be green like the inbox item so i
+ * can associate it's the same one".
+ */
+export function StatusRowMark({ row, inFinished, size }: { row: JsonRecord; inFinished: boolean; size: number }) {
+  const P = useTranscriptTheme();
+  const note = isTrue(row, 'note');
+  const suggestion = note && str(row, 'noteKind') === 'suggestion';
+  // Finished's rows take its count's green (user: "color icons under finished with green pls").
+  return (
+    <Glyph
+      name={note ? (suggestion ? 'bulb' : 'checkbox') : 'file'}
+      size={size}
+      color={inFinished ? '#2fa865' : P.cardMuted}
+    />
+  );
+}
+
+/** Whether a status row sits under Finished (gx-chat-core `inbox_statuses::kind_of`). */
+export function statusRowInFinished(row: JsonRecord): boolean {
+  return !(isTrue(row, 'note') && str(row, 'noteKind') === 'suggestion');
+}
+
 export function dockStatuses(document: ChatDocument | null): JsonRecord | null {
   return obj(obj(document?.workDock)?.statuses);
 }
@@ -135,7 +163,6 @@ export function StatusesSection({
             const openCommand = obj(row.open);
             const seenCommand = obj(row.seen);
             const note = isTrue(row, 'note');
-            const suggestion = note && str(row, 'noteKind') === 'suggestion';
             const thread = str(row, 'thread');
             const key = str(row, 'key');
             const sent = str(row, 'sent');
@@ -152,11 +179,7 @@ export function StatusesSection({
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <Glyph
-                    name={note ? (suggestion ? 'bulb' : 'checkbox') : 'file'}
-                    size={13}
-                    color={finished ? '#2fa865' : P.cardMuted}
-                  />
+                  <StatusRowMark row={row} inFinished={finished} size={13} />
                   <View style={styles.rowText}>
                     <Text style={styles.rowTitle} numberOfLines={1}>
                       {str(row, 'title')}
@@ -283,15 +306,34 @@ export function SuggestionFoot({
  * Quiet neutral availability badge on a Done status card (Q1088 `plain-pill`), matching desktop
  * `dock_ask_modal.rs::status_availability_badge`.
  */
-export function StatusAvailabilityPill({ text }: { text: string }) {
+export function StatusAvailabilityPill({ text, inline = false }: { text: string; inline?: boolean }) {
   const styles = useStyles();
   if (text.trim().length === 0) return null;
   return (
-    <View style={styles.availabilityWrap}>
+    <View style={inline ? styles.availabilityInline : styles.availabilityWrap}>
       <View style={styles.availabilityPill}>
         <View style={styles.availabilityDot} />
         <Text style={styles.availabilityText}>{text}</Text>
       </View>
+    </View>
+  );
+}
+
+/** The opened card's Details, shown under the text while its foot's Details icon is on. */
+export function StatusDetailsBox({
+  details,
+  title,
+  dispatch,
+}: {
+  details: string;
+  title: string;
+  dispatch: (action: never) => void;
+}) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  return (
+    <View style={[styles.detailsBox, { marginTop: 8 }]}>
+      <WorkDescription text={details} color={P.muted} title={title} dispatch={dispatch} />
     </View>
   );
 }
@@ -447,6 +489,7 @@ const useStyles = themedStyles((P) => ({
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
+  availabilityInline: { flexDirection: 'row', flexShrink: 0, marginLeft: 8, alignSelf: 'flex-start' },
   availabilityPill: {
     flexDirection: 'row',
     alignItems: 'center',
