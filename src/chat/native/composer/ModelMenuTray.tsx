@@ -4,7 +4,7 @@
  * side list opens as a page of the sheet, so it stays on screen on a narrow phone.
  */
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Glyph, type GlyphName } from './icons';
@@ -20,6 +20,15 @@ const BUTTON_GLYPHS: Record<string, GlyphName> = {
   fast: 'bolt',
   plan: 'map',
   account: 'user',
+};
+
+/** Short label shown in the 2-control adaptive tray so neither cell truncates ("Context Window" -> "Context"). */
+const SHORT_LABELS: Record<string, string> = {
+  reasoning: 'Reasoning',
+  context: 'Context',
+  fast: 'Fast',
+  plan: 'Plan',
+  account: 'Account',
 };
 
 /** CDXC:SessionChat 2026-12-13 DECISION:
@@ -105,74 +114,143 @@ export function ModelMenuTray({
         ))}
       </View>
       {footerLines(buttons.map((setting, at) => ({ setting, at }))).map((line, lineIndex) => {
-        const compact = compactValues(
-          line.map(({ setting }) => setting),
-          room,
-          widths,
-        );
+        // CDXC:ModelPicker 2026-12-15 DECISION:
+        // User (Q1634, Q1635, Q1647) picked Option A ("Adaptive labeled row") for the model sheet
+        // footer: 1 control draws as a full-width labeled menu row, 2 controls draw as two flat
+        // labeled halves with a short vertical divider line between them (no boxed frames), and 3+
+        // controls keep the compact centered icon bar.
+        const isSingle = line.length === 1;
+        const isDual = line.length === 2;
+        const labeled = isSingle || isDual;
+        const compact = labeled
+          ? new Set<string>()
+          : compactValues(
+              line.map(({ setting }) => setting),
+              room,
+              widths,
+            );
         return (
           <View key={lineIndex} style={styles.line} onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}>
-            {line.map(({ setting, at }) => {
+            {line.map(({ setting, at }, idx) => {
               const icon = str(setting, 'icon');
               const glyph = BUTTON_GLYPHS[icon];
               const toggle = icon === 'fast' || icon === 'plan';
               const iconOnly = compact.has(icon);
               const on = toggle && str(setting, 'valueLabel') === 'On';
               const label = str(setting, 'label');
+              const shortLabel = SHORT_LABELS[icon] ?? label;
               const value = str(setting, 'valueLabel');
               // The core's note behind an ⓘ (Codex keeps Fast for new sessions), so the row stays short (`render.rs`).
               const hint = str(setting, 'hint');
               const off = disabled || isTrue(setting, 'disabled');
+              const opensChoices = !toggle && obj(setting.toggle) === null && arr(setting.choices).length > 0;
               const keepsWidth = icon === 'reasoning' || icon === 'context' || toggle;
+              const glyphView =
+                glyph !== undefined ? (
+                  <View style={toggle && !on ? styles.dimIcon : null}>
+                    <Glyph name={glyph} size={isDual ? 15 : ICON} color={on ? P.primary : P.ink(0.64)} />
+                    {on && iconOnly ? (
+                      <View style={styles.check}>
+                        <Glyph name="check" size={10} color={P.primary} />
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null;
+              const hintButton =
+                hint.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={hint}
+                    hitSlop={8}
+                    onPress={() => showAlert(label, hint)}
+                  >
+                    <Glyph name="info-circle" size={HINT} color={P.ink(0.64)} />
+                  </Pressable>
+                ) : null;
               return (
-                <Pressable
-                  key={`${at}:${str(setting, 'id')}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={value.length > 0 ? `${label}: ${value}` : label}
-                  accessibilityState={{ disabled: off }}
-                  disabled={off}
-                  onPress={() => onActivate(at, false)}
-                  {...(sessionScope ? { onLongPress: () => onActivate(at, true) } : {})}
-                  style={({ pressed }) => [
-                    styles.button,
-                    keepsWidth ? styles.keepsWidth : styles.givesWay,
-                    on || pressed ? styles.lit : null,
-                    off ? styles.off : null,
-                  ]}
-                >
-                  {glyph !== undefined ? (
-                    <View style={toggle && !on ? styles.dimIcon : null}>
-                      <Glyph name={glyph} size={ICON} color={on ? P.primary : P.ink(0.64)} />
-                      {on && iconOnly ? (
-                        <View style={styles.check}>
-                          <Glyph name="check" size={10} color={P.primary} />
-                        </View>
-                      ) : null}
-                    </View>
+                <Fragment key={`${at}:${str(setting, 'id')}`}>
+                  {isDual && idx === 1 ? <View style={styles.dualDivider} /> : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={value.length > 0 ? `${label}: ${value}` : label}
+                    accessibilityState={{ disabled: off }}
+                    disabled={off}
+                    onPress={() => onActivate(at, false)}
+                    {...(sessionScope ? { onLongPress: () => onActivate(at, true) } : {})}
+                    style={({ pressed }) => [
+                      styles.button,
+                      isSingle
+                        ? styles.singleButton
+                        : isDual
+                          ? styles.dualButton
+                          : keepsWidth
+                            ? styles.keepsWidth
+                            : styles.givesWay,
+                      on || pressed ? styles.lit : null,
+                      off ? styles.off : null,
+                    ]}
+                  >
+                  {isSingle ? (
+                    <>
+                      <View style={styles.singleLeft}>
+                        {glyphView}
+                        <Text style={[styles.labeledName, on ? styles.valueOn : null]} numberOfLines={1}>
+                          {label}
+                        </Text>
+                      </View>
+                      <View style={styles.singleRight}>
+                        {hintButton}
+                        {value ? (
+                          <Text
+                            style={[styles.labeledValue, on ? styles.valueOn : toggle ? styles.valueMuted : null]}
+                            numberOfLines={1}
+                          >
+                            {value}
+                          </Text>
+                        ) : null}
+                        {opensChoices && !off ? <Glyph name="chevron-right" size={14} color={P.ink(0.5)} /> : null}
+                      </View>
+                    </>
+                  ) : isDual ? (
+                    <>
+                      <View style={styles.dualLeft}>
+                        {glyphView}
+                        <Text style={[styles.dualName, on ? styles.valueOn : null]} numberOfLines={1}>
+                          {shortLabel}
+                        </Text>
+                      </View>
+                      <View style={styles.dualRight}>
+                        {hintButton}
+                        {value ? (
+                          <Text
+                            style={[styles.dualValue, on ? styles.valueOn : toggle ? styles.valueMuted : null]}
+                            numberOfLines={1}
+                          >
+                            {value}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </>
                   ) : (
-                    <Text style={styles.buttonLabel} numberOfLines={1}>
-                      {label}
-                    </Text>
+                    <>
+                      {glyphView ?? (
+                        <Text style={styles.buttonLabel} numberOfLines={1}>
+                          {label}
+                        </Text>
+                      )}
+                      {value && !iconOnly ? (
+                        <Text
+                          style={[styles.value, on ? styles.valueOn : toggle ? styles.valueMuted : null]}
+                          numberOfLines={1}
+                        >
+                          {value}
+                        </Text>
+                      ) : null}
+                      {hintButton}
+                    </>
                   )}
-                  {value && !iconOnly ? (
-                    <Text
-                      style={[styles.value, on ? styles.valueOn : toggle ? styles.valueMuted : null]}
-                      numberOfLines={1}
-                    >
-                      {value}
-                    </Text>
-                  ) : null}
-                  {hint.length > 0 ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={hint}
-                      hitSlop={8}
-                      onPress={() => showAlert(label, hint)}
-                    >
-                      <Glyph name="info-circle" size={HINT} color={P.ink(0.64)} />
-                    </Pressable>
-                  ) : null}
-                </Pressable>
+                  </Pressable>
+                </Fragment>
               );
             })}
           </View>
@@ -231,7 +309,7 @@ const useStyles = themedStyles((P) => ({
   measure: { position: 'absolute', flexDirection: 'row', overflow: 'hidden', opacity: 0, left: 0, right: 0 },
   measureText: { fontSize: 14, flexShrink: 0 },
   check: { position: 'absolute', bottom: -5, right: -5 },
-  line: { flexDirection: 'row', gap: GAP },
+  line: { flexDirection: 'row', alignItems: 'center', gap: GAP },
   button: {
     flexGrow: 1,
     flexBasis: 'auto',
@@ -245,6 +323,32 @@ const useStyles = themedStyles((P) => ({
   },
   keepsWidth: { flexShrink: 0 },
   givesWay: { flexShrink: 1, minWidth: 0 },
+  singleButton: {
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  singleLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 },
+  singleRight: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  dualButton: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  dualDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 18,
+    backgroundColor: P.ink(0.14),
+  },
+  dualLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
+  dualRight: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
+  labeledName: { color: P.ink(0.64), fontSize: 14, fontWeight: '500', flexShrink: 1, minWidth: 0 },
+  labeledValue: { color: P.menuForeground, fontSize: 14, fontWeight: '500' },
+  dualName: { color: P.ink(0.64), fontSize: 13, flexShrink: 1, minWidth: 0 },
+  dualValue: { color: P.menuForeground, fontSize: 13, fontWeight: '600' },
   lit: { backgroundColor: P.ink(0.11) },
   off: { opacity: 0.42 },
   dimIcon: { opacity: 0.6 },
