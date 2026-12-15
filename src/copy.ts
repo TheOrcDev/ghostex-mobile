@@ -1817,8 +1817,8 @@ export const UsageCopy = localized({
   /** A reset in that list: when it expires, and its button. */
   resetExpiresIn: (expiresIn: string) => `Expires in ${expiresIn}`,
   resetNoExpiry: 'No expiry reported',
-  /** "Fable · Expires in 2d 4h": a reset that only covers one model names it first; an all-usage reset shows no label. */
-  resetScoped: (scope: string | null, words: string) => (scope !== null ? `${scope} · ${words}` : words),
+  /** "Expires in 2d 4h · Fable": a reset that only covers one model names it first; an all-usage reset shows no label. */
+  resetScoped: (scope: string | null, words: string) => (scope !== null ? `${words} · ${scope}` : words),
   useReset: 'Use',
   /** Use's in-place "Are you sure?", its buttons, and the claim while it runs. */
   useResetTitle: (scope: string | null) => (scope !== null ? `Use this ${scope} reset now?` : 'Use this reset now?'),
