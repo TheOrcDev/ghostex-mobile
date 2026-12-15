@@ -778,7 +778,10 @@ function ResetsFooter({
                   </View>
                   <View style={styles.resetText}>
                     <Text style={styles.resetExpires} numberOfLines={1}>
-                      {reset.expiresIn !== null ? UsageCopy.resetExpiresIn(reset.expiresIn) : UsageCopy.resetNoExpiry}
+                      {UsageCopy.resetScoped(
+                        reset.scope,
+                        reset.expiresIn !== null ? UsageCopy.resetExpiresIn(reset.expiresIn) : UsageCopy.resetNoExpiry,
+                      )}
                     </Text>
                     {reset.expiresAt !== null ? <Text style={styles.resetDate}>{localDate(reset.expiresAt)}</Text> : null}
                     {reset.note !== null ? <Text style={styles.resetNote}>{reset.note}</Text> : null}
@@ -808,7 +811,7 @@ function ResetsFooter({
                 </View>
                 {asking ? (
                   <View accessibilityRole="alert" style={[styles.confirm, { borderColor: appearance.border }]}>
-                    <Text style={styles.confirmTitle}>{UsageCopy.useResetTitle}</Text>
+                    <Text style={styles.confirmTitle}>{UsageCopy.useResetTitle(reset.scope)}</Text>
                     <Text style={styles.paragraph}>{reset.confirm}</Text>
                     <View style={styles.confirmActions}>
                       <Pressable
