@@ -8,13 +8,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { openAgentClisScreen } from '../../agents/missingAgent';
-import { Glyph } from '../../chat/native/composer/icons';
 import type { JsonRecord } from '../../chat/native/composer/json';
 import { ModelMenuSheet } from '../../chat/native/composer/ModelMenuSheet';
-import { useTranscriptTheme } from '../../chat/native/transcript/theme';
 import type { UserAction } from '../../chat/rust/actions';
 import { chatMachineLink, unreachableMessage } from '../../chat/rust/machine-link';
 import {
@@ -32,6 +29,7 @@ import {
   NoticeCard,
   PickerRow,
   SectionHeader,
+  SegmentedRow,
   SettingsScreenLayout,
   ToggleRow,
 } from './SettingsControls';
@@ -59,6 +57,7 @@ type LabelPayload = {
   label?: string;
   warning?: string;
   resolvedAgent?: string;
+  resolvedAgentName?: string;
 };
 
 type StatusPayload = {
@@ -118,37 +117,16 @@ async function saveSettingsPatch(machine: MachineRecord, patch: Record<string, u
   }
 }
 
-function SheetTopRow({
-  title,
-  detail,
-  selected,
-  onPress,
-}: {
-  title: string;
-  detail: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const P = useTranscriptTheme();
-  return (
-    <Pressable
-      accessibilityRole="menuitem"
-      accessibilityLabel={`${title}: ${detail}`}
-      accessibilityState={{ checked: selected }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        local.topRow,
-        { borderBottomColor: P.ink(0.08) },
-        selected || pressed ? { backgroundColor: P.ink(selected ? 0.11 : 0.05) } : null,
-      ]}
-    >
-      <View style={local.topRowText}>
-        <Text style={[local.topRowTitle, { color: P.menuForeground }]}>{title}</Text>
-        <Text style={[local.topRowDetail, { color: P.ink(0.64) }]}>{detail}</Text>
-      </View>
-      {selected ? <Glyph name="check" size={16} color={P.ink(0.64)} /> : null}
-    </Pressable>
-  );
+type ModeValue = 'auto' | 'manual' | 'off';
+
+const MODE_OPTIONS: readonly { value: ModeValue; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'manual', label: 'Pick model' },
+  { value: 'off', label: 'Off' },
+];
+
+function isManualAgent(agent: string): boolean {
+  return agent !== '' && agent !== 'auto' && agent !== 'off' && agent !== 'custom';
 }
 
 export default function BackgroundModelPage() {
@@ -170,6 +148,7 @@ export default function BackgroundModelPage() {
   const [testing, setTesting] = useState(false);
   const [testOutcome, setTestOutcome] = useState<TestOutcome | null>(null);
   const view = useRef<MenuView>({ tab: null, query: '', legacyOpen: false });
+  const lastPicked = useRef<{ agent: string; model: string; effort: string } | null>(null);
   const generation = useRef(0);
   const reads = useRef(0);
 
@@ -190,6 +169,13 @@ export default function BackgroundModelPage() {
       const result = (await callMenu({ op: 'status' })) as StatusPayload | null;
       if (current !== generation.current) return;
       if (result && typeof result === 'object' && typeof result.agent === 'string') {
+        if (isManualAgent(result.agent)) {
+          lastPicked.current = {
+            agent: result.agent,
+            model: typeof result.model === 'string' ? result.model : '',
+            effort: typeof result.effort === 'string' ? result.effort : '',
+          };
+        }
         setStatus(result);
         setError(null);
         setOutdated(false);
@@ -209,6 +195,7 @@ export default function BackgroundModelPage() {
 
   useEffect(() => {
     generation.current += 1;
+    lastPicked.current = null;
     setStatus(null);
     setError(null);
     setOutdated(false);
@@ -278,6 +265,9 @@ export default function BackgroundModelPage() {
           const nextAgent = pick.agent;
           const nextModel = typeof pick.model === 'string' ? pick.model : '';
           const nextEffort = typeof pick.effort === 'string' ? pick.effort : '';
+          if (isManualAgent(nextAgent)) {
+            lastPicked.current = { agent: nextAgent, model: nextModel, effort: nextEffort };
+          }
           setTestOutcome(null);
           const saveErr = await saveSettingsPatch(machine, {
             sessionTitleGenerationAgent: nextAgent,
@@ -334,6 +324,53 @@ export default function BackgroundModelPage() {
       }
     },
     [machine, readMenu, pickModel, closePicker],
+  );
+
+  const changeMode = useCallback(
+    async (mode: ModeValue): Promise<void> => {
+      if (machine === null || status === null) return;
+      if (isManualAgent(status.agent)) {
+        lastPicked.current = {
+          agent: status.agent,
+          model: status.model,
+          effort: status.effort,
+        };
+      }
+      setTestOutcome(null);
+      setError(null);
+      let patch: Record<string, string>;
+      if (mode === 'auto') {
+        patch = {
+          sessionTitleGenerationAgent: 'auto',
+          sessionTitleGenerationModel: '',
+          sessionTitleGenerationEffort: '',
+        };
+      } else if (mode === 'off') {
+        patch = {
+          sessionTitleGenerationAgent: 'off',
+          sessionTitleGenerationModel: '',
+          sessionTitleGenerationEffort: '',
+        };
+      } else {
+        const restored = lastPicked.current;
+        const resolved =
+          typeof status.label?.resolvedAgent === 'string' && isManualAgent(status.label.resolvedAgent)
+            ? status.label.resolvedAgent
+            : 'claude';
+        patch = {
+          sessionTitleGenerationAgent: restored?.agent ?? resolved,
+          sessionTitleGenerationModel: restored?.model ?? '',
+          sessionTitleGenerationEffort: restored?.effort ?? '',
+        };
+      }
+      const saveErr = await saveSettingsPatch(machine, patch);
+      if (saveErr !== null) {
+        setError(saveErr);
+        return;
+      }
+      await loadStatus();
+    },
+    [machine, status, loadStatus],
   );
 
   const runTest = useCallback(async () => {
@@ -412,19 +449,27 @@ export default function BackgroundModelPage() {
     );
   }
 
+  const currentMode: ModeValue | '' =
+    status === null
+      ? ''
+      : status.auto
+        ? 'auto'
+        : status.off
+          ? 'off'
+          : status.custom
+            ? ''
+            : 'manual';
+
   const pickLabel: SupervisorLabel | null =
-    status === null || status.auto
+    status === null || !isManualAgent(status.agent)
       ? null
       : {
           agent: status.agent,
           agentName: status.label?.agentName ?? status.agent,
-          icon:
-            status.off || status.custom
-              ? ''
-              : (status.label?.icon ?? status.label?.resolvedAgent ?? status.agent),
+          icon: status.label?.icon ?? status.label?.resolvedAgent ?? status.agent,
           model: status.label?.model ?? status.model,
           effort: status.label?.effort ?? (status.effort || null),
-          label: status.label?.label ?? (status.off ? 'Off' : status.agent),
+          label: status.label?.label ?? status.agent,
         };
 
   const activityLine = formatActivityLine(status?.activity);
@@ -463,27 +508,47 @@ export default function BackgroundModelPage() {
         <>
           <SettingsSection name="settings:backgroundModel:model">
             <SectionHeader title="Model" />
-            <PickRow
-              title="Background model"
-              description={
-                status.off
-                  ? 'Off: automatic naming, Generate name, Catch Me Up, board item names and GBot memory are paused.'
-                  : 'Naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, board items & GBot memory.'
-              }
-              label={pickLabel}
-              onPress={() => void openPicker()}
+            <SegmentedRow
+              label="Mode"
+              options={MODE_OPTIONS}
+              value={currentMode as ModeValue}
+              onChange={(next) => void changeMode(next)}
             />
+            {status.custom ? (
+              <Caption>Custom background command is active on this computer. Pick a mode above to switch back.</Caption>
+            ) : null}
+            {status.off ? (
+              <Caption>
+                Off: automatic naming, Generate name, Catch Me Up, board item names and GBot memory are paused.
+              </Caption>
+            ) : null}
+            {status.auto ? (
+              <Caption>
+                Using {status.label?.resolvedAgentName ?? status.label?.resolvedAgent ?? 'the first available agent'} on
+                this computer.
+              </Caption>
+            ) : null}
+            {isManualAgent(status.agent) ? (
+              <PickRow
+                title="Model"
+                description="Naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, board items & GBot memory."
+                label={pickLabel}
+                onPress={() => void openPicker()}
+              />
+            ) : null}
             {status.fallback?.message && !status.off ? <Caption>{status.fallback.message}</Caption> : null}
             {status.label?.warning && !status.off ? <Caption>{status.label.warning}</Caption> : null}
             {activityLine !== null ? <Caption>{activityLine}</Caption> : null}
 
-            <LinkRow
-              title={testing ? 'Testing…' : 'Test model'}
-              description={testLine ?? 'Send a quick 1-line check to confirm the Background model responds.'}
-              onPress={() => {
-                if (!status.off && !testing) void runTest();
-              }}
-            />
+            {!status.off ? (
+              <LinkRow
+                title={testing ? 'Testing…' : 'Test model'}
+                description={testLine ?? 'Send a quick 1-line check to confirm the Background model responds.'}
+                onPress={() => {
+                  if (!testing) void runTest();
+                }}
+              />
+            ) : null}
           </SettingsSection>
 
           <SettingsSection name="settings:backgroundModel:jobs">
@@ -521,42 +586,9 @@ export default function BackgroundModelPage() {
             onClose={closePicker}
             dispatch={dispatch}
             applyLabel="Use this model"
-            header={
-              <View>
-                <SheetTopRow
-                  title="Automatic"
-                  detail="Uses the first enabled & installed agent on each computer"
-                  selected={status.auto === true}
-                  onPress={() => void pickModel({ auto: true }, true)}
-                />
-                <SheetTopRow
-                  title="Off"
-                  detail="Stops automatic naming, Generate name, Catch Me Up, board item names & GBot memory"
-                  selected={status.off === true}
-                  onPress={() => void pickModel({ off: true }, true)}
-                />
-              </View>
-            }
           />
         </>
       ) : null}
     </SettingsScreenLayout>
   );
 }
-
-const local = StyleSheet.create({
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginHorizontal: 8,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  topRowText: { flex: 1, gap: 2 },
-  topRowTitle: { fontSize: 15, fontWeight: '600' },
-  topRowDetail: { fontSize: 13 },
-});
