@@ -105,6 +105,11 @@ export type LimitReset = {
   readonly expiresIn: string | null;
   /** Why it may not work now, or null. */
   readonly note: string | null;
+  /**
+   * "Fable" for a reset that only covers Fable, or null for one that covers all usage, which shows no label (gxserver's
+   * `scope`, as desktop's Usage window shows it). A chat core built before the label leaves it out.
+   */
+  readonly scope: string | null;
   /** The body of its "Use this reset now?": what it clears and how many resets are left after it. */
   readonly confirm: string;
 };
@@ -437,6 +442,7 @@ function limitReset(value: unknown): LimitReset | null {
     expiresAt: orNull(str(value, 'expiresAt')),
     expiresIn: orNull(str(value, 'expiresIn')),
     note: orNull(str(value, 'note')),
+    scope: orNull(str(value, 'scope').trim()),
     confirm: str(value, 'confirm'),
   };
 }
