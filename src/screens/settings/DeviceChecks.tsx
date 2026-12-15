@@ -203,10 +203,7 @@ function ListRow({
         </Text>
       ) : null}
       <Text
-        style={[
-          styles.chevron,
-          expanded !== undefined && { transform: [{ rotate: expanded ? '-90deg' : '90deg' }] },
-        ]}
+        style={[styles.chevron, expanded !== undefined && { transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }]}
       >
         ›
       </Text>
@@ -279,9 +276,7 @@ export function ForgetComputer({ machine }: { machine: MachineRecord }) {
       true,
     );
   return (
-    <View
-      style={{ backgroundColor: composerBackground, gap: 8, padding: 12, borderRadius: 12 }}
-    >
+    <View style={{ backgroundColor: composerBackground, gap: 8, padding: 12, borderRadius: 12 }}>
       <Text style={styles.linkTitle}>Remove {name}?</Text>
       <Text style={styles.linkDescription}>
         Disconnect and forget this phone’s saved keys and cached lists for {name}. Files, sessions and links between
@@ -342,8 +337,8 @@ function MachineActions({
           {reachable ? (
             <>
               <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Settings → Devices → Remote screen. Turn on Allow remote screen. Leave agent screen access
-                off.
+                1 On {entry.name}, open Settings → Devices → Remote screen. Turn on Allow remote screen. Leave agent
+                screen access off.
               </Text>
               <Text style={styles.linkDescription}>
                 2 On this phone, reopen Devices and tap Open screen. Approve this phone on {entry.name} when prompted.
@@ -402,7 +397,8 @@ function Network({
   openComputer: (id: string) => void;
   checked: boolean;
   busy: boolean;
-  recheck: () => void;
+  /** Check all shows only while a connection has failed. */
+  recheck?: () => void;
 }) {
   const composerBackground = useRemoteCardFill();
   const a = useAppearance(),
@@ -462,12 +458,14 @@ function Network({
           <Text style={styles.linkDescription}>{reach} connected to this phone</Text>
         </View>
         {keyButton}
-        <Tool
-          icon="refresh"
-          title={busy ? 'Checking…' : checked ? 'Recheck all' : 'Check all'}
-          disabled={busy}
-          onPress={recheck}
-        />
+        {recheck ? (
+          <Tool
+            icon="refresh"
+            title={busy ? 'Checking…' : checked ? 'Recheck all' : 'Check all'}
+            disabled={busy}
+            onPress={recheck}
+          />
+        ) : null}
       </View>
       {notice ? <View style={{ paddingHorizontal: 12, paddingBottom: 10 }}>{notice}</View> : null}
       <View
@@ -684,13 +682,29 @@ async function withinCheckDeadline<T>(read: Promise<T>, ms = 18_000): Promise<T 
   }
 }
 
+const BUSY_ELSEWHERE = 'Checks already running. Try again shortly.';
+
+/** Computers whose last check failed, or that answered with no report, by name. */
+function failures(computers: (ConnectionEntry & { name: string })[], reports: Map<string, Report>): string[] {
+  const names = new Set<string>();
+  for (const entry of computers) {
+    const report = reports.get(entry.machine.id);
+    if (!report) continue;
+    const reachable = entry.status === 'connected' || entry.status === 'slow';
+    if (reachable && !report.devices.length && report.summary !== BUSY_ELSEWHERE) names.add(entry.name);
+    if (report.complete === undefined) continue;
+    for (const d of report.devices) if (d.state === 'failed') names.add(deviceName(d));
+  }
+  return [...names];
+}
+
 async function readReport(entry: ConnectionEntry): Promise<Report> {
   if (entry.status !== 'connected' && entry.status !== 'slow') {
     return { summary: 'No active route. Open the computer above to check its connection.', devices: [] };
   }
   try {
     const answer = await withinCheckDeadline(checkExistingDeviceLink(entry.machine.id));
-    if (answer?.error?.message === 'Checks already running. Try again shortly.') {
+    if (answer?.error?.message === BUSY_ELSEWHERE) {
       return { summary: answer.error.message, devices: [] };
     }
     if (answer && answer.error === null) {
@@ -906,6 +920,24 @@ export function DeviceChecks({
       visible.current = false;
     };
   }, []);
+  // CDXC:RemoteMachines 2026-12-15 DECISION: the user picked "Hide checks until something is wrong" (Q1625), on the desktop and the phone alike: Remote checks its computers quietly when it opens and shows Check all and the evidence only when a connection fails.
+  const failing = failures(computers, reports);
+  const trouble = failing.length > 0;
+  const checkRef = useRef<(() => Promise<void>) | null>(null);
+  const autoRun = useRef('');
+  useEffect(() => {
+    if (!computers.length || autoRun.current === identities) return;
+    autoRun.current = identities;
+    void checkRef.current?.();
+  }, [identities, computers.length]);
+  useEffect(() => {
+    // A finished check that found a failure opens its evidence.
+    if (trouble && !busy) setDetails(true);
+  }, [trouble, busy]);
+  useEffect(() => {
+    // While nothing has failed the section never asks for a recheck: it checks again by itself.
+    if (stale && !trouble && visible.current) void checkRef.current?.();
+  }, [stale, trouble]);
   const pairs = meshPairs(computers, reports, stale || !lastFull || busy);
   const active = pairs.find((p) => p.id === selected);
   const plan = active?.plan;
@@ -993,6 +1025,7 @@ export function DeviceChecks({
       setBusy(false);
     }
   };
+  checkRef.current = () => check();
 
   async function run(id: string, report: Report) {
     if (lock.current || busy || stale || confirm !== id || !report.origin || !report.confirmation) return;
@@ -1096,7 +1129,9 @@ export function DeviceChecks({
   const rows: { key: string; render: (first: boolean) => ReactNode }[] = [];
   if (ready && !active) {
     for (const p of pairs.filter((p) =>
-      review ? p.state === 'Missing' || p.state === 'One-way' : p.state === 'One-way' || (all && p.state === 'Both ways'),
+      review
+        ? p.state === 'Missing' || p.state === 'One-way'
+        : p.state === 'One-way' || (all && p.state === 'Both ways'),
     ))
       rows.push({
         key: p.id,
@@ -1138,16 +1173,11 @@ export function DeviceChecks({
         ),
       });
   }
-  if (reports.size)
+  if (reports.size && trouble)
     rows.push({
       key: 'details',
       render: (first) => (
-        <ListRow
-          first={first}
-          title="Connection details"
-          expanded={details}
-          onPress={() => setDetails(!details)}
-        />
+        <ListRow first={first} title="Connection details" expanded={details} onPress={() => setDetails(!details)} />
       ),
     });
   rows.push({
@@ -1186,9 +1216,7 @@ export function DeviceChecks({
             value={showHints}
             onValueChange={setShowHints}
             trackColor={{ false: appearance.control, true: appearance.accent }}
-            thumbColor={
-              showHints ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb
-            }
+            thumbColor={showHints ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb}
             ios_backgroundColor={appearance.control}
           />
         </SwitchRow>
@@ -1203,8 +1231,8 @@ export function DeviceChecks({
         notice={
           keyOpen ? (
             <Caption>
-              Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and
-              Both ways describe saved links. A missing report means unknown.
+              Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and Both
+              ways describe saved links. A missing report means unknown.
             </Caption>
           ) : null
         }
@@ -1222,10 +1250,13 @@ export function DeviceChecks({
         stale={stale}
         checked={reports.size > 0}
         busy={busy || linking}
-        recheck={() => void check()}
+        recheck={trouble ? () => void check() : undefined}
       />
       <View style={{ gap: 9, marginTop: 8 }}>
-        {stale ? <Caption>Stale checks. Recheck before changing a connection.</Caption> : null}
+        {trouble && !busy && !stale ? (
+          <Caption>Connection problem: {failing.join(', ')}. The details are below. Fix it, then recheck.</Caption>
+        ) : null}
+        {stale && trouble ? <Caption>Stale checks. Recheck before changing a connection.</Caption> : null}
         {progress ? (
           <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
             {progress}
@@ -1234,7 +1265,10 @@ export function DeviceChecks({
         {ready ? (
           <>
             {computers
-              .filter((e) => !reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length)
+              .filter(
+                (e) =>
+                  trouble && (!reports.get(e.machine.id)?.complete || !!reports.get(e.machine.id)?.warnings?.length),
+              )
               .map((e) => (
                 <Caption key={e.machine.id}>
                   {e.name} · No complete report. Reconnect or update Ghostex there and retry.
@@ -1325,8 +1359,8 @@ export function DeviceChecks({
             <View key={row.key}>{row.render(i === 0)}</View>
           ))}
         </View>
-        {details && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
-        {details
+        {details && trouble && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
+        {details && trouble
           ? edges
               .filter((e) =>
                 active
@@ -1383,6 +1417,7 @@ export function DeviceChecks({
           : null}
       </View>
       {details &&
+        trouble &&
         computers.map(({ machine: { id }, name }) => {
           const report = reports.get(id);
           if (!report || !relevant.includes(id)) return null;
@@ -1434,7 +1469,9 @@ export function DeviceChecks({
                   )}
                 </>
               ) : null}
-              {report.warnings?.map((w, i) => <Caption key={i}>{w}</Caption>)}
+              {report.warnings?.map((w, i) => (
+                <Caption key={i}>{w}</Caption>
+              ))}
             </View>
           );
         })}
