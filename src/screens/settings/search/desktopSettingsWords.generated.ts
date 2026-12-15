@@ -127,6 +127,30 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "backgroundModelAutoNameSessions": {
+    "title": "Auto-name sessions & coordinators",
+    "subtitle": "Automatically name sessions when their agent doesn't, and name coordinators from their first request. On-demand Generate name still works while this is off.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelCommitMessages": {
+    "title": "Git commit messages",
+    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses your Default Prompt Agent instead.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelGbotMemory": {
+    "title": "GBot memory reflection",
+    "subtitle": "A few minutes after a GBot finishes a turn, reflect on the conversation and save up to three lasting notes.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelNameBoardItems": {
+    "title": "Name untitled board items",
+    "subtitle": "Generate a short task title when you create a board or Beads item without one.",
+    "options": [],
+    "keywords": []
+  },
   "chatComposerContextRing": {
     "title": "Context ring in the phone's chat box",
     "subtitle": "Show how full the agent's context is as a ring in the phone's chat box. Off, it stays in ••• › More. On the computer the Session Details button at the top of the window shows it.",
@@ -2067,6 +2091,36 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "subtitle": "How much of the theme colour shows in the work area (chat, terminals and views), from Subtle to Full. Colourfulness sets the sidebar and work area together.",
     "options": [],
     "keywords": []
+  },
+  "titleGenerationAgent": {
+    "title": "Background model",
+    "subtitle": "The agent, model and effort Ghostex uses for small automatic and on-demand jobs: naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, untitled board items, GBot memory reflection and script extensions. Automatically falls back to another enabled agent if your pick isn't available here. Hover the info icon to see the exact command Ghostex sends.",
+    "options": [
+      "Automatic",
+      "auto",
+      "Codex",
+      "codex",
+      "Claude",
+      "claude",
+      "Grok Build",
+      "grok",
+      "Pi Agent",
+      "pi",
+      "Empryo",
+      "empryo",
+      "Custom",
+      "custom",
+      "Off",
+      "off"
+    ],
+    "keywords": [
+      "title agent",
+      "title generation",
+      "quick tasks",
+      "quick tasks model",
+      "helper model",
+      "auto title"
+    ]
   },
   "unifiedGroupByProject": {
     "title": "Group by project",
