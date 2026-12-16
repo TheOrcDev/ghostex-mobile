@@ -84,7 +84,10 @@ type BlockBuckets = {
   table: Extract<Block, { t: 'table' }>[];
   visual: Extract<Block, { t: 'visual' }>[];
   math: Extract<Block, { t: 'math' }>[];
+  /** Each link written in the Markdown, once. */
   links: Extract<Inline, { t: 'link' }>[];
+  /** A second parse of links already in `links` (a marked section's `rest`, `first` and `label`): mapped, not counted. */
+  copies: Extract<Inline, { t: 'link' }>[];
 };
 
 type RealPairs = {
@@ -132,12 +135,19 @@ function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
       case 'alert':
         collectBlocks(block.c, out);
         break;
-      case 'section':
+      case 'section': {
+        /*
+         * CDXC:ScreenshotMode 2026-12-19 WHY: `rest` and `first` parse lines `all` already holds, so their links were
+         * counted twice although each source is written once, and the position mapping refused them (Astra
+         * re-review). They are collected as copies: mapped like the link they repeat, never counted.
+         */
         collectBlocks(block.all, out);
-        collectBlocks(block.rest, out);
-        collectLinks(block.label, out.links);
-        collectBlocks(block.first, out);
+        const again: BlockBuckets = { ...out, links: out.copies };
+        collectBlocks(block.rest, again);
+        collectLinks(block.label, out.copies);
+        collectBlocks(block.first, again);
         break;
+      }
       default:
         break;
     }
@@ -234,6 +244,7 @@ function mapLinksByPosition(
   shownText: string,
   realText: string,
   shownLinks: readonly Extract<Inline, { t: 'link' }>[],
+  shownCopies: readonly Extract<Inline, { t: 'link' }>[],
   realLinks: readonly Extract<Inline, { t: 'link' }>[],
   spans: readonly WasmScreenMaskSpan[] | undefined,
 ): WeakMap<Inline, string> {
@@ -259,7 +270,7 @@ function mapLinksByPosition(
     for (const range of ranges) twins.set(`${range.start}:${range.end}`, href);
   }
   const byDrawnHref = new Map<string, Extract<Inline, { t: 'link' }>[]>();
-  for (const link of shownLinks) {
+  for (const link of [...shownLinks, ...shownCopies]) {
     const list = byDrawnHref.get(link.href);
     if (list !== undefined) list.push(link);
     else byDrawnHref.set(link.href, [link]);
@@ -311,8 +322,8 @@ function pairRealPieces(
   real: readonly Block[],
   spans: readonly WasmScreenMaskSpan[] | undefined,
 ): RealPairs {
-  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
-  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
+  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
+  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
   collectBlocks(shown, shownBuckets);
   collectBlocks(real, realBuckets);
   const blocks = new WeakMap<Block, string>();
@@ -333,7 +344,14 @@ function pairRealPieces(
   if (shownBuckets.math.length === realBuckets.math.length) {
     shownBuckets.math.forEach((block, index) => blocks.set(block, realBuckets.math[index]!.latex));
   }
-  const links = mapLinksByPosition(shownText, realText, shownBuckets.links, realBuckets.links, spans);
+  const links = mapLinksByPosition(
+    shownText,
+    realText,
+    shownBuckets.links,
+    shownBuckets.copies,
+    realBuckets.links,
+    spans,
+  );
   return { blocks, codeHrefs, links };
 }
 
@@ -1544,7 +1562,7 @@ export const Markdown = memo(function Markdown({
   const hasRealTwin = typeof realText === 'string' && realText.length > 0 && realText !== text;
   const hasLinks = useMemo(() => {
     if (!hasRealTwin) return false;
-    const buckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
+    const buckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
     collectBlocks(blocks, buckets);
     return buckets.links.length > 0;
   }, [blocks, hasRealTwin]);

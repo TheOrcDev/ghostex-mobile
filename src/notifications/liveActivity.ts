@@ -30,6 +30,7 @@ import {
 import { LOCKED_STALE_AFTER_MS, lockedPushesOn } from './liveActivityPushState';
 import {
   buildContentState,
+  genericRowNames,
   computersNeedingUpdate,
   workingStints,
   type ActivitySource,
@@ -184,14 +185,9 @@ function syncLiveActivity(): void {
     latestSync = Promise.resolve();
     return;
   }
-  // Broadcast mode: the rows' names are masked first (broadcastRows.ts); not masked in time, the rows lead with the
-  // agent's name and carry no project. A copy of the finished memory keeps that second build from changing it.
+  // Broadcast mode: the rows' names are masked first (broadcastRows.ts); not masked in time, they carry generic names.
   latestSync = maskRowNames(content.agents).then((agents) => {
-    send(
-      agents !== null
-        ? { ...content, agents }
-        : buildContentState(sources, now, new Map(finishedMemory), false, computerName, true),
-    );
+    send({ ...content, agents: agents ?? genericRowNames(content.agents) });
   });
 }
 

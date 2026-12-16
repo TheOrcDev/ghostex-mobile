@@ -119,7 +119,7 @@ function publishEntries(state: Stored): void {
     hlcs[entry.key] = entry.hlc;
   }
   useSyncedEntriesStore.setState({
-    loaded: true,
+    loaded: entriesKnown,
     values,
     origins,
     hlcs,
@@ -129,6 +129,14 @@ function publishEntries(state: Stored): void {
 }
 
 let stored: Stored | null = null;
+/**
+ * The synced entries are known: the saved copy was read, or a computer has answered an exchange since.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a failed or damaged read started empty and published that as loaded, so
+ * Broadcast mode read as off and a background refresh wrote raw names to the lock screen (Astra re-review). Until the
+ * entries are known again, `loaded` stays false and `broadcastModeForOutsideText` fails closed.
+ */
+let entriesKnown = false;
 let running = false;
 let inflightRound: Promise<void> | null = null;
 let started = false;
@@ -145,8 +153,9 @@ async function load(): Promise<Stored> {
   try {
     const raw = await readStartupKey(STORAGE_KEY);
     if (raw !== null) parsed = JSON.parse(raw) as Partial<Stored>;
+    entriesKnown = true;
   } catch {
-    // A damaged copy starts empty; the computers hold everything it had.
+    // A failed or damaged read starts empty and not known (`entriesKnown`); the computers hold everything it had.
   }
   stored = {
     phoneId: typeof parsed.phoneId === 'string' && parsed.phoneId.length >= 4 ? parsed.phoneId : newPhoneId(),
@@ -219,6 +228,7 @@ function round(): Promise<void> {
         if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
         state.lastSyncAt[machine.id] = Date.now();
         delete state.refused[machine.id];
+        entriesKnown = true;
       }
       // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
       // Only once the saved computers are loaded: before that the list is empty and every id would go.

@@ -252,6 +252,14 @@ export function compareShown(a: Shown, b: Shown): number {
 }
 
 /**
+ * Broadcast mode's rows when their names could not be masked in time (`broadcastRows.ts`): the name "Agent" and no
+ * project. Not the agent's own name, since a custom launcher may be named like `alice@example.com` (Astra re-review).
+ */
+export function genericRowNames<T extends { agentName: string; project: string }>(rows: readonly T[]): T[] {
+  return rows.map((row) => ({ ...row, agentName: 'Agent', project: '' }));
+}
+
+/**
  * The name a row leads with: the session's name where session names are shown and the session has one, else its
  * agent's name, as before the names. The Live Activity's rows and the widgets' agents both take it from here.
  */

@@ -23,7 +23,7 @@
  */
 
 import type { UsageBar } from '../usage/usageMeters';
-import type { ActivitySource } from './contentState';
+import { genericRowNames, type ActivitySource } from './contentState';
 import { buildSnapshot, type WidgetAgent } from './widgetSnapshot';
 
 export const USAGE_READ_EVERY_MS = 120_000;
@@ -69,7 +69,7 @@ export type WidgetWriterDeps = {
   onError: (message: string) => void;
   /**
    * Masks the agents' names while Broadcast mode is on (`broadcastRows.ts`); null when they could not be masked in
-   * time, and the snapshot is then written with each agent's own name and no project.
+   * time, and the snapshot is then written with generic names (`genericRowNames`).
    */
   maskNames?: (agents: readonly WidgetAgent[]) => Promise<WidgetAgent[] | null>;
 };
@@ -126,8 +126,15 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
   const write = (inputs: WidgetInputs): Promise<void> => {
     if (!inputs.computersSaved) return remove();
     if (inputs.sources.length === 0) {
-      // No summary to build rows without names from: with names switched off, a file that may carry them goes,
-      // also one whose record is unknown.
+      /*
+       * No summary to build rows without names from: with names switched off, a file that may carry them goes,
+       * also one whose record is unknown.
+       * CDXC:ScreenshotMode 2026-12-19 WHY: with Broadcast mode on and no summary to write a masked snapshot from
+       * (offline after a restart), the snapshot left from before could carry raw names and account emails (Astra
+       * re-review). It goes unless this writer itself wrote it masked.
+       */
+      const writtenMasked = lastShown !== null && lastShown.endsWith('"broadcastMode":true}');
+      if (inputs.broadcastMode === true && !writtenMasked) return remove();
       return !inputs.showSessionNames && (namesQueued || deps.host.namesRecord() !== 'none') ? remove() : queue;
     }
     const now = deps.now();
@@ -151,14 +158,7 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     }
     return run(shown, inputs.showSessionNames, async () => {
       const agents = await maskNames(snapshot.agents);
-      const safe =
-        agents !== null
-          ? { ...snapshot, agents }
-          : (() => {
-              const plain = buildSnapshot(inputs.sources, now, bars, false);
-              return { ...plain, agents: plain.agents.map((agent) => ({ ...agent, project: '' })) };
-            })();
-      await deps.host.write(JSON.stringify(safe));
+      await deps.host.write(JSON.stringify({ ...snapshot, agents: agents ?? genericRowNames(snapshot.agents) }));
     });
   };
 

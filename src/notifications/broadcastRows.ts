@@ -5,7 +5,9 @@
  * CDXC:ScreenshotMode 2026-12-19 WHY: the Live Activity and the widgets show on the lock screen and the Home Screen,
  * where no screen mask reaches, and they carried raw session titles and project names (phone review 3). They are
  * masked with Rust's detector before they leave the app. When the mask does not answer in time the caller writes
- * rows that lead with the agent's name and carry no project, never the raw names. Computer names stay (OrcDev).
+ * `genericRowNames`: rows named only "Agent" with no project, never the raw names. The agent's own name is not used
+ * there either, since a custom launcher may be named like `alice@example.com` (Astra re-review). Computer names stay
+ * (OrcDev).
  * SEE-ALSO: src/notifications/liveActivity.ts, src/notifications/widgetWriter.ts.
  */
 

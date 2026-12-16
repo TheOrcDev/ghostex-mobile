@@ -31,6 +31,7 @@ import {
   TextInput,
   View,
   type TextInputInstance,
+  type TextInputChangeEvent,
   type TextInputSelectionChangeEvent,
 } from 'react-native';
 
@@ -388,12 +389,15 @@ export const ComposerInput = forwardRef<
    * refs, marks the sequence seen only when it applies it, and is never cancelled except by a newer replacement. The
    * wait is capped: past it the text is applied anyway and its unmasked runs draw as pending dots. Typing during the
    * wait changes the model's text without a new sequence, so the apply uses the text and caret the replacement
-   * brought, not the model's text by then: the replacement wins (Astra review).
+   * brought, not the model's text by then: the replacement wins (Astra review), in the model as well as on screen, so
+   * Send posts what the field shows (Astra re-review).
    */
   const modelRef = useRef(model);
   modelRef.current = model;
   const onTextChangeRef = useRef(onTextChange);
   onTextChangeRef.current = onTextChange;
+  const inputRef = useRef(input);
+  inputRef.current = input;
   const warmingSequence = useRef<number | null>(null);
   useEffect(() => {
     const sequence = model.replaceSequence;
@@ -409,6 +413,10 @@ export const ComposerInput = forwardRef<
       if (replacedCaret !== null) {
         draftSelection.current = { start: replacedCaret, end: replacedCaret };
         caretRequested.current = true;
+      }
+      if (modelRef.current.text !== replaced) {
+        const at = replacedCaret ?? replaced.length;
+        inputRef.current.edited(replaced, { start: at, end: at });
       }
     };
     if (broadcastMode && replaced.length > 0 && !isWasmScreenMaskUnsupported()) {
@@ -476,7 +484,14 @@ export const ComposerInput = forwardRef<
     caretPlaced(text, caret);
   }, [text]);
 
-  const onChangeText = (next: string): void => {
+  const onChange = (event: TextInputChangeEvent): void => {
+    const next = event.nativeEvent.text;
+    // Both platforms' change event carries the selection after the edit (React Native's `includeSelectionState`).
+    const reported = (event.nativeEvent as { selection?: { start?: unknown; end?: unknown } }).selection;
+    const after =
+      reported !== undefined && typeof reported.start === 'number' && typeof reported.end === 'number'
+        ? { start: reported.start, end: reported.end }
+        : null;
     const before = textRef.current;
     if (next === before.shown) return;
     // The user typed: the caret is theirs now.
@@ -484,8 +499,8 @@ export const ComposerInput = forwardRef<
     caretRequested.current = false;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    // The selection before the edit places it inside a run of the veil's identical dots (`diffEdit`).
-    const result = editShown(before, next, shownSelection.current);
+    // The selection after the edit (or before it) places it inside a run of the veil's identical dots (`diffEdit`).
+    const result = editShown(before, next, { before: shownSelection.current, after });
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
     // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
     const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
@@ -608,7 +623,7 @@ export const ComposerInput = forwardRef<
   ) {
     const fresh = !pushNext.current;
     pushNext.current = false;
-    // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChangeText`).
+    // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChange`).
     settle.current = fresh ? Date.now() + PUSH_SETTLE_MS : null;
     fieldSource.current = { look, theme: P, styles, children: chipChildren(text, model.uploadTokens, P, styles) };
   } else if (text.chips.length === 0 && source !== null) {
@@ -638,7 +653,7 @@ export const ComposerInput = forwardRef<
           scrollEnabled
           {...(children === null ? { value: text.shown } : {})}
           {...(forced !== undefined ? { selection: forced } : {})}
-          onChangeText={onChangeText}
+          onChange={onChange}
           onSelectionChange={onSelectionChange}
           onFocus={() => input.focused()}
           onBlur={() => input.blurred()}

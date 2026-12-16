@@ -9,7 +9,7 @@
  * CDXC:SessionChat 2026-11-07 WHY: A React Native `TextInput` cannot draw a view or other words over its own text, so the chip's label is the text itself. It starts and ends with a hair space drawn untinted: the keyboard sees a word break at both edges (Gboard never composes a typed word into the chip), iOS gives text typed against it the plain style of that space, and the chip keeps a hairline gap from its neighbours.
  */
 
-import { diffEdit, type ComposerReference } from './references';
+import { diffEdit, type ComposerReference, type EditSelections } from './references';
 
 export type Chip = {
   reference: ComposerReference;
@@ -171,8 +171,8 @@ export type ShownEdit = {
  * that deletes any part of a chip deletes its whole reference (desktop's Backspace steps over a pill
  * as one character), and text typed inside a chip lands after it.
  */
-export function editShown(text: ChipText, next: string, selection?: Selection | null): ShownEdit {
-  const edit = diffEdit(text.shown, next, selection);
+export function editShown(text: ChipText, next: string, selections?: EditSelections): ShownEdit {
+  const edit = diffEdit(text.shown, next, selections);
   let start = edit.start;
   let end = edit.removedEnd;
   for (const chip of text.chips) {
