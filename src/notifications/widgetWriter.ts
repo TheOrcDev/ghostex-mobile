@@ -133,9 +133,12 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
        * also one whose record is unknown.
        * CDXC:ScreenshotMode 2026-12-19 WHY: with Broadcast mode on and no summary to write a masked snapshot from
        * (offline after a restart), the snapshot left from before could carry raw names and account emails (Astra
-       * re-review). It goes unless this writer itself wrote it masked.
+       * re-review). It goes unless this writer itself wrote it masked with the current private values (a snapshot
+       * masked before a new computer's SSH user was known would still show it, Astra sixth check).
        */
-      const writtenMasked = lastShown !== null && lastShown.endsWith('"broadcastMode":true}');
+      const writtenMasked =
+        lastShown !== null &&
+        lastShown.endsWith(`"maskGeneration":${inputs.maskGeneration ?? 0},"broadcastMode":true}`);
       if (inputs.broadcastMode === true && !writtenMasked) return remove();
       return !inputs.showSessionNames && (namesQueued || deps.host.namesRecord() !== 'none') ? remove() : queue;
     }

@@ -31,7 +31,12 @@ import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
-import { subscribeKnownValuesApplied } from '../../broadcast/wasmMask';
+import {
+  isWasmScreenMaskUnsupported,
+  knownValuesCurrent,
+  subscribeKnownValuesApplied,
+  subscribeMaskGeneration,
+} from '../../broadcast/wasmMask';
 import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { useSettingsStore } from '../../settings/store';
 import { readComposerBoot, type ComposerBootRead } from './boot';
@@ -142,6 +147,11 @@ export type RustChatState = {
    * asked for it draws again.
    */
   queryRevision: number;
+  /**
+   * Broadcast mode's private values changed and the transcript was masked with the old ones: it draws nothing until a
+   * frame masked with the new ones is in (`masksStale` in host.ts).
+   */
+  masksStale?: boolean;
 };
 
 /** What a chat whose core failed draws. A constant sentence: a panic payload can hold chat text. */
@@ -304,6 +314,11 @@ export class RustChatHost {
   private unsubscribeStatusLine: (() => void) | null = null;
   private unsubscribeBroadcastMode: (() => void) | null = null;
   private unsubscribeKnownValues: (() => void) | null = null;
+  private unsubscribeMaskGeneration: (() => void) | null = null;
+  /** The `settingsChanged` sent once the page took the current private values; a frame after it is masked with them. */
+  private remaskEvent: ChatCoreEvent | null = null;
+  /** The core has handled `remaskEvent`: the next frame clears `masksStale`. */
+  private remaskHandled = false;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
@@ -345,6 +360,7 @@ export class RustChatHost {
       error: null,
       stats: emptyStats(),
       queryRevision: 0,
+      masksStale: false,
     };
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
       onFrame: (frame, rawJson) => {
@@ -484,6 +500,11 @@ export class RustChatHost {
       const nextBroadcast = isBroadcastModeOn();
       if (nextBroadcast === lastBroadcastMode) return;
       lastBroadcastMode = nextBroadcast;
+      if (!nextBroadcast && this.state.masksStale === true) {
+        this.remaskEvent = null;
+        this.remaskHandled = false;
+        this.update({ masksStale: false });
+      }
       this.enqueue({
         type: 'settingsChanged',
         settings: { hideAccountEmails: nextBroadcast, screenshotMode: nextBroadcast, title: this.title },
@@ -493,10 +514,28 @@ export class RustChatHost {
     // their next event; re-send `settingsChanged` so new private values apply immediately.
     this.unsubscribeKnownValues = subscribeKnownValuesApplied(() => {
       if (!isBroadcastModeOn()) return;
-      this.enqueue({
+      const event: ChatCoreEvent = {
         type: 'settingsChanged',
         settings: { hideAccountEmails: true, screenshotMode: true, title: this.title },
-      });
+      };
+      if (this.state.masksStale === true && knownValuesCurrent()) {
+        this.remaskEvent = event;
+        this.remaskHandled = false;
+      }
+      this.enqueue(event);
+    });
+    /*
+     * CDXC:ScreenshotMode 2026-12-19 WHY: an open transcript stayed masked with the old private values until the page
+     * took the new ones, and for good if `setKnownValues` failed, so a newly paired computer's SSH user stayed readable
+     * (Astra sixth check). The moment the values change the transcript draws nothing (`masksStale`), and only a frame
+     * made after the core handled the `settingsChanged` sent for the current values draws it again. A page without
+     * `screenMask` masks nothing in the core, so it is never held.
+     */
+    this.unsubscribeMaskGeneration = subscribeMaskGeneration(() => {
+      this.remaskEvent = null;
+      this.remaskHandled = false;
+      const stale = isBroadcastModeOn() && !isWasmScreenMaskUnsupported();
+      if (stale !== (this.state.masksStale === true)) this.update({ masksStale: stale });
     });
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
     // the one already known.
@@ -572,6 +611,8 @@ export class RustChatHost {
     this.unsubscribeBroadcastMode = null;
     this.unsubscribeKnownValues?.();
     this.unsubscribeKnownValues = null;
+    this.unsubscribeMaskGeneration?.();
+    this.unsubscribeMaskGeneration = null;
     this.unregisterReadAloud?.();
     this.unregisterReadAloud = null;
     this.poll.stop();
@@ -1065,6 +1106,9 @@ export class RustChatHost {
           // events are already built, so the effects are performed in the same order as before.
           const handled = await this.handleRound(core, pending);
           if (handled === null) return;
+          if (this.remaskEvent !== null && pending.some((entry) => entry.event === this.remaskEvent)) {
+            this.remaskHandled = true;
+          }
           if (this.core !== core) break;
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
@@ -1860,6 +1904,8 @@ export class RustChatHost {
 
   /** Drains one frame and publishes whatever it changed. */
   private async publish(core: ChatCoreBackend): Promise<void> {
+    // Asked before the frame: a frame asked for after the core handled the re-mask is masked with the current values.
+    const remasked = this.remaskHandled;
     let frame: ChatFrame;
     try {
       frame = await core.frame(this.lastRevision, Date.now());
@@ -1881,6 +1927,11 @@ export class RustChatHost {
     if (frame.snapshot) {
       next.document = frame.snapshot;
       next.status = 'running';
+    }
+    if (remasked && this.remaskHandled) {
+      this.remaskEvent = null;
+      this.remaskHandled = false;
+      next.masksStale = false;
     }
     if (Object.keys(next).length === 0) return;
     if (this.liveReadArrived) markSessionOpen(this.openTraceKey, 'livePaint');

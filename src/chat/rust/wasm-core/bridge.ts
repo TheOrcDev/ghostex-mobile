@@ -424,6 +424,13 @@ class WasmCoreBridge {
   private reload(): void {
     if (this.reloadTimer !== null) clearTimeout(this.reloadTimer);
     this.reloadTimer = null;
+    // CDXC:ScreenshotMode 2026-12-19 WHY: a request the old page still owed (a `setKnownValues` cut off by the
+    // memory-limit reload) never settled, and the new page reused its promise, so Broadcast mode's labels stayed blank
+    // (Astra sixth check). It fails now, and the new page is given the private values when it is ready.
+    const owed = [...this.pending.values()];
+    this.pending.clear();
+    const error = new ChatCoreError('lost', 'The chat core page reloaded.');
+    for (const request of owed) request.reject(error);
     this.phase = 'loading';
     this.failure = null;
     this.failureRetryable = false;

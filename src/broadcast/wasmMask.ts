@@ -254,8 +254,14 @@ function isUnsupported(): boolean {
 function markUnsupported(): void {
   if (isUnsupported()) return;
   unsupportedAtReload = wasmCoreBridge.reloadKey();
-  fixedMaskCache.clear();
-  bumpEpoch();
+  invalidateMasks();
+}
+
+/** Whether the ready page has acknowledged the private values the phone wants masked now. */
+export function knownValuesCurrent(): boolean {
+  return (
+    appliedKnown !== null && appliedKnown.json === wantedKnownJson && appliedKnown.page === wasmCoreBridge.currentPage()
+  );
 }
 
 /**
