@@ -197,9 +197,18 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Write your own answer"
-                onPress={() =>
-                  openQuestionReply({ form: formId, tag, name: shortName(str(mark, 'question')) }, owner)
-                }
+                onPress={() => {
+                  const realQuestion = str(mark, 'realQuestion');
+                  openQuestionReply(
+                    {
+                      form: formId,
+                      tag,
+                      name: shortName(str(mark, 'question')),
+                      ...(realQuestion.length > 0 ? { realName: shortName(realQuestion) } : {}),
+                    },
+                    owner,
+                  );
+                }}
                 style={({ pressed }) => [
                   styles.segment,
                   stacked && styles.stackedSegment,

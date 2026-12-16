@@ -27,6 +27,7 @@ import {
   useChatLook,
   useInSummaryTurn,
   useNativeChatUi,
+  useRowDetails,
   useTranscriptEnv,
   useTranscriptFlags,
 } from './context';
@@ -299,6 +300,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
 function AgentMessage({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
   const { theme, workOpen, mutedThinking, simple } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
+  const rowDetails = useRowDetails();
   const flags = useTranscriptFlags();
   const cardGap = useCardStackGap();
   const strengthened = (color: string) => strengthenedText(color, flags.chatTextStrength, theme.light);
@@ -404,7 +406,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             // Without tools no press wraps the heading, so it keeps that press's room on the right.
             <MessageSelection
               openMenu={openMenu}
-              scope={message}
+              scope={Object.keys(rowDetails).length > 0 ? { message, rowDetails } : message}
               style={[styles.heading, !hasTools && styles.headingPress]}
               accessible={!hasTools}
             >

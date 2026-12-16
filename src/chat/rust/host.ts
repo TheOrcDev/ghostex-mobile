@@ -31,6 +31,7 @@ import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
 import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import { subscribeKnownValuesApplied } from '../../broadcast/wasmMask';
 import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { useSettingsStore } from '../../settings/store';
 import { readComposerBoot, type ComposerBootRead } from './boot';
@@ -302,6 +303,7 @@ export class RustChatHost {
   private unsubscribeToolCards: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
   private unsubscribeBroadcastMode: (() => void) | null = null;
+  private unsubscribeKnownValues: (() => void) | null = null;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
@@ -487,6 +489,15 @@ export class RustChatHost {
         settings: { hideAccountEmails: nextBroadcast, screenshotMode: nextBroadcast, title: this.title },
       });
     });
+    // CDXC:ScreenshotMode 2026-12-18 WHY: After `setKnownValues`, open chat cores only re-mask on
+    // their next event; re-send `settingsChanged` so new private values apply immediately.
+    this.unsubscribeKnownValues = subscribeKnownValuesApplied(() => {
+      if (!isBroadcastModeOn()) return;
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: true, screenshotMode: true, title: this.title },
+      });
+    });
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
     // the one already known.
     this.unsubscribeModelCatalog = chatMachineLink(this.target.machine).onModelCatalog((catalog) =>
@@ -559,6 +570,8 @@ export class RustChatHost {
     this.unsubscribeStatusLine = null;
     this.unsubscribeBroadcastMode?.();
     this.unsubscribeBroadcastMode = null;
+    this.unsubscribeKnownValues?.();
+    this.unsubscribeKnownValues = null;
     this.unregisterReadAloud?.();
     this.unregisterReadAloud = null;
     this.poll.stop();

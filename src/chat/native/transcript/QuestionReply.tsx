@@ -80,6 +80,8 @@ export type QuestionReplyTarget = {
    * about" (CDXC:Coordinators 2026-11-15 DECISION).
    */
   name?: string;
+  /** Real-text twin of `name` (`realName`) for building the chat box pill while Broadcast mode masks `name`; never drawn. */
+  realName?: string;
 };
 
 /**
@@ -185,7 +187,7 @@ function addToChatBox(
   const { tags, settles } = pillTags(target);
   void chat
     .queryAsync('answerInChatBox', [
-      { draft: chat.state?.composer.text ?? '', name: target.name ?? '', tags, settles, reply },
+      { draft: chat.state?.composer.text ?? '', name: target.realName ?? target.name ?? '', tags, settles, reply },
     ])
     .then((draft) => {
       if (typeof draft !== 'string' || chat.composer === null) return;

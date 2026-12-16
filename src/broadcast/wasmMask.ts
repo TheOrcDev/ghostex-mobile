@@ -11,9 +11,12 @@
  * `src/broadcast/mask.ts` without noise.
  */
 
+import { useEffect, useMemo, useState } from 'react';
+
+import { maskScreenText, useKnownMaskValues } from './mask';
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useMachinesStore } from '../machines/store';
-import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { isBroadcastModeOn, useBroadcastMode } from '../settingsSync/broadcastMode';
 import { isLoopbackHost } from '../webPreview/urls';
 
 export type WasmScreenMaskStyle = 'fixed' | 'cells';
@@ -45,16 +48,27 @@ export type CachedWasmScreenMask = {
   readonly spans: readonly WasmScreenMaskSpan[];
 };
 
+export type WasmScreenMaskOptions = {
+  /** Chat Markdown (`"chat": true`): keeps `ghostex-run:` addresses and fence `run` values real. */
+  readonly chat?: boolean;
+};
+
 const MAX_FIXED_MASK_CACHE = 128;
 const fixedMaskCache = new Map<string, CachedWasmScreenMask>();
+const knownValuesListeners = new Set<() => void>();
 
 let unsupportedAtReload = -1;
 let lastKnownJson = '';
 let initialized = false;
 
-function rememberFixedMask(source: string, entry: CachedWasmScreenMask): void {
-  if (fixedMaskCache.has(source)) fixedMaskCache.delete(source);
-  fixedMaskCache.set(source, entry);
+function fixedCacheKey(source: string, chat = false): string {
+  return `${chat ? 'c:' : 'p:'}${source}`;
+}
+
+function rememberFixedMask(source: string, entry: CachedWasmScreenMask, chat = false): void {
+  const key = fixedCacheKey(source, chat);
+  if (fixedMaskCache.has(key)) fixedMaskCache.delete(key);
+  fixedMaskCache.set(key, entry);
   if (fixedMaskCache.size > MAX_FIXED_MASK_CACHE) {
     const oldest = fixedMaskCache.keys().next().value;
     if (oldest !== undefined) fixedMaskCache.delete(oldest);
@@ -62,8 +76,16 @@ function rememberFixedMask(source: string, entry: CachedWasmScreenMask): void {
 }
 
 /** Returns the cached `fixed`-style `screenMask` answer for `text`, if already resolved in this WebView generation. */
-export function cachedWasmScreenMask(text: string): CachedWasmScreenMask | undefined {
-  return fixedMaskCache.get(text);
+export function cachedWasmScreenMask(text: string, options?: WasmScreenMaskOptions): CachedWasmScreenMask | undefined {
+  return fixedMaskCache.get(fixedCacheKey(text, options?.chat === true));
+}
+
+/** Subscribes to notifications fired whenever `setKnownValues` applies a new private-values list to the WASM core. */
+export function subscribeKnownValuesApplied(listener: () => void): () => void {
+  knownValuesListeners.add(listener);
+  return () => {
+    knownValuesListeners.delete(listener);
+  };
 }
 
 /** Whether the current chat-core WebView generation lacks the `screenMask` WASM op. */
@@ -119,11 +141,13 @@ function markUnsupported(): void {
 export async function screenMaskViaWasm(
   texts: readonly string[],
   style: WasmScreenMaskStyle = 'fixed',
+  options?: WasmScreenMaskOptions,
 ): Promise<WasmScreenMaskResult | null> {
   if (texts.length === 0) return { texts: [], spans: [] };
   if (isUnsupported()) return null;
+  const chat = options?.chat === true;
   if (style === 'fixed') {
-    const cached = texts.map((text) => fixedMaskCache.get(text));
+    const cached = texts.map((text) => fixedMaskCache.get(fixedCacheKey(text, chat)));
     if (cached.every((entry): entry is CachedWasmScreenMask => entry !== undefined)) {
       return {
         texts: cached.map((entry) => entry.text),
@@ -134,7 +158,7 @@ export async function screenMaskViaWasm(
   try {
     const raw = await wasmCoreBridge.call({
       op: 'screenMask',
-      args: [JSON.stringify({ texts, style })],
+      args: [JSON.stringify({ texts, style, ...(chat ? { chat: true } : {}) })],
     });
     const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
     if (parsed !== null && typeof parsed === 'object' && 'ok' in parsed) {
@@ -143,7 +167,7 @@ export async function screenMaskViaWasm(
         const result = ok as WasmScreenMaskResult;
         if (style === 'fixed' && result.texts.length === texts.length && result.spans.length === texts.length) {
           texts.forEach((source, index) => {
-            rememberFixedMask(source, { text: result.texts[index]!, spans: result.spans[index]! });
+            rememberFixedMask(source, { text: result.texts[index]!, spans: result.spans[index]! }, chat);
           });
         }
         return result;
@@ -169,9 +193,75 @@ export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): 
   try {
     await wasmCoreBridge.call({ op: 'setKnownValues', args: [payload] });
     lastKnownJson = payload;
+    for (const listener of knownValuesListeners) listener();
   } catch {
     markUnsupported();
   }
+}
+
+/**
+ * Masks one drawn string through Rust's `screenMask` while Broadcast mode is on, falling back to
+ * `maskScreenText` only when the bundled WASM predates `screenMask`. Holds unmasked text while
+ * WASM is in flight so Rust-only secrets never flash on screen.
+ */
+export function useWasmMaskedText(text: string, options?: WasmScreenMaskOptions): string {
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
+  const chat = options?.chat === true;
+  const [, setRev] = useState(0);
+  const cached = broadcastMode && text.length > 0 ? cachedWasmScreenMask(text, { chat }) : undefined;
+  useEffect(() => {
+    if (!broadcastMode || text.length === 0 || isWasmScreenMaskUnsupported()) return;
+    if (cachedWasmScreenMask(text, { chat }) !== undefined) return;
+    let cancelled = false;
+    void screenMaskViaWasm([text], 'fixed', { chat }).then(() => {
+      if (!cancelled) setRev((rev) => rev + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastMode, chat, known, text]);
+  if (!broadcastMode || text.length === 0) return text;
+  if (cached !== undefined) return cached.text;
+  return isWasmScreenMaskUnsupported() ? maskScreenText(text, known) : '';
+}
+
+/**
+ * Batch-masks a list of drawn strings through Rust's `screenMask` while Broadcast mode is on.
+ * Returns a lookup function mapping each raw string to its masked drawn form.
+ */
+export function useWasmMaskedTexts(
+  texts: readonly string[],
+  options?: WasmScreenMaskOptions,
+): (text: string) => string {
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
+  const chat = options?.chat === true;
+  const [rev, setRev] = useState(0);
+  const distinct = useMemo(() => [...new Set(texts.filter((value) => value.length > 0))], [texts]);
+  useEffect(() => {
+    if (!broadcastMode || distinct.length === 0 || isWasmScreenMaskUnsupported()) return;
+    const missing = distinct.filter((value) => cachedWasmScreenMask(value, { chat }) === undefined);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void screenMaskViaWasm(missing, 'fixed', { chat }).then(() => {
+      if (!cancelled) setRev((value) => value + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastMode, chat, distinct, known]);
+  return useMemo(() => {
+    if (!broadcastMode) return (value: string) => value;
+    const unsupported = isWasmScreenMaskUnsupported();
+    return (value: string) => {
+      if (value.length === 0) return value;
+      const entry = cachedWasmScreenMask(value, { chat });
+      if (entry !== undefined) return entry.text;
+      return unsupported ? maskScreenText(value, known) : '';
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [broadcastMode, chat, known, rev]);
 }
 
 /**

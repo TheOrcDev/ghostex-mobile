@@ -289,14 +289,18 @@ export const ComposerInput = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [broadcastMode, draft, live, knownMaskValues, wasmMaskRev],
   );
-  // Mask composer text and reference labels through Rust's `screenMask` WASM detector while Broadcast
-  // mode is on so Rust-only kinds (such as `user@host` targets without a dot) stay masked too.
+  // Mask composer Markdown (`chat: true`) and reference labels through Rust's `screenMask` WASM
+  // detector while Broadcast mode is on so Rust-only kinds (such as `user@host` targets without a dot) stay masked too.
   useEffect(() => {
     if (!broadcastMode || isWasmScreenMaskUnsupported()) return;
-    const missing = collectComposerMaskInputs(draft, live).filter((value) => cachedWasmScreenMask(value) === undefined);
-    if (missing.length === 0) return;
+    const missingDraft = draft.length > 0 && cachedWasmScreenMask(draft, { chat: true }) === undefined;
+    const missingRefs = collectReferenceMaskInputs(live).filter((value) => cachedWasmScreenMask(value) === undefined);
+    if (!missingDraft && missingRefs.length === 0) return;
     let cancelled = false;
-    void screenMaskViaWasm(missing, 'fixed').then(() => {
+    const calls: Promise<unknown>[] = [];
+    if (missingDraft) calls.push(screenMaskViaWasm([draft], 'fixed', { chat: true }));
+    if (missingRefs.length > 0) calls.push(screenMaskViaWasm(missingRefs, 'fixed'));
+    void Promise.all(calls).then(() => {
       if (!cancelled) setWasmMaskRev((rev) => rev + 1);
     });
     return () => {
@@ -350,12 +354,16 @@ export const ComposerInput = forwardRef<
     // Warm Rust's `screenMask` before drawing a replaced draft (e.g. Add to Chat / Reply) so
     // real text never flashes unmasked for a frame while Broadcast mode is on.
     if (broadcastMode && model.text.length > 0 && !isWasmScreenMaskUnsupported()) {
-      const missing = collectComposerMaskInputs(model.text, parse(model.text)).filter(
+      const missingDraft = cachedWasmScreenMask(model.text, { chat: true }) === undefined;
+      const missingRefs = collectReferenceMaskInputs(parse(model.text)).filter(
         (value) => cachedWasmScreenMask(value) === undefined,
       );
-      if (missing.length > 0) {
+      if (missingDraft || missingRefs.length > 0) {
         let cancelled = false;
-        void screenMaskViaWasm(missing, 'fixed').then(() => {
+        const calls: Promise<unknown>[] = [];
+        if (missingDraft) calls.push(screenMaskViaWasm([model.text], 'fixed', { chat: true }));
+        if (missingRefs.length > 0) calls.push(screenMaskViaWasm(missingRefs, 'fixed'));
+        void Promise.all(calls).then(() => {
           if (cancelled) return;
           setWasmMaskRev((rev) => rev + 1);
           apply();
@@ -688,13 +696,12 @@ const useStyles = themedStyles((P) => ({
  * Backspace deletes whole while leaving the underlying draft untouched for agents.
  * SEE-ALSO: src/broadcast/mask.ts (Q29 no-reveal decision).
  */
-/** Distinct non-empty strings from `draft` and its references that need Rust `screenMask`. */
-function collectComposerMaskInputs(draft: string, references: readonly ComposerReference[]): string[] {
+/** Distinct non-empty strings from `references` that need plain `screenMask`. */
+function collectReferenceMaskInputs(references: readonly ComposerReference[]): string[] {
   const seen = new Set<string>();
   const add = (value: string | undefined) => {
     if (value !== undefined && value.length > 0) seen.add(value);
   };
-  add(draft);
   for (const reference of references) {
     add(reference.label);
     add(reference.pill);
@@ -739,7 +746,7 @@ function withBroadcastMaskReferences(
       });
     }
   }
-  const draftEntry = useWasm ? cachedWasmScreenMask(draft) : undefined;
+  const draftEntry = useWasm ? cachedWasmScreenMask(draft, { chat: true }) : undefined;
   const spans =
     draftEntry !== undefined
       ? draftEntry.spans.map((span) => ({

@@ -199,16 +199,26 @@ function replyLabel(replied: string): string {
 
 /** Opens a work item's Reply sheet in `owner`'s chat, which keeps its draft for the chat (`replyDrafts.ts`). */
 export function openWorkReply(reply: JsonRecord, owner: ReplyOwner | null, scope: ReplyDraftScope | null): void {
+  const name = str(reply, 'name');
+  const realName = str(reply, 'realName') || name;
+  const to = str(reply, 'realTo') || str(reply, 'to');
+  const pill =
+    typeof reply.realPill === 'string'
+      ? reply.realPill
+      : typeof reply.pill === 'string'
+        ? reply.pill
+        : undefined;
   openQuestionReply(
     {
       form: typeof reply.form === 'string' ? reply.form : null,
       tag: str(reply, 'tag'),
-      name: str(reply, 'name'),
+      name,
+      ...(realName.length > 0 ? { realName } : {}),
       ...(typeof reply.item === 'string' ? { item: reply.item, key: str(reply, 'key') } : {}),
-      ...(typeof reply.questions === 'string' ? { questions: reply.questions, to: str(reply, 'to') } : {}),
+      ...(typeof reply.questions === 'string' ? { questions: reply.questions, to } : {}),
       ...(typeof reply.page === 'string' && reply.page.length > 0 ? { page: reply.page } : {}),
       ...(obj(reply.send) !== null ? { send: obj(reply.send) ?? undefined, key: str(reply, 'key') } : {}),
-      ...(typeof reply.pill === 'string' ? { pill: reply.pill } : {}),
+      ...(pill !== undefined ? { pill } : {}),
       scope,
       arrow: true,
     },

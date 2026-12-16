@@ -65,6 +65,10 @@ type InlineContext = {
   issueLinkBase: string | null;
   /** Real-text twins for copyable blocks paired by index from `realText` while Broadcast mode masks `text`; never drawn. */
   realPieces: WeakMap<Block, string> | null;
+  /** Real fence header `href`s paired by code-block index from `realText`; never drawn. */
+  realCodeHrefs: WeakMap<Block, string> | null;
+  /** Real link addresses paired by order from `realText` for Open, Copy URL, and pill lookup; never drawn. */
+  realLinks: WeakMap<Inline, string> | null;
 };
 
 type BlockBuckets = {
@@ -72,16 +76,40 @@ type BlockBuckets = {
   table: Extract<Block, { t: 'table' }>[];
   visual: Extract<Block, { t: 'visual' }>[];
   math: Extract<Block, { t: 'math' }>[];
+  links: Extract<Inline, { t: 'link' }>[];
 };
+
+type RealPairs = {
+  blocks: WeakMap<Block, string>;
+  codeHrefs: WeakMap<Block, string>;
+  links: WeakMap<Inline, string>;
+};
+
+function collectLinks(inlines: readonly Inline[], out: Extract<Inline, { t: 'link' }>[]): void {
+  for (const inline of inlines) {
+    if (inline.t === 'link') {
+      out.push(inline);
+      collectLinks(inline.c, out);
+    } else if (inline.t === 'strong' || inline.t === 'em' || inline.t === 'del') {
+      collectLinks(inline.c, out);
+    }
+  }
+}
 
 function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
   for (const block of blocks) {
     switch (block.t) {
+      case 'p':
+      case 'h':
+        collectLinks(block.c, out.links);
+        break;
       case 'code':
         out.code.push(block);
         break;
       case 'table':
         out.table.push(block);
+        for (const cell of block.head) collectLinks(cell, out.links);
+        for (const row of block.rows) for (const cell of row) collectLinks(cell, out.links);
         break;
       case 'visual':
         out.visual.push(block);
@@ -99,6 +127,7 @@ function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
       case 'section':
         collectBlocks(block.all, out);
         collectBlocks(block.rest, out);
+        collectLinks(block.label, out.links);
         collectBlocks(block.first, out);
         break;
       default:
@@ -108,29 +137,50 @@ function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
 }
 
 /**
- * Pairs each copyable block (code, table, visual, math) in `shown` with the block at the same
- * index in `real` (parsed with the same `parseMarkdown`). When the twin has a different count of a
- * kind, none of that kind is paired and Copy falls back to the block as drawn.
+ * Pairs each copyable block (code, table, visual, math) and each link in `shown` with the item at
+ * the same index in `real` (parsed with the same `parseMarkdown`). When the twin has a different
+ * count of a kind (or the same drawn link address pairs with different real ones), that kind/link
+ * falls back to drawn.
  */
-function pairRealPieces(shown: readonly Block[], real: readonly Block[]): WeakMap<Block, string> {
-  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [] };
-  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [] };
+function pairRealPieces(shown: readonly Block[], real: readonly Block[]): RealPairs {
+  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
+  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
   collectBlocks(shown, shownBuckets);
   collectBlocks(real, realBuckets);
-  const map = new WeakMap<Block, string>();
+  const blocks = new WeakMap<Block, string>();
+  const codeHrefs = new WeakMap<Block, string>();
+  const links = new WeakMap<Inline, string>();
   if (shownBuckets.code.length === realBuckets.code.length) {
-    shownBuckets.code.forEach((block, index) => map.set(block, realBuckets.code[index]!.text));
+    shownBuckets.code.forEach((block, index) => {
+      const realBlock = realBuckets.code[index]!;
+      blocks.set(block, realBlock.text);
+      if (realBlock.header?.href !== undefined) codeHrefs.set(block, realBlock.header.href);
+    });
   }
   if (shownBuckets.table.length === realBuckets.table.length) {
-    shownBuckets.table.forEach((block, index) => map.set(block, realBuckets.table[index]!.source));
+    shownBuckets.table.forEach((block, index) => blocks.set(block, realBuckets.table[index]!.source));
   }
   if (shownBuckets.visual.length === realBuckets.visual.length) {
-    shownBuckets.visual.forEach((block, index) => map.set(block, realBuckets.visual[index]!.source));
+    shownBuckets.visual.forEach((block, index) => blocks.set(block, realBuckets.visual[index]!.source));
   }
   if (shownBuckets.math.length === realBuckets.math.length) {
-    shownBuckets.math.forEach((block, index) => map.set(block, realBuckets.math[index]!.latex));
+    shownBuckets.math.forEach((block, index) => blocks.set(block, realBuckets.math[index]!.latex));
   }
-  return map;
+  if (shownBuckets.links.length === realBuckets.links.length) {
+    const byDrawnHref = new Map<string, string | null>();
+    shownBuckets.links.forEach((link, index) => {
+      const realHref = realBuckets.links[index]!.href;
+      const existing = byDrawnHref.get(link.href);
+      if (existing === undefined) byDrawnHref.set(link.href, realHref);
+      else if (existing !== realHref) byDrawnHref.set(link.href, null);
+    });
+    shownBuckets.links.forEach((link, index) => {
+      if (byDrawnHref.get(link.href) !== null) {
+        links.set(link, realBuckets.links[index]!.href);
+      }
+    });
+  }
+  return { blocks, codeHrefs, links };
 }
 
 /**
@@ -311,9 +361,12 @@ function renderInlines(
             </Text>
           );
         }
-        const reference = context.references.get(`${inline.href}\u0000${inline.label}`);
+        const actionHref = context.realLinks?.get(inline) ?? inline.href;
+        const reference =
+          context.references.get(`${actionHref}\u0000${inline.label}`) ??
+          context.references.get(`${inline.href}\u0000${inline.label}`);
         if (reference?.kind === 'question')
-          return <QuestionTagPill key={key} reference={reference} href={inline.href} context={context} />;
+          return <QuestionTagPill key={key} reference={reference} href={actionHref} context={context} />;
         // A mention of another session (`[<title>](<Global Ref>)`) is its underlined name; a tap goes
         // to the core as any link does, which switches to it (`session_mentions.rs`). A board item
         // (`[<title>](board:B4)`) is the same pill with the board's icon, and a tap opens the
@@ -327,21 +380,21 @@ function renderInlines(
                 {...(reference.kind === 'session'
                   ? { textStyle: [{ fontSize: scaledSize(PROSE_SIZE), lineHeight: scaledSize(PROSE_LINE) }, style, { color: context.theme.foreground }] }
                   : {})}
-                onOpen={() => context.openLink(inline.href)}
+                onOpen={() => context.openLink(actionHref)}
                 {...(context.longPressLink !== undefined
                   ? {
                       // A session's pill shows its card above the link's rows (CDXC:SessionChat 2026-11-13 in MentionCard.tsx).
                       onLongPress: () =>
                         context.longPressLink?.(
-                          inline.href,
-                          reference.kind === 'session' ? { globalRef: inline.href } : undefined,
+                          actionHref,
+                          reference.kind === 'session' ? { globalRef: actionHref } : undefined,
                         ),
                     }
                   : {})}
               />
             </Text>
           );
-        const kind = reference?.kind ?? (isExternal(inline.href) ? 'url' : 'file');
+        const kind = reference?.kind ?? (isExternal(actionHref) ? 'url' : 'file');
         const color = linkColor(context.theme, kind);
         const glyph = reference !== undefined ? REFERENCE_GLYPHS[kind] : undefined;
         return (
@@ -349,9 +402,9 @@ function renderInlines(
             key={key}
             style={[style, { color }]}
             suppressHighlighting={false}
-            onPress={() => context.openLink(inline.href)}
+            onPress={() => context.openLink(actionHref)}
             {...(context.longPressLink !== undefined
-              ? { onLongPress: () => context.longPressLink?.(inline.href) }
+              ? { onLongPress: () => context.longPressLink?.(actionHref) }
               : {})}
             accessibilityRole="link"
             // The pill's hover on the desktop (`title`: "Q4933: <label>" and its state, "Live page: <label>").
@@ -534,12 +587,15 @@ const HEADING_LINE = 1.3;
 function CodeBlock({
   block,
   realText,
+  realHref,
   blockKey,
   selectable,
 }: {
   block: Extract<Block, { t: 'code' }>;
   /** Real code from the same-index block in the field's twin while Broadcast mode masks `text`; never drawn. */
   realText?: string;
+  /** Real fence header `href` from the same-index block in the field's twin; never drawn. */
+  realHref?: string;
   blockKey: string;
   selectable: boolean;
 }) {
@@ -555,7 +611,7 @@ function CodeBlock({
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   }, [block.text, realText]);
-  const openHeader = header?.href;
+  const openHeader = realHref ?? header?.href;
   const separator = header === null ? -1 : Math.max(header.label.lastIndexOf('/'), header.label.lastIndexOf('\\'));
   const body = (
     <Text selectable={selectable} style={[styles.codeText, { color: theme.primary }]}>
@@ -1079,6 +1135,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                 <CodeBlock
                   block={block}
                   realText={context.realPieces?.get(block)}
+                  realHref={context.realCodeHrefs?.get(block)}
                   blockKey={key}
                   selectable={context.selectable}
                 />
@@ -1330,7 +1387,7 @@ export const Markdown = memo(function Markdown({
   const find = useRowFind();
   const issueLinkBase = useIssueLinkBase();
   const blocks = useMemo(() => parseMarkdown(text, { breaks }), [breaks, text]);
-  const realPieces = useMemo(
+  const realPairs = useMemo(
     () =>
       typeof realText === 'string' && realText.length > 0 && realText !== text
         ? pairRealPieces(blocks, parseMarkdown(realText, { breaks }))
@@ -1357,9 +1414,11 @@ export const Markdown = memo(function Markdown({
       inlineCode: codeColor ?? theme.primary,
       body: color ?? theme.prose,
       issueLinkBase,
-      realPieces,
+      realPieces: realPairs?.blocks ?? null,
+      realCodeHrefs: realPairs?.codeHrefs ?? null,
+      realLinks: realPairs?.links ?? null,
     }),
-    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPieces, referencesMap, selectable, strips, theme],
+    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPairs, referencesMap, selectable, strips, theme],
   );
   return (
     <View style={styles.root}>

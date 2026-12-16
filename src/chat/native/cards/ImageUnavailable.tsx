@@ -10,6 +10,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Pressable, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { Glyph } from './icons';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import type { ChatImage } from './overlayStore';
@@ -98,7 +99,8 @@ export function ImageUnavailable({
   const { title, detail } = imageFailureCopy(failure);
   const copyPath = typeof image.copyPath === 'string' ? image.copyPath : '';
   const path = copyPath.length > 0 ? copyPath : typeof image.path === 'string' ? image.path : '';
-  const { folder, file } = splitPath(path);
+  const shownPath = useWasmMaskedText(path);
+  const { folder, file } = splitPath(shownPath);
   const name = file.length > 0 ? file : (image.label ?? '');
   const shortened = shortFolder(folder);
   return (
@@ -113,7 +115,7 @@ export function ImageUnavailable({
         </View>
       </View>
       {name.length > 0 || shortened.length > 0 ? (
-        <View style={styles.fileBlock} accessible accessibilityLabel={path.length > 0 ? path : name}>
+        <View style={styles.fileBlock} accessible accessibilityLabel={shownPath.length > 0 ? shownPath : name}>
           {name.length > 0 ? (
             <Text style={styles.name} numberOfLines={1} ellipsizeMode="middle">
               {name}

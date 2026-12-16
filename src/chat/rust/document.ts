@@ -1597,12 +1597,20 @@ export type QuestionCard = {
   loading: boolean;
   /** An approval card's question, worded for its tool ("Allow this edit?"); empty for a question. */
   approvalAsk?: string;
+  /** Real-text twin of `approvalAsk` while Broadcast mode masks it (never drawn). */
+  realApprovalAsk?: string;
   /** An approval card's title in plain words ("Claude Code wants to run a command"). */
   approvalTitle?: string;
+  /** Real-text twin of `approvalTitle` while Broadcast mode masks it (never drawn). */
+  realApprovalTitle?: string;
   /** The muted line under it: the tool, and the folder it runs in when known. */
   approvalDetail?: string;
+  /** Real-text twin of `approvalDetail` while Broadcast mode masks it (never drawn). */
+  realApprovalDetail?: string;
   /** Optional brief note explaining why an approval still reached the user (e.g. in Full access). */
   approvalReason?: string;
+  /** Real-text twin of `approvalReason` while Broadcast mode masks it (never drawn). */
+  realApprovalReason?: string;
   /** Processed approval display spans (hidden/bidi/control/escape markers + start/end shortening). */
   approvalDisplay?: ApprovalCardDisplay;
   /** The answer went out while gxserver was away and goes again once it is back. */

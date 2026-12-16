@@ -807,17 +807,24 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   // CDXC:Coordinators 2026-12-09 SEE-ALSO: hidden unless the computer's Work item topics flag is on (the user's words are in apps/desktop/src/app/native_chat/work_topic.rs).
   const topicsShown = useWorkItemTopics();
   const board = obj(document.coordinatorBoard);
+  const topicObj = obj(board?.topic);
+  const topic = str(topicObj, 'text');
+  // CDXC:ScreenshotMode 2026-12-18 WHY: while Broadcast mode masks part of the Work topic
+  // (`topic.realText` exists), editing would save dots or draw the real text, so keep it read-only.
+  const topicMasked = typeof topicObj?.realText === 'string' && topicObj.realText.length > 0;
+  useEffect(() => {
+    if (topicMasked) setTopicDraft(null);
+  }, [topicMasked]);
   // The Needs you pages' answered/total counts follow their drafts while the sheet is open.
   usePageCountRefresh(
     chat.dispatch,
     arr(board?.groups).flatMap((group) => arr(obj(group)?.rows).map((row) => str(obj(obj(row)?.dock), 'pageId'))),
   );
   if (board === null) return null;
-  const topic = str(obj(board.topic), 'text');
   // Saved when the field loses the keyboard (Return blurs it); unchanged words send nothing. One
   // line: a line break reads as a space.
   const saveTopic = () => {
-    if (topicDraft === null) return;
+    if (topicDraft === null || topicMasked) return;
     const words = topicDraft.replace(/\s+/g, ' ').trim();
     setTopicDraft(null);
     if (words !== topic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
@@ -883,7 +890,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
             <Text accessibilityRole="header" style={styles.topicHeading}>
               Topic
             </Text>
-            {topicDraft !== null ? (
+            {topicDraft !== null && !topicMasked ? (
               <TextInput
                 accessibilityLabel="Topic"
                 autoFocus
@@ -898,6 +905,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 placeholderTextColor={P.cardMuted}
                 style={[styles.topic, styles.topicField]}
               />
+            ) : topicMasked ? (
+              <Text style={styles.topic} numberOfLines={2}>
+                {topic}
+              </Text>
             ) : (
               <Pressable
                 accessibilityRole="button"

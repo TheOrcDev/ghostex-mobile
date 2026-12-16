@@ -24,6 +24,7 @@
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import SegmentedStrip from '../../../components/common/SegmentedStrip';
 import { MessageGlyph } from '../../../components/sessions/icons';
 import { type UnifiedChoiceWorktree, type UnifiedProjectChoice } from '../../../contract/unified/choices';
@@ -169,6 +170,22 @@ export function ProjectPickerSheet({
     ];
   }, [choices, computer, newChat, query, shownComputer, withWorktrees]);
   const away = computer !== null && !computer.connected;
+  // Project names, notes (`detail`), and worktree names/branches come from the sidebar unmasked;
+  // mask them where drawn while keeping search on the real names and computer names unmasked.
+  const maskInputs = useMemo(() => {
+    const out: string[] = [];
+    for (const row of rows) {
+      if (row.kind === 'project') {
+        out.push(row.choice.label);
+        if (row.choice.detail !== null) out.push(row.choice.detail);
+      } else if (row.kind === 'worktree') {
+        out.push(row.choice.label, row.worktree.label);
+        if (row.worktree.branch !== null) out.push(row.worktree.branch);
+      }
+    }
+    return out;
+  }, [rows]);
+  const maskText = useWasmMaskedTexts(maskInputs);
   return (
     <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} title={title} maxHeight="70%">
       <View style={styles.search}>
@@ -208,13 +225,16 @@ export function ProjectPickerSheet({
             const { worktree } = item;
             const machine = item.choice.machines[item.choice.selected];
             const away = machine !== undefined && !machine.connected;
+            const shownWorktree = maskText(worktree.label);
+            const shownChoice = maskText(item.choice.label);
+            const shownBranch = worktree.branch !== null ? maskText(worktree.branch) : null;
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  worktree.branch !== null
-                    ? `${worktree.label}, worktree of ${item.choice.label}, on ${worktree.branch}`
-                    : `${worktree.label}, worktree of ${item.choice.label}`
+                  shownBranch !== null
+                    ? `${shownWorktree}, worktree of ${shownChoice}, on ${shownBranch}`
+                    : `${shownWorktree}, worktree of ${shownChoice}`
                 }
                 accessibilityState={{ disabled: away }}
                 disabled={away}
@@ -227,11 +247,11 @@ export function ProjectPickerSheet({
                 ]}
               >
                 <Text numberOfLines={1} style={styles.label}>
-                  {worktree.label}
+                  {shownWorktree}
                 </Text>
-                {worktree.branch !== null ? (
+                {shownBranch !== null ? (
                   <Text numberOfLines={1} ellipsizeMode="middle" style={styles.place}>
-                    {worktree.branch}
+                    {shownBranch}
                   </Text>
                 ) : null}
               </Pressable>
@@ -239,10 +259,12 @@ export function ProjectPickerSheet({
           }
           const machine = item.choice.machines[item.choice.selected];
           const disabled = machine !== undefined && !machine.connected;
+          const shownLabel = maskText(item.choice.label);
+          const shownDetail = item.choice.detail !== null ? maskText(item.choice.detail) : null;
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={item.place !== undefined ? `${item.choice.label} on ${item.place}` : item.choice.label}
+              accessibilityLabel={item.place !== undefined ? `${shownLabel} on ${item.place}` : shownLabel}
               accessibilityState={{ disabled }}
               disabled={disabled}
               onPress={() => onPick(item.choice, item.choice.selected)}
@@ -254,12 +276,12 @@ export function ProjectPickerSheet({
                 </View>
               ) : (
                 <View style={styles.tile}>
-                  <Text style={styles.tileText}>{item.choice.label.slice(0, 1).toUpperCase()}</Text>
+                  <Text style={styles.tileText}>{shownLabel.slice(0, 1).toUpperCase()}</Text>
                 </View>
               )}
               <Text numberOfLines={1} style={styles.label}>
-                {item.choice.label}
-                {item.choice.detail !== null ? <Text style={styles.detail}>{`  ${item.choice.detail}`}</Text> : null}
+                {shownLabel}
+                {shownDetail !== null ? <Text style={styles.detail}>{`  ${shownDetail}`}</Text> : null}
               </Text>
               {item.place !== undefined ? (
                 <Text numberOfLines={1} style={styles.place}>

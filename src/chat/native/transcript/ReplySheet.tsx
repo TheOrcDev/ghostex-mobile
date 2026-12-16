@@ -358,7 +358,7 @@ export function ReplySheet({
       setWasmMaskedPreview(null);
       return;
     }
-    const cached = cachedWasmScreenMask(preview);
+    const cached = cachedWasmScreenMask(preview, { chat: true });
     if (cached !== undefined) {
       setWasmMaskedPreview({ source: preview, text: cached.text });
       return;
@@ -368,7 +368,7 @@ export function ReplySheet({
       return;
     }
     let cancelled = false;
-    void screenMaskViaWasm([preview], 'fixed').then((result) => {
+    void screenMaskViaWasm([preview], 'fixed', { chat: true }).then((result) => {
       if (cancelled) return;
       const masked = result?.texts[0] ?? maskScreenText(preview, knownValues);
       setWasmMaskedPreview({ source: preview, text: masked });
