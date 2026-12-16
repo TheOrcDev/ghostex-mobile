@@ -325,6 +325,7 @@ function ReadingSheet({
               <View accessibilityLabel={`your message: ${body.slice(0, 2000)}`}>
                 <Markdown
                   text={body}
+                  realText={typeof message.realText === 'string' ? message.realText : undefined}
                   references={message.markdownReferences}
                   color={strengthenedText(theme.prose, 0, theme.light)}
                   codeColor={theme.primary}

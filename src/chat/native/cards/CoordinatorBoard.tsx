@@ -1201,6 +1201,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                         {description.length > 0 ? (
                           <WorkDescription
                             text={description}
+                            realText={str(row, 'realBody') || undefined}
                             color={P.cardMuted}
                             title={str(row, 'title')}
                             dispatch={chat.dispatch as never}

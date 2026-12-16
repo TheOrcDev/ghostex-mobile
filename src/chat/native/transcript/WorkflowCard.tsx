@@ -191,7 +191,7 @@ function Script({ id, card }: { id: string; card: JsonRecord }) {
   return (
     <View style={[styles.script, { borderTopColor: theme.ink(0.06) }]}>
       <View style={open ? null : { maxHeight: SCRIPT_HEADER + lines * SCRIPT_LINE, overflow: 'hidden' }}>
-        <Markdown text={markdown} />
+        <Markdown text={markdown} realText={str(card, 'realScriptMarkdown') || undefined} />
       </View>
       {collapsible ? (
         <Pressable onPress={toggle} accessibilityRole="button" accessibilityState={{ expanded: open }}>

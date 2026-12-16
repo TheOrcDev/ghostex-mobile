@@ -292,12 +292,19 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
       </View>
       {asked.length > 0 ? <Text style={styles.answerText}>{asked}</Text> : null}
       {body.length > 0 ? (
-        <WorkDescription text={body} color={P.cardMuted} title={str(row, 'title')} dispatch={chat.dispatch as never} />
+        <WorkDescription
+          text={body}
+          realText={str(row, 'realBody') || undefined}
+          color={P.cardMuted}
+          title={str(row, 'title')}
+          dispatch={chat.dispatch as never}
+        />
       ) : null}
       <StatusAvailabilityPill text={availability} />
       <StatusDetailsFold
         rowKey={str(row, 'key')}
         details={detailsBody}
+        realDetails={str(row, 'realDetailsBody') || undefined}
         title={str(row, 'title')}
         dispatch={chat.dispatch as never}
       />

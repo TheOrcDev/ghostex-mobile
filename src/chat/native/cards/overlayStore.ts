@@ -25,7 +25,7 @@ export type ChatImage = {
 
 type OverlayState = {
   imageViewer: { images: ChatImage[]; index: number } | null;
-  tablePreview: { source: string } | null;
+  tablePreview: { source: string; realSource?: string } | null;
 };
 
 export const useChatOverlayStore = create<OverlayState>(() => ({ imageViewer: null, tablePreview: null }));
@@ -38,9 +38,9 @@ export function openChatImageViewer(images: readonly ChatImage[], index: number)
   });
 }
 
-/** Opens the larger preview of a Markdown table (its source, delimiter row included). */
-export function openChatTablePreview(source: string): void {
-  useChatOverlayStore.setState({ tablePreview: { source } });
+/** Opens the larger preview of a Markdown table (its source, delimiter row included; `realSource` is the twin for Copy, never drawn). */
+export function openChatTablePreview(source: string, realSource?: string): void {
+  useChatOverlayStore.setState({ tablePreview: realSource !== undefined ? { source, realSource } : { source } });
 }
 
 export function closeChatOverlays(): void {

@@ -13,6 +13,7 @@ import type { ReactNode } from 'react';
 import { Platform, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import GhostexSelectionMenuView from '../../../../modules/ghostex-native/src/GhostexSelectionMenuView';
+import { realSelectionOf } from '../../../broadcast/wasmMask';
 import { addSelectionToChat } from './transcriptMenuStore';
 
 /**
@@ -49,24 +50,41 @@ export function ignoreHold(): void {}
 /** A message's words and what surrounds them; `accessible` is false where an outer press already speaks for the message. */
 export function MessageSelection({
   openMenu,
+  shownText,
+  realText,
   style,
   accessible = true,
   children,
 }: {
   /** `selectedWords`: the words selected when the selection bar's More opened it. */
   openMenu: (selectedWords?: string) => void;
+  /** The drawn Markdown field (`text` / `collapsedText`) and its `real*` twin while Broadcast mode masks it; never drawn. */
+  shownText?: string;
+  realText?: string;
   style?: StyleProp<ViewStyle>;
   accessible?: boolean;
   children: ReactNode;
 }) {
+  const resolve = (selected: string): Promise<string> =>
+    shownText !== undefined && realText !== undefined && realText.length > 0 && realText !== shownText
+      ? realSelectionOf(shownText, realText, selected)
+      : Promise.resolve(selected);
   return (
     <GhostexSelectionMenuView
       style={style}
       onHold={() => openMenu()}
       onSelectionAction={({ nativeEvent }) => {
         // An app built before 2026-11-02 sends More without the words; Reply then quotes the message.
-        if (nativeEvent.action === 'more') openMenu(nativeEvent.text);
-        else addSelectionToChat(nativeEvent.text);
+        const text = nativeEvent.text;
+        if (nativeEvent.action === 'more') {
+          if (typeof text === 'string' && text.length > 0) {
+            void resolve(text).then((resolved) => openMenu(resolved));
+          } else {
+            openMenu(text);
+          }
+        } else {
+          void resolve(text).then((resolved) => addSelectionToChat(resolved));
+        }
       }}
       {...(accessible
         ? { accessible: true, accessibilityHint: MESSAGE_MENU_HINT, ...messageMenuAccessibility(openMenu) }

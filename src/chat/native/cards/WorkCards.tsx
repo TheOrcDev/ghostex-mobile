@@ -1935,18 +1935,30 @@ function DockRow({
             ) : null}
             {description.length > 0 ? (
               <View style={{ marginTop: bodyLead }}>
-                <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
+                <WorkDescription
+                  text={description}
+                  realText={str(row, 'realBody') || undefined}
+                  color={P.cardMuted}
+                  title={str(row, 'title')}
+                  dispatch={dispatch}
+                />
               </View>
             ) : null}
             {opened ? null : <StatusAvailabilityPill text={str(row, 'availability')} />}
             {opened ? (
               statusDetailsOpen ? (
-                <StatusDetailsBox details={statusDetails} title={str(row, 'title')} dispatch={dispatch} />
+                <StatusDetailsBox
+                  details={statusDetails}
+                  realDetails={str(row, 'realDetailsBody') || undefined}
+                  title={str(row, 'title')}
+                  dispatch={dispatch}
+                />
               ) : null
             ) : (
               <StatusDetailsFold
                 rowKey={str(row, 'key')}
                 details={str(row, 'detailsBody')}
+                realDetails={str(row, 'realDetailsBody') || undefined}
                 title={str(row, 'title')}
                 dispatch={dispatch}
               />

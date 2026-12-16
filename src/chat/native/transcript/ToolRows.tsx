@@ -386,6 +386,7 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
   const hasBody = card?.hasBody === true;
   const [openState, toggle] = useDisclosure(disclosures, `shell:${message.id}`, card?.openByDefault === true);
   const fullCommand = str(card, 'fullCommand');
+  const copyCommand = str(card, 'realFullCommand') || fullCommand;
   const open = hasBody && openState;
   const failed = card?.failed === true;
   const status = str(card, 'status');
@@ -405,7 +406,7 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
           <Pressable
             onPress={hasBody ? toggle : undefined}
             // Holding the bubble opens the menu with Copy of the bare command.
-            {...(fullCommand.length > 0 ? { onLongPress: () => openTranscriptMenu({ selection: fullCommand }) } : {})}
+            {...(copyCommand.length > 0 ? { onLongPress: () => openTranscriptMenu({ selection: copyCommand }) } : {})}
             accessibilityRole="button"
             accessibilityLabel={`Shell command: ${fullCommand}`}
             accessibilityHint="Long press for Copy"

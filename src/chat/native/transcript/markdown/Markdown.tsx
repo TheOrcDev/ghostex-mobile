@@ -63,7 +63,75 @@ type InlineContext = {
   body: string;
   /** Where a `ghostex-issue:<n>` link goes, its number appended; null keeps it the `#<n>` text. */
   issueLinkBase: string | null;
+  /** Real-text twins for copyable blocks paired by index from `realText` while Broadcast mode masks `text`; never drawn. */
+  realPieces: WeakMap<Block, string> | null;
 };
+
+type BlockBuckets = {
+  code: Extract<Block, { t: 'code' }>[];
+  table: Extract<Block, { t: 'table' }>[];
+  visual: Extract<Block, { t: 'visual' }>[];
+  math: Extract<Block, { t: 'math' }>[];
+};
+
+function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
+  for (const block of blocks) {
+    switch (block.t) {
+      case 'code':
+        out.code.push(block);
+        break;
+      case 'table':
+        out.table.push(block);
+        break;
+      case 'visual':
+        out.visual.push(block);
+        break;
+      case 'math':
+        out.math.push(block);
+        break;
+      case 'list':
+        for (const item of block.items) collectBlocks(item.c, out);
+        break;
+      case 'quote':
+      case 'alert':
+        collectBlocks(block.c, out);
+        break;
+      case 'section':
+        collectBlocks(block.all, out);
+        collectBlocks(block.rest, out);
+        collectBlocks(block.first, out);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+/**
+ * Pairs each copyable block (code, table, visual, math) in `shown` with the block at the same
+ * index in `real` (parsed with the same `parseMarkdown`). When the twin has a different count of a
+ * kind, none of that kind is paired and Copy falls back to the block as drawn.
+ */
+function pairRealPieces(shown: readonly Block[], real: readonly Block[]): WeakMap<Block, string> {
+  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [] };
+  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [] };
+  collectBlocks(shown, shownBuckets);
+  collectBlocks(real, realBuckets);
+  const map = new WeakMap<Block, string>();
+  if (shownBuckets.code.length === realBuckets.code.length) {
+    shownBuckets.code.forEach((block, index) => map.set(block, realBuckets.code[index]!.text));
+  }
+  if (shownBuckets.table.length === realBuckets.table.length) {
+    shownBuckets.table.forEach((block, index) => map.set(block, realBuckets.table[index]!.source));
+  }
+  if (shownBuckets.visual.length === realBuckets.visual.length) {
+    shownBuckets.visual.forEach((block, index) => map.set(block, realBuckets.visual[index]!.source));
+  }
+  if (shownBuckets.math.length === realBuckets.math.length) {
+    shownBuckets.math.forEach((block, index) => map.set(block, realBuckets.math[index]!.latex));
+  }
+  return map;
+}
 
 /**
  * The core writes each `#123` in prose as a link to `ghostex-issue:123` (gx-chat-core
@@ -465,10 +533,13 @@ const HEADING_LINE = 1.3;
 
 function CodeBlock({
   block,
+  realText,
   blockKey,
   selectable,
 }: {
   block: Extract<Block, { t: 'code' }>;
+  /** Real code from the same-index block in the field's twin while Broadcast mode masks `text`; never drawn. */
+  realText?: string;
   blockKey: string;
   selectable: boolean;
 }) {
@@ -480,10 +551,10 @@ function CodeBlock({
   const long = useMemo(() => block.text.split('\n').length > CODE_COLLAPSE_AFTER_LINES, [block.text]);
   const header: FenceHeader | null = block.header;
   const copy = useCallback(() => {
-    void Clipboard.setStringAsync(block.text);
+    void Clipboard.setStringAsync(realText ?? block.text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
-  }, [block.text]);
+  }, [block.text, realText]);
   const openHeader = header?.href;
   const separator = header === null ? -1 : Math.max(header.label.lastIndexOf('/'), header.label.lastIndexOf('\\'));
   const body = (
@@ -563,7 +634,9 @@ function CodeBlock({
             <Pressable
               hitSlop={6}
               style={styles.codeAction}
-              onPress={() => block.run !== null && dispatch({ type: 'runInTerminal', command: block.run })}
+              onPress={() => {
+                if (block.run !== null) dispatch({ type: 'runInTerminal', command: block.run });
+              }}
               accessibilityRole="button"
               accessibilityLabel="Run in terminal"
             >
@@ -593,7 +666,16 @@ function CodeBlock({
   );
 }
 
-function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'table' }>; context: InlineContext }) {
+function Table({
+  block,
+  realSource,
+  context: rowContext,
+}: {
+  block: Extract<Block, { t: 'table' }>;
+  /** Real table source from the same-index table in the field's twin while Broadcast mode masks `text`; never drawn. */
+  realSource?: string;
+  context: InlineContext;
+}) {
   const { theme } = useTranscriptEnv();
   // The table renders again on its own once its columns are measured; its occurrences keep their
   // numbers then (`useOwnFind`), and the invisible measuring copy marks none.
@@ -764,7 +846,7 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
           label="Open table"
           glyph="maximize"
           theme={theme}
-          onPress={() => openChatTablePreview(block.source)}
+          onPress={() => openChatTablePreview(block.source, realSource)}
         />
         <TableAction
           label={collapsed ? 'Expand cells' : 'Collapse cells'}
@@ -776,13 +858,13 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
           label="Copy as Markdown"
           text="MD"
           theme={theme}
-          onPress={() => void Clipboard.setStringAsync(block.source)}
+          onPress={() => void Clipboard.setStringAsync(realSource ?? block.source)}
         />
         <TableAction
           label="Copy as CSV"
           text="CSV"
           theme={theme}
-          onPress={() => void Clipboard.setStringAsync(tableCsv(block.source))}
+          onPress={() => void Clipboard.setStringAsync(tableCsv(realSource ?? block.source))}
         />
         <TableAction label="More ways to copy" glyph="dots" theme={theme} onPress={() => setMenuOpen(true)} />
       </View>
@@ -791,8 +873,9 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
         onClose={() => setMenuOpen(false)}
         onCommand={(row) => {
           const command = obj(row.command)?.local;
-          if (command === 'copyForChatApps') void Clipboard.setStringAsync(tableChatText(block.source));
-          else if (command === 'copyAsPicture') setPicture(true);
+          if (command === 'copyForChatApps') {
+            void Clipboard.setStringAsync(tableChatText(realSource ?? block.source));
+          } else if (command === 'copyAsPicture') setPicture(true);
           setMenuOpen(false);
         }}
       />
@@ -993,19 +1076,29 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
           case 'code':
             return (
               <View key={key} style={spacing}>
-                <CodeBlock block={block} blockKey={key} selectable={context.selectable} />
+                <CodeBlock
+                  block={block}
+                  realText={context.realPieces?.get(block)}
+                  blockKey={key}
+                  selectable={context.selectable}
+                />
               </View>
             );
           case 'visual':
             return (
               <View key={key} style={spacing}>
-                <VisualBlock source={block.source} />
+                <VisualBlock source={block.source} realSource={context.realPieces?.get(block)} />
               </View>
             );
           case 'math':
             return (
               <View key={key} style={spacing}>
-                <MathBlock latex={block.latex} theme={theme} color={context.body} />
+                <MathBlock
+                  latex={block.latex}
+                  realLatex={context.realPieces?.get(block)}
+                  theme={theme}
+                  color={context.body}
+                />
               </View>
             );
           case 'questions':
@@ -1104,7 +1197,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
           case 'table':
             return (
               <View key={key} style={spacing}>
-                <Table block={block} context={context} />
+                <Table block={block} realSource={context.realPieces?.get(block)} context={context} />
               </View>
             );
           case 'list': {
@@ -1204,6 +1297,8 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
 
 export type MarkdownProps = {
   text: string;
+  /** Real-text twin of `text` while Broadcast mode masks it (for Copy of code, tables, visuals, math); never drawn. */
+  realText?: string;
   /** The message's `markdownReferences`: the pill label and kind of each link, by href and source label. */
   references?: unknown;
   /** The running text colour; defaults to the answer's prose tone. */
@@ -1222,6 +1317,7 @@ export type MarkdownProps = {
 
 export const Markdown = memo(function Markdown({
   text,
+  realText,
   references,
   color,
   headingColor,
@@ -1234,6 +1330,13 @@ export const Markdown = memo(function Markdown({
   const find = useRowFind();
   const issueLinkBase = useIssueLinkBase();
   const blocks = useMemo(() => parseMarkdown(text, { breaks }), [breaks, text]);
+  const realPieces = useMemo(
+    () =>
+      typeof realText === 'string' && realText.length > 0 && realText !== text
+        ? pairRealPieces(blocks, parseMarkdown(realText, { breaks }))
+        : null,
+    [blocks, breaks, realText, text],
+  );
   const referencesMap = useMemo(() => referenceMap(references), [references]);
   const openLink = useCallback(
     (href: string) => dispatch({ type: 'openMarkdownLink', href, external: false }),
@@ -1254,8 +1357,9 @@ export const Markdown = memo(function Markdown({
       inlineCode: codeColor ?? theme.primary,
       body: color ?? theme.prose,
       issueLinkBase,
+      realPieces,
     }),
-    [codeColor, color, find, headingColor, issueLinkBase, openLink, referencesMap, selectable, strips, theme],
+    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPieces, referencesMap, selectable, strips, theme],
   );
   return (
     <View style={styles.root}>

@@ -186,10 +186,14 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
       : strengthenedText(theme.primary, chatTextStrength, theme.light);
   const { disclosures } = useNativeChatUi();
   const body = typeof message.text === 'string' ? message.text : '';
+  const realBody = typeof message.realText === 'string' ? message.realText : undefined;
   // A long prompt shows its first lines until it is expanded (core `long_prompt.rs`, desktop `transcript.rs` `prompt_body`).
   const collapsed = typeof message.collapsedText === 'string' ? message.collapsedText : '';
+  const realCollapsed = typeof message.realCollapsedText === 'string' ? message.realCollapsedText : undefined;
   const [open, toggle] = useDisclosure(disclosures, `prompt:${message.id}`);
   const shortened = collapsed.length > 0 && !open;
+  const shownText = shortened ? collapsed : body;
+  const realText = shortened ? realCollapsed : realBody;
   // The user's own words keep Save as Boost; a reply's do not (CDXC:Boosts 2026-12-03).
   const openMenu = useMessageMenu(message, useUserMenuActions(message), true);
   // A slash command reads as one, in the chat's monospace (core `is_slash_command_line`).
@@ -199,11 +203,12 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
         selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
         style={[styles.slashCommand, { color: textColor }]}
       >
-        {message.copyText ?? body}
+        {body}
       </Text>
     ) : (
       <Markdown
-        text={shortened ? collapsed : body}
+        text={shownText}
+        realText={realText}
         references={shortened ? message.collapsedReferences : message.markdownReferences}
         color={textColor}
         codeColor={strengthenedText(theme.primary, chatTextStrength, theme.light)}
@@ -235,7 +240,14 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     return (
       <>
         {you ? <YouSenderLine right={false} theme={theme} /> : null}
-        <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
+        <LeftUserMessage
+          message={message}
+          look={chatLook}
+          hasBody={hasBody}
+          openMenu={openMenu}
+          shownText={shownText}
+          realText={realText}
+        >
           {content}
         </LeftUserMessage>
       </>
@@ -252,7 +264,12 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
             openMenu === undefined ? (
               <View style={[styles.bubble, { backgroundColor: fills.userBubble }]}>{content}</View>
             ) : (
-              <MessageSelection openMenu={openMenu} style={[styles.bubble, { backgroundColor: fills.userBubble }]}>
+              <MessageSelection
+                openMenu={openMenu}
+                shownText={shownText}
+                realText={realText}
+                style={[styles.bubble, { backgroundColor: fills.userBubble }]}
+              >
                 <MessageLongPressContext.Provider value={openMenu}>{content}</MessageLongPressContext.Provider>
               </MessageSelection>
             )
@@ -280,6 +297,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const inWorkingLine = useContext(InWorkingLine);
   const id = message.id;
   const body = typeof message.text === 'string' ? message.text : '';
+  const realBody = typeof message.realText === 'string' ? message.realText : undefined;
   const reasoning = message.role === 'reasoning';
   // Inside a turn fold the text owns none of its calls: they follow it at the same level
   // (gx-chat-core `list_tools_in_work_fold`).
@@ -323,6 +341,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
               {detail.length > 0 ? (
                 <Markdown
                   text={detail}
+                  realText={str(message.reasoning, 'realBody') || undefined}
                   references={message.markdownReferences}
                   color={thought}
                   headingColor={thought}
@@ -338,12 +357,13 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
       );
       toolsRendered = true;
     } else if (reasoning) {
-      lead = <ThinkingRow id={id} body={body} references={message.markdownReferences} />;
+      lead = <ThinkingRow id={id} body={body} realBody={realBody} references={message.markdownReferences} />;
     } else {
       // An agent's own words are the heading its tool calls hang from (React's AgentToolsDisclosure).
       const words = (
         <Markdown
           text={body}
+          realText={realBody}
           references={message.markdownReferences}
           color={strengthened(proseColor)}
           codeColor={strengthened(theme.primary)}
@@ -374,6 +394,8 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             // Without tools no press wraps the heading, so it keeps that press's room on the right.
             <MessageSelection
               openMenu={openMenu}
+              shownText={body}
+              realText={realBody}
               style={[styles.heading, !hasTools && styles.headingPress]}
               accessible={!hasTools}
             >
@@ -562,7 +584,17 @@ function MessageFiles({ message }: { message: ProjectedMessage }) {
 }
 
 /** A reasoning turn with no tool calls: the quiet lane, with a long thought capped (`thinking.rs`). */
-function ThinkingRow({ id, body, references }: { id: string; body: string; references: unknown }) {
+function ThinkingRow({
+  id,
+  body,
+  realBody,
+  references,
+}: {
+  id: string;
+  body: string;
+  realBody?: string;
+  references: unknown;
+}) {
   const { theme, mutedThinking } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, `thinking:${id}`);
@@ -575,7 +607,13 @@ function ThinkingRow({ id, body, references }: { id: string; body: string; refer
       <LaneMarker color={lane} />
       <View style={styles.thinkingColumn}>
         <View style={capped && !open ? styles.capped : null}>
-          <Markdown text={body} references={references} color={lane} headingColor={mutedThinking ? lane : undefined} />
+          <Markdown
+            text={body}
+            realText={realBody}
+            references={references}
+            color={lane}
+            headingColor={mutedThinking ? lane : undefined}
+          />
         </View>
         {capped ? (
           <Pressable onPress={toggle} style={styles.showMore} accessibilityRole="button">
@@ -675,6 +713,7 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
               >
                 <Markdown
                   text={body}
+                  realText={typeof message.realText === 'string' ? message.realText : undefined}
                   references={message.markdownReferences}
                   color={lane}
                   headingColor={mutedThinking ? lane : undefined}
@@ -760,6 +799,7 @@ function SlimThinkingLine({ id, body, message }: { id: string; body: string; mes
             >
               <Markdown
                 text={body}
+                realText={typeof message.realText === 'string' ? message.realText : undefined}
                 references={message.markdownReferences}
                 color={lane}
                 headingColor={mutedThinking ? lane : undefined}

@@ -1,16 +1,19 @@
 /**
  * Bridge to the shared Rust Broadcast-mode screen detector exported by the chat WASM core
- * (`gx_screen_mask` and `gx_set_known_values`, built by `cargo xtask build-mobile-chat-wasm`).
+ * (`gx_screen_mask`, `gx_set_known_values`, and `gx_real_selection`, built by
+ * `cargo xtask build-mobile-chat-wasm`).
  *
  * CDXC:ScreenshotMode 2026-12-16 WHY:
  * Until the desktop PR merges and `assets/chat-core/chat-core.html` is rebuilt, the bundled WASM
- * does not export `gx_screen_mask` or `gx_set_known_values`. Both calls feature-detect cleanly:
- * an older WASM answers with an unknown-op error, which marks the bridge unsupported for the
- * current WebView generation and lets callers fall back to `src/broadcast/mask.ts` without noise.
+ * does not export `gx_screen_mask`, `gx_set_known_values`, or `gx_real_selection`. Calls to the
+ * detector feature-detect cleanly: an older WASM answers with an unknown-op error, which marks the
+ * bridge unsupported for the current WebView generation and lets callers fall back to
+ * `src/broadcast/mask.ts` without noise.
  */
 
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useMachinesStore } from '../machines/store';
+import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
 import { isLoopbackHost } from '../webPreview/urls';
 
 export type WasmScreenMaskStyle = 'fixed' | 'cells';
@@ -30,6 +33,11 @@ export type WasmScreenMaskResult = {
 export type WasmKnownValue = {
   readonly text: string;
   readonly kind?: 'value' | 'homeFolder';
+};
+
+export type WasmRealSelectionResult = {
+  readonly text: string;
+  readonly mapped: boolean;
 };
 
 let unsupportedAtReload = -1;
@@ -87,6 +95,37 @@ export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): 
     lastKnownJson = payload;
   } catch {
     markUnsupported();
+  }
+}
+
+/**
+ * Maps a selection made inside one masked chat field back to its real text via the WASM core's
+ * `gx_real_selection` export (`{"shown", "real", "selected"}` -> `{"ok": {"text", "mapped"}}`).
+ * Resolves nothing while Broadcast mode is off or when the field has no distinct real twin.
+ */
+export async function realSelectionOf(
+  shown: string,
+  real: string | undefined,
+  selected: string,
+): Promise<string> {
+  if (selected.length === 0 || real === undefined || real.length === 0 || real === shown || !isBroadcastModeOn()) {
+    return selected;
+  }
+  try {
+    const raw = await wasmCoreBridge.call({
+      op: 'gx_real_selection',
+      args: [JSON.stringify({ shown, real, selected })],
+    });
+    const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+    if (parsed !== null && typeof parsed === 'object' && 'ok' in parsed) {
+      const ok = (parsed as { ok?: unknown }).ok;
+      if (ok !== null && typeof ok === 'object' && 'text' in ok && typeof (ok as WasmRealSelectionResult).text === 'string') {
+        return (ok as WasmRealSelectionResult).text;
+      }
+    }
+    return selected;
+  } catch {
+    return selected;
   }
 }
 

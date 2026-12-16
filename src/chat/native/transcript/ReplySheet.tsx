@@ -33,6 +33,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+import { maskScreenText, useKnownMaskValues } from '../../../broadcast/mask';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
@@ -128,6 +130,8 @@ export function ReplySheet({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const broadcastMode = useBroadcastMode();
+  const knownValues = useKnownMaskValues();
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [mentionPopup, setMentionPopup] = useState<JsonRecord | null>(null);
@@ -333,12 +337,14 @@ export function ReplySheet({
   };
 
   // The quoted words as the reader selected them, without the `> ` markers.
+  // Broadcast mode masks the drawn preview while `onReply` still receives the real `quote`.
   const preview = (quote ?? '')
     .trim()
     .split('\n')
     .map((line) => line.replace(/^> ?/u, ''))
     .join('\n')
     .trim();
+  const shownPreview = broadcastMode && preview.length > 0 ? maskScreenText(preview, knownValues) : preview;
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
@@ -433,9 +439,9 @@ export function ReplySheet({
   return (
     <Sheet visible={quote !== null} onClose={onClose} title={question === undefined ? 'Reply' : question.length > 0 ? question : 'Your answer'}>
       <View style={styles.body}>
-        {preview.length > 0 ? (
+        {shownPreview.length > 0 ? (
           <Text style={styles.quote} numberOfLines={3}>
-            {preview}
+            {shownPreview}
           </Text>
         ) : null}
         {extras !== undefined ? (

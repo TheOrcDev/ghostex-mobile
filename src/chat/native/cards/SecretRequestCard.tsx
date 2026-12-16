@@ -121,7 +121,12 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
       title={str(card, 'label')}
       detail={str(card, 'title')}
       body={[
-        <SecretReason key="reason" dispatch={chat.dispatch} reason={str(card, 'reason')} />,
+        <SecretReason
+          key="reason"
+          dispatch={chat.dispatch}
+          reason={str(card, 'reason')}
+          realReason={str(card, 'realReason') || undefined}
+        />,
         <TextInput
           key="field"
           style={styles.field}
@@ -199,7 +204,15 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
  * text view, the way the side question card draws its answer; the secure field is unchanged. Desktop:
  * `secret_request_card` in `apps/desktop/src/app/native_chat/secret_request.rs`.
  */
-function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; reason: string }) {
+function SecretReason({
+  dispatch,
+  reason,
+  realReason,
+}: {
+  dispatch: RustChat['dispatch'];
+  reason: string;
+  realReason?: string;
+}) {
   const P = useTranscriptTheme();
   const env = useMemo<TranscriptEnv>(
     () => ({
@@ -215,7 +228,7 @@ function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; re
   );
   return (
     <TranscriptEnvProvider value={env}>
-      <Markdown text={reason} color={P.foreground} />
+      <Markdown text={reason} realText={realReason} color={P.foreground} />
     </TranscriptEnvProvider>
   );
 }

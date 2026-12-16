@@ -53,6 +53,7 @@ export function TablePreview() {
     };
   });
   const widths = fitTableColumns(extents, CELL_INSET, screenWidth - bar.left - bar.right - SHEET_MARGIN_X, 14);
+  const copySource = preview.realSource ?? preview.source;
   const copy = (label: string, text: string) => {
     void Clipboard.setStringAsync(text).then(() => setCopied(label));
   };
@@ -63,10 +64,10 @@ export function TablePreview() {
           <View style={styles.header}>
             <Text style={styles.title}>Table</Text>
             <View style={styles.headerActions}>
-              <CopyAction label={copied === 'MD' ? 'Copied' : 'MD'} onPress={() => copy('MD', preview.source)} />
+              <CopyAction label={copied === 'MD' ? 'Copied' : 'MD'} onPress={() => copy('MD', copySource)} />
               <CopyAction
                 label={copied === 'CSV' ? 'Copied' : 'CSV'}
-                onPress={() => copy('CSV', tableCsv(preview.source))}
+                onPress={() => copy('CSV', tableCsv(copySource))}
               />
               <Pressable
                 accessibilityRole="button"

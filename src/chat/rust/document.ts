@@ -497,6 +497,8 @@ export type ProjectedMessage = {
   /** Markdown body with the native marks (code block headers, alerts, typed file paths).
    * Desktop: `rich_markdown.rs`, `markdown_style.rs`, `code_block.rs`. */
   text?: string;
+  /** Real-text twin of `text` while Broadcast mode masks it (never drawn). */
+  realText?: string;
   /** What Copy copies. Desktop: `message_actions.rs`. */
   copyText?: string;
   /** On a message the user wrote: its number in this chat (12 for M12), from gxserver (core
@@ -521,6 +523,8 @@ export type ProjectedMessage = {
   /** A long prompt's first lines, shown with Show more until it is expanded; null when the
    * prompt is short. Core: `long_prompt.rs`. Desktop: `transcript.rs` `prompt_body`. */
   collapsedText?: string | null;
+  /** Real-text twin of `collapsedText` while Broadcast mode masks it (never drawn). */
+  realCollapsedText?: string | null;
   /** `markdownReferences` for `collapsedText`. */
   collapsedReferences?: Json;
   /** On a message you sent: the messages other sessions held for it with `ghostex agents send
@@ -1171,6 +1175,8 @@ export type QueuedPrompt = {
   detailText?: string;
   /** `detailText` marked as a sent prompt's bubble is, so a picture written into it draws as its thumbnail (core `queue_row_detail_markdown`); absent from an older core. */
   detailMarkdown?: string;
+  /** Real-text twin of `detailMarkdown` while Broadcast mode masks it (never drawn). */
+  realDetailMarkdown?: string;
   /** `detailMarkdown`'s reference pills, a message's `markdownReferences` shape. */
   detailReferences?: unknown[];
   /** The sheet's picture tiles: `images` without those `detailMarkdown` already draws. */
@@ -1237,6 +1243,8 @@ export type CatchUpState = {
   open: boolean;
   loading: boolean;
   markdown: string;
+  /** Real-text twin of `markdown` while Broadcast mode masks it (never drawn). */
+  realMarkdown?: string;
   references: Json[];
   copyText: string;
   error: string | null;

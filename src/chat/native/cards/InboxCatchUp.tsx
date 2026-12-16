@@ -316,9 +316,23 @@ function RowContent({ row, dispatch }: { row: JsonRecord; dispatch: Dispatch }) 
   const body = str(row, 'body');
   return (
     <>
-      {body.length > 0 ? <WorkDescription text={body} color={P.cardMuted} title={title} dispatch={dispatch} /> : null}
+      {body.length > 0 ? (
+        <WorkDescription
+          text={body}
+          realText={str(row, 'realBody') || undefined}
+          color={P.cardMuted}
+          title={title}
+          dispatch={dispatch}
+        />
+      ) : null}
       <StatusAvailabilityPill text={str(row, 'availability')} />
-      <StatusDetailsFold rowKey={str(row, 'key')} details={str(row, 'detailsBody')} title={title} dispatch={dispatch} />
+      <StatusDetailsFold
+        rowKey={str(row, 'key')}
+        details={str(row, 'detailsBody')}
+        realDetails={str(row, 'realDetailsBody') || undefined}
+        title={title}
+        dispatch={dispatch}
+      />
       {obj(row.statusAction) !== null ? (
         <StatusActionButton action={obj(row.statusAction)} dispatch={dispatch} />
       ) : null}

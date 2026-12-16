@@ -322,10 +322,12 @@ export function StatusAvailabilityPill({ text, inline = false }: { text: string;
 /** The opened card's Details, shown under the text while its foot's Details icon is on. */
 export function StatusDetailsBox({
   details,
+  realDetails,
   title,
   dispatch,
 }: {
   details: string;
+  realDetails?: string;
   title: string;
   dispatch: (action: never) => void;
 }) {
@@ -333,7 +335,7 @@ export function StatusDetailsBox({
   const styles = useStyles();
   return (
     <View style={[styles.detailsBox, { marginTop: 8 }]}>
-      <WorkDescription text={details} color={P.muted} title={title} dispatch={dispatch} />
+      <WorkDescription text={details} realText={realDetails} color={P.muted} title={title} dispatch={dispatch} />
     </View>
   );
 }
@@ -346,11 +348,13 @@ export function StatusDetailsBox({
 export function StatusDetailsFold({
   rowKey,
   details,
+  realDetails,
   title,
   dispatch,
 }: {
   rowKey: string;
   details: string;
+  realDetails?: string;
   title: string;
   dispatch: (action: never) => void;
 }) {
@@ -378,7 +382,7 @@ export function StatusDetailsFold({
       </Pressable>
       {open ? (
         <View style={styles.detailsBox}>
-          <WorkDescription text={details} color={P.muted} title={title} dispatch={dispatch} />
+          <WorkDescription text={details} realText={realDetails} color={P.muted} title={title} dispatch={dispatch} />
         </View>
       ) : null}
     </View>

@@ -71,24 +71,29 @@ const PHONE_FADE_HEIGHT = 28;
 /** The card, outlined for a moment when the Previous question pill or a Q-tag link lands on it. */
 export function PageCard({
   answer,
+  realTitle,
   onLayout,
 }: {
   answer: JsonRecord | null;
+  /** Real page title from the paired visual fence twin for Copy reference / Reference in chat; never drawn. */
+  realTitle?: string;
   onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const { theme } = useTranscriptEnv();
   return (
     <QuestionFlashFrame target={str(answer, 'pageId')} light={theme.light}>
-      <PageCardBody answer={answer} onLayout={onLayout} />
+      <PageCardBody answer={answer} realTitle={realTitle} onLayout={onLayout} />
     </QuestionFlashFrame>
   );
 }
 
 function PageCardBody({
   answer,
+  realTitle,
   onLayout,
 }: {
   answer: JsonRecord | null;
+  realTitle?: string;
   onLayout: (event: LayoutChangeEvent) => void;
 }) {
   const { theme, dispatch, collapsePageCards } = useTranscriptEnv();
@@ -234,7 +239,7 @@ function PageCardBody({
           snooze: waiting,
           starred,
           shared: canShare ? sharedPages.has(pageId) : null,
-          title,
+          title: realTitle || title,
           url,
         })}
         dispatch={dispatch}

@@ -743,7 +743,8 @@ function FormQuestion({
   const skipped = draft?.skipped === true;
   const anchor = useQuestionAnchor(formId, tag);
   const title = str(question, 'title');
-  const references = useQuestionReferenceRows(title, tag, main);
+  const realTitle = str(question, 'realTitle') || title;
+  const references = useQuestionReferenceRows(realTitle, tag, main);
   const [menuOpen, setMenuOpen] = useState(false);
   const head = (
     <>

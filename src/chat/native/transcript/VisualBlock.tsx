@@ -104,7 +104,19 @@ function regions(answer: JsonRecord | null): Region[] {
   });
 }
 
-export function VisualBlock({ source }: { source: string }) {
+/** Reads the real page title out of a paired ```visual page JSON source, if present; never drawn. */
+function realPageTitle(realSource: string | undefined): string | undefined {
+  if (realSource === undefined || realSource.length === 0) return undefined;
+  try {
+    const parsed = obj(JSON.parse(realSource));
+    const title = str(parsed, 'title');
+    return title.length > 0 ? title : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function VisualBlock({ source, realSource }: { source: string; realSource?: string }) {
   const { theme } = useTranscriptEnv();
   const ui = useOptionalNativeChatUi();
   const [width, setWidth] = useState(0);
@@ -165,10 +177,10 @@ export function VisualBlock({ source }: { source: string }) {
     setWidth((current) => (Math.abs(current - inner) >= 4 ? inner : current));
   }, []);
   const copy = useCallback(() => {
-    void Clipboard.setStringAsync(source);
+    void Clipboard.setStringAsync(realSource ?? source);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
-  }, [source]);
+  }, [realSource, source]);
   const onPress = useCallback(
     (event: GestureResponderEvent) => {
       const { locationX, locationY } = event.nativeEvent;
@@ -186,7 +198,7 @@ export function VisualBlock({ source }: { source: string }) {
   );
 
   if (kind === 'page') {
-    return <PageCard answer={answer} onLayout={onLayout} />;
+    return <PageCard answer={answer} realTitle={realPageTitle(realSource)} onLayout={onLayout} />;
   }
 
   const drawing = kind === 'drawing' && !showSource;

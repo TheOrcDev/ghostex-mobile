@@ -52,12 +52,16 @@ export function LeftUserMessage({
   look,
   hasBody,
   openMenu,
+  shownText,
+  realText,
   children,
 }: {
   message: ProjectedMessage;
   look: ChatLook;
   hasBody: boolean;
   openMenu: ((selectedWords?: string) => void) | undefined;
+  shownText?: string;
+  realText?: string;
   children: ReactNode;
 }) {
   const { theme } = useTranscriptEnv();
@@ -86,7 +90,7 @@ export function LeftUserMessage({
   ) : openMenu === undefined ? (
     <View style={frameStyle}>{content}</View>
   ) : (
-    <MessageSelection openMenu={openMenu} style={frameStyle}>
+    <MessageSelection openMenu={openMenu} shownText={shownText} realText={realText} style={frameStyle}>
       <MessageLongPressContext.Provider value={openMenu}>{content}</MessageLongPressContext.Provider>
     </MessageSelection>
   );
