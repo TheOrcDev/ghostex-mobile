@@ -374,8 +374,16 @@ export type GhostexSessionLink = {
   base: string;
   /** An open PR whose branch conflicts with its base (GitHub's `mergeable` is CONFLICTING). */
   conflicts: boolean;
-  /** A person switched Watch on: the PR's changes message the session's agent (Q5405). */
+  /** A person switched Watch on: the PR's changes message the session's agent (Q5405), or the setting did. */
   watched: boolean;
+  /** The computer's Watch pull requests automatically setting turned Watch on, not a person (#1736). Absent from older computers. */
+  watchAuto?: boolean;
+  /** When a watched PR last told the agent about a change (RFC 3339); '' when never. */
+  watchSentAt?: string;
+  /** Why checking a watched PR fails right now (`gh` or `glab` missing or signed out); '' when it works. */
+  watchError?: string;
+  /** The other sessions that watch this PR, by name, when this one does not. */
+  watchedIn?: string[];
 };
 
 /** A session's links, open work first, and the PR and issue URLs its chat only mentioned. */

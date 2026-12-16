@@ -673,6 +673,8 @@ export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPre
       ]}
     >
       <TranscriptGlyph name="link" size={14} color={color} />
+      {/* A watched link here: the sheet's small eye before the number so it stays put (#1736; desktop links_pill.rs). */}
+      {pill.watched ? <TranscriptGlyph name="eye" size={12} color={withAlpha(color.slice(0, 7), 0.8)} /> : null}
       <Text style={[styles.label, !pill.suggested && styles.linksId, { color }]}>
         {pill.more > 0 ? `${pill.label}+` : pill.label}
       </Text>

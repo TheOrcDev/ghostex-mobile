@@ -90,6 +90,7 @@ import {
   sessionLinkCardLines,
   sessionLinkDetailIsBad,
   sessionLinkDetailLine,
+  sessionLinkWatchLine,
   sessionLinkLook,
   sessionLinkPullRequestOffers,
   sessionLinkSummary,
@@ -498,6 +499,9 @@ export default function SessionLinksSheet({
      * accessibility label (`sessionLinkSummary`) still names it; the phone has no hover.
      */
     const detail = sessionLinkDetailLine(link);
+    // Issue #1736: whether Watch checks it and when the agent last heard, why checking fails, or
+    // which other session watches it (gx-core `SessionLink::watch_line`).
+    const watchLine = sessionLinkWatchLine(link, Date.now());
     const offers = sessionLinkPullRequestOffers(link);
     const row = (
       <Pressable
@@ -550,6 +554,14 @@ export default function SessionLinksSheet({
               numberOfLines={1}
             >
               {detail}
+            </Text>
+          ) : null}
+          {watchLine !== null ? (
+            <Text
+              style={[styles.rowWatch, watchLine.bad && { color: SidebarPalette.WORK_CLOSED }]}
+              numberOfLines={watchLine.bad ? 2 : 1}
+            >
+              {watchLine.text}
             </Text>
           ) : null}
         </View>
@@ -1039,6 +1051,7 @@ const useStyles = themedStyles((P) => ({
   rowLabel: { color: P.foreground, fontSize: 14 },
   rowTitle: { color: P.foreground, fontSize: 14, flex: 1, minWidth: 0, opacity: 0.86 },
   rowDetail: { color: P.muted, fontSize: 12.5 },
+  rowWatch: { color: P.muted, fontSize: 12, opacity: 0.85 },
   // As tall as a row's text line (14px text), so a row with a button is as tall as one without;
   // ROW_BUTTON_HIT_SLOP keeps the touch area.
   remove: {
