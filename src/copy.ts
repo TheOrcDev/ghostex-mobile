@@ -1543,6 +1543,18 @@ export const FeedbackCopy = localized({
   removeCrash: 'Remove',
   showCrash: 'Show Report',
   hideCrash: 'Hide Report',
+  agentPickLabel: 'Agent',
+  agentInfoLabel: 'Where the agent comes from',
+  agentInfo:
+    'Start Agent runs your Default Prompt Agent from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
+  agentPillLabel: 'Agent for bug reports',
+  agentPicked: 'Picked for bug reports.',
+  agentUseDefault: 'Use Default Prompt Agent',
+  agentSheetTitle: 'Agent for bug reports',
+  agentModelsTitle: (agent: string) => `${agent} model`,
+  agentDefault: 'Default',
+  agentUsualModel: 'Usual model',
+  agentOwnModel: (agent: string) => `${agent}'s own`,
 } as const);
 
 /** The one-time notice on a TestFlight install: 11.8.0 is the last TestFlight build (src/updates/testFlightNotice.ts). */
