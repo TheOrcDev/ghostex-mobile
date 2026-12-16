@@ -105,7 +105,6 @@ import {
   StatusDetailsBox,
   StatusesSection,
   SuggestionFoot,
-  dockStatusCount,
   dockStatuses,
   StatusRowMark,
   statusRowInFinished,
@@ -752,7 +751,6 @@ export function WorkDock({
             <DockHeader
               rows={rows}
               board={board}
-              statusCount={dockStatusCount(document)}
               pingCount={dockPingCount(document)}
               status={status}
               working={document.workingCard?.working === true}
@@ -1381,6 +1379,10 @@ function DockHeader({
   // the bar's width with room kept for a long "Worked for" line, never the status's own words, so
   // nothing on the right moves as the status changes.
   const allCounts = open ? [] : dockCounts(rows, board, pingCount);
+  // CDXC:Coordinators 2026-12-16 DECISION: User, of the gray file icon and its number on the Inbox
+  // bar: "remove this 1 status icon and number here pls i dont think we need it". The bar no longer
+  // counts the unread statuses (the caller passes none); they still show in the open Inbox. Same as
+  // the desktop's `work_dock_header`.
   const allStatuses = open ? 0 : statusCount;
   const statusWidth = 24 + 'Worked for 59m 59s'.length * 7.4 + 12;
   const room =
