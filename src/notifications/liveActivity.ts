@@ -20,6 +20,7 @@ import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRec
 import { useSettingsStore } from '../settings/store';
 import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
+import { subscribeMaskGeneration, wasmMaskGeneration } from '../broadcast/wasmMask';
 import { maskRowNames } from './broadcastRows';
 import {
   createActivityController,
@@ -54,6 +55,8 @@ let lastInputs: {
   showSessionNames: boolean;
   hideProjectNames: boolean;
   broadcastMode: boolean;
+  /** The masks' generation (`wasmMaskGeneration`): new private values mask the rows again. */
+  maskGeneration: number;
   inFront: boolean;
 } | null = null;
 /** Goes up with each pass, so a pass still masking its names never sends after a newer one. */
@@ -127,12 +130,14 @@ function sameInputs(
   showSessionNames: boolean,
   hideProjectNames: boolean,
   broadcastMode: boolean,
+  maskGeneration: number,
   inFront: boolean,
 ): boolean {
   if (
     lastInputs === null ||
     lastInputs.enabled !== enabled ||
     lastInputs.broadcastMode !== broadcastMode ||
+    (broadcastMode && lastInputs.maskGeneration !== maskGeneration) ||
     lastInputs.showSessionNames !== showSessionNames ||
     lastInputs.hideProjectNames !== hideProjectNames ||
     lastInputs.inFront !== inFront ||
@@ -170,8 +175,9 @@ function syncLiveActivity(): void {
   const sources = currentSources();
   const inFront = AppState.currentState === 'active';
   const broadcastMode = broadcastModeForOutsideText();
-  if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront)) return;
-  lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront };
+  const maskGeneration = wasmMaskGeneration();
+  if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront)) return;
+  lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront };
   const now = Date.now();
   const sequence = ++syncSequence;
   const content = buildContentState(sources, now, finishedMemory, showSessionNames, computerName, hideProjectNames);
@@ -209,6 +215,7 @@ export function initLiveActivity(): void {
   });
   useInventoryStore.subscribe(syncLiveActivity);
   useMachinesStore.subscribe(syncLiveActivity);
+  subscribeMaskGeneration(syncLiveActivity);
   useSettingsStore.subscribe(syncLiveActivity);
   useSyncedEntriesStore.subscribe(syncLiveActivity);
   AppState.addEventListener('change', syncLiveActivity);

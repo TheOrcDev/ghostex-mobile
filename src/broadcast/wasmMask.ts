@@ -70,6 +70,7 @@ const MAX_FIXED_MASK_CACHE = 2048;
 const fixedMaskCache = new Map<string, CachedWasmScreenMask>();
 const knownValuesListeners = new Set<() => void>();
 const epochListeners = new Set<() => void>();
+const generationListeners = new Set<() => void>();
 
 let unsupportedAtReload = -1;
 let initialized = false;
@@ -78,9 +79,7 @@ let wantedKnownJson = JSON.stringify({ values: [] });
 /** The private values the page of generation `page` (the bridge's `callOnPage`) acknowledged. */
 let appliedKnown: { json: string; page: number } | null = null;
 let applyingKnown: { json: string; promise: Promise<boolean> } | null = null;
-/** The private values every cached mask was made with; the cache empties when they change. */
-let cacheKnownJson: string | null = null;
-/** Goes up each time the cache empties for new private values: a mask kept from before is stale. */
+/** Goes up each time the private values change: every mask made before is stale. */
 let cacheGeneration = 0;
 /** Goes up when a page becomes ready, takes new private values, or turns out unsupported. */
 let maskEpoch = 0;
@@ -102,6 +101,29 @@ function rememberFixedMask(source: string, entry: CachedWasmScreenMask, chat = f
 function bumpEpoch(): void {
   maskEpoch += 1;
   for (const listener of [...epochListeners]) listener();
+}
+
+/**
+ * The private values changed: every mask made with the old ones is dropped at once.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: the cache used to empty only once a page acknowledged the new values, so a
+ * title masked before `buildbox` was saved as a host kept drawing `buildbox` while the page reloaded, and for good if
+ * `setKnownValues` failed (Astra fifth check). The masks go the moment the values change, everything drawn from them
+ * draws nothing until masks made with the new values come, and a failed `setKnownValues` leaves it that way.
+ */
+function invalidateMasks(): void {
+  fixedMaskCache.clear();
+  cacheGeneration += 1;
+  bumpEpoch();
+  for (const listener of [...generationListeners]) listener();
+}
+
+/** Subscribes to every change of `wasmMaskGeneration`: text masked and written out before it must be masked again. */
+export function subscribeMaskGeneration(listener: () => void): () => void {
+  generationListeners.add(listener);
+  return () => {
+    generationListeners.delete(listener);
+  };
 }
 
 function isUnknownOp(error: unknown): boolean {
@@ -251,13 +273,6 @@ function ensureKnownValues(): Promise<boolean> {
     try {
       const answer = await wasmCoreBridge.callOnPage({ op: 'setKnownValues', args: [json] });
       appliedKnown = { json, page: answer.page };
-      if (cacheKnownJson !== json) {
-        if (cacheKnownJson !== null) {
-          fixedMaskCache.clear();
-          cacheGeneration += 1;
-        }
-        cacheKnownJson = json;
-      }
       for (const listener of [...knownValuesListeners]) listener();
       bumpEpoch();
       return true;
@@ -298,13 +313,15 @@ export async function screenMaskViaWasm(
    * CDXC:ScreenshotMode 2026-12-19 WHY: a request made during a reload's wait was posted to the new page before that
    * page had the private values, and its unmasked answer was cached (Astra review). An answer counts only when the
    * page that gave it had acknowledged the private values first (answers come back in the order the page took the
-   * requests); otherwise it is dropped and asked once more after the values reach that page.
+   * requests); otherwise it is dropped and asked once more after the values reach that page. An answer made while
+   * the private values changed (`invalidateMasks`) is dropped the same way.
    */
   let raw: unknown = undefined;
   let generation = cacheGeneration;
   for (let attempt = 0; raw === undefined; attempt += 1) {
-    if (attempt === 2 || !(await ensureKnownValues())) return null;
+    if (attempt === 2) return null;
     generation = cacheGeneration;
+    if (!(await ensureKnownValues())) return null;
     let answer: { value: unknown; page: number };
     try {
       answer = await wasmCoreBridge.callOnPage({
@@ -315,7 +332,14 @@ export async function screenMaskViaWasm(
       if (isUnknownOp(error)) markUnsupported();
       return null;
     }
-    if (appliedKnown !== null && appliedKnown.page === answer.page) raw = answer.value ?? null;
+    if (
+      appliedKnown !== null &&
+      appliedKnown.page === answer.page &&
+      appliedKnown.json === wantedKnownJson &&
+      generation === cacheGeneration
+    ) {
+      raw = answer.value ?? null;
+    }
   }
   const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
   if (parsed === null || typeof parsed !== 'object' || !('ok' in parsed)) return null;
@@ -337,7 +361,11 @@ export async function screenMaskViaWasm(
  * `screenMask` mask them everywhere inside the hidden WebView.
  */
 export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): Promise<void> {
-  wantedKnownJson = JSON.stringify({ values });
+  const json = JSON.stringify({ values });
+  if (json !== wantedKnownJson) {
+    wantedKnownJson = json;
+    invalidateMasks();
+  }
   if (isUnsupported()) return;
   await ensureKnownValues();
 }

@@ -24,6 +24,7 @@ import { onMeterChange } from '../usage/meterChanges';
 import { buildUsageBars, withUsageAccounts } from '../usage/usageMeters';
 import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
+import { subscribeMaskGeneration, wasmMaskGeneration } from '../broadcast/wasmMask';
 import { maskRowNames } from './broadcastRows';
 import { currentSources } from './liveActivity';
 import { createWidgetWriter, type NamesRecord, type WidgetInputs, type WidgetWriter } from './widgetWriter';
@@ -57,6 +58,7 @@ function currentInputs(): WidgetInputs | null {
     polling: useInventoryStore.getState().polling,
     showSessionNames: settings.settings.liveActivitySessionNames,
     broadcastMode: broadcastModeForOutsideText(),
+    maskGeneration: wasmMaskGeneration(),
   };
 }
 
@@ -102,6 +104,7 @@ export function initWidgets(): void {
   });
   useInventoryStore.subscribe(() => void syncWidgets());
   useMachinesStore.subscribe(() => void syncWidgets());
+  subscribeMaskGeneration(() => void syncWidgets());
   // Broadcast mode flips through sync; the snapshot is written again masked or plain.
   let broadcastMode = broadcastModeForOutsideText();
   useSyncedEntriesStore.subscribe(() => {

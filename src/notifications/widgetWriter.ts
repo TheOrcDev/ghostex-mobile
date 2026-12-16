@@ -59,6 +59,8 @@ export type WidgetInputs = {
   showSessionNames: boolean;
   /** Broadcast mode (`screenshotMode`): the agents' names are masked before they are written (`maskNames`). */
   broadcastMode?: boolean;
+  /** The masks' generation (`wasmMaskGeneration`): new private values mask the names again. */
+  maskGeneration?: number;
 };
 
 export type WidgetWriterDeps = {
@@ -149,7 +151,13 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
       }),
     );
     const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames);
-    const shown = JSON.stringify({ ...snapshot, writtenAt: snapshot.writtenAt.slice(0, 16), broadcastMode });
+    // `broadcastMode` stays last: a snapshot written masked is told by how this ends (`writtenMasked`).
+    const shown = JSON.stringify({
+      ...snapshot,
+      writtenAt: snapshot.writtenAt.slice(0, 16),
+      maskGeneration: broadcastMode ? (inputs.maskGeneration ?? 0) : 0,
+      broadcastMode,
+    });
     if (shown === lastShown) return queue;
     const maskNames = deps.maskNames;
     if (!broadcastMode || maskNames === undefined) {
