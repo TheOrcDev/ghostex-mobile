@@ -7,7 +7,10 @@
 import { create } from 'zustand';
 
 export type SyncedEntriesState = {
+  /** The saved copy was read (or its read failed): the app may start. */
   loaded: boolean;
+  /** The entries are known: the saved copy was read whole, or a computer answered since (settingsSync.ts). */
+  entriesKnown: boolean;
   values: Record<string, unknown>;
   origins: Record<string, string>;
   /** Each held entry's stamp, by key (deleted entries left out), to tell a shared Sync switch written before the
@@ -21,6 +24,7 @@ export type SyncedEntriesState = {
 
 export const useSyncedEntriesStore = create<SyncedEntriesState>(() => ({
   loaded: false,
+  entriesKnown: false,
   values: {},
   origins: {},
   hlcs: {},

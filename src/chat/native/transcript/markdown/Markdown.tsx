@@ -33,7 +33,7 @@ import {
   wasmSpanReplacement,
   type WasmScreenMaskSpan,
 } from '../../../../broadcast/wasmMask';
-import { inlineText, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
+import { inlineText, isMetadataLine, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
 import { BlockLongPress } from './blockLongPress';
 import { isRunCommandHref } from './runCommands';
 import { fitTableColumns } from './tableLayout';
@@ -208,6 +208,10 @@ function realAt(masks: readonly MaskRange[], at: number): number | null {
  * The block parser strips each quoted or indented line's `>` markers and indentation before the
  * inline parser runs, so a line break in `source` also matches the break plus what was stripped:
  * a link wrapped over `> ` lines is found where it is written.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a link in a marked heading is also written in the section mark's metadata
+ * (`label`, `labelMarkdown`, `plain`), so it was counted twice and refused (Astra re-review). Only text the parser
+ * draws counts: a place on a metadata line (`isMetadataLine`) is not one.
  */
 function sourceRanges(markdown: string, source: string): { start: number; end: number }[] {
   const pattern = new RegExp(
@@ -219,7 +223,10 @@ function sourceRanges(markdown: string, source: string): { start: number; end: n
   );
   const out: { start: number; end: number }[] = [];
   for (let match = pattern.exec(markdown); match !== null; match = pattern.exec(markdown)) {
-    out.push({ start: match.index, end: match.index + match[0].length });
+    const lineStart = markdown.lastIndexOf('\n', match.index - 1) + 1;
+    const lineEnd = markdown.indexOf('\n', lineStart);
+    const line = markdown.slice(lineStart, lineEnd < 0 ? markdown.length : lineEnd).replace(/^[ \t>]*/, '');
+    if (!isMetadataLine(line)) out.push({ start: match.index, end: match.index + match[0].length });
     pattern.lastIndex = match.index + 1;
   }
   return out;

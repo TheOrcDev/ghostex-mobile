@@ -31,6 +31,19 @@ const SECTION_CLOSE = `${MARK}/section`;
 /** One-click answers under an agent's question (gx-chat-core `transcript/inline_answers.rs` `ANSWERS_OPEN`). */
 const ANSWERS_OPEN = `${MARK}answers:`;
 
+/**
+ * Whether `line` (with any quote markers and indentation already stripped) is a block mark whose rest is the core's
+ * metadata (a section's label, an alert's kind, a question form's id, an answers row), not Markdown this parser draws.
+ */
+export function isMetadataLine(line: string): boolean {
+  return (
+    line.startsWith(SECTION_OPEN) ||
+    line.startsWith(ALERT_OPEN) ||
+    line.startsWith(QUESTIONS_OPEN) ||
+    line.trimStart().startsWith(ANSWERS_OPEN)
+  );
+}
+
 /** A marked section of an agent's reply, as the core described it (`marked_sections.rs`). */
 export type SectionMeta = {
   kind: string;

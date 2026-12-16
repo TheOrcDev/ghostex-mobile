@@ -119,7 +119,8 @@ function publishEntries(state: Stored): void {
     hlcs[entry.key] = entry.hlc;
   }
   useSyncedEntriesStore.setState({
-    loaded: entriesKnown,
+    loaded: true,
+    entriesKnown,
     values,
     origins,
     hlcs,
@@ -133,10 +134,18 @@ let stored: Stored | null = null;
  * The synced entries are known: the saved copy was read, or a computer has answered an exchange since.
  *
  * CDXC:ScreenshotMode 2026-12-19 WHY: a failed or damaged read started empty and published that as loaded, so
- * Broadcast mode read as off and a background refresh wrote raw names to the lock screen (Astra re-review). Until the
- * entries are known again, `loaded` stays false and `broadcastModeForOutsideText` fails closed.
+ * Broadcast mode read as off and a background refresh wrote raw names to the lock screen (Astra re-review). The app
+ * still starts on `loaded` (gating it kept the app on its splash screen with sync off or no computer reachable);
+ * `entriesKnown` is published beside it for the writers of text outside the app (`broadcastModeForOutsideText`),
+ * which mask until it is true. Entries that are not known are never saved: an empty copy saved by an offline round
+ * read as known at the next start, with Broadcast mode off.
  */
 let entriesKnown = false;
+
+/** Saves the entries, unless they came from a failed read that no computer has answered since (`entriesKnown`). */
+function saveStored(state: Stored): Promise<void> {
+  return entriesKnown ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve();
+}
 let running = false;
 let inflightRound: Promise<void> | null = null;
 let started = false;
@@ -175,7 +184,7 @@ async function load(): Promise<Stored> {
   publishEntries(stored);
   if (applySyncedAppearance(stored)) {
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+      await saveStored(stored);
     } catch {
       // Kept for this run; applied settings are already persisted in settings.v1.
     }
@@ -240,7 +249,7 @@ function round(): Promise<void> {
         }
       }
       applySyncedAppearance(state);
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      await saveStored(state);
       useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
       publishEntries(state);
     } finally {
@@ -337,7 +346,7 @@ export async function editSyncedEntries(
   if (!changed) return;
   publishEntries(state);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    await saveStored(state);
   } catch {
     // Kept for this run; the next exchange still carries it.
   }
@@ -373,7 +382,7 @@ export function initSettingsSync(): void {
   useSettingsStore.subscribe((state, previous) => {
     if (state.hydrated && !previous.hydrated && stored !== null) {
       if (applySyncedAppearance(stored)) {
-        void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stored)).catch(() => {});
+        void saveStored(stored).catch(() => {});
       }
     }
   });

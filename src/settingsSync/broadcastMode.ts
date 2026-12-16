@@ -49,7 +49,7 @@ export function isBroadcastModeOn(): boolean {
 
 /**
  * Whether text that leaves the app (the Live Activity, the widgets, notifications) must be masked: Broadcast mode is
- * on, or the synced settings are not loaded yet, so whether it is on is not known.
+ * on, or the synced settings are not known (not loaded yet, or their read failed and no computer has answered since).
  *
  * CDXC:ScreenshotMode 2026-12-19 WHY: a cold background push loaded the local settings only, so Broadcast mode read
  * as off and raw session titles reached the lock screen (Astra review). Until the synced value is known, these
@@ -57,7 +57,7 @@ export function isBroadcastModeOn(): boolean {
  */
 export function broadcastModeForOutsideText(): boolean {
   const state = useSyncedEntriesStore.getState();
-  return !state.loaded || state.values[SCREENSHOT_MODE_SYNC_KEY] === true;
+  return !state.entriesKnown || state.values[SCREENSHOT_MODE_SYNC_KEY] === true;
 }
 
 /** Non-hook snapshot of `screenshotModeAuto` (`""` when manual or off). */
