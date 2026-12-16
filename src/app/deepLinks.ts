@@ -15,6 +15,7 @@ import { CommonActions, createNavigationContainerRef } from '@react-navigation/n
 import { Linking } from 'react-native';
 
 import { useInventoryStore } from '../inventory/store';
+import type * as ComputerLoadFixModule from '../machines/computerLoadFix';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { requestOpenAskDetails } from '../notifications/pendingAskDetails';
@@ -180,6 +181,11 @@ const appDeps: DeepLinkDeps = {
           merge: true,
         });
     }),
+  // Loaded on the first fix: it pulls in the chat's session start, which this module does not otherwise need.
+  fixComputerLoad: (machineId) => {
+    const { startComputerLoadFix } = require('../machines/computerLoadFix') as typeof ComputerLoadFixModule;
+    void startComputerLoadFix(machineId);
+  },
   later: (retry) => setTimeout(retry, 250),
   markOpened: (machineId, sessionId) => markOpenedHandler(machineId, sessionId),
   openTimedOut: (error) => (error instanceof TerminalOpenTimedOut ? error.sessionKey : null),

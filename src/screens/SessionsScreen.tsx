@@ -18,6 +18,7 @@ import {
 import { NewSessionButton, newSessionEmptyList } from './sessions-screen/new-session-button';
 import { UpdateButton } from './sessions-screen/UpdateButton';
 import { useAgentDefaultsRefresh } from '../agents/agentDefaults';
+import { ComputerLoadNotices } from '../components/sessions/ComputerLoadNotices';
 import {
   AppState,
   BackHandler,
@@ -1478,10 +1479,15 @@ export default function SessionsScreen({ navigation }: Props) {
     />
   );
   // Dark draws the hint in its light grey at 72%; light takes the text ink, since the muted ink at 72% fades into the page.
+  // A computer short of disk or memory gets its notice at the bottom of the list, above the hint
+  // (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts).
   const listFooter = (
-    <Text style={[styles.longPressHint, listInk.light ? { color: listInk.text } : null]} numberOfLines={1}>
-      Long-press any item for more options.
-    </Text>
+    <>
+      <ComputerLoadNotices active={isFocused} />
+      <Text style={[styles.longPressHint, listInk.light ? { color: listInk.text } : null]} numberOfLines={1}>
+        Long-press any item for more options.
+      </Text>
+    </>
   );
   // Above the classic and the Unified list alike; a card's head opens its session through the row's own `attach`.
   const triageHeader =

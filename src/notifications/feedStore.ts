@@ -45,9 +45,11 @@ import { logAppEvent } from '../app/appLog';
 import {
   accountsDeepLink,
   approvalsDeepLink,
+  computerLoadDeepLink,
   notificationsSettingsDeepLink,
   parseAccountsLink,
   parseApprovalsLink,
+  parseComputerLoadLink,
   sessionDeepLink,
 } from '../app/deepLinkHandler';
 import { openDeepLink, personNavigations, setSessionOpenedMarker, tapOpens } from '../app/deepLinks';
@@ -87,7 +89,7 @@ import {
   type FeedRpc,
   type FeedUpdate,
 } from './feedClient';
-import { ACCOUNT_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
+import { ACCOUNT_SESSION_PREFIX, COMPUTER_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
 import { metersChanged } from '../usage/meterChanges';
 import { NOTIFICATION_STREAM_CAPABILITY, openFeedStream } from './feedStream';
 import { noteSwitchRequestFrame } from './switchRequestStore';
@@ -669,7 +671,8 @@ function takeForegroundPush(data: unknown, sound: boolean): boolean {
   if (!NOTIFYING_KINDS.has(push.kind)) return true;
   // A per-pool account push (`account:pool:<provider>`) belongs to no session, so let iOS display
   // the server's push banner as sent (when failed alerts are enabled) instead of dropping it in `mapEvent`.
-  if (push.sessionId.startsWith(ACCOUNT_SESSION_PREFIX)) {
+  // So does a computer short of disk or memory (`computer:load`): the computer's push is its one notification.
+  if (push.sessionId.startsWith(ACCOUNT_SESSION_PREFIX) || push.sessionId.startsWith(COMPUTER_SESSION_PREFIX)) {
     const settings = useSettingsStore.getState().settings.notifications;
     return !settings.enabled || alertChoiceFor('failed', settings) === 'off';
   }
@@ -1360,11 +1363,15 @@ function openTapped(data: Partial<NotificationData>): void {
   // A waiting pairing or server link (CDXC:Security 2026-12-05 in app/deepLinkHandler.ts): the computer that pushed
   // it, never one the link names.
   const approvalsLink = typeof data.url === 'string' && parseApprovalsLink(data.url) !== null;
+  // A computer short of disk or memory (`ghostex://computer-load`): the fix chat on the computer that pushed it.
+  const computerLoad =
+    sessionId.startsWith(COMPUTER_SESSION_PREFIX) || (typeof data.url === 'string' && parseComputerLoadLink(data.url) !== null);
   const opening =
-    isAccount || accountsLink !== null || approvalsLink ? undefined : tapOpens(machineId, sessionId);
+    isAccount || accountsLink !== null || approvalsLink || computerLoad ? undefined : tapOpens(machineId, sessionId);
   const navigations = personNavigations();
   const current = (): boolean => tap === taps && personNavigations() === navigations;
-  if (approvalsLink) openDeepLink(approvalsDeepLink(machineId), current);
+  if (computerLoad) openDeepLink(computerLoadDeepLink(machineId), current);
+  else if (approvalsLink) openDeepLink(approvalsDeepLink(machineId), current);
   else if (accountsLink !== null) openDeepLink(accountsDeepLink(accountsLink.machineId ?? machineId), current);
   else if (typeof data.url === 'string') openDeepLink(data.url, current, opening);
   else if (isAccount) openDeepLink(accountsDeepLink(machineId), current);

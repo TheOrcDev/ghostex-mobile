@@ -93,6 +93,7 @@ import {
   feedRowMeta,
   feedRowOpensAccounts,
   feedRowOpensNothing,
+  feedRowStartsFix,
   feedRowTitle,
   feedRowUrgent,
   type PanelRow,
@@ -109,6 +110,7 @@ import {
 } from './feedStore';
 import { feedKindGlyph, PanelGlyph, type PanelGlyphName } from './icons';
 import { useFeedPanel } from './useFeedPanel';
+import { startComputerLoadFix } from '../machines/computerLoadFix';
 
 /** What opening a row's session asks for. */
 export type OpenSessionTarget = { machineId: string; sessionId: string; question: boolean };
@@ -409,7 +411,9 @@ const Row = memo(function Row({
       accessibilityHint={
         feedRowOpensNothing(row)
           ? undefined
-          : feedRowOpensAccounts(row)
+          : feedRowStartsFix(row)
+            ? NotificationsCopy.fixComputer
+            : feedRowOpensAccounts(row)
             ? NotificationsCopy.openAccounts
             : NotificationsCopy.openSession
       }
@@ -720,6 +724,10 @@ export default function AttentionList({
         return;
       }
       if (feedRowOpensNothing(row)) return;
+      if (feedRowStartsFix(row)) {
+        void startComputerLoadFix(row.machineId);
+        return;
+      }
       const ended = closed[row.machineId]?.find((session) => session.sessionId === row.sessionId);
       if (ended !== undefined) {
         setEndedTarget({ machineId: row.machineId, sessionId: row.sessionId, title: feedRowTitle(row), ended });
@@ -846,7 +854,8 @@ export default function AttentionList({
       },
     });
     const items: ContextMenuItem[] = [];
-    if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
+    if (feedRowStartsFix(row)) items.push(item('open', NotificationsCopy.fixComputer, () => open(row)));
+    else if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
     else if (!feedRowOpensNothing(row)) items.push(item('open', NotificationsCopy.openSession, () => open(row)));
     if (feedRowCanBeDone(row)) {
       items.push(

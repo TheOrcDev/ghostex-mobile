@@ -1093,6 +1093,25 @@ export const MachineNoticeCopy = localized({
 } as const);
 
 /**
+ * The low disk and memory notice at the bottom of the Sessions list, one per connected computer that is short
+ * (src/components/sessions/ComputerLoadNotices.tsx). Same words as the computer's own sidebar notice.
+ */
+export const ComputerLoadCopy = localized({
+  diskTitle: (name: string) => `Disk almost full on ${name}`,
+  memoryTitle: (name: string) => `Memory low on ${name}`,
+  bothTitle: (name: string) => `Memory and disk low on ${name}`,
+  diskLeft: (free: string) => `Only ${free} of disk left. Agents may fail to save files.`,
+  diskLeftWithMemory: (free: string) => `Only ${free} of disk left, and memory is low.`,
+  memoryLow: 'This computer is running low on memory, which slows the agents.',
+  fix: 'Fix it',
+  fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
+  fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
+  roomAgain: (name: string) => `${name} has room again.`,
+  hide: "Hide until there's room again",
+  hideFailed: (name: string) => `Couldn't reach ${name}. Try again.`,
+} as const);
+
+/**
  * Files: the project's Markdown and HTML documents, listed from the computer and opened in a
  * viewer on the phone. HTML pages carry Agentation so they can be annotated.
  *
@@ -1411,7 +1430,9 @@ export const DocsCopy = localized({
   /** The file viewer's button that hands a PDF or ZIP file to the phone (`files/handToPhone.ts`). */
   openOnPhone: 'Open',
   openOnPhoneHint: (kind: 'pdf' | 'zip') =>
-    kind === 'pdf' ? 'Opens the PDF in the phone’s own viewer.' : 'Downloads it and opens it with a ZIP app on the phone.',
+    kind === 'pdf'
+      ? 'Opens the PDF in the phone’s own viewer.'
+      : 'Downloads it and opens it with a ZIP app on the phone.',
   pdfPreviewFailed: (path: string) => `The phone could not show this PDF. Open it on the computer: ${path}`,
   openingZip: 'Downloading the ZIP file from the computer…',
   zipAskTitle: (name: string) => `Download ${name}?`,
@@ -1419,8 +1440,7 @@ export const DocsCopy = localized({
     `${size === null ? 'The file' : `The file (${size})`} comes from the computer to this phone, then opens in an app that unpacks ZIP files.`,
   zipAskDownload: 'Download and open',
   zipAskCancel: 'Cancel',
-  noZipApp: (path: string) =>
-    `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
+  noZipApp: (path: string) => `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
   zipShareFailed: (message: string) => `The share sheet could not open. ${message}`,
   /** The image viewer's Save and Share (`chat/native/cards/ImageViewer.tsx`). */
   photosDenied: 'Ghostex may not add to Photos. Allow it in Settings › Ghostex › Photos.',
@@ -2215,6 +2235,7 @@ export const NotificationsCopy = localized({
       resetExpiring: 'Reset expiring',
       resetRedeemed: 'Reset used',
       security: 'Check this was you',
+      computerLoad: 'Low on space',
     },
     unread: 'Unread',
     read: 'Read',
@@ -2276,6 +2297,8 @@ export const NotificationsCopy = localized({
   clearDone: 'Clear Done',
   openSession: 'Open Session',
   openAccounts: 'Open Accounts',
+  /** A low disk or memory row: starts a chat on that computer with the fix message typed in. */
+  fixComputer: 'Fix it',
   markDone: 'Mark as Done',
   markRead: 'Mark as Read',
   markUnread: 'Mark as Unread',
@@ -2429,7 +2452,8 @@ export const LiveActivityCopy = localized({
    * The Live Activity starts only when every computer with agents sends their start times and whether
    * they finished or wait. One update card per computer that is too old for it.
    */
-  needsUpdate: (name: string) => `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
+  needsUpdate: (name: string) =>
+    `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
   previewTitle: 'Preview',
   previewLabel:
     'Preview of the Live Activity: 1 working, 2 waiting, one more agent. Claude Code in ghostex-mobile has a question, Codex in homeserver is waiting, Codex in ghostex-mobile is working, omp in Ghostex finished.',

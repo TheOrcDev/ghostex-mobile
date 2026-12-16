@@ -48,6 +48,7 @@ export function NoticeCard({
   secondaryAction,
   actions,
   moreActions,
+  dismiss,
   children,
   style,
   testID,
@@ -73,6 +74,8 @@ export function NoticeCard({
   actions?: NoticeAction[];
   /** Further quiet buttons after the second one (a Settings row card's Dismiss). */
   moreActions?: NoticeAction[];
+  /** A small x at the title's end that hides the notice; `label` is what it says to VoiceOver and TalkBack. */
+  dismiss?: { label: string; onPress: () => void } | null;
   /** Anything a notice needs between its text and its buttons (a command to copy, a progress bar). */
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -89,6 +92,17 @@ export function NoticeCard({
       <View style={styles.head}>
         <Glyph name={icon ?? TONE_ICON[tone]} size={18} color={glyphColor} />
         <Text style={styles.title}>{t(title)}</Text>
+        {dismiss != null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t(dismiss.label)}
+            hitSlop={8}
+            onPress={dismiss.onPress}
+            style={({ pressed }) => [styles.dismiss, pressed ? { backgroundColor: appearance.neutralFill } : null]}
+          >
+            <Glyph name="x" size={14} color={appearance.mutedGlyph} />
+          </Pressable>
+        ) : null}
       </View>
       {detail != null && detail.length > 0 ? (
         <Text selectable style={styles.detail}>
@@ -157,6 +171,15 @@ const noticeStyles = (appearance: Appearance) =>
     },
     head: { flexDirection: 'row', alignItems: 'center', gap: 9 },
     title: { flex: 1, minWidth: 0, color: appearance.foreground, fontSize: 15, lineHeight: 20, fontWeight: '600' },
+    dismiss: {
+      width: 26,
+      height: 26,
+      marginVertical: -3,
+      marginRight: -4,
+      borderRadius: GhostexRadii.row,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     detail: { color: appearance.muted, fontSize: 13, lineHeight: 18, marginTop: 5 },
     actions: { gap: 6, marginTop: 14 },
     primary: {

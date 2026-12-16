@@ -202,6 +202,7 @@ export function feedKindGlyph(kind: string): PanelGlyphName {
     case 'bell':
       return 'bell';
     case 'failed':
+    case 'computerLoad':
       return 'alertCircle';
     case 'security':
       return 'shieldCheck';
