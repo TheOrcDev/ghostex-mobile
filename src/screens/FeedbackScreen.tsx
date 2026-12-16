@@ -28,6 +28,7 @@ import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, Text
 
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { ErrorBanner } from '../addProject/primitives';
+import ActionSheet, { type ActionSheetItem } from '../components/common/ActionSheet';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import { FeedbackCopy } from '../copy';
 import {
@@ -39,6 +40,16 @@ import {
   messageWithCrashReport,
   type StoredCrashReport,
 } from '../feedback/crashReports';
+import {
+  feedbackAgentChoice,
+  type FeedbackAgentOption,
+  type FeedbackAgentOptions,
+  type FeedbackAgentPick,
+  normalizedPick,
+  parseFeedbackAgentOptions,
+  readFeedbackAgentPick,
+  storeFeedbackAgentPick,
+} from '../feedback/feedbackAgent';
 import { draftBody, draftTitle, githubUsername } from '../feedback/feedbackDraft';
 import {
   FEEDBACK_MAX_IMAGES,
@@ -61,6 +72,8 @@ import { Caption, SettingsScreenLayout, ToggleRow, useSettingsStyles } from './s
 
 /** The GitHub username the last feedback named. */
 const GITHUB_USERNAME_KEY = 'feedback.githubUsername.v1';
+/** Reading the computer's agents for the Agent row. */
+const AGENT_OPTIONS_TIMEOUT_MS = 15_000;
 /** Starting the agent uploads the same screenshots a send does. */
 const START_AGENT_TIMEOUT_MS = 180_000;
 
@@ -105,6 +118,14 @@ export default function FeedbackScreen() {
   const [storedCrash, setStoredCrash] = useState<StoredCrashReport | null>(null);
   const [showCrash, setShowCrash] = useState(false);
   const crashReportId = route.params?.crashReportId;
+  /** The computer's agents for the Agent row; null while unknown or when its Ghostex has no list. */
+  const [agentOptions, setAgentOptions] = useState<FeedbackAgentOptions | null>(null);
+  const [agentPick, setAgentPick] = useState<FeedbackAgentPick | null>(null);
+  /** The open sheet: the agents, or one agent's models. */
+  const [agentSheet, setAgentSheet] = useState<{ kind: 'agents' } | { kind: 'models'; agent: FeedbackAgentOption } | null>(
+    null,
+  );
+  const [showAgentInfo, setShowAgentInfo] = useState(false);
 
   useEffect(() => {
     void AsyncStorage.getItem(GITHUB_USERNAME_KEY)
@@ -113,6 +134,37 @@ export default function FeedbackScreen() {
       })
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    void readFeedbackAgentPick().then(setAgentPick);
+  }, []);
+
+  useEffect(() => {
+    if (!connected || machine === undefined) return;
+    let current = true;
+    void (async () => {
+      const link = chatMachineLink(machine);
+      if ((await link.route()) !== 'socket') return;
+      const sent = await link.request('feedbackAgentOptions', {}, AGENT_OPTIONS_TIMEOUT_MS);
+      // An older computer has no list: the row stays hidden and the computer picks the agent.
+      if (!current || sent.kind !== 'answered' || sent.answer.error !== null) return;
+      setAgentOptions(parseFeedbackAgentOptions(sent.answer.result));
+    })().catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [connected, machine]);
+
+  const agentChoice = agentOptions === null ? null : feedbackAgentChoice(agentOptions, agentPick);
+  const pickAgent = useCallback(
+    (pick: FeedbackAgentPick | null) => {
+      const stored = agentOptions === null ? pick : normalizedPick(agentOptions, pick);
+      setAgentPick(stored);
+      storeFeedbackAgentPick(stored);
+      setAgentSheet(null);
+    },
+    [agentOptions],
+  );
 
   const attachCrash = useCallback((report: StoredCrashReport) => {
     setCrash({ report, text: crashReportText(report) });
@@ -183,6 +235,12 @@ export default function FeedbackScreen() {
           message: fullMessage.trim(),
           githubUsername: name,
           images: images.map((image) => ({ name: image.name, dataBase64: image.dataBase64 })),
+          ...(agentChoice?.picked === true
+            ? {
+                agentId: agentChoice.agent.agentId,
+                ...(agentChoice.model !== null ? { model: agentChoice.model.value } : {}),
+              }
+            : {}),
         },
         START_AGENT_TIMEOUT_MS,
       );
@@ -211,7 +269,7 @@ export default function FeedbackScreen() {
     } finally {
       setBusy(false);
     }
-  }, [canContinue, forgetCrash, fullMessage, images, machine, name, navigation, remember]);
+  }, [agentChoice, canContinue, forgetCrash, fullMessage, images, machine, name, navigation, remember]);
 
   const send = useCallback(async () => {
     if (
@@ -442,6 +500,49 @@ export default function FeedbackScreen() {
         <View style={local.spaced}>
           <ToggleRow label={FeedbackCopy.agentLabel} value={collectWithAgent} onValueChange={setCollectWithAgent} />
           <Caption>{FeedbackCopy.agentDescription}</Caption>
+          {collectWithAgent && agentChoice !== null ? (
+            <View style={local.agentRow}>
+              <View style={local.agentLabel}>
+                <View style={local.agentTitle}>
+                  <Text style={styles.cardLabel}>{FeedbackCopy.agentPickLabel}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={FeedbackCopy.agentInfoLabel}
+                    hitSlop={10}
+                    onPress={() => setShowAgentInfo((shown) => !shown)}
+                    style={[local.info, { borderColor: appearance.muted }]}
+                  >
+                    <Text style={[local.infoMark, { color: appearance.muted }]}>i</Text>
+                  </Pressable>
+                </View>
+                {agentChoice.picked ? (
+                  <Text style={[styles.caption, { color: appearance.muted }]}>
+                    {FeedbackCopy.agentPicked}{' '}
+                    <Text style={[local.link, { color: appearance.foreground }]} onPress={() => pickAgent(null)}>
+                      {FeedbackCopy.agentUseDefault}
+                    </Text>
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={FeedbackCopy.agentPillLabel}
+                disabled={busy}
+                onPress={() => setAgentSheet({ kind: 'agents' })}
+                style={[local.pill, { borderColor: appearance.border, opacity: busy ? 0.5 : 1 }]}
+              >
+                <Text style={[local.pillText, { color: appearance.foreground }]} numberOfLines={1}>
+                  {agentChoice.agent.name}
+                  {(agentChoice.model?.label ?? agentChoice.agent.usualModel) !== null ? (
+                    <Text style={{ color: appearance.muted }}>
+                      {` · ${agentChoice.model?.label ?? agentChoice.agent.usualModel}`}
+                    </Text>
+                  ) : null}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {collectWithAgent && agentChoice !== null && showAgentInfo ? <Caption>{FeedbackCopy.agentInfo}</Caption> : null}
           {collectWithAgent ? null : (
             <View style={local.fixNote}>
               <Text style={local.fixNoteText}>{FeedbackCopy.agentFixNote}</Text>
@@ -462,8 +563,54 @@ export default function FeedbackScreen() {
           style={local.button}
         />
       </View>
+      {agentOptions !== null && agentChoice !== null ? (
+        <ActionSheet
+          visible={agentSheet !== null}
+          title={agentSheet?.kind === 'models' ? FeedbackCopy.agentModelsTitle(agentSheet.agent.name) : FeedbackCopy.agentSheetTitle}
+          items={agentSheetItems(agentOptions, agentChoice, agentSheet, setAgentSheet, pickAgent)}
+          onClose={() => setAgentSheet(null)}
+        />
+      ) : null}
     </SettingsScreenLayout>
   );
+}
+
+/** The Agent sheet's rows: the computer's agents, or the models of the agent picked from them. */
+function agentSheetItems(
+  options: FeedbackAgentOptions,
+  choice: ReturnType<typeof feedbackAgentChoice>,
+  sheet: { kind: 'agents' } | { kind: 'models'; agent: FeedbackAgentOption } | null,
+  open: (sheet: { kind: 'models'; agent: FeedbackAgentOption }) => void,
+  pick: (pick: FeedbackAgentPick | null) => void,
+): ActionSheetItem[] {
+  if (sheet?.kind === 'models') {
+    const agent = sheet.agent;
+    const same = choice.agent.agentId === agent.agentId;
+    return [
+      {
+        key: '__usual',
+        label: FeedbackCopy.agentUsualModel,
+        detail: agent.usualModel ?? FeedbackCopy.agentOwnModel(agent.name),
+        selected: same && choice.model === null,
+        onPress: () => pick({ agentId: agent.agentId, model: null }),
+      },
+      ...agent.models.map((model) => ({
+        key: model.value,
+        label: model.label,
+        selected: same && choice.model?.value === model.value,
+        onPress: () => pick({ agentId: agent.agentId, model: model.value }),
+      })),
+    ];
+  }
+  const defaultId = options.defaultAgentId ?? options.agents[0]?.agentId;
+  return options.agents.map((agent) => ({
+    key: agent.agentId,
+    label: agent.name,
+    ...(agent.agentId === defaultId ? { detail: FeedbackCopy.agentDefault } : {}),
+    selected: choice.agent.agentId === agent.agentId,
+    onPress: () =>
+      agent.models.length > 0 ? open({ kind: 'models', agent }) : pick({ agentId: agent.agentId, model: null }),
+  }));
 }
 
 /** The installed app's version, or null where the build cannot say (development builds). */
@@ -565,6 +712,51 @@ function createStyles(appearance: Appearance) {
       color: '#fff',
       fontSize: 14,
       lineHeight: 16,
+    },
+    /** The Agent row under the switch: its label with the info mark, and the pill (agent · model). */
+    agentRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      marginTop: 4,
+    },
+    agentLabel: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    agentTitle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    info: {
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    infoMark: {
+      fontSize: 11,
+      lineHeight: 13,
+      fontWeight: '600',
+    },
+    link: {
+      textDecorationLine: 'underline',
+    },
+    pill: {
+      flexShrink: 1,
+      maxWidth: '60%',
+      borderWidth: 1,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    pillText: {
+      fontSize: 13,
+      lineHeight: 18,
     },
     buttons: {
       flexDirection: 'row',
