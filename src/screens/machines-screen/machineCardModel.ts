@@ -4,7 +4,7 @@
  * all on one line each. Pure functions so the card component only renders.
  */
 
-import { maskScreenText, maskUserAtHost, maskUsername } from '../../broadcast/mask';
+import { maskUserAtHost, maskUsername } from '../../broadcast/mask';
 import { MachinesCopy } from '../../copy/machines';
 import { DemoCopy } from '../../demo/copy';
 import { isDemoMachine } from '../../demo/identity';
@@ -61,7 +61,8 @@ export function machineCardTitle(machine: MachineRecord): string {
 /**
  * "Easy Connect · madda · paired Sep 3" or "Tailscale · madda@100.101.4.20 ·
  * no route to host". The trailing part is the sanitized failure reason when
- * the connection failed; a healthy or hidden machine has none.
+ * the connection failed; a healthy or hidden machine has none. `maskError` is the screen's
+ * Broadcast-mode mask for that reason (the WASM detector, `useWasmMaskedTexts`).
  */
 export function machineCardDetail(
   machine: MachineRecord,
@@ -69,6 +70,7 @@ export function machineCardDetail(
   inventory: MachineInventory | undefined,
   now: Date,
   broadcastMode = false,
+  maskError: (text: string) => string = (text) => text,
 ): string {
   const parts: string[] = [machineTransportLabel(machine)];
   if (isDemoMachine(machine)) {
@@ -86,7 +88,8 @@ export function machineCardDetail(
   }
   // A hidden computer says so in its badge only.
   if (status === 'failed' && inventory?.lastError) {
-    parts.push(broadcastMode ? maskScreenText(inventory.lastError) : inventory.lastError);
+    const reason = broadcastMode ? maskError(inventory.lastError) : inventory.lastError;
+    if (reason.length > 0) parts.push(reason);
   }
   return parts.join(' · ');
 }

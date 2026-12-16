@@ -7,7 +7,7 @@
 
 import * as Clipboard from 'expo-clipboard';
 
-import { maskScreenText } from '../broadcast/mask';
+import { maskScreenTextsAsync } from '../broadcast/wasmMask';
 import { clearToast, showToast } from '../components/common/appToast';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
@@ -28,18 +28,19 @@ export function createShareLinkInBackground(
 
 async function create(machine: MachineConnectionTarget, subject: string, payload: Record<string, unknown>) {
   let waiting = 0;
+  const request = sharingRpc<CreateAnswer>(machine, payload);
+  const [waitingSubject = subject] = await maskScreenTextsAsync([subject]);
   const slow = setTimeout(() => {
-    waiting = showToast(subject, { title: 'Creating share link', lasting: true });
+    waiting = showToast(waitingSubject, { title: 'Creating share link', lasting: true });
   }, QUIET_MS);
-  const answer = await sharingRpc<CreateAnswer>(machine, payload);
+  const answer = await request;
   clearTimeout(slow);
   if (waiting !== 0) clearToast(waiting);
   const url = answer.error === null ? answer.result.share?.url : undefined;
   const broadcastMode = isBroadcastModeOn();
-  const safeSubject = broadcastMode ? maskScreenText(subject) : subject;
+  const why = answer.error ?? 'Ghostex could not create the link.';
+  const [safeSubject = subject, safeWhy = why] = await maskScreenTextsAsync([subject, why]);
   if (url === undefined || url.length === 0) {
-    const why = answer.error ?? 'Ghostex could not create the link.';
-    const safeWhy = broadcastMode ? maskScreenText(why) : why;
     showToast(`${safeSubject}. ${safeWhy}`, {
       error: true,
       title: 'Share link not created',

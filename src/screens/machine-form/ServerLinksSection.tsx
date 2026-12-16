@@ -11,10 +11,11 @@
  * apps/desktop/src/app/window/settings_modal/tabs/remote/server_links.rs (the desktop's list).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 
-import { MASK_SHORT_DOTS, maskScreenText } from '../../broadcast/mask';
+import { MASK_SHORT_DOTS } from '../../broadcast/mask';
+import { maskScreenTextAsync, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
@@ -66,8 +67,16 @@ export function readServerLinks(result: unknown): ServerLinkRow[] | null {
   );
 }
 
-/** Where a link stands, in a line (the desktop's `row_detail`). */
-export function serverLinkLine(row: ServerLinkRow, computer: string, broadcastMode = false): string {
+/**
+ * Where a link stands, in a line (the desktop's `row_detail`). `maskError` is the section's
+ * Broadcast-mode mask for an ended link's error (the WASM detector, `useWasmMaskedTexts`).
+ */
+export function serverLinkLine(
+  row: ServerLinkRow,
+  computer: string,
+  broadcastMode = false,
+  maskError: (text: string) => string = (text) => text,
+): string {
   const copy = EditMachineCopy.serverLinks;
   if (row.state === 'pairing') {
     const words = broadcastMode
@@ -76,7 +85,7 @@ export function serverLinkLine(row: ServerLinkRow, computer: string, broadcastMo
     return copy.waiting(row.name, words);
   }
   if (row.state === 'ended') {
-    return copy.ended(broadcastMode && row.error !== null ? maskScreenText(row.error) : row.error);
+    return copy.ended(broadcastMode && row.error !== null ? maskError(row.error) : row.error);
   }
   if (!row.agentAccess) return copy.accessOff;
   if (row.outgoing && row.incoming) return copy.bothWays;
@@ -92,6 +101,8 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
   const copy = EditMachineCopy.serverLinks;
   const [rows, setRows] = useState<ServerLinkRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const linkErrors = useMemo(() => (rows ?? []).flatMap((row) => row.error ?? []), [rows]);
+  const maskLinkError = useWasmMaskedTexts(linkErrors);
 
   const refresh = useCallback(async (): Promise<void> => {
     const answer = await chatMachineLink(machine).rpc('serverLinks', { op: 'list' }, RPC_TIMEOUT_MS);
@@ -118,7 +129,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
       setBusy(serverId);
       try {
         const answer = await chatMachineLink(machine).rpc('serverLinks', params, timeoutMs);
-        if (answer.error !== null) showAlert(failed, answer.error.message);
+        if (answer.error !== null) showAlert(failed, await maskScreenTextAsync(answer.error.message));
         else setRows(readServerLinks(answer.result));
       } finally {
         setBusy(null);
@@ -152,7 +163,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
           const main = (
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{row.name}</Text>
-              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine), broadcastMode)}</Text>
+              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine), broadcastMode, maskLinkError)}</Text>
             </View>
           );
           return (

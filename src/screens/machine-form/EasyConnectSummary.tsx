@@ -9,7 +9,8 @@
 import { useAppearance } from '../../theme/useAppearance';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { maskScreenText, maskUsername } from '../../broadcast/mask';
+import { maskUsername } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { SetupButton, StatusDot } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
 import { easyConnectRouteName, useEasyConnectPath } from '../../machines/easyConnectPath';
@@ -36,10 +37,8 @@ export default function EasyConnectSummary({
   if (machine.pairedAt !== undefined) parts.push(formatShortDate(machine.pairedAt));
   parts.push(connectedNow ? copy.connectedNow : copy.notConnected);
   const path = useEasyConnectPath(machine.id, connectedNow);
-  if (path !== null) {
-    const route = easyConnectRouteName(path);
-    parts.push(broadcastMode ? maskScreenText(route) : route);
-  }
+  const route = useWasmMaskedText(path === null ? '' : easyConnectRouteName(path));
+  if (route.length > 0) parts.push(route);
   return (
     <View style={[formStyles.row, formStyles.rowFirst]}>
       <View style={formStyles.rowMain}>

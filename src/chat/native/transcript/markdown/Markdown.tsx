@@ -32,7 +32,7 @@ import {
   wasmSpanReplacement,
   type WasmScreenMaskSpan,
 } from '../../../../broadcast/wasmMask';
-import { inlineText, parseInline, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
+import { inlineText, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
 import { BlockLongPress } from './blockLongPress';
 import { isRunCommandHref } from './runCommands';
 import { fitTableColumns } from './tableLayout';
@@ -152,23 +152,32 @@ type MaskRange = {
 
 /**
  * Rebuilds the `(shown, real)` mask table from `gx_screen_mask(..., { chat: true })` spans; returns
- * `null` unless applying those spans to `real` reproduces `shown` exactly (matching Rust's `masks_of`
- * in `packages/gx-chat-core/src/transcript/real_selection.rs`).
+ * `null` unless `shown` is `real` with each span either masked or drawn as it is, every other
+ * character equal (Rust's `masks_of` in `packages/gx-chat-core/src/transcript/real_selection.rs`).
+ * A value drawn as it is where the twin holds it is no mask (text added to both after masking).
  */
 function buildMaskRanges(shown: string, real: string, spans: readonly WasmScreenMaskSpan[]): MaskRange[] | null {
   const masks: MaskRange[] = [];
-  let drawn = '';
+  let at = 0;
   let cursor = 0;
   for (const span of spans) {
     if (span.start < cursor || span.end < span.start || span.end > real.length) return null;
-    drawn += real.slice(cursor, span.start);
-    const shownStart = drawn.length;
-    drawn += wasmSpanReplacement(real, span);
-    masks.push({ shownStart, shownEnd: drawn.length, realStart: span.start, realEnd: span.end });
+    const plain = real.slice(cursor, span.start);
+    if (!shown.startsWith(plain, at)) return null;
+    at += plain.length;
+    const secret = real.slice(span.start, span.end);
+    const masked = wasmSpanReplacement(real, span);
+    if (shown.startsWith(masked, at)) {
+      masks.push({ shownStart: at, shownEnd: at + masked.length, realStart: span.start, realEnd: span.end });
+      at += masked.length;
+    } else if (shown.startsWith(secret, at)) {
+      at += secret.length;
+    } else {
+      return null;
+    }
     cursor = span.end;
   }
-  drawn += real.slice(cursor);
-  return drawn === shown ? masks : null;
+  return shown.slice(at) === real.slice(cursor) ? masks : null;
 }
 
 /** Maps a UTF-16 offset in `shown` back to its offset in `real`, or `null` if it falls inside a mask. */
@@ -184,21 +193,58 @@ function realAt(masks: readonly MaskRange[], at: number): number | null {
 }
 
 /**
- * Maps each drawn link in `shownLinks` to its real address by source position against `realText`
- * (matching Rust's `real_link` in `packages/gx-chat-core/src/transcript/real_selection.rs`). Two
- * drawn links with the same masked address but different real addresses stay unmapped (open as drawn).
+ * Every place `source` (a link's Markdown as the inline parser saw it) sits in the whole `markdown`.
+ * The block parser strips each quoted or indented line's `>` markers and indentation before the
+ * inline parser runs, so a line break in `source` also matches the break plus what was stripped:
+ * a link wrapped over `> ` lines is found where it is written.
+ */
+function sourceRanges(markdown: string, source: string): { start: number; end: number }[] {
+  const pattern = new RegExp(
+    source
+      .split('\n')
+      .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('\\n[ \\t>]*'),
+    'g',
+  );
+  const out: { start: number; end: number }[] = [];
+  for (let match = pattern.exec(markdown); match !== null; match = pattern.exec(markdown)) {
+    out.push({ start: match.index, end: match.index + match[0].length });
+    pattern.lastIndex = match.index + 1;
+  }
+  return out;
+}
+
+/**
+ * Maps each drawn link in `shownLinks` to its real address by source position (Rust's `real_link`
+ * in `packages/gx-chat-core/src/transcript/real_selection.rs`): every place a drawn link's source
+ * sits in `shownText` is mapped into `realText`, and the link of `realLinks` (the twin parsed whole)
+ * whose source sits exactly there gives the address. Two drawn links with the same masked address
+ * but different real addresses, or a place no real link sits at, stay unmapped (open as drawn).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: the ninth-review version re-parsed the mapped piece of the
+ * twin on its own, which lost links wrapped over quoted lines (tenth review); the twin is parsed
+ * whole, as the desktop does. The phone's parser has no reference links (`[label][ref]` draws as
+ * text), so there is nothing of theirs to map.
  */
 function mapLinksByPosition(
   shownText: string,
   realText: string,
   shownLinks: readonly Extract<Inline, { t: 'link' }>[],
+  realLinks: readonly Extract<Inline, { t: 'link' }>[],
   spans: readonly WasmScreenMaskSpan[] | undefined,
-  breaks: boolean,
 ): WeakMap<Inline, string> {
   const out = new WeakMap<Inline, string>();
   if (shownLinks.length === 0 || spans === undefined) return out;
   const masks = buildMaskRanges(shownText, realText, spans);
   if (masks === null) return out;
+  const twins = new Map<string, string>();
+  for (const link of realLinks) {
+    if (typeof link.source !== 'string' || link.source.length === 0) continue;
+    for (const range of sourceRanges(realText, link.source)) {
+      const key = `${range.start}:${range.end}`;
+      if (!twins.has(key)) twins.set(key, link.href);
+    }
+  }
   const byDrawnHref = new Map<string, Extract<Inline, { t: 'link' }>[]>();
   for (const link of shownLinks) {
     const list = byDrawnHref.get(link.href);
@@ -219,34 +265,18 @@ function mapLinksByPosition(
     let resolved: string | null = null;
     let unsure = false;
     for (const source of sources) {
-      let from = 0;
-      let matchedAny = false;
-      while (from <= shownText.length - source.length) {
-        const at = shownText.indexOf(source, from);
-        if (at < 0) break;
-        matchedAny = true;
-        const start = realAt(masks, at);
-        const end = realAt(masks, at + source.length);
-        if (start === null || end === null || end > realText.length) {
+      const ranges = sourceRanges(shownText, source);
+      if (ranges.length === 0) unsure = true;
+      for (const range of ranges) {
+        const start = realAt(masks, range.start);
+        const end = realAt(masks, range.end);
+        const twin = start === null || end === null ? undefined : twins.get(`${start}:${end}`);
+        if (twin === undefined || (resolved !== null && resolved !== twin)) {
           unsure = true;
           break;
         }
-        const realSlice = realText.slice(start, end);
-        const firstLink = parseInline(realSlice, breaks).find(
-          (inline): inline is Extract<Inline, { t: 'link' }> => inline.t === 'link',
-        );
-        if (firstLink === undefined) {
-          unsure = true;
-          break;
-        }
-        if (resolved !== null && resolved !== firstLink.href) {
-          unsure = true;
-          break;
-        }
-        resolved = firstLink.href;
-        from = at + 1;
+        resolved = twin;
       }
-      if (!matchedAny) unsure = true;
       if (unsure) break;
     }
     if (!unsure && resolved !== null && resolved !== drawnHref) {
@@ -267,7 +297,6 @@ function pairRealPieces(
   shown: readonly Block[],
   real: readonly Block[],
   spans: readonly WasmScreenMaskSpan[] | undefined,
-  breaks: boolean,
 ): RealPairs {
   const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
   const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
@@ -291,7 +320,7 @@ function pairRealPieces(
   if (shownBuckets.math.length === realBuckets.math.length) {
     shownBuckets.math.forEach((block, index) => blocks.set(block, realBuckets.math[index]!.latex));
   }
-  const links = mapLinksByPosition(shownText, realText, shownBuckets.links, spans, breaks);
+  const links = mapLinksByPosition(shownText, realText, shownBuckets.links, realBuckets.links, spans);
   return { blocks, codeHrefs, links };
 }
 
@@ -1522,7 +1551,7 @@ export const Markdown = memo(function Markdown({
   const realPairs = useMemo(
     () =>
       hasRealTwin
-        ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), cachedLinkMask?.spans, breaks)
+        ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), cachedLinkMask?.spans)
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [blocks, breaks, cachedLinkMask, hasRealTwin, linkMaskRev, realText, text],

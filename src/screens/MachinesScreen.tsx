@@ -46,6 +46,7 @@ import { useMachinesStore, type MachineRecord } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useRemovalAsksComputer } from '../notifications/pushStore';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 
 import MachineCard from './machines-screen/MachineCard';
 import { machineCardDetail, machineCardStatus, machineCardTitle } from './machines-screen/machineCardModel';
@@ -64,6 +65,11 @@ export default function MachinesScreen({ navigation }: Props) {
   // The list reaches under the iPhone Duo's side bar, its content keeps clear of it.
   const edges = useScrollToBarEdges(styles.content);
   const inventoriesByMachineId = useInventoryStore((state) => state.inventoriesByMachineId);
+  const cardErrors = useMemo(
+    () => machines.flatMap((machine) => inventoriesByMachineId[machine.id]?.lastError ?? []),
+    [inventoriesByMachineId, machines],
+  );
+  const maskCardError = useWasmMaskedTexts(cardErrors);
 
   const appUpdates = useAppUpdateStore((state) => state.byMachineId);
   const removalAsksComputer = useRemovalAsksComputer();
@@ -127,7 +133,7 @@ export default function MachinesScreen({ navigation }: Props) {
                 <MachineCard
                   key={machine.id}
                   title={machineCardTitle(machine)}
-                  detail={machineCardDetail(machine, status, inventory, now, broadcastMode)}
+                  detail={machineCardDetail(machine, status, inventory, now, broadcastMode, maskCardError)}
                   status={status}
                   update={
                     view !== null && line !== null
