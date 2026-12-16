@@ -22,6 +22,9 @@ import { useSettingsStore } from '../settings/store';
 import { readAccountsAnswer } from '../usage/client';
 import { onMeterChange } from '../usage/meterChanges';
 import { buildUsageBars, withUsageAccounts } from '../usage/usageMeters';
+import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
+import { maskRowNames } from './broadcastRows';
 import { currentSources } from './liveActivity';
 import { createWidgetWriter, type NamesRecord, type WidgetInputs, type WidgetWriter } from './widgetWriter';
 
@@ -53,6 +56,7 @@ function currentInputs(): WidgetInputs | null {
     selectedMachineId: selectedMachine(machines)?.id ?? null,
     polling: useInventoryStore.getState().polling,
     showSessionNames: settings.settings.liveActivitySessionNames,
+    broadcastMode: isBroadcastModeOn(),
   };
 }
 
@@ -90,6 +94,7 @@ export function initWidgets(): void {
       return buildUsageBars(answer, columns);
     },
     onError: logAppEvent,
+    maskNames: maskRowNames,
   });
   onMeterChange((machineId) => {
     writer?.invalidateUsage(machineId);
@@ -97,6 +102,13 @@ export function initWidgets(): void {
   });
   useInventoryStore.subscribe(() => void syncWidgets());
   useMachinesStore.subscribe(() => void syncWidgets());
+  // Broadcast mode flips through sync; the snapshot is written again masked or plain.
+  let broadcastMode = isBroadcastModeOn();
+  useSyncedEntriesStore.subscribe(() => {
+    if (isBroadcastModeOn() === broadcastMode) return;
+    broadcastMode = isBroadcastModeOn();
+    void syncWidgets();
+  });
   // Of the settings only these two reach the snapshot; any other change would rebuild it to write nothing.
   useSettingsStore.subscribe((state, previous) => {
     if (

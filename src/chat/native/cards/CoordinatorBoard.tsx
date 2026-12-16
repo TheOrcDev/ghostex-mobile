@@ -809,12 +809,15 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const board = obj(document.coordinatorBoard);
   const topicObj = obj(board?.topic);
   const topic = str(topicObj, 'text');
-  // CDXC:ScreenshotMode 2026-12-18 WHY: while Broadcast mode masks part of the Work topic
-  // (`topic.realText` exists), editing would save dots or draw the real text, so keep it read-only.
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: while Broadcast mode masks part of the Work topic (`topic.realText` exists),
+   * the closed topic is drawn masked and not offered for editing, since an edit would save dots or draw the real text.
+   * An editor already open stays open and editable whatever happens meanwhile (tenth review, as the desktop's
+   * `work_topic.rs`): it used to close itself when `realText` appeared and drop what the user had typed. Saving it
+   * stores the typed words; the topic is then masked again.
+   */
   const topicMasked = typeof topicObj?.realText === 'string' && topicObj.realText.length > 0;
-  useEffect(() => {
-    if (topicMasked) setTopicDraft(null);
-  }, [topicMasked]);
+  const realTopic = topicMasked ? str(topicObj, 'realText') : topic;
   // The Needs you pages' answered/total counts follow their drafts while the sheet is open.
   usePageCountRefresh(
     chat.dispatch,
@@ -824,10 +827,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   // Saved when the field loses the keyboard (Return blurs it); unchanged words send nothing. One
   // line: a line break reads as a space.
   const saveTopic = () => {
-    if (topicDraft === null || topicMasked) return;
+    if (topicDraft === null) return;
     const words = topicDraft.replace(/\s+/g, ' ').trim();
     setTopicDraft(null);
-    if (words !== topic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
+    if (words !== realTopic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
   };
   // Puts a card's reference in the chat box so the user can comment on it, and closes the sheet.
   const mention = (reference: string) => {
@@ -890,7 +893,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
             <Text accessibilityRole="header" style={styles.topicHeading}>
               Topic
             </Text>
-            {topicDraft !== null && !topicMasked ? (
+            {topicDraft !== null ? (
               <TextInput
                 accessibilityLabel="Topic"
                 autoFocus

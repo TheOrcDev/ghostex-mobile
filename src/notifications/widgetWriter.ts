@@ -24,7 +24,7 @@
 
 import type { UsageBar } from '../usage/usageMeters';
 import type { ActivitySource } from './contentState';
-import { buildSnapshot } from './widgetSnapshot';
+import { buildSnapshot, type WidgetAgent } from './widgetSnapshot';
 
 export const USAGE_READ_EVERY_MS = 120_000;
 export const USAGE_MAX_AGE_MS = 300_000;
@@ -57,6 +57,8 @@ export type WidgetInputs = {
   polling: boolean;
   /** The Settings switch (`liveActivitySessionNames`): the agents lead with their sessions' names. */
   showSessionNames: boolean;
+  /** Broadcast mode (`screenshotMode`): the agents' names are masked before they are written (`maskNames`). */
+  broadcastMode?: boolean;
 };
 
 export type WidgetWriterDeps = {
@@ -65,6 +67,11 @@ export type WidgetWriterDeps = {
   /** The selected computer's usage bars (`buildUsageBars` over its `agentAccounts` answer). */
   readUsageBars: (machineId: string) => Promise<readonly UsageBar[]>;
   onError: (message: string) => void;
+  /**
+   * Masks the agents' names while Broadcast mode is on (`broadcastRows.ts`); null when they could not be masked in
+   * time, and the snapshot is then written with each agent's own name and no project.
+   */
+  maskNames?: (agents: readonly WidgetAgent[]) => Promise<WidgetAgent[] | null>;
 };
 
 export type WidgetWriter = {
@@ -126,11 +133,27 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     const now = deps.now();
     const reading = inputs.selectedMachineId === null ? undefined : usage.get(inputs.selectedMachineId);
     const fresh = reading !== undefined && now - reading.readAt <= USAGE_MAX_AGE_MS;
-    const snapshot = buildSnapshot(inputs.sources, now, fresh ? reading.bars : [], inputs.showSessionNames);
-    const shown = JSON.stringify({ ...snapshot, writtenAt: snapshot.writtenAt.slice(0, 16) });
+    const bars = fresh ? reading.bars : [];
+    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames);
+    const broadcastMode = inputs.broadcastMode === true;
+    const shown = JSON.stringify({ ...snapshot, writtenAt: snapshot.writtenAt.slice(0, 16), broadcastMode });
     if (shown === lastShown) return queue;
-    const json = JSON.stringify(snapshot);
-    return run(shown, inputs.showSessionNames, () => deps.host.write(json));
+    const maskNames = deps.maskNames;
+    if (!broadcastMode || maskNames === undefined) {
+      const json = JSON.stringify(snapshot);
+      return run(shown, inputs.showSessionNames, () => deps.host.write(json));
+    }
+    return run(shown, inputs.showSessionNames, async () => {
+      const agents = await maskNames(snapshot.agents);
+      const safe =
+        agents !== null
+          ? { ...snapshot, agents }
+          : (() => {
+              const plain = buildSnapshot(inputs.sources, now, bars, false);
+              return { ...plain, agents: plain.agents.map((agent) => ({ ...agent, project: '' })) };
+            })();
+      await deps.host.write(JSON.stringify(safe));
+    });
   };
 
   /** Starts the selected computer's usage read when one is due; resolves after it and the write it leads to. */

@@ -18,6 +18,9 @@ import { logAppEvent } from '../app/appLog';
 import { useInventoryStore, type MachineInventory } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
+import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
+import { maskRowNames } from './broadcastRows';
 import {
   createActivityController,
   STALE_AFTER_MS,
@@ -49,8 +52,13 @@ let lastInputs: {
   enabled: boolean;
   showSessionNames: boolean;
   hideProjectNames: boolean;
+  broadcastMode: boolean;
   inFront: boolean;
 } | null = null;
+/** Goes up with each pass, so a pass still masking its names never sends after a newer one. */
+let syncSequence = 0;
+/** The latest pass, settled once the controller has its content (after the Broadcast-mode mask). */
+let latestSync: Promise<void> = Promise.resolve();
 /** The finished events seen while the app runs (in memory: a restart forgets them). */
 const finishedMemory: FinishedMemory = new Map();
 
@@ -117,11 +125,13 @@ function sameInputs(
   enabled: boolean,
   showSessionNames: boolean,
   hideProjectNames: boolean,
+  broadcastMode: boolean,
   inFront: boolean,
 ): boolean {
   if (
     lastInputs === null ||
     lastInputs.enabled !== enabled ||
+    lastInputs.broadcastMode !== broadcastMode ||
     lastInputs.showSessionNames !== showSessionNames ||
     lastInputs.hideProjectNames !== hideProjectNames ||
     lastInputs.inFront !== inFront ||
@@ -158,16 +168,31 @@ function syncLiveActivity(): void {
   } = settings.settings;
   const sources = currentSources();
   const inFront = AppState.currentState === 'active';
-  if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, inFront)) return;
-  lastInputs = { sources, enabled, showSessionNames, hideProjectNames, inFront };
+  const broadcastMode = isBroadcastModeOn();
+  if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront)) return;
+  lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront };
   const now = Date.now();
-  controller.process(
-    buildContentState(sources, now, finishedMemory, showSessionNames, computerName, hideProjectNames),
-    workingStints(sources, now),
-    enabled,
-    computersNeedingUpdate(sources).length === 0,
-    inFront,
-  );
+  const sequence = ++syncSequence;
+  const content = buildContentState(sources, now, finishedMemory, showSessionNames, computerName, hideProjectNames);
+  const stints = workingStints(sources, now);
+  const current = computersNeedingUpdate(sources).length === 0;
+  const send = (state: typeof content): void => {
+    if (sequence === syncSequence) controller?.process(state, stints, enabled, current, inFront);
+  };
+  if (!broadcastMode) {
+    send(content);
+    latestSync = Promise.resolve();
+    return;
+  }
+  // Broadcast mode: the rows' names are masked first (broadcastRows.ts); not masked in time, the rows lead with the
+  // agent's name and carry no project. A copy of the finished memory keeps that second build from changing it.
+  latestSync = maskRowNames(content.agents).then((agents) => {
+    send(
+      agents !== null
+        ? { ...content, agents }
+        : buildContentState(sources, now, new Map(finishedMemory), false, computerName, true),
+    );
+  });
 }
 
 /** Install once at app startup; subscriptions live for the app's lifetime. */
@@ -189,6 +214,7 @@ export function initLiveActivity(): void {
   useInventoryStore.subscribe(syncLiveActivity);
   useMachinesStore.subscribe(syncLiveActivity);
   useSettingsStore.subscribe(syncLiveActivity);
+  useSyncedEntriesStore.subscribe(syncLiveActivity);
   AppState.addEventListener('change', syncLiveActivity);
   syncLiveActivity();
 }
@@ -200,5 +226,6 @@ export function initLiveActivity(): void {
 export async function updateLiveActivity(): Promise<void> {
   initLiveActivity();
   syncLiveActivity();
+  await latestSync;
   await queue;
 }

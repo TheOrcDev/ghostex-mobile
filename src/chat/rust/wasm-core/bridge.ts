@@ -68,6 +68,7 @@ class WasmCoreBridge {
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly viewListeners = new Set<() => void>();
+  private readonly readyListeners = new Set<() => void>();
   private reloadSequence = 0;
   private liveHandles = 0;
 
@@ -202,6 +203,17 @@ class WasmCoreBridge {
     this.viewListeners.add(listener);
     return () => {
       this.viewListeners.delete(listener);
+    };
+  };
+
+  /**
+   * Called each time a page becomes ready: the first load, and every load after a reload or a
+   * death. A page starts with none of the state set on the one before it (the private values).
+   */
+  subscribeReady = (listener: () => void): (() => void) => {
+    this.readyListeners.add(listener);
+    return () => {
+      this.readyListeners.delete(listener);
     };
   };
 
@@ -385,6 +397,7 @@ class WasmCoreBridge {
     const waiting = this.waiting;
     this.waiting = [];
     for (const waiter of waiting) waiter.resolve();
+    for (const listener of [...this.readyListeners]) listener();
   }
 
   private reload(): void {

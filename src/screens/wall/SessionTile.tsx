@@ -195,6 +195,9 @@ function TileFrame({
           <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
         ) : (
           preview?.lines.map((line, index) => {
+            // CDXC:ScreenshotMode 2026-12-19 WHY: the one place the TypeScript detector stays. These terminal lines
+            // refresh many times a second and must keep one character per cell; Rust's `cells` mask would cost a
+            // bridge round trip per line per refresh and would draw the tile blank whenever the page is held back.
             const shownLine = broadcastMode && line.length > 0 ? maskTerminalLinePreserveCells(line, known) : line;
             return (
               <Text

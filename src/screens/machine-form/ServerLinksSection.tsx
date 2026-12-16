@@ -129,7 +129,8 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
       setBusy(serverId);
       try {
         const answer = await chatMachineLink(machine).rpc('serverLinks', params, timeoutMs);
-        if (answer.error !== null) showAlert(failed, await maskScreenTextAsync(answer.error.message));
+        // A reason that could not be masked is left out; the title still says what failed.
+        if (answer.error !== null) showAlert(failed, (await maskScreenTextAsync(answer.error.message)) ?? '');
         else setRows(readServerLinks(answer.result));
       } finally {
         setBusy(null);

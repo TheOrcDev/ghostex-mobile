@@ -5,11 +5,10 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
-import { maskScreenText, useKnownMaskValues } from '../../../broadcast/mask';
-import { cachedWasmScreenMask, isWasmScreenMaskUnsupported, screenMaskViaWasm } from '../../../broadcast/wasmMask';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { UserAction } from '../../rust/actions';
 import type { NoteState } from '../../rust/document';
@@ -21,38 +20,27 @@ export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (acti
   const styles = useStyles();
   const P = useTranscriptTheme();
   const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
-  const [, setMaskRev] = useState(0);
   // The core's value wins only when it moved somewhere this field did not put it (a load, a clear);
   // a lagging echo of an earlier keystroke stays out of the field.
   const report = useCallback((next: string) => dispatch({ type: 'editNote', text: next }), [dispatch]);
   const [text, setText] = useEchoedText('note', note.value, report);
-  useEffect(() => {
-    if (!note.open || !broadcastMode || note.value.length === 0 || isWasmScreenMaskUnsupported()) return;
-    if (cachedWasmScreenMask(note.value) !== undefined) return;
-    let cancelled = false;
-    void screenMaskViaWasm([note.value], 'fixed').then(() => {
-      if (!cancelled) setMaskRev((rev) => rev + 1);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [broadcastMode, known, note.open, note.value]);
-  if (!note.open) return null;
-  // CDXC:ScreenshotMode 2026-12-18 WHY: the note is an editor seeded with its real text, and an
-  // editor cannot draw masks without saving them. While Broadcast mode would mask part of
-  // `note.value`, show it masked and read-only; edit again once nothing is masked.
-  const cachedMask = broadcastMode && note.value.length > 0 ? cachedWasmScreenMask(note.value) : undefined;
-  const checkingMask =
-    broadcastMode && note.value.length > 0 && cachedMask === undefined && !isWasmScreenMaskUnsupported();
-  const maskedValue = !broadcastMode || note.value.length === 0
-    ? note.value
-    : cachedMask !== undefined
-      ? cachedMask.text
-      : isWasmScreenMaskUnsupported()
-        ? maskScreenText(note.value, known)
-        : null;
-  const readOnlyMasked = maskedValue !== null && maskedValue !== note.value;
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: the note is an editor seeded with its real text, and an editor cannot draw
+   * masks without saving them. While Broadcast mode would mask part of `note.value`, the closed note shows it masked
+   * and read-only; edit again once nothing is masked. An editor already open stays open and editable whatever is
+   * typed (tenth review, as the desktop's Work topic editor): each keystroke echoes a new `note.value`, and asking the
+   * mask about it swapped the field for an empty view and closed the keyboard on every letter (phone review 3). The
+   * note is asked about only while it is not being edited, so typing adds nothing to the shared mask cache either.
+   */
+  const [editing, setEditing] = useState(false);
+  const masked = useWasmMaskedText(note.open && !editing ? note.value : '');
+  if (!note.open) {
+    // A closed panel's field may unmount without a blur; it opens again as a fresh, unedited note.
+    if (editing) setEditing(false);
+    return null;
+  }
+  const checkingMask = broadcastMode && !editing && note.value.length > 0 && masked.length === 0;
+  const readOnlyMasked = broadcastMode && !editing && masked.length > 0 && masked !== note.value;
   const button = (glyph: GlyphName, label: string, onPress: () => void) => (
     <Pressable
       accessibilityRole="button"
@@ -77,7 +65,7 @@ export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (acti
       {readOnlyMasked ? (
         <View style={styles.readOnly}>
           <ScrollView style={styles.readOnlyScroll} nestedScrollEnabled>
-            <Text style={styles.readOnlyText}>{maskedValue}</Text>
+            <Text style={styles.readOnlyText}>{masked}</Text>
           </ScrollView>
           <Text style={styles.readOnlyHint}>Editing is off while Broadcast mode hides part of this note.</Text>
         </View>
@@ -87,7 +75,11 @@ export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (acti
         <TextInput
           value={text}
           onChangeText={setText}
-          onBlur={() => dispatch({ type: 'saveNote' })}
+          onFocus={() => setEditing(true)}
+          onBlur={() => {
+            setEditing(false);
+            dispatch({ type: 'saveNote' });
+          }}
           editable={!note.loading}
           multiline
           autoFocus

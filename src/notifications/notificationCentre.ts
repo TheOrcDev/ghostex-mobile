@@ -112,14 +112,27 @@ function chosenSoundName(kind: 'finished' | 'needsYou'): string {
   return notificationSoundName(effectiveSound(kind, useSettingsStore.getState().settings));
 }
 
+/** How long a notification waits for the Broadcast-mode mask before it posts the generic words. */
+const NOTIFICATION_MASK_TIMEOUT_MS = 1_500;
+
 export const expoNotificationCentre: NotificationCentre = {
   post: async (request) => {
-    const [title, body] = await maskScreenTextsAsync([request.title, request.line]);
+    /*
+     * CDXC:ScreenshotMode 2026-12-19 WHY: the mask comes from the chat-core page, which Android and iOS hold back in
+     * the background, so waiting for it with no limit could hold a notification for the page's 20 s start wait or lose
+     * it (phone review 3). Past the limit the notification still posts, with gxserver's own Broadcast-mode words
+     * (`broadcast_words` in server/src/push/message.rs) and none of the request's text.
+     */
+    const masked = await maskScreenTextsAsync([request.title, request.line], {
+      timeoutMs: NOTIFICATION_MASK_TIMEOUT_MS,
+    });
+    const [title, body] =
+      masked ?? ['Ghostex', request.data.kind === 'finished' ? 'An agent finished.' : 'An agent needs you.'];
     await Notifications.scheduleNotificationAsync({
       identifier: request.identifier,
       content: {
-        title: title ?? request.title,
-        body: body ?? request.line,
+        title: title ?? '',
+        body: body ?? '',
         // The chosen Agent needs you sound for a wait, else the Agent finished sound (`default` for Standard).
         sound: request.sound && chosenSoundName(request.data.kind === 'needsInput' ? 'needsYou' : 'finished'),
         data: request.data,

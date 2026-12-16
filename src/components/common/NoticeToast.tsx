@@ -69,7 +69,8 @@ export default function NoticeToast({
     if (notice.announce === true && Platform.OS === 'ios') {
       const announcement = notice.title === undefined ? notice.message : `${notice.title}. ${notice.message}`;
       void maskScreenTextAsync(announcement).then((safe) => {
-        if (safe.length > 0) AccessibilityInfo.announceForAccessibility(safe);
+        // Not masked in time (null): nothing is announced rather than the raw words.
+        if (safe !== null && safe.length > 0) AccessibilityInfo.announceForAccessibility(safe);
       });
     }
     if (reducesMotion()) {

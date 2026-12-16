@@ -26,10 +26,19 @@ export function createShareLinkInBackground(
   void create(machine, subject, payload);
 }
 
+/** "Subject. Reason" from the parts that are there, each ending in a full stop. */
+function sentences(...parts: readonly string[]): string {
+  return parts
+    .filter((part) => part.length > 0)
+    .map((part) => (/[.!?]$/.test(part) ? part : `${part}.`))
+    .join(' ');
+}
+
 async function create(machine: MachineConnectionTarget, subject: string, payload: Record<string, unknown>) {
   let waiting = 0;
   const request = sharingRpc<CreateAnswer>(machine, payload);
-  const [waitingSubject = subject] = await maskScreenTextsAsync([subject]);
+  // Words that could not be masked are left out of the toast; its title still says what happened.
+  const [waitingSubject = ''] = (await maskScreenTextsAsync([subject])) ?? [];
   const slow = setTimeout(() => {
     waiting = showToast(waitingSubject, { title: 'Creating share link', lasting: true });
   }, QUIET_MS);
@@ -39,9 +48,9 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
   const url = answer.error === null ? answer.result.share?.url : undefined;
   const broadcastMode = isBroadcastModeOn();
   const why = answer.error ?? 'Ghostex could not create the link.';
-  const [safeSubject = subject, safeWhy = why] = await maskScreenTextsAsync([subject, why]);
+  const [safeSubject = '', safeWhy = ''] = (await maskScreenTextsAsync([subject, why])) ?? [];
   if (url === undefined || url.length === 0) {
-    showToast(`${safeSubject}. ${safeWhy}`, {
+    showToast(sentences(safeSubject, safeWhy), {
       error: true,
       title: 'Share link not created',
       lasting: true,
@@ -51,7 +60,7 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
   }
   const passcode = answer.result?.share?.passcode;
   // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/mask.ts (drop share passcodes from toasts while broadcasting; Copy still copies the real link).
-  showToast(passcode && !broadcastMode ? `${safeSubject}. Passcode ${passcode}.` : `${safeSubject}.`, {
+  showToast(sentences(safeSubject, passcode && !broadcastMode ? `Passcode ${passcode}.` : ''), {
     title: 'Share link ready',
     lasting: true,
     action: {

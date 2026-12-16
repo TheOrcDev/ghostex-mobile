@@ -33,8 +33,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import { maskScreenText, useKnownMaskValues } from '../../../broadcast/mask';
-import { cachedWasmScreenMask, isWasmScreenMaskUnsupported, screenMaskViaWasm } from '../../../broadcast/wasmMask';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
@@ -135,7 +134,6 @@ export function ReplySheet({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const broadcastMode = useBroadcastMode();
-  const knownValues = useKnownMaskValues();
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [mentionPopup, setMentionPopup] = useState<JsonRecord | null>(null);
@@ -342,7 +340,7 @@ export function ReplySheet({
 
   // The quoted words as the reader selected them, without the `> ` markers.
   // While Broadcast mode is on, draw `previewQuote` (already masked by Rust), or mask `preview`
-  // through `screenMaskViaWasm` so real text never shows; `onReply` still receives the real `quote`.
+  // through Rust's `screenMask` so real text never shows; `onReply` still receives the real `quote`.
   const stripQuote = (value: string) =>
     value
       .trim()
@@ -352,38 +350,9 @@ export function ReplySheet({
       .trim();
   const preview = stripQuote(quote ?? '');
   const drawnPreview = previewQuote !== undefined ? stripQuote(previewQuote) : undefined;
-  const [wasmMaskedPreview, setWasmMaskedPreview] = useState<{ source: string; text: string } | null>(null);
-  useEffect(() => {
-    if (!broadcastMode || drawnPreview !== undefined || preview.length === 0) {
-      setWasmMaskedPreview(null);
-      return;
-    }
-    const cached = cachedWasmScreenMask(preview, { chat: true });
-    if (cached !== undefined) {
-      setWasmMaskedPreview({ source: preview, text: cached.text });
-      return;
-    }
-    if (isWasmScreenMaskUnsupported()) {
-      setWasmMaskedPreview({ source: preview, text: maskScreenText(preview, knownValues) });
-      return;
-    }
-    let cancelled = false;
-    void screenMaskViaWasm([preview], 'fixed', { chat: true }).then((result) => {
-      if (cancelled) return;
-      const masked = result?.texts[0] ?? maskScreenText(preview, knownValues);
-      setWasmMaskedPreview({ source: preview, text: masked });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [broadcastMode, drawnPreview, knownValues, preview]);
-  const shownPreview = !broadcastMode
-    ? preview
-    : drawnPreview !== undefined
-      ? drawnPreview
-      : wasmMaskedPreview?.source === preview
-        ? wasmMaskedPreview.text
-        : '';
+  // Draws nothing until Rust's mask is in (fails closed when the page does not answer).
+  const maskedPreview = useWasmMaskedText(drawnPreview === undefined ? preview : '', { chat: true });
+  const shownPreview = !broadcastMode ? preview : (drawnPreview ?? maskedPreview);
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
