@@ -57,7 +57,7 @@ export function LeftUserMessage({
   message: ProjectedMessage;
   look: ChatLook;
   hasBody: boolean;
-  openMenu: ((selectedWords?: string) => void) | undefined;
+  openMenu: ((selectedWords?: string, drawnWords?: string) => void) | undefined;
   children: ReactNode;
 }) {
   const { theme } = useTranscriptEnv();

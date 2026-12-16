@@ -18,6 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { ProjectedMessage } from '../../rust/document';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
@@ -39,6 +40,7 @@ import { messageMenuSelection } from './messageCopy';
 import { RAIL_ROW_GAP, quietLineLift, useCardStackGap, useInnerGap } from './messageSpacing';
 import { ignoreHold, MESSAGE_TEXT_SELECTABLE, MessageSelection, messageMenuAccessibility } from './messageSelection';
 import { Markdown } from './markdown/Markdown';
+import { inlineText, parseInline } from './markdown/parse';
 import {
   AttachingLine,
   DeliveryIndicator,
@@ -161,22 +163,38 @@ function useMessageMenu(
   message: ProjectedMessage,
   actions: MessageMenuAction[] = [],
   ownPrompt = false,
-): ((selectedWords?: string) => void) | undefined {
+): ((selectedWords?: string, drawnWords?: string) => void) | undefined {
   const selection = messageMenuSelection(message);
   return selection !== null
-    ? (selectedWords?: string) =>
+    ? (selectedWords?: string, drawnWords?: string) =>
         openTranscriptMenu({
           selection,
           actions,
           message: true,
           ownPrompt,
           ...(selectedWords !== undefined ? { selectedWords } : {}),
+          ...(drawnWords !== undefined ? { drawnSelection: drawnWords } : {}),
         })
     : undefined;
 }
 
+/**
+ * Plain text of a one-line slash command from the core's marked Markdown (`message.text`):
+ * `native_markdown_with_mentions` escapes skill `$` (`\$`), raw HTML (`<&#97;rg>`), and bare file
+ * paths (`[label](path)`). `parseInline` + `inlineText` reverses Markdown escapes while keeping
+ * only link labels (never unmasked link targets), and numeric entity decoding reverses
+ * `raw_html::as_literal_text`. Used while Broadcast mode is on so `copyText` is never drawn.
+ */
+function plainSlashCommand(marked: string): string {
+  return inlineText(parseInline(marked, false)).replace(/&#(\d+);/g, (match, code: string) => {
+    const point = Number.parseInt(code, 10);
+    return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;
+  });
+}
+
 function UserMessage({ message }: { message: ProjectedMessage }) {
   const { theme } = useTranscriptEnv();
+  const broadcastMode = useBroadcastMode();
   const fills = useChatGlassFills(theme);
   const { chatTextStrength, chatLook, attaching } = useTranscriptFlags();
   // Your messages Band: brighter text than the agent's prose (`userMessageLook.tsx`).
@@ -203,7 +221,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
         selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
         style={[styles.slashCommand, { color: textColor }]}
       >
-        {body}
+        {broadcastMode ? plainSlashCommand(body) : (message.copyText ?? body)}
       </Text>
     ) : (
       <Markdown

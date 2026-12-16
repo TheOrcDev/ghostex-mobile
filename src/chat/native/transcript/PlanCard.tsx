@@ -63,7 +63,9 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
         onPress={toggle}
-        onLongPress={realText.length > 0 ? () => openTranscriptMenu({ selection: realText }) : undefined}
+        onLongPress={
+          realText.length > 0 ? () => openTranscriptMenu({ selection: realText, drawnSelection: text }) : undefined
+        }
         style={({ pressed }) => [styles.header, pressed && singleLinePressed(theme)]}
       >
         <SingleLineTileBox>

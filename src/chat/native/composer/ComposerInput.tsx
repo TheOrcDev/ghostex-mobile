@@ -42,6 +42,12 @@ import {
   useKnownMaskValues,
   type KnownMaskValues,
 } from '../../../broadcast/mask';
+import {
+  cachedWasmScreenMask,
+  isWasmScreenMaskUnsupported,
+  screenMaskViaWasm,
+  wasmSpanReplacement,
+} from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
@@ -276,11 +282,27 @@ export const ComposerInput = forwardRef<
 
   const broadcastMode = useBroadcastMode();
   const knownMaskValues = useKnownMaskValues();
+  const [wasmMaskRev, setWasmMaskRev] = useState(0);
   const live = parsedFor === draft ? references : parse(draft);
   const effectiveReferences = useMemo(
     () => (broadcastMode ? withBroadcastMaskReferences(draft, live, knownMaskValues) : live),
-    [broadcastMode, draft, live, knownMaskValues],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [broadcastMode, draft, live, knownMaskValues, wasmMaskRev],
   );
+  // Mask composer text and reference labels through Rust's `screenMask` WASM detector while Broadcast
+  // mode is on so Rust-only kinds (such as `user@host` targets without a dot) stay masked too.
+  useEffect(() => {
+    if (!broadcastMode || isWasmScreenMaskUnsupported()) return;
+    const missing = collectComposerMaskInputs(draft, live).filter((value) => cachedWasmScreenMask(value) === undefined);
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void screenMaskViaWasm(missing, 'fixed').then(() => {
+      if (!cancelled) setWasmMaskRev((rev) => rev + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastMode, draft, live, knownMaskValues]);
   const icons = useChipIconFont() ? ICONS : NO_ICONS;
   const text = useMemo(() => projectDraft(draft, effectiveReferences, icons), [draft, effectiveReferences, icons]);
   /** The text the field showed last; an edit is diffed against it before the next render. */
@@ -313,17 +335,39 @@ export const ComposerInput = forwardRef<
     setForced(backward === true && Platform.OS === 'android' ? { start: end, end: start } : { start, end });
   };
 
-  // The host replaced the text (a send, a pick, a restore): show it.
+  // The host replaced the text (a send, a pick, a restore, Add to Chat): show it.
   useEffect(() => {
     if (model.replaceSequence === seenSequence.current) return;
     seenSequence.current = model.replaceSequence;
-    setDraft(model.text);
-    onTextChange(model.text);
-    if (model.caret !== null) {
-      draftSelection.current = { start: model.caret, end: model.caret };
-      caretRequested.current = true;
+    const apply = () => {
+      setDraft(model.text);
+      onTextChange(model.text);
+      if (model.caret !== null) {
+        draftSelection.current = { start: model.caret, end: model.caret };
+        caretRequested.current = true;
+      }
+    };
+    // Warm Rust's `screenMask` before drawing a replaced draft (e.g. Add to Chat / Reply) so
+    // real text never flashes unmasked for a frame while Broadcast mode is on.
+    if (broadcastMode && model.text.length > 0 && !isWasmScreenMaskUnsupported()) {
+      const missing = collectComposerMaskInputs(model.text, parse(model.text)).filter(
+        (value) => cachedWasmScreenMask(value) === undefined,
+      );
+      if (missing.length > 0) {
+        let cancelled = false;
+        void screenMaskViaWasm(missing, 'fixed').then(() => {
+          if (cancelled) return;
+          setWasmMaskRev((rev) => rev + 1);
+          apply();
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
     }
-  }, [model.replaceSequence, model.text, model.caret, onTextChange]);
+    apply();
+    return undefined;
+  }, [broadcastMode, model.replaceSequence, model.text, model.caret, onTextChange, parse]);
 
   /*
    * The caret this field placed by itself is the model's too (`input.selected`).
@@ -644,22 +688,66 @@ const useStyles = themedStyles((P) => ({
  * Backspace deletes whole while leaving the underlying draft untouched for agents.
  * SEE-ALSO: src/broadcast/mask.ts (Q29 no-reveal decision).
  */
+/** Distinct non-empty strings from `draft` and its references that need Rust `screenMask`. */
+function collectComposerMaskInputs(draft: string, references: readonly ComposerReference[]): string[] {
+  const seen = new Set<string>();
+  const add = (value: string | undefined) => {
+    if (value !== undefined && value.length > 0) seen.add(value);
+  };
+  add(draft);
+  for (const reference of references) {
+    add(reference.label);
+    add(reference.pill);
+  }
+  return [...seen];
+}
+
 function withBroadcastMaskReferences(
   draft: string,
   references: readonly ComposerReference[],
   known: KnownMaskValues,
 ): ComposerReference[] {
-  const maskedRefs: ComposerReference[] = references.map((reference) => {
-    const maskedLabel = maskScreenText(reference.label, known);
-    const maskedPill = typeof reference.pill === 'string' ? maskScreenText(reference.pill, known) : undefined;
-    if (maskedLabel === reference.label && maskedPill === reference.pill) return reference;
-    return {
-      ...reference,
-      label: maskedLabel,
-      ...(maskedPill !== undefined ? { pill: maskedPill } : {}),
-    };
-  });
-  const spans = findScreenSecretSpans(draft, known);
+  const useWasm = !isWasmScreenMaskUnsupported();
+  const maskedRefs: ComposerReference[] = [];
+  for (const reference of references) {
+    const labelEntry = useWasm ? cachedWasmScreenMask(reference.label) : undefined;
+    const pillEntry =
+      useWasm && typeof reference.pill === 'string' ? cachedWasmScreenMask(reference.pill) : undefined;
+    // Wait for Rust's mask before rendering a reference pill so Add to Chat quote pills never draw
+    // unmasked text; `draft` spans below cover the raw text in the meantime.
+    if (
+      useWasm &&
+      ((reference.label.length > 0 && labelEntry === undefined) ||
+        (typeof reference.pill === 'string' && reference.pill.length > 0 && pillEntry === undefined))
+    ) {
+      continue;
+    }
+    const maskedLabel = labelEntry !== undefined ? labelEntry.text : maskScreenText(reference.label, known);
+    const maskedPill =
+      typeof reference.pill === 'string'
+        ? pillEntry !== undefined
+          ? pillEntry.text
+          : maskScreenText(reference.pill, known)
+        : undefined;
+    if (maskedLabel === reference.label && maskedPill === reference.pill) {
+      maskedRefs.push(reference);
+    } else {
+      maskedRefs.push({
+        ...reference,
+        label: maskedLabel,
+        ...(maskedPill !== undefined ? { pill: maskedPill } : {}),
+      });
+    }
+  }
+  const draftEntry = useWasm ? cachedWasmScreenMask(draft) : undefined;
+  const spans =
+    draftEntry !== undefined
+      ? draftEntry.spans.map((span) => ({
+          start: span.start,
+          end: span.end,
+          replacement: wasmSpanReplacement(draft, span),
+        }))
+      : findScreenSecretSpans(draft, known);
   if (spans.length === 0) return maskedRefs;
   for (const span of spans) {
     if (maskedRefs.some((ref) => ref.start < span.end && span.start < ref.end)) continue;

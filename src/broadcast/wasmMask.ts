@@ -40,9 +40,68 @@ export type WasmRealSelectionResult = {
   readonly mapped: boolean;
 };
 
+export type CachedWasmScreenMask = {
+  readonly text: string;
+  readonly spans: readonly WasmScreenMaskSpan[];
+};
+
+const MAX_FIXED_MASK_CACHE = 128;
+const fixedMaskCache = new Map<string, CachedWasmScreenMask>();
+
 let unsupportedAtReload = -1;
 let lastKnownJson = '';
 let initialized = false;
+
+function rememberFixedMask(source: string, entry: CachedWasmScreenMask): void {
+  if (fixedMaskCache.has(source)) fixedMaskCache.delete(source);
+  fixedMaskCache.set(source, entry);
+  if (fixedMaskCache.size > MAX_FIXED_MASK_CACHE) {
+    const oldest = fixedMaskCache.keys().next().value;
+    if (oldest !== undefined) fixedMaskCache.delete(oldest);
+  }
+}
+
+/** Returns the cached `fixed`-style `screenMask` answer for `text`, if already resolved in this WebView generation. */
+export function cachedWasmScreenMask(text: string): CachedWasmScreenMask | undefined {
+  return fixedMaskCache.get(text);
+}
+
+/** Whether the current chat-core WebView generation lacks the `screenMask` WASM op. */
+export function isWasmScreenMaskUnsupported(): boolean {
+  return isUnsupported();
+}
+
+/**
+ * Fixed-width display mask for one span reported by `screenMask` (`packages/gx-chat-core/src/screen_mask/render.rs`
+ * `push_fixed`), used by the chat box to draw each locked `broadcastMask` chip with the exact Rust look.
+ */
+export function wasmSpanReplacement(source: string, span: WasmScreenMaskSpan): string {
+  const body = source.slice(span.start, span.end);
+  switch (span.kind) {
+    case 'Email': {
+      const at = body.indexOf('@');
+      if (at > 0) {
+        const local = [...body.slice(0, at)];
+        return `${local[0]}•••${local.length > 1 ? local[local.length - 1] : ''}@•••••.•••`;
+      }
+      return '••••••••';
+    }
+    case 'Target':
+      return '•••@•••';
+    case 'Ipv4':
+      return '•••.•••.•••.•••';
+    case 'Ipv6':
+      return '••••:••••::••••';
+    case 'HomeFolder':
+      return '~';
+    case 'PrivateKey':
+      return '••••••••';
+    default: {
+      const keep = Math.max(0, Math.min(span.keep, body.length));
+      return `${body.slice(0, keep)}••••••••`;
+    }
+  }
+}
 
 function isUnsupported(): boolean {
   return unsupportedAtReload === wasmCoreBridge.reloadKey();
@@ -50,6 +109,7 @@ function isUnsupported(): boolean {
 
 function markUnsupported(): void {
   unsupportedAtReload = wasmCoreBridge.reloadKey();
+  fixedMaskCache.clear();
 }
 
 /**
@@ -62,6 +122,15 @@ export async function screenMaskViaWasm(
 ): Promise<WasmScreenMaskResult | null> {
   if (texts.length === 0) return { texts: [], spans: [] };
   if (isUnsupported()) return null;
+  if (style === 'fixed') {
+    const cached = texts.map((text) => fixedMaskCache.get(text));
+    if (cached.every((entry): entry is CachedWasmScreenMask => entry !== undefined)) {
+      return {
+        texts: cached.map((entry) => entry.text),
+        spans: cached.map((entry) => entry.spans),
+      };
+    }
+  }
   try {
     const raw = await wasmCoreBridge.call({
       op: 'screenMask',
@@ -71,7 +140,13 @@ export async function screenMaskViaWasm(
     if (parsed !== null && typeof parsed === 'object' && 'ok' in parsed) {
       const ok = (parsed as { ok?: unknown }).ok;
       if (ok !== null && typeof ok === 'object' && 'texts' in ok && 'spans' in ok) {
-        return ok as WasmScreenMaskResult;
+        const result = ok as WasmScreenMaskResult;
+        if (style === 'fixed' && result.texts.length === texts.length && result.spans.length === texts.length) {
+          texts.forEach((source, index) => {
+            rememberFixedMask(source, { text: result.texts[index]!, spans: result.spans[index]! });
+          });
+        }
+        return result;
       }
     }
     return null;
@@ -90,6 +165,7 @@ export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): 
   if (isUnsupported()) return;
   const payload = JSON.stringify({ values });
   if (payload === lastKnownJson) return;
+  fixedMaskCache.clear();
   try {
     await wasmCoreBridge.call({ op: 'setKnownValues', args: [payload] });
     lastKnownJson = payload;
@@ -161,6 +237,7 @@ export function initBroadcastWasmKnownValues(): void {
   useMachinesStore.subscribe(push);
   wasmCoreBridge.subscribeView(() => {
     lastKnownJson = '';
+    fixedMaskCache.clear();
     push();
   });
   push();

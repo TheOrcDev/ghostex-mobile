@@ -406,7 +406,9 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
           <Pressable
             onPress={hasBody ? toggle : undefined}
             // Holding the bubble opens the menu with Copy of the bare command.
-            {...(copyCommand.length > 0 ? { onLongPress: () => openTranscriptMenu({ selection: copyCommand }) } : {})}
+            {...(copyCommand.length > 0
+              ? { onLongPress: () => openTranscriptMenu({ selection: copyCommand, drawnSelection: fullCommand }) }
+              : {})}
             accessibilityRole="button"
             accessibilityLabel={`Shell command: ${fullCommand}`}
             accessibilityHint="Long press for Copy"

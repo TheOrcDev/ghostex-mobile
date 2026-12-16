@@ -55,8 +55,8 @@ export function MessageSelection({
   accessible = true,
   children,
 }: {
-  /** `selectedWords`: the words selected when the selection bar's More opened it. */
-  openMenu: (selectedWords?: string) => void;
+  /** `selectedWords`: the real words for actions; `drawnWords`: the masked selection as drawn for Reply preview. */
+  openMenu: (selectedWords?: string, drawnWords?: string) => void;
   /** The message or card object from the document for `gx_real_selection({"scope", "selected"})`; never drawn. */
   scope?: unknown;
   style?: StyleProp<ViewStyle>;
@@ -74,7 +74,7 @@ export function MessageSelection({
         const text = nativeEvent.text;
         if (nativeEvent.action === 'more') {
           if (typeof text === 'string' && text.length > 0) {
-            void resolve(text).then((resolved) => openMenu(resolved));
+            void resolve(text).then((resolved) => openMenu(resolved, text));
           } else {
             openMenu(text);
           }

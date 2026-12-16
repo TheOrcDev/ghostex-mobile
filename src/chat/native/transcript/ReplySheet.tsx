@@ -34,6 +34,7 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
 import { maskScreenText, useKnownMaskValues } from '../../../broadcast/mask';
+import { cachedWasmScreenMask, isWasmScreenMaskUnsupported, screenMaskViaWasm } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
@@ -101,6 +102,7 @@ function withPictures(reply: string, pictures: readonly Picture[]): string {
 
 export function ReplySheet({
   quote,
+  previewQuote,
   question,
   chat,
   onClose,
@@ -111,6 +113,8 @@ export function ReplySheet({
 }: {
   /** The Reply row's `quote` (Add to Chat's text); null closes the sheet. */
   quote: string | null;
+  /** The drawn (Rust-masked) text for the preview while Broadcast mode is on; `onReply` still receives `quote`. */
+  previewQuote?: string;
   /**
    * Set when it answers a question, form, page or work item instead: what it is about, by its
    * title or the question's words (gx-chat-core `reply_name`), never its Q tags; empty when the
@@ -337,14 +341,49 @@ export function ReplySheet({
   };
 
   // The quoted words as the reader selected them, without the `> ` markers.
-  // Broadcast mode masks the drawn preview while `onReply` still receives the real `quote`.
-  const preview = (quote ?? '')
-    .trim()
-    .split('\n')
-    .map((line) => line.replace(/^> ?/u, ''))
-    .join('\n')
-    .trim();
-  const shownPreview = broadcastMode && preview.length > 0 ? maskScreenText(preview, knownValues) : preview;
+  // While Broadcast mode is on, draw `previewQuote` (already masked by Rust), or mask `preview`
+  // through `screenMaskViaWasm` so real text never shows; `onReply` still receives the real `quote`.
+  const stripQuote = (value: string) =>
+    value
+      .trim()
+      .split('\n')
+      .map((line) => line.replace(/^> ?/u, ''))
+      .join('\n')
+      .trim();
+  const preview = stripQuote(quote ?? '');
+  const drawnPreview = previewQuote !== undefined ? stripQuote(previewQuote) : undefined;
+  const [wasmMaskedPreview, setWasmMaskedPreview] = useState<{ source: string; text: string } | null>(null);
+  useEffect(() => {
+    if (!broadcastMode || drawnPreview !== undefined || preview.length === 0) {
+      setWasmMaskedPreview(null);
+      return;
+    }
+    const cached = cachedWasmScreenMask(preview);
+    if (cached !== undefined) {
+      setWasmMaskedPreview({ source: preview, text: cached.text });
+      return;
+    }
+    if (isWasmScreenMaskUnsupported()) {
+      setWasmMaskedPreview({ source: preview, text: maskScreenText(preview, knownValues) });
+      return;
+    }
+    let cancelled = false;
+    void screenMaskViaWasm([preview], 'fixed').then((result) => {
+      if (cancelled) return;
+      const masked = result?.texts[0] ?? maskScreenText(preview, knownValues);
+      setWasmMaskedPreview({ source: preview, text: masked });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastMode, drawnPreview, knownValues, preview]);
+  const shownPreview = !broadcastMode
+    ? preview
+    : drawnPreview !== undefined
+      ? drawnPreview
+      : wasmMaskedPreview?.source === preview
+        ? wasmMaskedPreview.text
+        : '';
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable

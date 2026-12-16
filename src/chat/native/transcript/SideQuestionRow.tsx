@@ -64,6 +64,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
               ? () =>
                   openTranscriptMenu({
                     selection: copyAnswer,
+                    drawnSelection: answer,
                     actions: [{ label: NOT_ADDED, icon: 'message-circle', run: () => {} }],
                   })
               : undefined
