@@ -78,6 +78,7 @@ import { TaskRow } from './AgentPanels';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
 import { Spinner } from './primitives';
+import { useAppearance } from '../../../theme/useAppearance';
 
 /** The sheet's title and the header button's name, the desktop panel's own. */
 export const SESSION_DETAILS_TITLE = 'Session details';
@@ -378,6 +379,7 @@ function SectionCard({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const cardFill = useCardFill();
   const id = str(section, 'id');
   // A card the core pins open (Agent) has no fold; nor does one with nothing to fold.
   const foldable = obj(section)?.foldable !== false && !isTrue(section, 'pinnedOpen');
@@ -417,7 +419,7 @@ function SectionCard({
     trailing = <Text style={styles.meta}>{str(section, 'meta')}</Text>;
   }
   return (
-    <View accessibilityLabel={str(section, 'title')} style={styles.card}>
+    <View accessibilityLabel={str(section, 'title')} style={[styles.card, cardFill]}>
       <View style={styles.cardHeader}>
         <Pressable
           disabled={!foldable}
@@ -476,6 +478,7 @@ function SectionBody({
 /** The Limits area: the core's cards of the context meter's details (`sessionDetails.usage`), then Customize session details. */
 function UsageArea({ usage, onChooseDetails }: { usage: JsonRecord | null; onChooseDetails?: () => void }) {
   const styles = useStyles();
+  const cardFill = useCardFill();
   const P = useTranscriptTheme();
   const cards = arr(usage?.cards);
   const choose = obj(usage?.chooseDetails);
@@ -485,7 +488,11 @@ function UsageArea({ usage, onChooseDetails }: { usage: JsonRecord | null; onCho
         <Text style={styles.empty}>{str(usage, 'empty')}</Text>
       ) : null}
       {cards.map((card, index) => (
-        <View key={str(card, 'id') || String(index)} accessibilityLabel={str(card, 'title')} style={styles.card}>
+        <View
+          key={str(card, 'id') || String(index)}
+          accessibilityLabel={str(card, 'title')}
+          style={[styles.card, cardFill]}
+        >
           <View style={styles.cardHeader}>
             <Text style={styles.title} numberOfLines={1}>
               {str(card, 'title')}
@@ -1098,6 +1105,19 @@ function SkeletonBar({ width }: { width: `${number}%` }) {
 }
 
 const ROW_HEIGHT = 30;
+
+/**
+ * Every card's fill and edge: the Settings cards' (`SettingsControls.tsx`, `appearance.card` and `appearance.border`),
+ * as the desktop's cards take the Settings window's (session_details/cards.rs `card_fill`).
+ *
+ * CDXC:SessionDetails 2026-12-15 DECISION: User: "bg here for each of these cards is not like the one in settings pls
+ * fix — should be like this bg". In dark mode the chat's card colour was the sheet's own, so the cards showed only as
+ * outlines.
+ */
+function useCardFill() {
+  const look = useAppearance();
+  return { backgroundColor: look.card, borderColor: look.border };
+}
 
 const useStyles = themedStyles((P) => ({
   scroll: { flexGrow: 0 },
