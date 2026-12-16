@@ -1177,7 +1177,8 @@ export function workMenuRows(
   const unsnooze = obj(actions.unsnooze);
   if (unsnooze !== null) rows.push({ label: 'Unsnooze', icon: 'alarm-off', command: unsnooze });
   // A Needs you to-do's command (gx-chat-core `extras::needs_you`), as its chip copies it.
-  const command = str(actions, 'command').trim();
+  // While Broadcast mode masks `command`, the real text rides beside it in `copyCommand`.
+  const command = (str(actions, 'copyCommand') || str(actions, 'command')).trim();
   if (command.length > 0) rows.push({ label: 'Copy command', icon: 'copy', copy: command });
   // CDXC:SessionChat 2026-11-27 DECISION: User, of a to-do's command chip that offered only Copy:
   // "when i hover on this i dont see the button i can click to put it in terminal pls fix". The

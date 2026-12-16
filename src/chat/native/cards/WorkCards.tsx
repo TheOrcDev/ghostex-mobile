@@ -2076,6 +2076,7 @@ function CommandStrip({
 
   const rawCommand = str(row, 'command').trim();
   if (rawCommand.length === 0) return null;
+  const copyCommand = str(row, 'copyCommand').trim() || undefined;
 
   const runAction = obj(row.runCommand);
   const stopAction = obj(row.stopCommand);
@@ -2084,17 +2085,18 @@ function CommandStrip({
   const canRun = runAction !== null;
 
   if (!canRun && runState.length === 0) {
-    return <CommandChip command={rawCommand} inline={!compact} />;
+    return <CommandChip command={rawCommand} copy={copyCommand} inline={!compact} />;
   }
 
   const cleanCmd = displayCommand(rawCommand);
+  const copyCmd = displayCommand(copyCommand ?? rawCommand);
   const runCmd = run !== null && str(run, 'command').trim().length > 0 ? str(run, 'command').trim() : cleanCmd;
   const hostName = computerName.trim();
   const runLabel = hostName.length > 0 ? `Run on ${hostName}` : 'Run on computer';
   const targetHost = hostName.length > 0 ? hostName : 'your computer';
 
   const copyNow = () => {
-    void Clipboard.setStringAsync(cleanCmd);
+    void Clipboard.setStringAsync(copyCmd);
     setCopied(true);
   };
 
@@ -2254,7 +2256,7 @@ function CommandStrip({
  * `dock_command_chip`): the chat's monospace in a quiet chip, a tap copying it and saying Copied
  * for a moment. The row's long-press menu has Copy command too (`workMenuRows`).
  */
-function CommandChip({ command, inline = false }: { command: string; inline?: boolean }) {
+function CommandChip({ command, copy, inline = false }: { command: string; copy?: string; inline?: boolean }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const body = useBodyColor();
@@ -2270,7 +2272,7 @@ function CommandChip({ command, inline = false }: { command: string; inline?: bo
       accessibilityLabel={`Copy command ${command}`}
       hitSlop={WORK_BUTTON_SLOP}
       onPress={() => {
-        void Clipboard.setStringAsync(command);
+        void Clipboard.setStringAsync(copy ?? command);
         setCopied(true);
       }}
       style={({ pressed }) => [styles.commandChip, pressed && { backgroundColor: P.ink(0.1) }]}
@@ -2303,6 +2305,7 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
     return () => clearTimeout(timer);
   }, [copied]);
   const command = str(row, 'command');
+  const copyCommand = str(row, 'copyCommand');
   const path = str(row, 'path');
   const hasCommand = command.trim().length > 0;
   const hasPath = path.trim().length > 0;
@@ -2330,7 +2333,7 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
           accessibilityRole="button"
           accessibilityLabel={`${plain ? 'Copy message' : 'Copy command'} ${command}`}
           onPress={() => {
-            void Clipboard.setStringAsync(command);
+            void Clipboard.setStringAsync(copyCommand || command);
             setCopied(true);
           }}
           style={({ pressed }) => [styles.approvalCommand, pressed && { backgroundColor: P.ink(0.1) }]}
