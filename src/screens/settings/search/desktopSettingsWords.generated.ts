@@ -373,6 +373,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "coordinatorContinueWorkersAfterRestart": {
+    "title": "Continue worker threads after Ghostex closes",
+    "subtitle": "Worker threads that were working when Ghostex or the computer closed continue by themselves when it starts again, compacting long ones first. Off, their coordinator asks you first with Continue and Not now.",
+    "options": [],
+    "keywords": []
+  },
   "coordinatorLowUsage": {
     "title": "When an agent runs low",
     "subtitle": "Switch agent, Ask me or Wait for reset: what new threads do once every account of the agent they use has little room left.",

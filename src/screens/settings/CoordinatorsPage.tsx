@@ -70,6 +70,8 @@ type View_ = {
   computers: { name: string; local?: boolean; allowed?: boolean }[];
   /** "Use Coordinator v2" on that computer; a computer from before 2026-12-07 answers none. */
   useCoordinatorV2?: boolean;
+  /** "Continue worker threads after Ghostex closes"; a computer from before 2026-12-16 answers none. */
+  continueWorkersAfterRestart?: boolean;
 };
 type Answer<T> = { result: T | null; error: string | null; outdated: boolean };
 
@@ -103,12 +105,17 @@ async function call<T>(machine: MachineRecord, method: string, params: Record<st
  * in server/src/coordinators/versions.rs (main repo); gxserver answers the switch as `useCoordinatorV2`.
  */
 async function saveUseCoordinatorV2(machine: MachineRecord, on: boolean): Promise<string | null> {
+  return saveCoordinatorSwitch(machine, 'coordinatorUseV2', on);
+}
+
+/** Saves one of the Playbook switches that are keys of that computer's settings file. */
+async function saveCoordinatorSwitch(machine: MachineRecord, key: string, on: boolean): Promise<string | null> {
   try {
     const answer = await chatMachineLink(machine).rpc(
       'dispatchRendererCommand',
       {
         action: 'updateSettingsPatch',
-        payload: { patch: { coordinatorUseV2: on }, source: 'mobile:coordinatorUseV2' },
+        payload: { patch: { [key]: on }, source: `mobile:${key}` },
       },
       CALL_TIMEOUT_MS,
     );
@@ -346,6 +353,13 @@ function CoordinatorsBody({
   useEffect(() => {
     if (typeof view.useCoordinatorV2 === 'boolean') setUseV2(view.useCoordinatorV2);
   }, [view.useCoordinatorV2]);
+  /** "Continue worker threads after Ghostex closes", the same way. */
+  const [continueWorkers, setContinueWorkers] = useState<boolean | null>(
+    typeof view.continueWorkersAfterRestart === 'boolean' ? view.continueWorkersAfterRestart : null,
+  );
+  useEffect(() => {
+    if (typeof view.continueWorkersAfterRestart === 'boolean') setContinueWorkers(view.continueWorkersAfterRestart);
+  }, [view.continueWorkersAfterRestart]);
   useEffect(() => {
     let cancelled = false;
     void call<typeof playbook>(machine, 'readCoordinatorPlaybook', {}).then((answer) => {
@@ -517,6 +531,22 @@ function CoordinatorsBody({
               void saveUseCoordinatorV2(machine, next).then((failed) => {
                 if (failed !== null) {
                   setUseV2(!next);
+                  onError(failed);
+                } else reread();
+              });
+            }}
+          />
+        ) : null}
+        {continueWorkers !== null ? (
+          <ToggleRow
+            label="Continue worker threads after Ghostex closes"
+            detail="Worker threads that were working when Ghostex or the computer closed continue by themselves when it starts again, compacting long ones first. Off, their coordinator asks you first with Continue and Not now."
+            value={continueWorkers}
+            onValueChange={(next) => {
+              setContinueWorkers(next);
+              void saveCoordinatorSwitch(machine, 'coordinatorContinueWorkersAfterRestart', next).then((failed) => {
+                if (failed !== null) {
+                  setContinueWorkers(!next);
                   onError(failed);
                 } else reread();
               });

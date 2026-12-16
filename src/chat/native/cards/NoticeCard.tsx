@@ -539,11 +539,14 @@ export function NoticeCard({
     accountWait.provider.length > 0 &&
     typeof accountWait.mode !== 'string' &&
     typeof accountWait.acknowledgedAt !== 'string';
+  // A card whose own Not now closes it (gxserver's `ownsDismiss`) gets no second close button.
+  const ownsDismiss = notice.ownsDismiss === true && typeof document.noticeError !== 'string';
   if (
-    ((notice.choices === null || notice.choices === undefined) &&
+    !ownsDismiss &&
+    (((notice.choices === null || notice.choices === undefined) &&
       (notice.dialog === null || notice.dialog === undefined)) ||
-    typeof document.noticeError === 'string' ||
-    unacknowledgedPoolWait
+      typeof document.noticeError === 'string' ||
+      unacknowledgedPoolWait)
   ) {
     footerEnd.push(
       <ToneButton key="dismiss" kind="secondary" label="Dismiss" onPress={() => dispatch({ type: 'dismissNotice' })} />,
