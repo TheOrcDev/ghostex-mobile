@@ -2222,8 +2222,6 @@ export const NotificationsCopy = localized({
   /** The Notifications list in the desktop panel's words (`titlebar_notifications_panel.rs`). */
   feed: {
     deviceId: 'Device ID',
-    showFullText: 'Show full text',
-    showLess: 'Show less',
     /** The card's kind word (`GpuiNotificationFeedKind::label`). */
     kind: {
       finished: 'Finished',

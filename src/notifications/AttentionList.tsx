@@ -58,7 +58,7 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../component
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
-import { ChevronRightGlyph, MoreGlyph } from '../components/sessions/icons';
+import { MoreGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -226,31 +226,33 @@ function RowContent({
   now,
   ink,
   appearance,
+  expanded,
   trailing,
 }: {
   row: PanelRow;
   now: number;
   ink: RowInk;
   appearance: Appearance;
+  /** Every field in full: the copy lifted above the card's menu. */
+  expanded: boolean;
   /** The card's ⋯ and check, at the end of the footer's line. */
   trailing?: ReactNode;
 }) {
   const unread = !row.read;
   const accent = accentOf(row);
   const time = feedRelativeTime(row.createdAt, now);
-  // CDXC:Notifications 2026-12-13 DECISION:
-  // User (Q1582): layout A with a bounded title and description. On touch the
-  // disclosure reveals all three fields without opening or acknowledging the row.
-  const [expanded, setExpanded] = useState(false);
+  // CDXC:Notifications 2026-12-17 DECISION:
+  // User (W576): "i dont like this button with chevron at bottom of all notifications"; the desktop shows a cut-off
+  // card's full text on hover instead. Supersedes the 2026-12-13 chevron disclosure (Q1582's bounded title and
+  // description stay). A phone has no hover, so its stand-in is the long press: the copy of the card lifted above
+  // the menu (long press or ⋯) shows every field in full. The footer keeps the subtitle as plain text.
   const kind = feedKindLabel(row.kind);
   const deviceId = row.kind === 'security' && /^[0-9a-f]{32}$/i.test(row.subtitle);
-  const disclosure = deviceId
-    ? NotificationsCopy.feed.deviceId
+  const subtitle = deviceId
+    ? `${NotificationsCopy.feed.deviceId} ${row.subtitle}`
     : row.subtitle && row.subtitle !== kind
       ? row.subtitle
-      : expanded
-        ? NotificationsCopy.feed.showLess
-        : NotificationsCopy.feed.showFullText;
+      : null;
   // The footer takes the card's accent while unread, as on the desktop, moved toward the text colour until it reads.
   const footerColor = !unread ? ink.muted : feedRowUrgent(row) ? ink.danger : ink.attention;
   return (
@@ -294,32 +296,21 @@ function RowContent({
         ) : null}
         {trailing ? (
           <View style={styles.footerLine}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={disclosure}
-              accessibilityState={{ expanded }}
-              testID={`attention-row-details-${row.id}`}
-              onPress={(event) => {
-                event.stopPropagation();
-                setExpanded((previous) => !previous);
-              }}
-              style={({ pressed }) => [styles.disclosure, pressed && { backgroundColor: appearance.cardActive }]}
-            >
-              <ChevronRightGlyph size={14} color={footerColor} rotated={expanded} />
+            {subtitle !== null ? (
               <Text
                 testID="attention-card-footer"
                 style={[styles.footer, { color: footerColor }]}
                 numberOfLines={expanded ? undefined : 1}
               >
-                {disclosure}
+                {subtitle}
               </Text>
-            </Pressable>
+            ) : null}
             {trailing}
           </View>
         ) : null}
-        {(expanded && deviceId) || (!trailing && row.subtitle && row.subtitle !== kind) ? (
+        {!trailing && subtitle !== null ? (
           <Text style={[styles.body, { color: ink.muted }]} numberOfLines={expanded ? undefined : 1}>
-            {row.subtitle}
+            {subtitle}
           </Text>
         ) : null}
       </View>
@@ -436,6 +427,7 @@ const Row = memo(function Row({
         now={now}
         ink={ink}
         appearance={appearance}
+        expanded={false}
         trailing={
           <View style={styles.cardButtons}>
             {row.removeDevice !== undefined ? (
@@ -1037,7 +1029,7 @@ export default function AttentionList({
             : {
                 content: (
                   <View style={styles.liftedRow}>
-                    <RowContent row={menu.row} now={now} ink={inks.plain} appearance={appearance} />
+                    <RowContent row={menu.row} now={now} ink={inks.plain} appearance={appearance} expanded />
                   </View>
                 ),
                 accessibilityLabel: rowLabel(menu.row, now),
@@ -1108,18 +1100,8 @@ const styles = StyleSheet.create({
   computerIcon: { marginLeft: -2 },
   time: { fontSize: GhostexUiScale.textTime, fontVariant: ['tabular-nums'] },
   body: { fontSize: 13, lineHeight: 18, fontWeight: '500' },
-  footerLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  disclosure: {
-    flexDirection: 'row',
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 96,
-    minHeight: 36,
-    alignItems: 'center',
-    gap: 3,
-    borderRadius: 6,
-  },
-  footer: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  footerLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minHeight: 36 },
+  footer: { flexGrow: 1, flexShrink: 1, flexBasis: 96, minWidth: 0, fontSize: 12, lineHeight: 16, fontWeight: '500' },
   // The check and the ⋯ end the footer's line, in the card's bottom-right corner where the desktop's check floats.
   cardButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: CARD_BUTTON_GAP, marginLeft: 'auto' },
   cardTextButton: {
