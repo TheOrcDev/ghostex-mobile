@@ -3,7 +3,7 @@
  * phone's own settings at the bottom: the waiting music in calls (`voice/waitingMusic.ts`) and the
  * microphone. Dictate's engine (Hex 3 on that computer, OpenAI or xAI) and language live on that
  * computer and are read and saved through its gxserver (`voice/dictateSettings.ts`); so are the
- * voice agent's call mode and what it reads out.
+ * voice agent's provider and API key (`VoiceKeyBlock.tsx`), its call mode and what it reads out.
  *
  * CDXC:VoiceMode 2026-11-05 DECISION: User (Q1275): "Settings › Voice, with a computer picker at the top". Each paired computer has its own Dictate engine, since its gxserver transcribes; the microphone stays a phone setting. The page replaces Settings › Voice agent, whose call mode is now its Voice agent section.
  */
@@ -119,6 +119,7 @@ import { SETTINGS_PAGE_ORDER } from './pages';
 import { useAppUpdateStore } from '../../updates/appUpdateStore';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { computerName, useVoiceComputer } from './voiceComputer';
+import { VoiceKeyBlock } from './VoiceKeyBlock';
 import { isDemoMachine } from '../../demo/identity';
 import { DemoCopy } from '../../demo/copy';
 
@@ -807,6 +808,8 @@ function CallModeSection({
         />
       ) : (
         <>
+          {/* The provider and its key, saved on that computer (GitHub #1740); outside the locked controls below. */}
+          <VoiceKeyBlock machine={machine} />
           {/* Outside the controls, so its Close works and it is announced while they are locked. */}
           {unclear !== undefined ? (
             <NoticeCard
@@ -914,10 +917,7 @@ function CallModeSection({
             <Caption key={choice.mode}>{`${choice.label}: ${choice.detail}`}</Caption>
           ))}
           <Caption>{voiceCallModeNote(callModeSwitchesLive(machine.id))}</Caption>
-          <Caption>
-            The voice agent keeps its own provider (OpenAI or xAI), set on the computer; Dictate's engine never changes
-            it.
-          </Caption>
+          <Caption>The voice agent keeps its own provider (above); Dictate's engine never changes it.</Caption>
           {/* Only Try again works (the settings could not be read, or the change got no answer): the section's card. */}
           {problem !== null && tryAgain ? (
             <NoticeCard

@@ -635,6 +635,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'The language Dictate listens for.',
     catalog: 'dictateLanguage',
   },
+  // VoiceKeyBlock.tsx: its rows' titles change with the provider and the saved key, so the result lands on the
+  // section's top.
+  {
+    page: 'voice',
+    section: 'settings:voice:call-mode',
+    group: 'Voice agent',
+    title: 'Voice agent provider and API key',
+    anchor: null,
+    description: 'The provider calls use and its key (or your ChatGPT sign-in), kept on the computer.',
+    keywords: ['api key', 'openai', 'xai', 'grok', 'chatgpt', 'sign-in', 'provider', 'key'],
+  },
   {
     page: 'voice',
     section: 'settings:voice:call-mode',
