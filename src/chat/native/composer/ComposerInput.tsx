@@ -36,7 +36,7 @@ import {
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import { fixedMask, fixedMaskText, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../../../broadcast/screenSpans';
+import { fixedMask, fixedMaskLabel, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../../../broadcast/screenSpans';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
@@ -47,7 +47,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { CHIP_ICON_FAMILY, CHIP_IMAGE_ICON, useChipIconFont } from './chipIconFont';
 import {
   draftOffset,
-  EDGE,
+  editField,
   editShown,
   projectDraft,
   shownOffset,
@@ -58,7 +58,7 @@ import {
   type Selection,
   type SnappedSelection,
 } from './chipText';
-import { diffEdit, placedEdit, type ComposerReference } from './references';
+import type { ComposerReference } from './references';
 
 export type ComposerInputHandle = {
   focus(): void;
@@ -236,20 +236,17 @@ export const ComposerInput = forwardRef<
   /** Until when an edit may mean the field missed the text it was last given. */
   const settle = useRef<number | null>(null);
   /**
-   * Broadcast mode: the text the field itself may still hold (its last edit, or the text that edit was made to while
-   * the field holds an edit the phone rewrote), and the count of styled texts given to the field.
+   * Broadcast mode: the text the field last reported (its own edit, or the text iOS said it holds), and the count of
+   * styled texts given to it. Each edit is read against this text or the projection given after it (`editField`).
    *
    * CDXC:ScreenshotMode 2026-12-17 WHY:
    * A masked value's chip can swallow the character typed after it (`deploy@a` + `b` is still one `•••@•••`), so the
    * field is given text equal to what it was given before, and React Native applies a TextInput's styled children
    * only when their text or attributes differ (`updateStateIfNeeded`, `isContentEqual`): the `b` stayed on screen
-   * outside the chip. Each push now alternates an attribute nothing draws (the decoration colour with no line), so
-   * every push reaches the field. An edit arriving before a push landed was diffed against the projection the field
-   * never showed, so two fast Backspaces put the remains of a chip (`•••@•••`) into the real draft. Each edit is now
-   * mapped through whichever text the field held (the one the edit is the smaller change to), and an edit that would
-   * still put a chip's edge character into the draft is dropped and the field given its text again.
+   * outside the chip. Each push alternates an attribute nothing draws (the decoration colour with no line), so every
+   * push reaches the field.
    */
-  const nativeBase = useRef<ChipText | null>(null);
+  const fieldReported = useRef<string | null>(null);
   const pushGeneration = useRef(0);
 
   useImperativeHandle(ref, () => ({
@@ -389,30 +386,28 @@ export const ComposerInput = forwardRef<
   }, [text]);
 
   const onChangeText = (next: string, reportedCaret: number | null): void => {
-    if (next === textRef.current.shown) return;
+    if (next === textRef.current.shown) {
+      if (broadcastMode) fieldReported.current = next;
+      return;
+    }
     // The user typed: the caret is theirs now.
     hostCaret.current = null;
     caretRequested.current = false;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    const before = broadcastMode ? heldBase(textRef.current, nativeBase.current, next) : textRef.current;
-    const placed = broadcastMode ? placedEdit(before.shown, next, reportedCaret) : null;
-    if (placed !== null && placed.inserted.includes(EDGE)) {
-      // A chip's own text would go into the draft (see `nativeBase`): the field gets its text again.
-      nativeBase.current = before;
-      pushNext.current = true;
-      const shown = textRef.current.shown.length;
-      force(shownSelection.current ?? { start: shown, end: shown });
-      return;
-    }
-    const result = placed === null ? editShown(before, next) : editShown(before, next, placed);
-    if (broadcastMode) nativeBase.current = result.rewritten ? before : result.text;
+    const before = textRef.current;
+    const result = broadcastMode
+      ? editField(before, fieldReported.current ?? before.shown, next, reportedCaret)
+      : editShown(before, next);
+    if (broadcastMode) fieldReported.current = next;
+    // Broadcast mode: what the field holds now is `next`, so a projection that reads otherwise is pushed to it.
+    const rewritten = broadcastMode ? result.text.shown !== next : result.rewritten;
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
     // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
     const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
     if (listEdit !== null) {
       textRef.current = result.text;
-      fieldText.current = result.text.shown;
+      fieldText.current = broadcastMode ? next : result.text.shown;
       const nextDraft = before.draft.slice(0, listEdit.start) + listEdit.text + before.draft.slice(listEdit.end);
       const caretInDraft = { start: listEdit.caret, end: listEdit.caret };
       draftSelection.current = caretInDraft;
@@ -425,12 +420,12 @@ export const ComposerInput = forwardRef<
       return;
     }
     textRef.current = result.text;
-    fieldText.current = result.text.shown;
+    fieldText.current = broadcastMode ? next : result.text.shown;
     const caret = { start: result.caret, end: result.caret };
     const caretInDraft = { start: result.draftCaret, end: result.draftCaret };
     draftSelection.current = caretInDraft;
     shownSelection.current = caret;
-    if (result.rewritten) {
+    if (rewritten) {
       force(caret);
       // The field holds what the edit typed into a chip: it gets the text as it must read.
       pushNext.current = true;
@@ -463,6 +458,7 @@ export const ComposerInput = forwardRef<
     // iOS reports the text the selection belongs to: one about text the field no longer shows (the
     // chip Backspace half-deleted, before the phone's whole edit reached it) is stale.
     const reportedText = (event.nativeEvent as { text?: unknown }).text;
+    if (broadcastMode && typeof reportedText === 'string') fieldReported.current = reportedText;
     if (typeof reportedText === 'string' && reportedText !== current.shown) return;
     /*
      * CDXC:SessionChat 2026-11-28 DECISION: User (Q5375): "Hold on phone on the pill shows same options". A long press on
@@ -534,7 +530,7 @@ export const ComposerInput = forwardRef<
     settle.current = fresh ? Date.now() + PUSH_SETTLE_MS : null;
     const built = chipChildren(text, model.uploadTokens, P, styles);
     pushGeneration.current += 1;
-    // Broadcast mode: every push reaches the field, even one equal to the last (see `nativeBase`).
+    // Broadcast mode: every push reaches the field, even one equal to the last (see `fieldReported`).
     const children = broadcastMode
       ? [
           <Text key="push" style={{ textDecorationColor: pushGeneration.current % 2 === 0 ? UNDRAWN_A : UNDRAWN_B }}>
@@ -694,9 +690,11 @@ function withBroadcastMasks(
   known: readonly ScreenKnownValue[],
 ): readonly ComposerReference[] {
   const pills = references.map((reference) => {
-    const label = fixedMaskText(reference.label, known);
-    const pill = typeof reference.pill === 'string' ? fixedMaskText(reference.pill, known) : reference.pill;
-    return label === reference.label && pill === reference.pill ? reference : { ...reference, label, pill };
+    // Found in the whole label: the core's pill text is shortened, and a shortened key no longer reads as one.
+    const label = fixedMaskLabel(reference.label, known);
+    if (label !== null) return { ...reference, label, pill: undefined };
+    const pill = typeof reference.pill === 'string' ? fixedMaskLabel(reference.pill, known) : null;
+    return pill === null ? reference : { ...reference, pill };
   });
   const spans = screenSpans(draft, known).filter(
     (span) => !references.some((reference) => reference.start < span.end && span.start < reference.end),
@@ -720,14 +718,4 @@ const UNDRAWN_B = 'rgba(255,255,255,0)';
 function changeCaret(event: { nativeEvent: { selection?: { start: number; end: number } } }): number | null {
   const selection = event.nativeEvent.selection;
   return selection !== undefined && selection.start === selection.end ? selection.end : null;
-}
-
-/** Of the shown text and the text the field may still hold, the one `next` is the smaller edit of (the shown on a tie). */
-function heldBase(shown: ChipText, held: ChipText | null, next: string): ChipText {
-  if (held === null || held === shown) return shown;
-  const cost = (text: ChipText) => {
-    const edit = diffEdit(text.shown, next);
-    return edit.removedEnd - edit.start + edit.inserted.length;
-  };
-  return cost(held) < cost(shown) ? held : shown;
 }

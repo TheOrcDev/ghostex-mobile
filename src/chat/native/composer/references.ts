@@ -49,32 +49,6 @@ export function diffEdit(before: string, after: string): { start: number; remove
 }
 
 /**
- * The edit that made `after` from `before`, placed by the caret the field reported with it (the
- * edit ends there), or the shortest diff when there is no caret or it cannot have ended the edit.
- *
- * CDXC:ScreenshotMode 2026-12-17 WHY:
- * Broadcast mode draws every masked value as the same `•••@•••` chip, so the shortest diff of
- * `deploy@alpha deploy@bravo` with its first chip and space selected and deleted matched the
- * second chip and removed it from the draft. The caret says where the field made the edit.
- */
-export function placedEdit(
-  before: string,
-  after: string,
-  caret: number | null,
-): { start: number; removedEnd: number; inserted: string } {
-  if (caret !== null && caret >= 0 && caret <= after.length) {
-    const removedEnd = before.length - (after.length - caret);
-    if (removedEnd >= 0 && before.slice(removedEnd) === after.slice(caret)) {
-      const max = Math.min(caret, removedEnd);
-      let start = 0;
-      while (start < max && before[start] === after[start]) start += 1;
-      return { start, removedEnd, inserted: after.slice(start, caret) };
-    }
-  }
-  return diffEdit(before, after);
-}
-
-/**
  * `references`, parsed from `before`, carried over the edit that made `after`: the pills before the
  * edit stay, the ones after it move by its length, and one the edit touched is dropped (the core's
  * own answer for `after` settles it).

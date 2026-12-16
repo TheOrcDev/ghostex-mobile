@@ -80,18 +80,22 @@ export function fixedMask(body: string, span: ScreenMaskSpan): string {
   }
 }
 
-/** `render::mask_text_with(.., MaskStyle::Fixed)`. */
-export function fixedMaskText(text: string, known: readonly ScreenKnownValue[]): string {
-  const spans = screenSpans(text, known);
-  if (spans.length === 0) return text;
+/**
+ * A pill label with its private values masked, or null when it has none. Every kind of space counts as a space, so a
+ * label the parser joined with no-break spaces (`password:\u00a0abc123`) reads as typed.
+ */
+export function fixedMaskLabel(label: string, known: readonly ScreenKnownValue[]): string | null {
+  let spaced = '';
+  for (let i = 0; i < label.length; i++) spaced += isWhitespace(label[i]) ? ' ' : label[i];
+  const spans = screenSpans(spaced, known);
+  if (spans.length === 0) return null;
   let out = '';
   let cursor = 0;
   for (const span of spans) {
-    if (span.start < cursor || span.end > text.length) continue;
-    out += text.slice(cursor, span.start) + fixedMask(text.slice(span.start, span.end), span);
+    out += label.slice(cursor, span.start) + fixedMask(label.slice(span.start, span.end), span);
     cursor = span.end;
   }
-  return out + text.slice(cursor);
+  return out + label.slice(cursor);
 }
 
 // ---- span.rs -------------------------------------------------------------------------------------------------------
@@ -152,7 +156,7 @@ function chunks(text: string): [number, string][] {
 }
 
 function chunkSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
-  if (urlPrefixLen(chunk) === chunk.length) {
+  if (urlPrefixLenAt(chunk, 0) === chunk.length) {
     urlSpans(start, chunk, spans);
     return;
   }
@@ -230,10 +234,10 @@ function addressSpans(start: number, chunk: string, at: number, spans: ScreenMas
   while (localStart > 0 && localOk(chunk[localStart - 1])) localStart -= 1;
   const local = chunk.slice(localStart, at);
   if (local.length === 0 || local === 'git' || local.startsWith('.')) return;
-  const rest = chunk.slice(at + 1);
-  let domainLen = 0;
-  while (domainLen < rest.length && (isAsciiAlnum(rest[domainLen]) || '.-'.includes(rest[domainLen]))) domainLen += 1;
-  const domain = trimEnd(rest.slice(0, domainLen), '.-');
+  let domainEnd = at + 1;
+  while (domainEnd < chunk.length && (isAsciiAlnum(chunk[domainEnd]) || '.-'.includes(chunk[domainEnd])))
+    domainEnd += 1;
+  const domain = trimEnd(chunk.slice(at + 1, domainEnd), '.-');
   if (domain.length === 0 || !isAsciiAlnum(domain[0])) return;
   const dots = domain.split('.').length - 1;
   const numeric = /^[0-9.]*$/.test(domain);
@@ -249,7 +253,7 @@ function ipSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
       index += 1;
       continue;
     }
-    const len = ipv4Len(chunk.slice(index));
+    const len = ipv4Len(chunk, index);
     if (len !== null) {
       const address = chunk.slice(index, index + len);
       if (!address.startsWith('127.') && address !== '0.0.0.0') {
@@ -263,11 +267,12 @@ function ipSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
   ipv6Spans(start, chunk, spans);
 }
 
-function ipv4Len(rest: string): number | null {
-  let index = 0;
+/** `ipv4_len` of the text from `from`. */
+function ipv4Len(rest: string, from = 0): number | null {
+  let index = from;
   for (let part = 0; part < 4; part++) {
     let digits = 0;
-    while (isAsciiDigit(rest[index + digits])) digits += 1;
+    while (digits <= 3 && isAsciiDigit(rest[index + digits])) digits += 1;
     if (digits < 1 || digits > 3) return null;
     if (Number(rest.slice(index, index + digits)) > 255) return null;
     index += digits;
@@ -278,7 +283,7 @@ function ipv4Len(rest: string): number | null {
   }
   const next = rest[index];
   const continues = isAsciiAlnum(next) || (next === '.' && isAsciiDigit(rest[index + 1]));
-  return continues ? null : index;
+  return continues ? null : index - from;
 }
 
 function ipv6Spans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
@@ -629,69 +634,84 @@ function tokens(text: string): [number, string][] {
       i += 1;
       continue;
     }
-    const rest = text.slice(i);
-    const url = urlPrefixLen(rest);
+    const url = urlPrefixLenAt(text, i);
     if (url !== null) {
       i += url;
       continue;
     }
-    let end = 0;
-    while (end < rest.length && !isSep(rest[end])) end += 1;
-    out.push([i, rest.slice(0, end)]);
-    i += end;
+    let end = i;
+    while (end < text.length && !isSep(text[end])) end += 1;
+    out.push([i, text.slice(i, end)]);
+    i = end;
   }
   return out;
 }
 
-function urlPrefixLen(rest: string): number | null {
-  const end = urlEnd(rest);
-  return end > 0 && isUrl(rest.slice(0, end)) ? end : null;
+/**
+ * `secret_like::url_prefix_len` for the text from `i`.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: Rust finds the URL's end (`url_end`) before it asks whether the text is a URL,
+ * so every token start scans to the next space; a 30 KB colon-separated hex dump took a second per keystroke here
+ * (Astra tenth check). Whether it is a URL is decided first, from what can only be its scheme, host and port, with
+ * the same answers; only a URL's end is scanned, and the tokens skip past it.
+ */
+function urlPrefixLenAt(text: string, i: number): number | null {
+  if (!isUrlAt(text, i)) return null;
+  const end = urlEnd(text, i);
+  return end > 0 ? end : null;
 }
 
-function urlEnd(rest: string): number {
+/** `url_end`: where a URL from `i` stops, as a length. */
+function urlEnd(text: string, i: number): number {
   let parens = 0;
   let brackets = 0;
-  for (let idx = 0; idx < rest.length; idx++) {
-    const c = rest[idx];
-    if (isWhitespace(c) || '\u{feff}\u{85}"\'`<>{}'.includes(c)) return idx;
+  for (let idx = i; idx < text.length; idx++) {
+    const c = text[idx];
+    if (isWhitespace(c) || '\u{feff}\u{85}"\'`<>{}'.includes(c)) return idx - i;
     if (c === '(') parens += 1;
     else if (c === ')') {
-      if (parens === 0) return idx;
+      if (parens === 0) return idx - i;
       parens -= 1;
     } else if (c === '[') brackets += 1;
     else if (c === ']') {
-      if (brackets === 0) return idx;
+      if (brackets === 0) return idx - i;
       brackets -= 1;
     }
   }
-  return rest.length;
+  return text.length - i;
 }
 
-function isUrl(candidate: string): boolean {
-  const split = candidate.indexOf('://');
-  if (split >= 0 && isUrlScheme(candidate.slice(0, split)) && candidate.length > split + 3) return true;
-  return isBareUrl(candidate);
+/** Whether the URL candidate from `i` ends at `at`: where `url_end` stops when nothing before is a bracket. */
+function urlStopsAt(text: string, at: number): boolean {
+  const c = text[at];
+  return c === undefined || isWhitespace(c) || '\u{feff}\u{85}"\'`<>{})]'.includes(c);
 }
 
-function isUrlScheme(scheme: string): boolean {
-  return scheme.length >= 2 && scheme.length <= 20 && /^[A-Za-z][A-Za-z0-9+\-.]*$/.test(scheme);
-}
-
-function isBareUrl(candidate: string): boolean {
-  const hostEnd = findAny(candidate, '/?#:', 0) ?? candidate.length;
-  const host = candidate.slice(0, hostEnd);
-  let tail = candidate.slice(hostEnd);
+/** `is_url(&rest[..url_end(rest)])` for the text from `i`, reading only its scheme, host and port. */
+function isUrlAt(text: string, i: number): boolean {
+  if (urlStopsAt(text, i)) return false;
+  // `scheme://…`: the scheme's characters hold no `:`, so the first `://` follows them.
+  let j = i;
+  while (j < text.length && j - i <= 20 && /[A-Za-z0-9+\-.]/.test(text[j])) j += 1;
+  if (j - i >= 2 && j - i <= 20 && isAsciiAlpha(text[i]) && text.startsWith('://', j) && !urlStopsAt(text, j + 3)) {
+    return true;
+  }
+  // A bare host: up to the first `/`, `?`, `#` or `:`, every character a domain's.
+  let h = i;
+  while (h < text.length && (isAsciiAlnum(text[h]) || text[h] === '.' || text[h] === '-')) h += 1;
+  if (!urlStopsAt(text, h) && !'/?#:'.includes(text[h])) return false;
+  const host = text.slice(i, h);
   const www = asciiLower(host.slice(0, 4)) === 'www.';
   const validHost = www ? isDomain(asciiLower(host)) : host === 'localhost' || isDomain(host);
   if (!validHost) return false;
-  if (tail.startsWith(':')) {
-    const afterColon = tail.slice(1);
+  let tail = h;
+  if (text[tail] === ':') {
     let digits = 0;
-    while (isAsciiDigit(afterColon[digits])) digits += 1;
+    while (digits <= 5 && isAsciiDigit(text[tail + 1 + digits])) digits += 1;
     if (digits < 1 || digits > 5) return false;
-    tail = afterColon.slice(digits);
+    tail += 1 + digits;
   }
-  return tail.startsWith('/') || tail.startsWith('?') || (www && (tail.length === 0 || tail.startsWith('#')));
+  return text[tail] === '/' || text[tail] === '?' || (www && (urlStopsAt(text, tail) || text[tail] === '#'));
 }
 
 function isDomain(host: string): boolean {
