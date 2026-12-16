@@ -1511,6 +1511,9 @@ export function NativeComposer({
                     ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
                         projectId: '',
                         label: worktree.name,
+                        ...(worktree.realName !== undefined && worktree.realName.length > 0
+                          ? { matchLabel: worktree.realName }
+                          : {}),
                         branch: worktree.branch.length > 0 ? worktree.branch : null,
                         key: worktree.worktreeKey,
                       }))

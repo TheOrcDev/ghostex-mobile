@@ -286,10 +286,10 @@ export function WorkDescription({
   const items: { label: string; icon: GlyphName; run: () => void }[] = [
     { label: 'Copy text', icon: 'copy', run: () => void Clipboard.setStringAsync(plainWords(copySource)) },
   ];
-  for (const { command, label, inline } of commands) {
-    // Show the drawn (masked) label in the menu, never the real decoded command.
-    const named =
-      commands.length > 1 && label.length > 0 ? ` ${label.length > 32 ? `${label.slice(0, 31)}\u2026` : label}` : '';
+  commands.forEach(({ command, label, inline }, index) => {
+    // Show the drawn (masked) label in the menu (or its number when empty), never the real decoded command.
+    const suffix = label.length > 0 ? (label.length > 32 ? `${label.slice(0, 31)}\u2026` : label) : `${index + 1}`;
+    const named = commands.length > 1 ? ` ${suffix}` : '';
     if (inline) {
       items.push({ label: `Copy command${named}`, icon: 'copy', run: () => void Clipboard.setStringAsync(command) });
       items.push({
@@ -304,7 +304,7 @@ export function WorkDescription({
         run: () => dispatch({ type: 'runInTerminal', command } as never),
       });
     }
-  }
+  });
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>

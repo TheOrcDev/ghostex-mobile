@@ -240,14 +240,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     return (
       <>
         {you ? <YouSenderLine right={false} theme={theme} /> : null}
-        <LeftUserMessage
-          message={message}
-          look={chatLook}
-          hasBody={hasBody}
-          openMenu={openMenu}
-          shownText={shownText}
-          realText={realText}
-        >
+        <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
           {content}
         </LeftUserMessage>
       </>
@@ -266,8 +259,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
             ) : (
               <MessageSelection
                 openMenu={openMenu}
-                shownText={shownText}
-                realText={realText}
+                scope={message}
                 style={[styles.bubble, { backgroundColor: fills.userBubble }]}
               >
                 <MessageLongPressContext.Provider value={openMenu}>{content}</MessageLongPressContext.Provider>
@@ -394,8 +386,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             // Without tools no press wraps the heading, so it keeps that press's room on the right.
             <MessageSelection
               openMenu={openMenu}
-              shownText={body}
-              realText={realBody}
+              scope={message}
               style={[styles.heading, !hasTools && styles.headingPress]}
               accessible={!hasTools}
             >

@@ -191,6 +191,8 @@ export function searchRows(rows: MenuRow[], query: string, create: MenuSearch['c
   const typed = query.trim();
   const needle = typed.toLowerCase();
   if (needle.length === 0) return rows;
+  // Match against `realLabel` while Broadcast mode masks the drawn `label`, so branches/worktrees stay searchable.
+  const matchedLabel = (row: MenuRow) => str(row, 'realLabel') || str(row, 'label');
   const kept: MenuRow[] = [];
   let heading: MenuRow | null = null;
   for (const row of rows) {
@@ -198,14 +200,14 @@ export function searchRows(rows: MenuRow[], query: string, create: MenuSearch['c
       heading = row;
       continue;
     }
-    if (!str(row, 'label').toLowerCase().includes(needle)) continue;
+    if (!matchedLabel(row).toLowerCase().includes(needle)) continue;
     if (heading !== null) {
       kept.push(heading);
       heading = null;
     }
     kept.push(row);
   }
-  const exact = kept.some((row) => !isTrue(row, 'heading') && str(row, 'label') === typed);
+  const exact = kept.some((row) => !isTrue(row, 'heading') && matchedLabel(row) === typed);
   if (create && !exact && !/\s/u.test(typed)) {
     kept.push({
       label: `Create ${typed} from ${create.from}`,

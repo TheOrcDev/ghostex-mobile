@@ -50,25 +50,21 @@ export function ignoreHold(): void {}
 /** A message's words and what surrounds them; `accessible` is false where an outer press already speaks for the message. */
 export function MessageSelection({
   openMenu,
-  shownText,
-  realText,
+  scope,
   style,
   accessible = true,
   children,
 }: {
   /** `selectedWords`: the words selected when the selection bar's More opened it. */
   openMenu: (selectedWords?: string) => void;
-  /** The drawn Markdown field (`text` / `collapsedText`) and its `real*` twin while Broadcast mode masks it; never drawn. */
-  shownText?: string;
-  realText?: string;
+  /** The message or card object from the document for `gx_real_selection({"scope", "selected"})`; never drawn. */
+  scope?: unknown;
   style?: StyleProp<ViewStyle>;
   accessible?: boolean;
   children: ReactNode;
 }) {
   const resolve = (selected: string): Promise<string> =>
-    shownText !== undefined && realText !== undefined && realText.length > 0 && realText !== shownText
-      ? realSelectionOf(shownText, realText, selected)
-      : Promise.resolve(selected);
+    scope !== undefined && scope !== null ? realSelectionOf(scope, selected) : Promise.resolve(selected);
   return (
     <GhostexSelectionMenuView
       style={style}

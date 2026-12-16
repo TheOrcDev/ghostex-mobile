@@ -51,7 +51,7 @@ export type WorktreeTray = {
   currentBranch: string | null;
   baseBranch: string | null;
   branches: { name: string; current?: boolean; remote?: boolean }[];
-  worktrees: { name: string; branch: string; worktreeKey: string }[];
+  worktrees: { name: string; realName?: string; branch: string; worktreeKey: string }[];
   worktreeKey: string | null;
   worktreeLabel: string | null;
   /** The first message is moving the chat into a worktree. */
@@ -1150,6 +1150,8 @@ export type QueuedPrompt = {
   /** A normal send held during startup: drawn in the transcript, not above the composer. */
   startupSend?: boolean | null;
   text: string;
+  /** Real-text twin of `text` while Broadcast mode masks it (never drawn). */
+  realText?: string;
   /** `queued`, `sending`, `failed`. */
   state: string;
   /** Why the delivery failed, only when `state` is `failed`. */
@@ -1162,10 +1164,14 @@ export type QueuedPrompt = {
   updatedAt: string;
   /** The one line the row shows. */
   preview: string;
+  /** Real-text twin of `preview` while Broadcast mode masks it (never drawn). */
+  realPreview?: string;
   /** "+4 lines" when the message has more lines than the row shows (core `queue_row_more`). */
   moreLines?: string;
   /** The whole message, shown on a press when `moreLines` is set. */
   fullText?: string;
+  /** Real-text twin of `fullText` while Broadcast mode masks it (never drawn). */
+  realFullText?: string;
   /** The pictures the message carries, in the chat box tiles' shape (core `queue_row_pictures`); absent without. */
   images?: QueuedPicture[];
   /** "1 picture", "3 pictures": the row's picture chip. */
@@ -1249,6 +1255,8 @@ export type CatchUpState = {
   copyText: string;
   error: string | null;
   caption: string | null;
+  /** Real-text twin of `caption` while Broadcast mode masks it (never drawn). */
+  realCaption?: string;
 };
 
 /**
@@ -1370,6 +1378,8 @@ export type ResourceModalView = {
   missing: string;
   /** A chart's source. */
   source: string;
+  /** Real-text twin of `source` while Broadcast mode masks it (never drawn). */
+  realSource?: string;
   /** Go to chat is loading earlier messages. */
   going: boolean;
 };
@@ -1775,6 +1785,8 @@ export type BoostRow = {
   preview: string;
   /** What the agent is told now: the edited prompt, else Ghostex's; or the user's own. */
   prompt: string;
+  /** Real-text twin of `prompt` while Broadcast mode masks it (never drawn). */
+  realPrompt?: string;
   edited: boolean;
   /** One of the user's own Boosts. */
   custom: boolean;

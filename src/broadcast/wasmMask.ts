@@ -1,11 +1,11 @@
 /**
  * Bridge to the shared Rust Broadcast-mode screen detector exported by the chat WASM core
- * (`gx_screen_mask`, `gx_set_known_values`, and `gx_real_selection`, built by
- * `cargo xtask build-mobile-chat-wasm`).
+ * (`screenMask` -> `gx_screen_mask`, `setKnownValues` -> `gx_set_known_values`, and
+ * `realSelection` -> `gx_real_selection`, built by `cargo xtask build-mobile-chat-wasm`).
  *
  * CDXC:ScreenshotMode 2026-12-16 WHY:
  * Until the desktop PR merges and `assets/chat-core/chat-core.html` is rebuilt, the bundled WASM
- * does not export `gx_screen_mask`, `gx_set_known_values`, or `gx_real_selection`. Calls to the
+ * page does not handle `screenMask`, `setKnownValues`, or `realSelection`. Calls to the
  * detector feature-detect cleanly: an older WASM answers with an unknown-op error, which marks the
  * bridge unsupported for the current WebView generation and lets callers fall back to
  * `src/broadcast/mask.ts` without noise.
@@ -53,7 +53,7 @@ function markUnsupported(): void {
 }
 
 /**
- * Calls the WASM core's `gx_screen_mask` export when available in the current WASM bundle.
+ * Calls the WASM core's `screenMask` (`gx_screen_mask`) op when available in the current WASM bundle.
  * Returns `null` when the bundle predates the detector export or the hidden WebView is not ready.
  */
 export async function screenMaskViaWasm(
@@ -64,7 +64,7 @@ export async function screenMaskViaWasm(
   if (isUnsupported()) return null;
   try {
     const raw = await wasmCoreBridge.call({
-      op: 'gx_screen_mask',
+      op: 'screenMask',
       args: [JSON.stringify({ texts, style })],
     });
     const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
@@ -83,15 +83,15 @@ export async function screenMaskViaWasm(
 
 /**
  * Pushes the phone's known private values (saved computer hosts and SSH usernames; never computer
- * names) into the WASM core via `gx_set_known_values` so chat transcripts and `gx_screen_mask`
- * mask them everywhere inside the hidden WebView.
+ * names) into the WASM core via `setKnownValues` (`gx_set_known_values`) so chat transcripts and
+ * `screenMask` mask them everywhere inside the hidden WebView.
  */
 export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): Promise<void> {
   if (isUnsupported()) return;
   const payload = JSON.stringify({ values });
   if (payload === lastKnownJson) return;
   try {
-    await wasmCoreBridge.call({ op: 'gx_set_known_values', args: [payload] });
+    await wasmCoreBridge.call({ op: 'setKnownValues', args: [payload] });
     lastKnownJson = payload;
   } catch {
     markUnsupported();
@@ -99,22 +99,18 @@ export async function pushKnownValuesToWasm(values: readonly WasmKnownValue[]): 
 }
 
 /**
- * Maps a selection made inside one masked chat field back to its real text via the WASM core's
- * `gx_real_selection` export (`{"shown", "real", "selected"}` -> `{"ok": {"text", "mapped"}}`).
- * Resolves nothing while Broadcast mode is off or when the field has no distinct real twin.
+ * Maps a selection made inside one message or card back to its real text via the WASM core's
+ * `realSelection` (`gx_real_selection`) op (`{"scope", "selected"}` -> `{"ok": {"text", "mapped"}}`).
+ * Resolves nothing while Broadcast mode is off or when no scope is provided.
  */
-export async function realSelectionOf(
-  shown: string,
-  real: string | undefined,
-  selected: string,
-): Promise<string> {
-  if (selected.length === 0 || real === undefined || real.length === 0 || real === shown || !isBroadcastModeOn()) {
+export async function realSelectionOf(scope: unknown, selected: string): Promise<string> {
+  if (selected.length === 0 || scope === null || scope === undefined || !isBroadcastModeOn()) {
     return selected;
   }
   try {
     const raw = await wasmCoreBridge.call({
-      op: 'gx_real_selection',
-      args: [JSON.stringify({ shown, real, selected })],
+      op: 'realSelection',
+      args: [JSON.stringify({ scope, selected })],
     });
     const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
     if (parsed !== null && typeof parsed === 'object' && 'ok' in parsed) {
