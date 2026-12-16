@@ -34,7 +34,7 @@ export type ChipText = {
 
 export type Selection = { start: number; end: number };
 
-const EDGE = ' ';
+export const EDGE = ' ';
 const PAD = ' ';
 /** The most of a session's title its chip shows (desktop composer_references.rs `SESSION_TITLE_MAX_CHARACTERS`). */
 const SESSION_TITLE_MAX = 30;
@@ -147,10 +147,10 @@ export type ShownEdit = {
 /**
  * The field's text changed from `text.shown` to `next`: the same edit made to the draft. An edit
  * that deletes any part of a chip deletes its whole reference (desktop's Backspace steps over a pill
- * as one character), and text typed inside a chip lands after it.
+ * as one character), and text typed inside a chip lands after it. `edit` is where the change was
+ * made, when the caller knows better than the shortest diff ({@link placedEdit}).
  */
-export function editShown(text: ChipText, next: string): ShownEdit {
-  const edit = diffEdit(text.shown, next);
+export function editShown(text: ChipText, next: string, edit = diffEdit(text.shown, next)): ShownEdit {
   let start = edit.start;
   let end = edit.removedEnd;
   for (const chip of text.chips) {

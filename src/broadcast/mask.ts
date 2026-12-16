@@ -433,7 +433,7 @@ function targetSpans(text: string, out: ScreenSecretSpan[]): void {
  * emails, non-loopback IPv4 and full/compressed IPv6 addresses, home directory paths, and known
  * hosts/usernames/emails.
  */
-export function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
+function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
   if (text.length === 0) return [];
   const raw: ScreenSecretSpan[] = [];
 

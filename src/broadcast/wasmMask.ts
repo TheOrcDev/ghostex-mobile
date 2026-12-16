@@ -588,7 +588,7 @@ export async function realSelectionOf(scope: unknown, selected: string): Promise
   }
 }
 
-function collectPhoneKnownValues(): WasmKnownValue[] {
+export function collectPhoneKnownValues(): WasmKnownValue[] {
   const machines = useMachinesStore.getState().machines;
   const seen = new Set<string>();
   const out: WasmKnownValue[] = [];

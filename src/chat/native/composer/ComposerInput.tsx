@@ -36,7 +36,7 @@ import {
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import { findScreenSecretSpans, useKnownMaskValues, type KnownMaskValues } from '../../../broadcast/mask';
+import { fixedMask, fixedMaskText, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../../../broadcast/screenSpans';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
@@ -47,6 +47,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { CHIP_ICON_FAMILY, CHIP_IMAGE_ICON, useChipIconFont } from './chipIconFont';
 import {
   draftOffset,
+  EDGE,
   editShown,
   projectDraft,
   shownOffset,
@@ -57,7 +58,7 @@ import {
   type Selection,
   type SnappedSelection,
 } from './chipText';
-import type { ComposerReference } from './references';
+import { diffEdit, placedEdit, type ComposerReference } from './references';
 
 export type ComposerInputHandle = {
   focus(): void;
@@ -225,6 +226,7 @@ export const ComposerInput = forwardRef<
   /** The styled children the field was last given, and what they were built for. */
   const fieldSource = useRef<{
     look: string;
+    broadcast: boolean;
     theme: ReturnType<typeof useTranscriptTheme>;
     styles: ReturnType<typeof useStyles>;
     children: React.ReactNode[];
@@ -233,6 +235,22 @@ export const ComposerInput = forwardRef<
   const pushNext = useRef(false);
   /** Until when an edit may mean the field missed the text it was last given. */
   const settle = useRef<number | null>(null);
+  /**
+   * Broadcast mode: the text the field itself may still hold (its last edit, or the text that edit was made to while
+   * the field holds an edit the phone rewrote), and the count of styled texts given to the field.
+   *
+   * CDXC:ScreenshotMode 2026-12-17 WHY:
+   * A masked value's chip can swallow the character typed after it (`deploy@a` + `b` is still one `•••@•••`), so the
+   * field is given text equal to what it was given before, and React Native applies a TextInput's styled children
+   * only when their text or attributes differ (`updateStateIfNeeded`, `isContentEqual`): the `b` stayed on screen
+   * outside the chip. Each push now alternates an attribute nothing draws (the decoration colour with no line), so
+   * every push reaches the field. An edit arriving before a push landed was diffed against the projection the field
+   * never showed, so two fast Backspaces put the remains of a chip (`•••@•••`) into the real draft. Each edit is now
+   * mapped through whichever text the field held (the one the edit is the smaller change to), and an edit that would
+   * still put a chip's edge character into the draft is dropped and the field given its text again.
+   */
+  const nativeBase = useRef<ChipText | null>(null);
+  const pushGeneration = useRef(0);
 
   useImperativeHandle(ref, () => ({
     focus: () => field.current?.focus(),
@@ -271,7 +289,7 @@ export const ComposerInput = forwardRef<
 
   const live = parsedFor === draft ? references : parse(draft);
   const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
+  const knownMaskValues = useScreenKnownValues();
   const shownReferences = useMemo(
     () => (broadcastMode ? withBroadcastMasks(draft, live, knownMaskValues) : live),
     [broadcastMode, draft, live, knownMaskValues],
@@ -370,15 +388,25 @@ export const ComposerInput = forwardRef<
     caretPlaced(text, caret);
   }, [text]);
 
-  const onChangeText = (next: string): void => {
-    const before = textRef.current;
-    if (next === before.shown) return;
+  const onChangeText = (next: string, reportedCaret: number | null): void => {
+    if (next === textRef.current.shown) return;
     // The user typed: the caret is theirs now.
     hostCaret.current = null;
     caretRequested.current = false;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    const result = editShown(before, next);
+    const before = broadcastMode ? heldBase(textRef.current, nativeBase.current, next) : textRef.current;
+    const placed = broadcastMode ? placedEdit(before.shown, next, reportedCaret) : null;
+    if (placed !== null && placed.inserted.includes(EDGE)) {
+      // A chip's own text would go into the draft (see `nativeBase`): the field gets its text again.
+      nativeBase.current = before;
+      pushNext.current = true;
+      const shown = textRef.current.shown.length;
+      force(shownSelection.current ?? { start: shown, end: shown });
+      return;
+    }
+    const result = placed === null ? editShown(before, next) : editShown(before, next, placed);
+    if (broadcastMode) nativeBase.current = result.rewritten ? before : result.text;
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
     // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
     const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
@@ -496,6 +524,7 @@ export const ComposerInput = forwardRef<
       pushNext.current ||
       fieldText.current !== text.shown ||
       source.look !== look ||
+      source.broadcast !== broadcastMode ||
       source.theme !== P ||
       source.styles !== styles)
   ) {
@@ -503,7 +532,17 @@ export const ComposerInput = forwardRef<
     pushNext.current = false;
     // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChangeText`).
     settle.current = fresh ? Date.now() + PUSH_SETTLE_MS : null;
-    fieldSource.current = { look, theme: P, styles, children: chipChildren(text, model.uploadTokens, P, styles) };
+    const built = chipChildren(text, model.uploadTokens, P, styles);
+    pushGeneration.current += 1;
+    // Broadcast mode: every push reaches the field, even one equal to the last (see `nativeBase`).
+    const children = broadcastMode
+      ? [
+          <Text key="push" style={{ textDecorationColor: pushGeneration.current % 2 === 0 ? UNDRAWN_A : UNDRAWN_B }}>
+            {built}
+          </Text>,
+        ]
+      : built;
+    fieldSource.current = { look, broadcast: broadcastMode, theme: P, styles, children };
   } else if (text.chips.length === 0 && source !== null) {
     fieldSource.current = null;
   }
@@ -531,7 +570,7 @@ export const ComposerInput = forwardRef<
           scrollEnabled
           {...(children === null ? { value: text.shown } : {})}
           {...(forced !== undefined ? { selection: forced } : {})}
-          onChangeText={onChangeText}
+          onChange={(event) => onChangeText(event.nativeEvent.text, changeCaret(event))}
           onSelectionChange={onSelectionChange}
           onFocus={() => input.focused()}
           onBlur={() => input.blurred()}
@@ -638,30 +677,57 @@ const BROADCAST_MASK_KIND = 'broadcastMask';
 
 /**
  * `references` with a Broadcast mode mask over each key, email, IP, `user@host` or private value in the draft that no
- * pill already stands for, as desktop's `broadcast_masks` (apps/desktop/src/app/native_chat/composer_references.rs).
- * A mask is a chip like a pill: the draft keeps the real text, which Send sends; the caret steps over the chip and
- * Backspace removes it whole; it never opens.
+ * pill already stands for, as desktop's `broadcast_masks` (apps/desktop/src/app/native_chat/composer_references.rs),
+ * and each pill's own words masked the same way. A mask is a chip like a pill: the draft keeps the real text, which
+ * Send sends; the caret steps over the chip and Backspace removes it whole; it never opens.
  *
  * CDXC:ScreenshotMode 2026-12-17 DECISION: OrcDev: "yes, match desktop. Hide keys and emails typed in the phone chat
- * box the same way the desktop does." Found on each edit by the synchronous detector (`mask.ts`, with Rust's rules
- * including its `user@host` Target), never by waiting on the chat core. Copy and Cut copy the chip's masked text, as
- * they copy a pill's label: a React Native `TextInput` offers no hook to put the draft's text there instead.
+ * box the same way the desktop does." Found on each edit by the desktop's own rules (`screenSpans.ts`, a port of
+ * `screen_spans`), never by waiting on the chat core. OrcDev, 2026-12-17: "keep copying the dots, and ship it over the
+ * air. No native change and no new app build." Copy and Cut copy the chip's masked text, as they copy a pill's label;
+ * that is final. A pasted value shows as typed until this render masks it: a React Native `TextInput` gives no hook
+ * before the paste is drawn.
  */
 function withBroadcastMasks(
   draft: string,
   references: readonly ComposerReference[],
-  known: KnownMaskValues,
+  known: readonly ScreenKnownValue[],
 ): readonly ComposerReference[] {
-  const spans = findScreenSecretSpans(draft, known).filter(
+  const pills = references.map((reference) => {
+    const label = fixedMaskText(reference.label, known);
+    const pill = typeof reference.pill === 'string' ? fixedMaskText(reference.pill, known) : reference.pill;
+    return label === reference.label && pill === reference.pill ? reference : { ...reference, label, pill };
+  });
+  const spans = screenSpans(draft, known).filter(
     (span) => !references.some((reference) => reference.start < span.end && span.start < reference.end),
   );
-  if (spans.length === 0) return references;
+  if (spans.length === 0) return pills;
   const masks: ComposerReference[] = spans.map((span) => ({
     start: span.start,
     end: span.end,
     kind: BROADCAST_MASK_KIND,
-    label: span.replacement,
+    label: fixedMask(draft.slice(span.start, span.end), span),
     path: '',
   }));
-  return [...references, ...masks].sort((a, b) => a.start - b.start);
+  return [...pills, ...masks].sort((a, b) => a.start - b.start);
+}
+
+/** Two decoration colours that draw nothing (the field has no underline): a push's marker (`pushGeneration`). */
+const UNDRAWN_A = 'rgba(0,0,0,0)';
+const UNDRAWN_B = 'rgba(255,255,255,0)';
+
+/** The caret a change event reports (the edit ends there), when it is one. */
+function changeCaret(event: { nativeEvent: { selection?: { start: number; end: number } } }): number | null {
+  const selection = event.nativeEvent.selection;
+  return selection !== undefined && selection.start === selection.end ? selection.end : null;
+}
+
+/** Of the shown text and the text the field may still hold, the one `next` is the smaller edit of (the shown on a tie). */
+function heldBase(shown: ChipText, held: ChipText | null, next: string): ChipText {
+  if (held === null || held === shown) return shown;
+  const cost = (text: ChipText) => {
+    const edit = diffEdit(text.shown, next);
+    return edit.removedEnd - edit.start + edit.inserted.length;
+  };
+  return cost(held) < cost(shown) ? held : shown;
 }

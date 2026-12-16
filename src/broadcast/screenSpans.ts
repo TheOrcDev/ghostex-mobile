@@ -1,0 +1,926 @@
+/**
+ * The desktop's Broadcast mode detector (`screen_mask::screen_spans` with its `secret_like` token rules, maddada/Ghostex
+ * `packages/gx-chat-core/src/screen_mask/`), ported rule for rule so the phone's chat box hides exactly what the
+ * desktop's chat box hides, synchronously on every edit.
+ * Offsets are UTF-16 indexes; every rule tests ASCII or whole code points, so a span never splits a surrogate pair.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY:
+ * The phone's own `mask.ts` rules missed partial emails while typing, IPs before sentence punctuation, saved usernames
+ * without `@`, JSON passwords and URL credentials, and ran a `ghp_` key into a following emoji.
+ * The composer uses this exact port; keep it in step with `detect.rs`, `secret_like.rs`, `span.rs` and `render.rs`.
+ */
+import { useMemo } from 'react';
+import { useMachinesStore } from '../machines/store';
+import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
+
+export type ScreenMaskKind =
+  'key' | 'email' | 'target' | 'ipv4' | 'ipv6' | 'jwt' | 'homeFolder' | 'known' | 'value' | 'privateKey';
+
+export type ScreenMaskSpan = { start: number; end: number; keep: number; kind: ScreenMaskKind };
+
+export type ScreenKnownValue = { readonly text: string; readonly kind: 'value' | 'homeFolder' };
+
+const MIN_KNOWN_CHARS = 3;
+const FIXED = '••••••••';
+
+/** `known::set_known_values`: trimmed, at least three characters, longest first, case-insensitive duplicates dropped. */
+export function screenKnownValues(values: readonly WasmKnownValue[]): ScreenKnownValue[] {
+  const list = values
+    .map((value) => ({ text: value.text.trim(), kind: value.kind ?? 'value' }))
+    .filter((value) => codePoints(value.text) >= MIN_KNOWN_CHARS)
+    .sort((a, b) => utf8Length(b.text) - utf8Length(a.text) || (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+  const out: ScreenKnownValue[] = [];
+  for (const value of list) {
+    const last = out[out.length - 1];
+    if (last && asciiLower(last.text) === asciiLower(value.text) && last.kind === value.kind) continue;
+    out.push(value);
+  }
+  return out;
+}
+
+/** The saved computers' hosts and usernames, the same list the phone hands the WASM detector. */
+export function useScreenKnownValues(): ScreenKnownValue[] {
+  const machines = useMachinesStore((state) => state.machines);
+  return useMemo(() => screenKnownValues(collectPhoneKnownValues()), [machines]);
+}
+
+/** `detect::screen_spans_with`. */
+export function screenSpans(text: string, known: readonly ScreenKnownValue[]): ScreenMaskSpan[] {
+  if (text.length === 0) return [];
+  const spans: ScreenMaskSpan[] = [];
+  privateKeyBlocks(text, spans);
+  knownValues(text, known, spans);
+  bearerTokens(text, spans);
+  secretAssignments(text, spans);
+  for (const [start, chunk] of chunks(text)) chunkSpans(start, chunk, spans);
+  return merge(spans);
+}
+
+/** `render::push_fixed`: the text drawn in place of one span. */
+export function fixedMask(body: string, span: ScreenMaskSpan): string {
+  switch (span.kind) {
+    case 'email': {
+      const at = body.indexOf('@');
+      if (at <= 0) return FIXED;
+      const local = Array.from(body.slice(0, at));
+      return `${local[0]}•••${local.length > 1 ? local[local.length - 1] : ''}@•••••.•••`;
+    }
+    case 'target':
+      return '•••@•••';
+    case 'ipv4':
+      return '•••.•••.•••.•••';
+    case 'ipv6':
+      return '••••:••••::••••';
+    case 'homeFolder':
+      return '~';
+    case 'privateKey':
+      return FIXED;
+    default:
+      return body.slice(0, clampKeep(body, span.keep)) + FIXED;
+  }
+}
+
+/** `render::mask_text_with(.., MaskStyle::Fixed)`. */
+export function fixedMaskText(text: string, known: readonly ScreenKnownValue[]): string {
+  const spans = screenSpans(text, known);
+  if (spans.length === 0) return text;
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor || span.end > text.length) continue;
+    out += text.slice(cursor, span.start) + fixedMask(text.slice(span.start, span.end), span);
+    cursor = span.end;
+  }
+  return out + text.slice(cursor);
+}
+
+// ---- span.rs -------------------------------------------------------------------------------------------------------
+
+function span(start: number, end: number, keep: number, kind: ScreenMaskKind): ScreenMaskSpan {
+  return { start, end, keep, kind };
+}
+
+function merge(input: ScreenMaskSpan[]): ScreenMaskSpan[] {
+  const spans = input
+    .filter((s) => s.end > s.start)
+    .sort((a, b) => a.start - b.start || b.end - a.end || Number(a.kind === 'value') - Number(b.kind === 'value'));
+  const out: ScreenMaskSpan[] = [];
+  for (const next of spans) {
+    const last = out[out.length - 1];
+    if (last && next.start < last.end) {
+      if (next.end > last.end) {
+        last.end = next.end;
+        if (last.kind !== next.kind) {
+          last.kind = 'value';
+          last.keep = 0;
+        }
+      }
+    } else {
+      out.push({ ...next });
+    }
+  }
+  return out;
+}
+
+function clampKeep(body: string, keep: number): number {
+  let at = Math.min(keep, body.length);
+  if (at > 0 && at < body.length && isLowSurrogate(body.charCodeAt(at))) at -= 1;
+  return at;
+}
+
+// ---- detect.rs -----------------------------------------------------------------------------------------------------
+
+function chunkSep(c: string): boolean {
+  return isWhitespace(c) || '\u{feff}"\'`<>()[]{},;|•'.includes(c);
+}
+
+function chunks(text: string): [number, string][] {
+  const out: [number, string][] = [];
+  let start: number | null = null;
+  for (let index = 0; index < text.length; index++) {
+    if (chunkSep(text[index])) {
+      if (start !== null) out.push([start, text.slice(start, index)]);
+      start = null;
+    } else if (start === null) {
+      start = index;
+    }
+  }
+  if (start !== null) out.push([start, text.slice(start)]);
+  return out
+    .map(([begin, chunk]): [number, string] => [begin, trimEnd(chunk, '.:!?*_')])
+    .filter(([, chunk]) => chunk.length > 0);
+}
+
+function chunkSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
+  if (urlPrefixLen(chunk) === chunk.length) {
+    urlSpans(start, chunk, spans);
+    return;
+  }
+  for (const at of indexesOf(chunk, '@')) addressSpans(start, chunk, at, spans);
+  ipSpans(start, chunk, spans);
+  jwtSpans(start, chunk, spans);
+  keySpans(start, chunk, spans);
+}
+
+function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
+  const scheme = url.indexOf('://');
+  const afterScheme = scheme >= 0 ? scheme + 3 : 0;
+  const authorityEnd = findAny(url, '/?#', afterScheme) ?? url.length;
+  const authority = url.slice(afterScheme, authorityEnd);
+  const at = authority.lastIndexOf('@');
+  let hostStart = afterScheme;
+  if (at >= 0) {
+    spans.push(span(start + afterScheme, start + afterScheme + at, 0, 'value'));
+    hostStart = afterScheme + at + 1;
+  }
+  const path = url.slice(authorityEnd);
+  for (const index of indexesOf(path, '@')) addressSpans(start + authorityEnd, path, index, spans);
+  jwtSpans(start + authorityEnd, path, spans);
+  let pieceStart = 0;
+  for (const piece of splitAny(path, '/?&=#;')) {
+    const keep = knownPrefixLen(piece);
+    if (keep !== null) {
+      const end = pieceStart + keep + bodyRun(piece.slice(keep), true).length;
+      spans.push(span(start + authorityEnd + pieceStart, start + authorityEnd + end, keep, 'key'));
+    }
+    pieceStart += piece.length + 1;
+  }
+  ipSpans(start + hostStart, url.slice(hostStart, authorityEnd), spans);
+  const query = findAny(url, '?#', 0);
+  if (query === null) return;
+  let offset = query + 1;
+  for (const pair of splitAny(url.slice(query + 1), '&#;')) {
+    const eq = pair.indexOf('=');
+    if (eq >= 0) {
+      const name = pair.slice(0, eq);
+      const value = pair.slice(eq + 1);
+      if (value.length > 0 && secretParameter(name)) {
+        const from = offset + name.length + 1;
+        spans.push(span(start + from, start + from + value.length, 0, 'value'));
+      }
+    }
+    offset += pair.length + 1;
+  }
+}
+
+const SECRET_PARAMETERS = new Set([
+  'sk',
+  'key',
+  'code',
+  'sig',
+  'signature',
+  'auth',
+  'pass',
+  'pwd',
+  'otp',
+  'ticket',
+  'x-amz-signature',
+  'x-amz-credential',
+  'x-amz-security-token',
+]);
+
+function secretParameter(raw: string): boolean {
+  const name = asciiLower(raw);
+  return SECRET_PARAMETERS.has(name) || nameParts(name).some(secretPart);
+}
+
+function addressSpans(start: number, chunk: string, at: number, spans: ScreenMaskSpan[]): void {
+  const localOk = (c: string) => isAsciiAlnum(c) || '._%+-'.includes(c);
+  let localStart = at;
+  while (localStart > 0 && localOk(chunk[localStart - 1])) localStart -= 1;
+  const local = chunk.slice(localStart, at);
+  if (local.length === 0 || local === 'git' || local.startsWith('.')) return;
+  const rest = chunk.slice(at + 1);
+  let domainLen = 0;
+  while (domainLen < rest.length && (isAsciiAlnum(rest[domainLen]) || '.-'.includes(rest[domainLen]))) domainLen += 1;
+  const domain = trimEnd(rest.slice(0, domainLen), '.-');
+  if (domain.length === 0 || !isAsciiAlnum(domain[0])) return;
+  const dots = domain.split('.').length - 1;
+  const numeric = /^[0-9.]*$/.test(domain);
+  if (numeric && dots !== 3) return;
+  const kind: ScreenMaskKind = dots > 0 && !numeric ? 'email' : 'target';
+  spans.push(span(start + localStart, start + at + 1 + domain.length, 0, kind));
+}
+
+function ipSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
+  let index = 0;
+  while (index < chunk.length) {
+    if (!isAsciiDigit(chunk[index]) || (index > 0 && (isAsciiAlnum(chunk[index - 1]) || chunk[index - 1] === '.'))) {
+      index += 1;
+      continue;
+    }
+    const len = ipv4Len(chunk.slice(index));
+    if (len !== null) {
+      const address = chunk.slice(index, index + len);
+      if (!address.startsWith('127.') && address !== '0.0.0.0') {
+        spans.push(span(start + index, start + index + len, 0, 'ipv4'));
+      }
+      index += len;
+      continue;
+    }
+    index += 1;
+  }
+  ipv6Spans(start, chunk, spans);
+}
+
+function ipv4Len(rest: string): number | null {
+  let index = 0;
+  for (let part = 0; part < 4; part++) {
+    let digits = 0;
+    while (isAsciiDigit(rest[index + digits])) digits += 1;
+    if (digits < 1 || digits > 3) return null;
+    if (Number(rest.slice(index, index + digits)) > 255) return null;
+    index += digits;
+    if (part < 3) {
+      if (rest[index] !== '.') return null;
+      index += 1;
+    }
+  }
+  const next = rest[index];
+  const continues = isAsciiAlnum(next) || (next === '.' && isAsciiDigit(rest[index + 1]));
+  return continues ? null : index;
+}
+
+function ipv6Spans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
+  const ipv6Char = (c: string | undefined) => isAsciiHex(c) || c === ':';
+  let index = 0;
+  while (index < chunk.length) {
+    let begin = index;
+    while (begin < chunk.length && !ipv6Char(chunk[begin])) begin += 1;
+    if (begin >= chunk.length) break;
+    let len = 0;
+    while (begin + len < chunk.length && (ipv6Char(chunk[begin + len]) || chunk[begin + len] === '.')) len += 1;
+    const run = trimEnd(chunk.slice(begin, begin + len), ':.');
+    index = begin + Math.max(len, 1);
+    const beforeOk = begin === 0 || !(isAsciiAlnum(chunk[begin - 1]) || chunk[begin - 1] === '_');
+    if (!beforeOk || run.length < 6) continue;
+    const groups = run.split(':');
+    const filled = groups.filter((group) => group.length > 0).length;
+    const double = run.includes('::');
+    const shaped = groups.every(
+      (group) =>
+        (group.length <= 4 && [...group].every((c) => isAsciiHex(c))) ||
+        (group.includes('.') && ipv4Len(group) === group.length),
+    );
+    const enough = (groups.length === 8 && filled === 8) || (double && filled >= 3);
+    const digit = /[0-9]/.test(run);
+    if (shaped && enough && digit && !run.includes(':::')) {
+      spans.push(span(start + begin, start + begin + run.length, 0, 'ipv6'));
+    }
+  }
+}
+
+function jwtSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
+  let search = 0;
+  for (;;) {
+    const begin = chunk.indexOf('eyJ', search);
+    if (begin < 0) return;
+    search = begin + 3;
+    if (begin > 0 && !'=:/'.includes(chunk[begin - 1])) continue;
+    let len = 0;
+    while (begin + len < chunk.length && (isAsciiAlnum(chunk[begin + len]) || '-_.'.includes(chunk[begin + len]))) {
+      len += 1;
+    }
+    const parts = chunk.slice(begin, begin + len).split('.');
+    if (parts.length === 3 && parts[0].length >= 10 && parts[1].length >= 4) {
+      spans.push(span(start + begin, start + begin + len, 3, 'jwt'));
+    }
+  }
+}
+
+function keySpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
+  for (const [tokenStart, token] of tokens(chunk)) {
+    let pieceStart = 0;
+    let found = false;
+    for (const piece of splitAny(token, '/?&@')) {
+      const keep = knownPrefixLen(piece);
+      if (keep !== null) {
+        const end = pieceStart + keep + bodyRun(piece.slice(keep), true).length;
+        spans.push(span(start + tokenStart + pieceStart, start + tokenStart + end, keep, 'key'));
+        found = true;
+      } else if (awsKeyId(piece)) {
+        spans.push(span(start + tokenStart + pieceStart, start + tokenStart + pieceStart + piece.length, 4, 'key'));
+        found = true;
+      }
+      pieceStart += piece.length + 1;
+    }
+    if (!found && randomToken(token)) {
+      spans.push(span(start + tokenStart, start + tokenStart + token.length, 0, 'key'));
+    }
+  }
+}
+
+function knownPrefixLen(piece: string): number | null {
+  if (!knownPrefix(piece)) return null;
+  let longest: number | null = null;
+  for (const known of PREFIXES) {
+    if (piece.startsWith(known.prefix)) longest = Math.max(longest ?? 0, known.prefix.length);
+  }
+  return longest;
+}
+
+function privateKeyBlocks(text: string, spans: ScreenMaskSpan[]): void {
+  const marker = 'PRIVATE KEY-----';
+  let search = 0;
+  for (;;) {
+    const found = text.indexOf(marker, search);
+    if (found < 0) return;
+    const headerEnd = found + marker.length;
+    const close = text.indexOf('-----END', headerEnd);
+    const end = close >= 0 ? close : text.length;
+    spans.push(span(headerEnd, end, 0, 'privateKey'));
+    search = Math.max(end, headerEnd);
+    if (search >= text.length) return;
+    search += 1;
+    if (isLowSurrogate(text.charCodeAt(search))) search += 1;
+  }
+}
+
+function knownValues(text: string, known: readonly ScreenKnownValue[], spans: ScreenMaskSpan[]): void {
+  if (known.length === 0) return;
+  const lower = asciiLower(text);
+  const word = (c: string | undefined) => c !== undefined && (c === '_' || isAlphanumeric(c));
+  for (const value of known) {
+    const needle = asciiLower(value.text);
+    for (let index = lower.indexOf(needle); index >= 0; index = lower.indexOf(needle, index + needle.length)) {
+      const end = index + needle.length;
+      const before = codePointBefore(text, index);
+      const after = codePointAt(text, end);
+      if (value.kind === 'value') {
+        const edgeWord = (edge: string | undefined, inner: string | undefined) => word(edge) && word(inner);
+        if (edgeWord(before, codePointAt(needle, 0)) || edgeWord(after, codePointBefore(needle, needle.length))) {
+          continue;
+        }
+        spans.push(span(index, end, 0, 'known'));
+      } else {
+        if (word(after) || after === '-' || after === '.') continue;
+        const trimmed = trimEnd(value.text, '/\\');
+        const keep = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+        spans.push(span(index, end, keep >= 0 ? keep + 1 : 0, 'homeFolder'));
+      }
+    }
+  }
+}
+
+function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
+  const lower = asciiLower(text);
+  for (const scheme of ['bearer ', 'basic ', 'token ']) {
+    for (let index = lower.indexOf(scheme); index >= 0; index = lower.indexOf(scheme, index + scheme.length)) {
+      const before = codePointBefore(text, index);
+      if (index > 0 && before !== undefined && isAlphanumeric(before)) continue;
+      const from = index + scheme.length;
+      let len = 0;
+      while (from + len < text.length && !(isWhitespace(text[from + len]) || '"\'`,;'.includes(text[from + len]))) {
+        len += 1;
+      }
+      const token = text.slice(from, from + len);
+      const tokenish = token.length >= 12 && /^[A-Za-z0-9\-_./+=]*$/.test(token) && /[0-9]/.test(token);
+      if (tokenish) spans.push(span(from, from + len, 0, 'value'));
+    }
+  }
+}
+
+function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
+  const ident = (c: string | undefined) => c !== undefined && (isAsciiAlnum(c) || '_-.'.includes(c));
+  let index = 0;
+  while (index < text.length) {
+    if (!(isAsciiAlpha(text[index]) || text[index] === '_') || (index > 0 && ident(text[index - 1]))) {
+      index += 1;
+      continue;
+    }
+    const nameStart = index;
+    while (index < text.length && ident(text[index])) index += 1;
+    const name = text.slice(nameStart, index);
+    if (name.length > 64 || !secretName(name)) continue;
+    let cursor = index;
+    if (text[cursor] === '"' || text[cursor] === "'") cursor += 1;
+    while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
+    const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
+    const at = text[cursor];
+    if (at === '=' && text[cursor + 1] !== '=') cursor += 1;
+    else if (at === ':' && text[cursor + 1] !== ':') cursor += 1;
+    else if ((at === ' ' || at === '\t') && flag) {
+      // `--token value`
+    } else if (flag && cursor > index) {
+      // `--token"value`
+    } else continue;
+    while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
+    let quote: string | null = null;
+    if (text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`') {
+      quote = text[cursor];
+      cursor += 1;
+    }
+    const valueStart = cursor;
+    let valueEnd = valueStart;
+    if (quote !== null) {
+      while (valueEnd < text.length && text[valueEnd] !== quote && text[valueEnd] !== '\n') valueEnd += 1;
+    } else {
+      while (valueEnd < text.length && !(isWhitespace(text[valueEnd]) || ',;})]"\'`|'.includes(text[valueEnd]))) {
+        valueEnd += 1;
+      }
+    }
+    if (secretValue(text.slice(valueStart, valueEnd))) {
+      spans.push(span(valueStart, valueEnd, 0, 'value'));
+      index = valueEnd;
+    }
+  }
+}
+
+const KEY_OWNERS = new Set([
+  'api',
+  'access',
+  'private',
+  'secret',
+  'client',
+  'signing',
+  'encryption',
+  'master',
+  'license',
+  'openai',
+  'anthropic',
+]);
+
+function secretName(name: string): boolean {
+  const parts = nameParts(name);
+  if (parts.some(secretPart)) return true;
+  for (let i = 1; i < parts.length; i++) {
+    if ((parts[i] === 'key' || parts[i] === 'keys') && KEY_OWNERS.has(parts[i - 1])) return true;
+  }
+  return false;
+}
+
+const SECRET_PARTS = new Set([
+  'password',
+  'passwd',
+  'pwd',
+  'passphrase',
+  'secret',
+  'token',
+  'apikey',
+  'credential',
+  'credentials',
+  'auth',
+  'dsn',
+  'cookie',
+  'pat',
+  'accesstoken',
+  'refreshtoken',
+]);
+
+function secretPart(part: string): boolean {
+  return SECRET_PARTS.has(part);
+}
+
+function nameParts(name: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let previousLower = false;
+  for (const c of name) {
+    if (c === '_' || c === '-' || c === '.') {
+      if (current.length > 0) parts.push(current);
+      current = '';
+      previousLower = false;
+      continue;
+    }
+    if (isAsciiUpper(c) && previousLower && current.length > 0) {
+      parts.push(current);
+      current = '';
+    }
+    previousLower = isAsciiLower(c) || isAsciiDigit(c);
+    current += asciiLower(c);
+  }
+  if (current.length > 0) parts.push(current);
+  return parts;
+}
+
+const PLACEHOLDER_VALUES = new Set([
+  'true',
+  'false',
+  'null',
+  'nil',
+  'none',
+  'undefined',
+  'string',
+  'str',
+  'number',
+  'boolean',
+  'bool',
+  'int',
+  'required',
+  'optional',
+  'hidden',
+  'redacted',
+  'xxx',
+  'xxxx',
+  'changeme',
+]);
+
+function secretValue(raw: string): boolean {
+  const value = trimWhitespace(raw);
+  if (codePoints(value) < 3) return false;
+  const first = codePointAt(value, 0) ?? ' ';
+  if (
+    '$<{%*•[(&|!'.includes(first) ||
+    value.includes('(') ||
+    value.startsWith('process.env') ||
+    value.startsWith('os.environ') ||
+    value.startsWith('env.') ||
+    value.startsWith('self.') ||
+    value.startsWith('this.')
+  ) {
+    return false;
+  }
+  const lower = asciiLower(value);
+  if (PLACEHOLDER_VALUES.has(lower) || lower.startsWith('option<') || lower.startsWith('string,')) return false;
+  return !(/^[0-9]*$/.test(value) && value.length < 6);
+}
+
+// ---- secret_like.rs ------------------------------------------------------------------------------------------------
+
+type Prefix = { prefix: string; body: number; separators: boolean; words: boolean };
+
+const prefix = (text: string, body: number, separators: boolean, words: boolean): Prefix => ({
+  prefix: text,
+  body,
+  separators,
+  words,
+});
+
+const PREFIXES: readonly Prefix[] = [
+  prefix('sk-ant-', 20, true, false),
+  prefix('sk-proj-', 20, true, false),
+  prefix('sk-', 20, true, true),
+  prefix('sk_live_', 16, true, false),
+  prefix('sk_test_', 16, true, false),
+  prefix('rk_live_', 16, true, false),
+  prefix('lin_api_', 20, true, false),
+  prefix('lin_oauth_', 20, true, false),
+  prefix('ghp_', 20, true, false),
+  prefix('gho_', 20, true, false),
+  prefix('ghu_', 20, true, false),
+  prefix('ghs_', 20, true, false),
+  prefix('ghr_', 20, true, false),
+  prefix('github_pat_', 20, true, false),
+  prefix('glpat-', 16, true, false),
+  prefix('xoxb-', 10, true, false),
+  prefix('xoxp-', 10, true, false),
+  prefix('xoxa-', 10, true, false),
+  prefix('xoxr-', 10, true, false),
+  prefix('xoxs-', 10, true, false),
+  prefix('xapp-', 10, true, false),
+  prefix('npm_', 30, false, true),
+  prefix('hf_', 30, false, false),
+  prefix('AIza', 30, true, false),
+  prefix('gxs_', 20, true, false),
+  prefix('gxo_', 20, true, false),
+  prefix('gxd_', 20, true, false),
+];
+
+function isSep(c: string): boolean {
+  return isWhitespace(c) || '\u{feff}\u{85}"\'`=:,;()[]{}<>'.includes(c);
+}
+
+/** `secret_like::tokens`, with each token's offset in `text`. */
+function tokens(text: string): [number, string][] {
+  const out: [number, string][] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (isSep(text[i])) {
+      i += 1;
+      continue;
+    }
+    const rest = text.slice(i);
+    const url = urlPrefixLen(rest);
+    if (url !== null) {
+      i += url;
+      continue;
+    }
+    let end = 0;
+    while (end < rest.length && !isSep(rest[end])) end += 1;
+    out.push([i, rest.slice(0, end)]);
+    i += end;
+  }
+  return out;
+}
+
+function urlPrefixLen(rest: string): number | null {
+  const end = urlEnd(rest);
+  return end > 0 && isUrl(rest.slice(0, end)) ? end : null;
+}
+
+function urlEnd(rest: string): number {
+  let parens = 0;
+  let brackets = 0;
+  for (let idx = 0; idx < rest.length; idx++) {
+    const c = rest[idx];
+    if (isWhitespace(c) || '\u{feff}\u{85}"\'`<>{}'.includes(c)) return idx;
+    if (c === '(') parens += 1;
+    else if (c === ')') {
+      if (parens === 0) return idx;
+      parens -= 1;
+    } else if (c === '[') brackets += 1;
+    else if (c === ']') {
+      if (brackets === 0) return idx;
+      brackets -= 1;
+    }
+  }
+  return rest.length;
+}
+
+function isUrl(candidate: string): boolean {
+  const split = candidate.indexOf('://');
+  if (split >= 0 && isUrlScheme(candidate.slice(0, split)) && candidate.length > split + 3) return true;
+  return isBareUrl(candidate);
+}
+
+function isUrlScheme(scheme: string): boolean {
+  return scheme.length >= 2 && scheme.length <= 20 && /^[A-Za-z][A-Za-z0-9+\-.]*$/.test(scheme);
+}
+
+function isBareUrl(candidate: string): boolean {
+  const hostEnd = findAny(candidate, '/?#:', 0) ?? candidate.length;
+  const host = candidate.slice(0, hostEnd);
+  let tail = candidate.slice(hostEnd);
+  const www = asciiLower(host.slice(0, 4)) === 'www.';
+  const validHost = www ? isDomain(asciiLower(host)) : host === 'localhost' || isDomain(host);
+  if (!validHost) return false;
+  if (tail.startsWith(':')) {
+    const afterColon = tail.slice(1);
+    let digits = 0;
+    while (isAsciiDigit(afterColon[digits])) digits += 1;
+    if (digits < 1 || digits > 5) return false;
+    tail = afterColon.slice(digits);
+  }
+  return tail.startsWith('/') || tail.startsWith('?') || (www && (tail.length === 0 || tail.startsWith('#')));
+}
+
+function isDomain(host: string): boolean {
+  const labels = host.split('.');
+  const validLabel = (label: string) => /^[a-z0-9-]+$/.test(label) && !label.startsWith('-') && !label.endsWith('-');
+  if (!labels.every(validLabel) || labels.length < 2) return false;
+  const tld = labels[labels.length - 1];
+  return tld.length >= 2 && tld.length <= 24 && /^[a-z]+$/.test(tld);
+}
+
+function knownPrefix(token: string): boolean {
+  return PREFIXES.some((known) => {
+    if (!token.startsWith(known.prefix)) return false;
+    const run = bodyRun(token.slice(known.prefix.length), known.separators);
+    return run.length >= known.body && mixed(run) && !(known.words && wordShaped(run));
+  });
+}
+
+function bodyRun(rest: string, separators: boolean): string {
+  let len = 0;
+  while (len < rest.length && (isAsciiAlnum(rest[len]) || (separators && (rest[len] === '_' || rest[len] === '-')))) {
+    len += 1;
+  }
+  return rest.slice(0, len);
+}
+
+function mixed(run: string): boolean {
+  return /[0-9]/.test(run) || (/[A-Z]/.test(run) && /[a-z]/.test(run));
+}
+
+function awsKeyId(token: string): boolean {
+  return ['AKIA', 'ASIA'].some((p) => token.startsWith(p) && /^[A-Z0-9]{16}/.test(token.slice(p.length)));
+}
+
+function randomToken(raw: string): boolean {
+  const token = trimEnd(raw, '.!?');
+  if (
+    codePoints(token) < 32 ||
+    token.includes('//') ||
+    token.startsWith('/') ||
+    token.startsWith('~') ||
+    !/^[A-Za-z0-9_\-+/.]*$/.test(token)
+  ) {
+    return false;
+  }
+  const upper = (token.match(/[A-Z]/g) ?? []).length;
+  const lower = (token.match(/[a-z]/g) ?? []).length;
+  const digits = (token.match(/[0-9]/g) ?? []).length;
+  return (
+    upper >= 2 &&
+    lower >= 2 &&
+    digits >= 1 &&
+    longestRandomRun(token) >= 24 &&
+    entropy(token) >= 4.0 &&
+    !wordShaped(token)
+  );
+}
+
+function longestRandomRun(token: string): number {
+  const path = token.split('/').some(wordShaped);
+  let longest = 0;
+  for (const run of token.split(path ? /[./]/ : /\./)) {
+    if (/[A-Z]/.test(run) && /[a-z]/.test(run)) longest = Math.max(longest, run.length);
+  }
+  return longest;
+}
+
+function wordShaped(token: string): boolean {
+  return wordShapedFrom(token, 4);
+}
+
+function wordShapedFrom(token: string, shortest: number): boolean {
+  const alphanumeric = (token.match(/[A-Za-z0-9]/g) ?? []).length;
+  if (alphanumeric === 0) return false;
+  let inWords = 0;
+  for (const run of token.split(/[^A-Za-z]/)) {
+    for (const word of camelWords(run)) {
+      if (word.length >= shortest && wordCased(word)) inWords += word.length;
+    }
+  }
+  return inWords * 2 >= alphanumeric;
+}
+
+function camelWords(run: string): string[] {
+  const words: string[] = [];
+  let start = 0;
+  for (let i = 1; i < run.length; i++) {
+    const before = run[i - 1];
+    const at = run[i];
+    const after = run[i + 1];
+    const lowerToUpper = isAsciiLower(before) && isAsciiUpper(at);
+    const acronymEnd = isAsciiUpper(before) && isAsciiUpper(at) && isAsciiLower(after);
+    if (lowerToUpper || acronymEnd) {
+      words.push(run.slice(start, i));
+      start = i;
+    }
+  }
+  if (start < run.length) words.push(run.slice(start));
+  return words;
+}
+
+function wordCased(word: string): boolean {
+  if (!isAsciiAlpha(word[0]) || !/^[a-z]*$/.test(word.slice(1))) return false;
+  const vowel = (c: string) => 'aeiouy'.includes(c.toLowerCase());
+  let consonants = 0;
+  for (const c of word) {
+    consonants = vowel(c) ? 0 : consonants + 1;
+    if (consonants >= 4) return false;
+  }
+  return [...word].some(vowel);
+}
+
+function entropy(token: string): number {
+  const counts = new Map<string, number>();
+  const chars = Array.from(token);
+  for (const c of chars) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let sum = 0;
+  for (const count of counts.values()) {
+    const p = count / chars.length;
+    sum -= p * Math.log2(p);
+  }
+  return sum;
+}
+
+// ---- character helpers (Rust `char` semantics) ---------------------------------------------------------------------
+
+/** Rust `char::is_whitespace`: the Unicode White_Space property (JS `\s` adds U+FEFF and drops U+0085). */
+const WHITESPACE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
+
+function isWhitespace(c: string | undefined): boolean {
+  return c !== undefined && WHITESPACE.test(c);
+}
+
+/** Rust `char::is_alphanumeric`: Alphabetic or Numeric. */
+function isAlphanumeric(c: string): boolean {
+  return /^[\p{Alphabetic}\p{N}]$/u.test(c);
+}
+
+function isAsciiDigit(c: string | undefined): boolean {
+  return c !== undefined && c >= '0' && c <= '9';
+}
+
+function isAsciiUpper(c: string | undefined): boolean {
+  return c !== undefined && c >= 'A' && c <= 'Z';
+}
+
+function isAsciiLower(c: string | undefined): boolean {
+  return c !== undefined && c >= 'a' && c <= 'z';
+}
+
+function isAsciiAlpha(c: string | undefined): boolean {
+  return isAsciiUpper(c) || isAsciiLower(c);
+}
+
+function isAsciiAlnum(c: string | undefined): boolean {
+  return isAsciiAlpha(c) || isAsciiDigit(c);
+}
+
+function isAsciiHex(c: string | undefined): boolean {
+  return isAsciiDigit(c) || (c !== undefined && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')));
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** `str::to_ascii_lowercase`: only A-Z change, so offsets stay put. */
+function asciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+}
+
+function codePointAt(text: string, index: number): string | undefined {
+  const code = text.codePointAt(index);
+  return code === undefined ? undefined : String.fromCodePoint(code);
+}
+
+function codePointBefore(text: string, index: number): string | undefined {
+  if (index <= 0) return undefined;
+  const start = index >= 2 && isLowSurrogate(text.charCodeAt(index - 1)) ? index - 2 : index - 1;
+  return codePointAt(text, start);
+}
+
+function codePoints(text: string): number {
+  return Array.from(text).length;
+}
+
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (const c of text) {
+    const code = c.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+function trimEnd(text: string, chars: string): string {
+  let end = text.length;
+  while (end > 0 && chars.includes(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+function trimWhitespace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && isWhitespace(text[start])) start += 1;
+  while (end > start && isWhitespace(text[end - 1])) end -= 1;
+  return text.slice(start, end);
+}
+
+function indexesOf(text: string, needle: string): number[] {
+  const out: number[] = [];
+  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) out.push(at);
+  return out;
+}
+
+function findAny(text: string, chars: string, from: number): number | null {
+  for (let i = from; i < text.length; i++) if (chars.includes(text[i])) return i;
+  return null;
+}
+
+function splitAny(text: string, chars: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (chars.includes(text[i])) {
+      out.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  out.push(text.slice(start));
+  return out;
+}
