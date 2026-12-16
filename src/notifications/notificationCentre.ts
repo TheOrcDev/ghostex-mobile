@@ -19,6 +19,7 @@ import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
 import type { PermissionAdapter, PermissionState } from './firstAsk';
 import { maskScreenTextsAsync } from '../broadcast/wasmMask';
+import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import type { NotificationCentre, NotificationData } from './notify';
 import { effectiveSound, notificationSoundName } from './sounds';
 
@@ -125,6 +126,7 @@ export const expoNotificationCentre: NotificationCentre = {
      */
     const masked = await maskScreenTextsAsync([request.title, request.line], {
       timeoutMs: NOTIFICATION_MASK_TIMEOUT_MS,
+      always: broadcastModeForOutsideText(),
     });
     const [title, body] =
       masked ?? ['Ghostex', request.data.kind === 'finished' ? 'An agent finished.' : 'An agent needs you.'];

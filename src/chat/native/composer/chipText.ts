@@ -134,6 +134,28 @@ export function draftOffset(text: ChipText, shown: number): number {
   return shown + delta;
 }
 
+/**
+ * `text` with the draft's `ranges` drawn as one dot per character, outside chips.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: while Rust has not answered for a draft, the words it may mask used to become
+ * locked chips, so Backspace deleted a whole ordinary word (Astra review). The veil is display only: each dot stands
+ * for exactly one character of the draft, so the caret, typing and Backspace treat it as text, and an edit keeps the
+ * draft's own characters for every dot it leaves (`editShown`). A Rust answer turns real secrets into locked chips.
+ */
+export function veilText(text: ChipText, ranges: readonly { start: number; end: number }[]): ChipText {
+  if (ranges.length === 0) return text;
+  const units = text.shown.split('');
+  for (const range of ranges) {
+    for (let at = Math.max(0, range.start); at < Math.min(range.end, text.draft.length); at += 1) {
+      if (text.chips.some((chip) => at >= chip.reference.start && at < chip.reference.end)) continue;
+      const shown = shownOffset(text, at);
+      if (shown < units.length && !/\s/.test(units[shown]!)) units[shown] = '\u2022';
+    }
+  }
+  const shown = units.join('');
+  return shown === text.shown ? text : { ...text, shown };
+}
+
 export type ShownEdit = {
   /** The draft and shown text after the edit. */
   text: ChipText;
@@ -149,8 +171,8 @@ export type ShownEdit = {
  * that deletes any part of a chip deletes its whole reference (desktop's Backspace steps over a pill
  * as one character), and text typed inside a chip lands after it.
  */
-export function editShown(text: ChipText, next: string): ShownEdit {
-  const edit = diffEdit(text.shown, next);
+export function editShown(text: ChipText, next: string, selection?: Selection | null): ShownEdit {
+  const edit = diffEdit(text.shown, next, selection);
   let start = edit.start;
   let end = edit.removedEnd;
   for (const chip of text.chips) {

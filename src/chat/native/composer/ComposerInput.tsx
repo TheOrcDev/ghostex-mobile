@@ -63,6 +63,7 @@ import {
   draftOffset,
   editShown,
   projectDraft,
+  veilText,
   shownOffset,
   snapSelection,
   type Chip,
@@ -307,8 +308,11 @@ export const ComposerInput = forwardRef<
     if (spans !== undefined && mounted.current) setDraftMask({ source: value, spans, generation });
   }, []);
   const live = parsedFor === draft ? references : parse(draft);
-  const effectiveReferences = useMemo(
-    () => (broadcastMode ? withBroadcastMaskReferences(draft, live, knownMaskValues, draftMask) : live),
+  const composerMasks = useMemo<ComposerMasks>(
+    () =>
+      broadcastMode
+        ? withBroadcastMaskReferences(draft, live, knownMaskValues, draftMask)
+        : { references: [...live], veil: [] },
     // `wasmMaskRev` and `maskEpoch` stand for the shared cache the reference labels are read from.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [broadcastMode, draft, live, knownMaskValues, draftMask, wasmMaskRev, maskEpoch],
@@ -340,7 +344,10 @@ export const ComposerInput = forwardRef<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missingRefsKey, maskEpoch]);
   const icons = useChipIconFont() ? ICONS : NO_ICONS;
-  const text = useMemo(() => projectDraft(draft, effectiveReferences, icons), [draft, effectiveReferences, icons]);
+  const text = useMemo(
+    () => veilText(projectDraft(draft, composerMasks.references, icons), composerMasks.veil),
+    [draft, composerMasks, icons],
+  );
   /** The text the field showed last; an edit is diffed against it before the next render. */
   const textRef = useRef<ChipText>(text);
 
@@ -379,7 +386,9 @@ export const ComposerInput = forwardRef<
    * `onTextChange` is a new arrow each render), and the re-run then met the `seenSequence` guard, so Add to Chat or
    * Reply text was lost while a reply streamed (phone review 3). The apply now reads the model and the callback through
    * refs, marks the sequence seen only when it applies it, and is never cancelled except by a newer replacement. The
-   * wait is capped: past it the text is applied anyway and its unmasked runs draw as pending dots.
+   * wait is capped: past it the text is applied anyway and its unmasked runs draw as pending dots. Typing during the
+   * wait changes the model's text without a new sequence, so the apply uses the text and caret the replacement
+   * brought, not the model's text by then: the replacement wins (Astra review).
    */
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -389,19 +398,19 @@ export const ComposerInput = forwardRef<
   useEffect(() => {
     const sequence = model.replaceSequence;
     if (sequence === seenSequence.current || sequence === warmingSequence.current) return;
+    const replaced = model.text;
+    const replacedCaret = model.caret;
     const apply = () => {
-      const current = modelRef.current;
-      if (!mounted.current || current.replaceSequence !== sequence || seenSequence.current === sequence) return;
+      if (!mounted.current || modelRef.current.replaceSequence !== sequence || seenSequence.current === sequence) return;
       seenSequence.current = sequence;
       warmingSequence.current = null;
-      setDraft(current.text);
-      onTextChangeRef.current(current.text);
-      if (current.caret !== null) {
-        draftSelection.current = { start: current.caret, end: current.caret };
+      setDraft(replaced);
+      onTextChangeRef.current(replaced);
+      if (replacedCaret !== null) {
+        draftSelection.current = { start: replacedCaret, end: replacedCaret };
         caretRequested.current = true;
       }
     };
-    const replaced = model.text;
     if (broadcastMode && replaced.length > 0 && !isWasmScreenMaskUnsupported()) {
       warmingSequence.current = sequence;
       const refs = collectReferenceMaskInputs(parse(replaced)).filter(
@@ -475,7 +484,8 @@ export const ComposerInput = forwardRef<
     caretRequested.current = false;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    const result = editShown(before, next);
+    // The selection before the edit places it inside a run of the veil's identical dots (`diffEdit`).
+    const result = editShown(before, next, shownSelection.current);
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
     // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
     const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
@@ -752,7 +762,11 @@ function collectReferenceMaskInputs(references: readonly ComposerReference[]): s
 /** Rust's `screenMask` answer for one draft, and the private-values generation it was made with. */
 type DraftMask = { source: string; spans: readonly WasmScreenMaskSpan[]; generation: number };
 
-type MaskRun = { start: number; end: number; replacement: string };
+/** A run of the draft to mask: a Rust span (`replacement` its mask), or a run Rust has not answered for (`pending`). */
+type MaskRun = { start: number; end: number; replacement: string; pending?: true };
+
+/** The chat box's Broadcast-mode masks: locked chips among the references, and the display-only veil. */
+type ComposerMasks = { references: ComposerReference[]; veil: { start: number; end: number }[] };
 
 /** How long Add to Chat or Reply text waits for Rust's mask before it is drawn with pending dots. */
 const REPLACE_MASK_WAIT_MS = 1_500;
@@ -771,7 +785,7 @@ function pendingMask(length: number): string {
 function draftMaskRuns(draft: string, mask: DraftMask | null): MaskRun[] {
   if (draft.length === 0) return [];
   if (mask === null || mask.generation !== wasmMaskGeneration()) {
-    return [{ start: 0, end: draft.length, replacement: pendingMask(draft.length) }];
+    return [{ start: 0, end: draft.length, replacement: pendingMask(draft.length), pending: true }];
   }
   const old = mask.source;
   if (old === draft) {
@@ -812,7 +826,7 @@ function draftMaskRuns(draft: string, mask: DraftMask | null): MaskRun[] {
     }
   }
   for (const run of kept) if (run.end <= start || run.start >= end) runs.push(run);
-  if (end > start) runs.push({ start, end, replacement: pendingMask(end - start) });
+  if (end > start) runs.push({ start, end, replacement: pendingMask(end - start), pending: true });
   return runs.sort((a, b) => a.start - b.start);
 }
 
@@ -821,13 +835,18 @@ function draftMaskRuns(draft: string, mask: DraftMask | null): MaskRun[] {
  * Rust-only kinds (`deploy@buildbox`) showed for a frame, and a pill whose label had no mask yet was left out and its
  * raw text drawn unpilled (phone review 3). Only a page without `screenMask` (`unknownOp`) uses the TypeScript
  * detector now; otherwise anything not yet masked by Rust draws as pending dots.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a mask that overlapped a pill was dropped, so a draft restored with a picture
+ * pill and a private key showed the key until Rust answered (Astra review). Pending runs, and Rust spans that overlap
+ * a pill, go to the display-only veil (`veilText`), which dots out everything outside the pills; the other Rust spans
+ * stay locked chips.
  */
 function withBroadcastMaskReferences(
   draft: string,
   references: readonly ComposerReference[],
   known: KnownMaskValues,
   draftMask: DraftMask | null,
-): ComposerReference[] {
+): ComposerMasks {
   const unsupported = isWasmScreenMaskUnsupported();
   const maskPart = (value: string): string =>
     value.length === 0
@@ -850,9 +869,13 @@ function withBroadcastMaskReferences(
     }
   }
   const spans: readonly MaskRun[] = unsupported ? findScreenSecretSpans(draft, known) : draftMaskRuns(draft, draftMask);
-  if (spans.length === 0) return maskedRefs;
+  const veil: { start: number; end: number }[] = [];
+  const pills = [...maskedRefs];
   for (const span of spans) {
-    if (maskedRefs.some((ref) => ref.start < span.end && span.start < ref.end)) continue;
+    if (span.pending === true || pills.some((ref) => ref.start < span.end && span.start < ref.end)) {
+      veil.push({ start: span.start, end: span.end });
+      continue;
+    }
     maskedRefs.push({
       start: span.start,
       end: span.end,
@@ -861,5 +884,5 @@ function withBroadcastMaskReferences(
       path: '',
     });
   }
-  return maskedRefs.sort((a, b) => a.start - b.start);
+  return { references: maskedRefs.sort((a, b) => a.start - b.start), veil };
 }

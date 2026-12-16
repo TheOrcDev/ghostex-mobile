@@ -39,12 +39,39 @@ export function parseReferences(draft: string, answer: unknown): ComposerReferen
 }
 
 /** The single edit that turns `before` into `after`: `[start, removedEnd)` of `before` replaced. */
-export function diffEdit(before: string, after: string): { start: number; removedEnd: number; inserted: string } {
+export function diffEdit(
+  before: string,
+  after: string,
+  selection?: { start: number; end: number } | null,
+): { start: number; removedEnd: number; inserted: string } {
   let start = 0;
   const max = Math.min(before.length, after.length);
   while (start < max && before[start] === after[start]) start += 1;
   let tail = 0;
   while (tail < max - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  const removed = before.length - start - tail;
+  const added = after.length - start - tail;
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: an edit inside a run of identical characters reads the same wherever in the run
+   * it is placed, and the diff above places it at the run's end. That is harmless for plain text, but the chat box's
+   * Broadcast-mode veil draws one dot for each of several different characters, so Backspace in the middle of a veiled
+   * word deleted its last character instead. With the field's selection before the edit, the edit is placed where
+   * the caret was, as long as it gives the same text.
+   */
+  if (selection !== undefined && selection !== null) {
+    let leftmost = start;
+    while (leftmost > 0 && before[leftmost - 1] === before[leftmost - 1 + removed] && after[leftmost - 1] === after[leftmost - 1 + added]) {
+      leftmost -= 1;
+    }
+    const guess = added === 0 && selection.start === selection.end ? selection.start - removed : selection.start;
+    const placed = Math.min(start, Math.max(leftmost, guess));
+    if (
+      placed !== start &&
+      before.slice(0, placed) + after.slice(placed, placed + added) + before.slice(placed + removed) === after
+    ) {
+      return { start: placed, removedEnd: placed + removed, inserted: after.slice(placed, placed + added) };
+    }
+  }
   return { start, removedEnd: before.length - tail, inserted: after.slice(start, after.length - tail) };
 }
 

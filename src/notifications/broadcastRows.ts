@@ -21,7 +21,7 @@ export async function maskRowNames<T extends { agentName: string; project: strin
   if (rows.length === 0) return [];
   const masked = await maskScreenTextsAsync(
     rows.flatMap((row) => [row.agentName, row.project]),
-    { timeoutMs: ROW_MASK_TIMEOUT_MS },
+    { timeoutMs: ROW_MASK_TIMEOUT_MS, always: true },
   );
   if (masked === null) return null;
   return rows.map((row, index) => ({

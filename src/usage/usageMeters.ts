@@ -11,6 +11,7 @@
 import { usageColumns, type UsageColumn } from '../chat/native/composer/accountUsage';
 import { arr, isTrue, num, obj, str } from '../chat/native/composer/json';
 import { agentIconTint, resolveAgentIconId, type AgentIconId } from '../contract/mobileSummary';
+import { maskAccountSlot } from '../broadcast/mask';
 import { UsageCopy } from '../copy';
 
 /** The managed providers in `accounts` (Claude Swap, Codex Swap, CLIProxyAPI hubs). */
@@ -494,6 +495,11 @@ export function buildUsageMeters(answer: unknown, columns: unknown, nowMs: numbe
 /** One usage bar of the Home Screen widget (the snapshot's `usage.bars`). */
 export type UsageBar = {
   readonly label: string;
+  /**
+   * The label while Broadcast mode is on, where an account name stands in it: the account's slot ("Account 2 5h").
+   * Never written to the widget's file; the writer picks one of the two (`widgetWriter.ts`).
+   */
+  readonly broadcastLabel?: string;
   /** Within 0 to 100, as the pane's bar draws it. */
   readonly usedPercent: number;
   /** ISO time of the window's reset; absent when the computer gives none. */
@@ -513,10 +519,13 @@ export function buildUsageBars(answer: unknown, columns: unknown): UsageBar[] {
   const accounts = savedAccounts(answer);
   const projected = arr(columns);
   const bars: UsageBar[] = [];
-  for (const { row, provider, usageOnly, index } of accounts) {
+  for (const [slot, { row, provider, usageOnly, index }] of accounts.entries()) {
     const shared = accounts.filter((account) => account.provider === provider).length > 1;
     const name = str(row, 'name');
     const owner = shared && name.length > 0 ? name : usageProviderLabel(provider);
+    // CDXC:ScreenshotMode 2026-12-19 WHY: an account's name can be its email (Astra review); Broadcast mode names it by
+    // slot, as the Usage and Accounts screens do.
+    const maskedOwner = shared && name.length > 0 ? maskAccountSlot(slot) : owner;
     for (const [windowIndex, window] of arr(obj(row)?.usage).entries()) {
       const used = obj(window)?.usedPercent;
       const label = usageOnly
@@ -526,6 +535,7 @@ export function buildUsageBars(answer: unknown, columns: unknown): UsageBar[] {
       const resetsAt = Date.parse(str(window, 'resetsAt'));
       bars.push({
         label: UsageCopy.widgetBar(owner, label),
+        ...(maskedOwner !== owner ? { broadcastLabel: UsageCopy.widgetBar(maskedOwner, label) } : {}),
         usedPercent: Math.min(100, Math.max(0, used)),
         ...(Number.isNaN(resetsAt) ? {} : { resetsAt: new Date(resetsAt).toISOString() }),
       });

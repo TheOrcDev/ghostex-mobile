@@ -21,7 +21,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import { getKnownMaskValues, maskScreenText, useKnownMaskValues } from './mask';
+import { getKnownMaskValues, maskScreenText, maskTerminalLinePreserveCells, useKnownMaskValues } from './mask';
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useMachinesStore } from '../machines/store';
 import { isBroadcastModeOn, useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -75,9 +75,9 @@ let unsupportedAtReload = -1;
 let initialized = false;
 /** The private values the phone wants masked now, as the `setKnownValues` argument. */
 let wantedKnownJson = JSON.stringify({ values: [] });
-/** The private values the page loaded at `reload` holds. */
-let appliedKnown: { json: string; reload: number } | null = null;
-let applyingKnown: { json: string; reload: number; promise: Promise<boolean> } | null = null;
+/** The private values the page of generation `page` (the bridge's `callOnPage`) acknowledged. */
+let appliedKnown: { json: string; page: number } | null = null;
+let applyingKnown: { json: string; promise: Promise<boolean> } | null = null;
 /** The private values every cached mask was made with; the cache empties when they change. */
 let cacheKnownJson: string | null = null;
 /** Goes up each time the cache empties for new private values: a mask kept from before is stale. */
@@ -158,9 +158,13 @@ export function isWasmScreenMaskUnsupported(): boolean {
  */
 export async function maskScreenTextsAsync(
   texts: readonly string[],
-  options?: WasmScreenMaskOptions & { readonly timeoutMs?: number },
+  options?: WasmScreenMaskOptions & {
+    readonly timeoutMs?: number;
+    /** Mask even when Broadcast mode reads off (the caller decided, `broadcastModeForOutsideText`). */
+    readonly always?: boolean;
+  },
 ): Promise<string[] | null> {
-  if (!isBroadcastModeOn() || texts.length === 0) return [...texts];
+  if ((options?.always !== true && !isBroadcastModeOn()) || texts.length === 0) return [...texts];
   const asked = screenMaskViaWasm(texts, 'fixed', options);
   const result =
     options?.timeoutMs === undefined
@@ -237,18 +241,16 @@ function markUnsupported(): void {
  * `false` when it could not be told (not answering, or unsupported): the mask then fails closed.
  */
 function ensureKnownValues(): Promise<boolean> {
-  const reload = wasmCoreBridge.reloadKey();
   const json = wantedKnownJson;
-  if (appliedKnown !== null && appliedKnown.json === json && appliedKnown.reload === reload) {
+  const page = wasmCoreBridge.currentPage();
+  if (page !== null && appliedKnown !== null && appliedKnown.json === json && appliedKnown.page === page) {
     return Promise.resolve(true);
   }
-  if (applyingKnown !== null && applyingKnown.json === json && applyingKnown.reload === reload) {
-    return applyingKnown.promise;
-  }
+  if (applyingKnown !== null && applyingKnown.json === json) return applyingKnown.promise;
   const promise = (async (): Promise<boolean> => {
     try {
-      await wasmCoreBridge.call({ op: 'setKnownValues', args: [json] });
-      appliedKnown = { json, reload };
+      const answer = await wasmCoreBridge.callOnPage({ op: 'setKnownValues', args: [json] });
+      appliedKnown = { json, page: answer.page };
       if (cacheKnownJson !== json) {
         if (cacheKnownJson !== null) {
           fixedMaskCache.clear();
@@ -264,7 +266,7 @@ function ensureKnownValues(): Promise<boolean> {
       return false;
     }
   })();
-  applyingKnown = { json, reload, promise };
+  applyingKnown = { json, promise };
   void promise.then(() => {
     if (applyingKnown?.promise === promise) applyingKnown = null;
   });
@@ -292,17 +294,28 @@ export async function screenMaskViaWasm(
       };
     }
   }
-  if (!(await ensureKnownValues())) return null;
-  const generation = cacheGeneration;
-  let raw: unknown;
-  try {
-    raw = await wasmCoreBridge.call({
-      op: 'screenMask',
-      args: [JSON.stringify({ texts, style, ...(chat ? { chat: true } : {}) })],
-    });
-  } catch (error) {
-    if (isUnknownOp(error)) markUnsupported();
-    return null;
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: a request made during a reload's wait was posted to the new page before that
+   * page had the private values, and its unmasked answer was cached (Astra review). An answer counts only when the
+   * page that gave it had acknowledged the private values first (answers come back in the order the page took the
+   * requests); otherwise it is dropped and asked once more after the values reach that page.
+   */
+  let raw: unknown = undefined;
+  let generation = cacheGeneration;
+  for (let attempt = 0; raw === undefined; attempt += 1) {
+    if (attempt === 2 || !(await ensureKnownValues())) return null;
+    generation = cacheGeneration;
+    let answer: { value: unknown; page: number };
+    try {
+      answer = await wasmCoreBridge.callOnPage({
+        op: 'screenMask',
+        args: [JSON.stringify({ texts, style, ...(chat ? { chat: true } : {}) })],
+      });
+    } catch (error) {
+      if (isUnknownOp(error)) markUnsupported();
+      return null;
+    }
+    if (appliedKnown !== null && appliedKnown.page === answer.page) raw = answer.value ?? null;
   }
   const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
   if (parsed === null || typeof parsed !== 'object' || !('ok' in parsed)) return null;
@@ -347,12 +360,20 @@ export function useWasmMaskedText(text: string, options?: WasmScreenMaskOptions)
   const lastGood = useRef<LastGood | null>(null);
   const cached = broadcastMode && text.length > 0 ? cachedWasmScreenMask(text, { chat }) : undefined;
   if (cached !== undefined) lastGood.current = { source: text, chat, generation: cacheGeneration, text: cached.text };
-  const missing = broadcastMode && text.length > 0 && cached === undefined && !isUnsupported();
+  const keptNow = lastGood.current;
+  const keptFits =
+    keptNow !== null && keptNow.source === text && keptNow.chat === chat && keptNow.generation === cacheGeneration;
+  // The hook keeps its own answer, so a cache entry pushed out by others does not make it ask again and again.
+  const missing = broadcastMode && text.length > 0 && cached === undefined && !keptFits && !isUnsupported();
   useEffect(() => {
     if (!missing) return;
     let cancelled = false;
+    const generation = cacheGeneration;
     void screenMaskViaWasm([text], 'fixed', { chat }).then((result) => {
-      if (!cancelled && result !== null) setRev((rev) => rev + 1);
+      const masked = result?.texts[0];
+      if (cancelled || masked === undefined || generation !== cacheGeneration) return;
+      lastGood.current = { source: text, chat, generation, text: masked };
+      setRev((rev) => rev + 1);
     });
     return () => {
       cancelled = true;
@@ -391,16 +412,33 @@ export function useWasmMaskedTexts(
   if (broadcastMode && !isUnsupported()) {
     for (const value of distinct) {
       const entry = cachedWasmScreenMask(value, { chat });
-      if (entry === undefined) missing.push(value);
-      else kept.set(value, entry.text);
+      if (entry !== undefined) kept.set(value, entry.text);
+      else if (!kept.has(value)) missing.push(value);
+    }
+    // Only the strings this list still draws are kept.
+    if (kept.size > distinct.length * 2 + 64) {
+      const drawn = new Set(distinct);
+      for (const value of [...kept.keys()]) if (!drawn.has(value)) kept.delete(value);
     }
   }
   const missingKey = missing.join('\u0000');
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: a list with more distinct strings than the shared cache holds pushed out its
+   * own answers with each request, found them missing on the next render, and asked again forever (Astra review). The
+   * hook keeps every answer it gets in `kept`, so each string is asked for once per private-values generation.
+   */
   useEffect(() => {
     if (missing.length === 0) return;
     let cancelled = false;
+    const generation = cacheGeneration;
+    const map = kept;
     void screenMaskViaWasm(missing, 'fixed', { chat }).then((result) => {
-      if (!cancelled && result !== null) setRev((value) => value + 1);
+      if (cancelled || result === null || generation !== cacheGeneration) return;
+      missing.forEach((value, index) => {
+        const masked = result.texts[index];
+        if (masked !== undefined) map.set(value, masked);
+      });
+      setRev((value) => value + 1);
     });
     return () => {
       cancelled = true;
@@ -421,6 +459,64 @@ export function useWasmMaskedTexts(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [broadcastMode, chat, known, rev, epoch, missingKey, kept]);
+}
+
+/**
+ * Masks terminal lines with Rust's detector in `cells` style (one character per cell), as the desktop masks its
+ * terminal rows (`broadcast_row_masks` in apps/desktop/src/terminal_element.rs, `MaskStyle::Cells`).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: the Session Wall's previews used the TypeScript detector, which misses Rust-only
+ * kinds such as an unsaved `deploy@buildbox` (Astra review). Lines repeat from one refresh to the next, so each line is
+ * asked for once and kept; a line still waiting draws the previous refresh's masked line in its place (or nothing),
+ * never its own text. A page without `screenMask` (`unknownOp`) uses the TypeScript cell-preserving detector.
+ */
+export function useWasmMaskedLines(lines: readonly string[]): readonly string[] {
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
+  const epoch = useWasmMaskEpoch();
+  const [, setRev] = useState(0);
+  const store = useRef<{ generation: number; lines: Map<string, string>; shown: readonly string[] }>({
+    generation: -1,
+    lines: new Map(),
+    shown: [],
+  });
+  if (store.current.generation !== cacheGeneration) {
+    store.current = { generation: cacheGeneration, lines: new Map(), shown: [] };
+  }
+  const kept = store.current.lines;
+  const unsupported = isUnsupported();
+  const missing =
+    broadcastMode && !unsupported ? [...new Set(lines.filter((line) => line.length > 0 && !kept.has(line)))] : [];
+  const missingKey = missing.join('\u0000');
+  useEffect(() => {
+    if (missing.length === 0) return;
+    let cancelled = false;
+    const generation = cacheGeneration;
+    const map = kept;
+    void screenMaskViaWasm(missing, 'cells').then((result) => {
+      if (cancelled || result === null || generation !== cacheGeneration) return;
+      missing.forEach((line, index) => {
+        const masked = result.texts[index];
+        if (masked !== undefined) map.set(line, masked);
+      });
+      if (map.size > Math.max(256, lines.length * 4)) {
+        const drawn = new Set(lines);
+        for (const line of [...map.keys()]) if (!drawn.has(line)) map.delete(line);
+      }
+      setRev((rev) => rev + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // `missingKey` stands for `missing`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missingKey, epoch]);
+  if (!broadcastMode) return lines;
+  if (unsupported) return lines.map((line) => (line.length > 0 ? maskTerminalLinePreserveCells(line, known) : line));
+  const previous = store.current.shown;
+  const shown = lines.map((line, index) => (line.length === 0 ? line : (kept.get(line) ?? previous[index] ?? '')));
+  store.current.shown = shown;
+  return shown;
 }
 
 /**

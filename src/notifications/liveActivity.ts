@@ -18,7 +18,7 @@ import { logAppEvent } from '../app/appLog';
 import { useInventoryStore, type MachineInventory } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
-import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
 import { maskRowNames } from './broadcastRows';
 import {
@@ -168,7 +168,7 @@ function syncLiveActivity(): void {
   } = settings.settings;
   const sources = currentSources();
   const inFront = AppState.currentState === 'active';
-  const broadcastMode = isBroadcastModeOn();
+  const broadcastMode = broadcastModeForOutsideText();
   if (sameInputs(sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront)) return;
   lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, inFront };
   const now = Date.now();

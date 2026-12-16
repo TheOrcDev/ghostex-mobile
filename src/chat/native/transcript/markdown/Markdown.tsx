@@ -26,9 +26,10 @@ import { QUESTION_TAGS, type QuestionTagState } from '../OpenQuestions';
 import { openTranscriptMenu } from '../transcriptMenuStore';
 import { highlightText, useOwnFind, useRowFind, type RowFind } from '../searchHighlight';
 import {
-  cachedWasmScreenMask,
   isWasmScreenMaskUnsupported,
   screenMaskViaWasm,
+  useWasmMaskEpoch,
+  wasmMaskGeneration,
   wasmSpanReplacement,
   type WasmScreenMaskSpan,
 } from '../../../../broadcast/wasmMask';
@@ -225,6 +226,9 @@ function sourceRanges(markdown: string, source: string): { start: number; end: n
  * twin on its own, which lost links wrapped over quoted lines (tenth review); the twin is parsed
  * whole, as the desktop does. The phone's parser has no reference links (`[label][ref]` draws as
  * text), so there is nothing of theirs to map.
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a source written more often than it was parsed as a link (the
+ * same text inside a code span or fence) makes its positions ambiguous (Astra review), so such a
+ * source maps nothing on either side and its links open as drawn.
  */
 function mapLinksByPosition(
   shownText: string,
@@ -237,13 +241,22 @@ function mapLinksByPosition(
   if (shownLinks.length === 0 || spans === undefined) return out;
   const masks = buildMaskRanges(shownText, realText, spans);
   if (masks === null) return out;
-  const twins = new Map<string, string>();
-  for (const link of realLinks) {
-    if (typeof link.source !== 'string' || link.source.length === 0) continue;
-    for (const range of sourceRanges(realText, link.source)) {
-      const key = `${range.start}:${range.end}`;
-      if (!twins.has(key)) twins.set(key, link.href);
+  const linkCount = (links: readonly Extract<Inline, { t: 'link' }>[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const link of links) {
+      if (typeof link.source === 'string' && link.source.length > 0) {
+        counts.set(link.source, (counts.get(link.source) ?? 0) + 1);
+      }
     }
+    return counts;
+  };
+  const shownCounts = linkCount(shownLinks);
+  const twins = new Map<string, string>();
+  for (const [source, count] of linkCount(realLinks)) {
+    const ranges = sourceRanges(realText, source);
+    if (ranges.length !== count) continue;
+    const href = realLinks.find((link) => link.source === source)!.href;
+    for (const range of ranges) twins.set(`${range.start}:${range.end}`, href);
   }
   const byDrawnHref = new Map<string, Extract<Inline, { t: 'link' }>[]>();
   for (const link of shownLinks) {
@@ -266,7 +279,7 @@ function mapLinksByPosition(
     let unsure = false;
     for (const source of sources) {
       const ranges = sourceRanges(shownText, source);
-      if (ranges.length === 0) unsure = true;
+      if (ranges.length === 0 || ranges.length !== shownCounts.get(source)) unsure = true;
       for (const range of ranges) {
         const start = realAt(masks, range.start);
         const end = realAt(masks, range.end);
@@ -1535,26 +1548,37 @@ export const Markdown = memo(function Markdown({
     collectBlocks(blocks, buckets);
     return buckets.links.length > 0;
   }, [blocks, hasRealTwin]);
-  const [linkMaskRev, setLinkMaskRev] = useState(0);
-  const cachedLinkMask = hasRealTwin && hasLinks ? cachedWasmScreenMask(realText, { chat: true }) : undefined;
+  // CDXC:ScreenshotMode 2026-12-19 WHY: the link spans were read from the shared mask cache, so a message whose entry
+  // was evicted lost its real links until something else asked again (Astra review). The message keeps its own answer,
+  // valid only for the same real text and private values, and asks again when the page or values change.
+  const maskEpoch = useWasmMaskEpoch();
+  const [linkMask, setLinkMask] = useState<{
+    source: string;
+    generation: number;
+    spans: readonly WasmScreenMaskSpan[];
+  } | null>(null);
+  const generation = wasmMaskGeneration();
+  const linkSpans =
+    hasRealTwin && hasLinks && linkMask !== null && linkMask.source === realText && linkMask.generation === generation
+      ? linkMask.spans
+      : undefined;
+  const haveLinkSpans = linkSpans !== undefined;
   useEffect(() => {
-    if (!hasRealTwin || !hasLinks || isWasmScreenMaskUnsupported()) return;
-    if (cachedWasmScreenMask(realText, { chat: true }) !== undefined) return;
+    if (!hasRealTwin || !hasLinks || haveLinkSpans || isWasmScreenMaskUnsupported()) return;
     let cancelled = false;
-    void screenMaskViaWasm([realText], 'fixed', { chat: true }).then(() => {
-      if (!cancelled) setLinkMaskRev((rev) => rev + 1);
+    void screenMaskViaWasm([realText], 'fixed', { chat: true, remember: false }).then((result) => {
+      const spans = result?.spans[0];
+      if (cancelled || spans === undefined || generation !== wasmMaskGeneration()) return;
+      setLinkMask({ source: realText, generation, spans });
     });
     return () => {
       cancelled = true;
     };
-  }, [hasLinks, hasRealTwin, realText]);
+  }, [generation, hasLinks, hasRealTwin, haveLinkSpans, maskEpoch, realText]);
   const realPairs = useMemo(
     () =>
-      hasRealTwin
-        ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), cachedLinkMask?.spans)
-        : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [blocks, breaks, cachedLinkMask, hasRealTwin, linkMaskRev, realText, text],
+      hasRealTwin ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), linkSpans) : null,
+    [blocks, breaks, hasRealTwin, linkSpans, realText, text],
   );
   const referencesMap = useMemo(() => referenceMap(references), [references]);
   const openLink = useCallback(

@@ -10,12 +10,11 @@
  * timer, or its age), which the Unified list draws and hands over, so a tile says what its card says.
  */
 
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { maskTerminalLinePreserveCells, useKnownMaskValues } from '../../broadcast/mask';
-import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { useWasmMaskedLines, useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
@@ -32,7 +31,6 @@ import { OverlappedDots } from '../../components/sessions/StatusDotStack';
 import type { SessionItem } from '../../contract/grouping';
 import { agentIconTint, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy, WallCopy } from '../../copy';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, neutralButtonFills } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { statusBadge } from './badge';
@@ -149,8 +147,6 @@ function TileFrame({
   children,
 }: TileFrameProps) {
   const tileRef = useRef<ViewInstance | null>(null);
-  const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
   const preview = useWallPreviewStore((state) => state.previews[sessionKey]);
   const iconId = resolveAgentIconId(
     session.agentIcon,
@@ -161,6 +157,8 @@ function TileFrame({
   const rawTitle = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const title = useWasmMaskedText(rawTitle);
   const shownWorktree = useWasmMaskedText(worktree ?? '');
+  const previewLines = useMemo(() => (preview?.kind === 'unavailable' ? [] : (preview?.lines ?? [])), [preview]);
+  const shownLines = useWasmMaskedLines(previewLines);
 
   return (
     <Pressable
@@ -194,11 +192,7 @@ function TileFrame({
         {preview?.kind === 'unavailable' ? (
           <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
         ) : (
-          preview?.lines.map((line, index) => {
-            // CDXC:ScreenshotMode 2026-12-19 WHY: the one place the TypeScript detector stays. These terminal lines
-            // refresh many times a second and must keep one character per cell; Rust's `cells` mask would cost a
-            // bridge round trip per line per refresh and would draw the tile blank whenever the page is held back.
-            const shownLine = broadcastMode && line.length > 0 ? maskTerminalLinePreserveCells(line, known) : line;
+          shownLines.map((shownLine, index) => {
             return (
               <Text
                 key={index}

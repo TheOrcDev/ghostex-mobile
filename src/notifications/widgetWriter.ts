@@ -133,9 +133,15 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     const now = deps.now();
     const reading = inputs.selectedMachineId === null ? undefined : usage.get(inputs.selectedMachineId);
     const fresh = reading !== undefined && now - reading.readAt <= USAGE_MAX_AGE_MS;
-    const bars = fresh ? reading.bars : [];
-    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames);
     const broadcastMode = inputs.broadcastMode === true;
+    // Only the label the widget shows goes into the file: an account's slot while Broadcast mode is on.
+    const bars = (fresh ? reading.bars : []).map(
+      ({ label, broadcastLabel, ...bar }): UsageBar => ({
+        ...bar,
+        label: broadcastMode ? (broadcastLabel ?? label) : label,
+      }),
+    );
+    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames);
     const shown = JSON.stringify({ ...snapshot, writtenAt: snapshot.writtenAt.slice(0, 16), broadcastMode });
     if (shown === lastShown) return queue;
     const maskNames = deps.maskNames;

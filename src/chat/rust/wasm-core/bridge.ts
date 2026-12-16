@@ -70,6 +70,8 @@ class WasmCoreBridge {
   private readonly viewListeners = new Set<() => void>();
   private readonly readyListeners = new Set<() => void>();
   private reloadSequence = 0;
+  /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
+  private pageGeneration = 0;
   private liveHandles = 0;
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
@@ -195,6 +197,9 @@ class WasmCoreBridge {
     this.settle(message as Reply);
   }
 
+  /** The generation of the page that is ready now (`callOnPage`), or null while none is. */
+  currentPage = (): number | null => (this.phase === 'ready' ? this.pageGeneration : null);
+
   /** The reload counter the WebView keys itself on. */
   reloadKey = (): number => this.reloadSequence;
 
@@ -216,6 +221,19 @@ class WasmCoreBridge {
       this.readyListeners.delete(listener);
     };
   };
+
+  /**
+   * One request, with the generation of the page it was posted to (`pageGeneration`). State set on a page (the
+   * private values) holds only for that page, so a caller that relies on it checks the answer came from the same one.
+   */
+  async callOnPage(request: WasmCoreRequest): Promise<{ value: unknown; page: number }> {
+    const sent = await this.send([request]);
+    if (sent === null) throw new ChatCoreError('unavailable', 'The chat core page did not take the request.');
+    const [answer] = await Promise.all(sent.answers);
+    if (answer === undefined) throw new ChatCoreError('unavailable', 'The chat core page did not answer.');
+    if (!answer.ok) throw answer.error;
+    return { value: answer.value, page: sent.page };
+  }
 
   // ---- the chats' side (wasmChatCore.ts) ------------------------------------------------------
 
@@ -310,10 +328,12 @@ class WasmCoreBridge {
     abandoned: () => boolean = () => false,
   ): Promise<{
     ids: number[];
+    page: number;
     answers: Promise<{ ok: true; value: unknown } | { ok: false; error: ChatCoreError }>[];
   } | null> {
     await this.ready();
     if (abandoned()) return null;
+    const page = this.pageGeneration;
     const tag = this.viewTag;
     if (tag === null) throw new ChatCoreError('unavailable', 'The chat core page has no view yet.');
     const ids: number[] = [];
@@ -332,7 +352,7 @@ class WasmCoreBridge {
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
     GhostexNative.postToWebView(tag, formatBridgeScript(message));
-    return { ids, answers };
+    return { ids, page, answers };
   }
 
   /**
@@ -390,6 +410,7 @@ class WasmCoreBridge {
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
     this.phase = 'ready';
+    this.pageGeneration += 1;
     this.restarts.onReady();
     this.lastError = null;
     if (this.readyTimer !== null) clearTimeout(this.readyTimer);
