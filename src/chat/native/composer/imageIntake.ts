@@ -5,6 +5,7 @@
  * `attachFiles` like a picked photo, so they upload and become pills exactly as an attached one.
  */
 
+import { logAppEvent } from '../../../app/appLog';
 import type { PickedFile } from './attachments';
 import { arr, obj } from './json';
 
@@ -71,6 +72,8 @@ export function attachIntakeImages(
   fail: (message: string) => void,
 ): void {
   const intake = imagesFromIntake(event);
+  // Issue #1694: an image that never became an attachment leaves a line in the app log (`attachments.ts` logPick).
+  if (intake.failed > 0) logAppEvent(`Attach: ${intake.failed} pasted or dropped image(s) could not be read`);
   const failure = intakeFailureMessage(intake);
   if (failure !== null) fail(failure);
   if (intake.files.length > 0) void chat.attachFiles(intake.files);
