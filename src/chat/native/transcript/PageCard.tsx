@@ -215,6 +215,7 @@ function PageCardBody({
   }
   const activeThumbnail = entry?.png ? entry : unansweredEntry;
   const picture = activeThumbnail?.png ?? null;
+  const pictureFormat = activeThumbnail?.format ?? 'png';
   const transparent = activeThumbnail?.transparent === true;
   // Mirrors desktop `page_card.rs`: card shell/footer uses `cardRow` while the preview canvas uses
   // `background` so transparent 2x themed thumbnails composite directly onto the native dark/light
@@ -271,7 +272,7 @@ function PageCardBody({
         >
           {picture ? (
             <Image
-              source={{ uri: `data:image/png;base64,${picture}` }}
+              source={{ uri: `data:image/${pictureFormat};base64,${picture}` }}
               style={[styles.donePicture, { backgroundColor: previewSurface }]}
               accessibilityIgnoresInvertColors
             />
@@ -360,7 +361,7 @@ function PageCardBody({
         {picture !== null ? (
           <View style={styles.pictureFrame}>
             <Image
-              source={{ uri: `data:image/png;base64,${picture}` }}
+              source={{ uri: `data:image/${pictureFormat};base64,${picture}` }}
               style={styles.picture}
               resizeMode="stretch"
               accessibilityIgnoresInvertColors

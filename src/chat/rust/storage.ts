@@ -88,7 +88,12 @@ const STORES: readonly CatalogStore[] = [
     backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 1, maxAgeMs: 30 * DAY_MS },
   },
   { id: 'modelOutbox', prefix: 'ghostex.model-selection-outbox.', collection: true, backend: protectedDisk() },
-  { id: 'retiredQuestions', prefix: 'ghostex:async-questions:', collection: true, backend: protectedDisk() },
+  {
+    id: 'retiredQuestions',
+    prefix: 'ghostex:async-questions:',
+    collection: true,
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: 180 * DAY_MS },
+  },
   { id: 'questionDrafts', prefix: 'ghostex.sessionChat.questionDraft.', collection: true, backend: protectedDisk() },
   { id: 'chatClient', prefix: 'ghostex.sessionChat.clientId', collection: false, backend: LOCAL },
   { id: 'statusLineDefault', prefix: 'ghostex.chat.statusLineDefault.v1', collection: false, backend: LOCAL },
@@ -99,9 +104,14 @@ const STORES: readonly CatalogStore[] = [
     id: 'sentHistory',
     prefix: 'ghostex.sessionChat.sent.',
     collection: true,
-    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: null, maxAgeMs: null },
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: null },
   },
-  { id: 'deliveryReceipts', prefix: 'ghostex.sessionChat.delivered.', collection: true, backend: protectedDisk() },
+  {
+    id: 'deliveryReceipts',
+    prefix: 'ghostex.sessionChat.delivered.',
+    collection: true,
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: 90 * DAY_MS },
+  },
 ];
 
 /** Why a read or write was refused. Short codes, never user data. */
@@ -495,4 +505,72 @@ function pruneSnapshots(directory: Directory, nowMs: number): void {
     return lm - rm;
   });
   for (const entry of live.slice(0, live.length - SNAPSHOT_MAX_ENTRIES)) entry.file.delete();
+}
+
+/**
+ * Startup hygiene for AsyncStorage chat records and retained transcript snapshots (Q1708, 2026-12-16):
+ * actively deletes expired records from every store with `maxAgeMs` (`sessionOptions`, `modelCatalog`,
+ * `deliveryReceipts`, `retiredQuestions`), trims bounded collections over `maxEntries` (oldest first),
+ * and prunes expired `gx-chat-snapshots` files. Never touches unsent drafts or outbox queues.
+ */
+export async function sweepChatStorage(nowMs = Date.now()): Promise<number> {
+  let removed = 0;
+  try {
+    const all = await allStorageKeys();
+    const toRemove: string[] = [];
+    for (const store of STORES) {
+      if (store.backend.kind !== 'records') continue;
+      const { maxAgeMs, maxEntries } = store.backend;
+      if (maxAgeMs === null && maxEntries === null) continue;
+      const keys: string[] = [];
+      if (store.collection) {
+        for (const key of all) {
+          if (key.startsWith(store.prefix)) keys.push(key);
+        }
+      } else if (all.has(store.prefix)) {
+        keys.push(store.prefix);
+      }
+      if (keys.length === 0) continue;
+      const needsAgeScan = maxAgeMs !== null;
+      const needsCountTrim = store.collection && maxEntries !== null && keys.length > maxEntries;
+      if (!needsAgeScan && !needsCountTrim) continue;
+      const rows = await AsyncStorage.multiGet(keys);
+      const live: { key: string; written: number }[] = [];
+      for (const [key, raw] of rows) {
+        if (raw === null) continue;
+        let written: number | null = null;
+        try {
+          const parsed = JSON.parse(raw) as Partial<Wrapped>;
+          if (typeof parsed.v === 'string' && typeof parsed.w === 'number') written = parsed.w;
+        } catch {
+          written = null;
+        }
+        if (written === null || (maxAgeMs !== null && nowMs - written > maxAgeMs)) {
+          toRemove.push(key);
+        } else {
+          live.push({ key, written });
+        }
+      }
+      if (store.collection && maxEntries !== null && live.length > maxEntries) {
+        live.sort((left, right) => left.written - right.written);
+        for (const entry of live.slice(0, live.length - maxEntries)) toRemove.push(entry.key);
+      }
+    }
+    if (toRemove.length > 0) {
+      await AsyncStorage.multiRemove(toRemove);
+      noteAllKeysMutated((allKeys) => {
+        for (const key of toRemove) allKeys.delete(key);
+      });
+      removed = toRemove.length;
+    }
+  } catch {
+    // Best-effort startup hygiene must never disturb chat startup.
+  }
+  try {
+    const directory = new Directory(Paths.document, 'gx-chat-snapshots');
+    if (directory.exists) pruneSnapshots(directory, nowMs);
+  } catch {
+    // Best-effort snapshot cleanup.
+  }
+  return removed;
 }

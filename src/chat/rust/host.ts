@@ -84,7 +84,11 @@ import { AttachmentCarrier } from './carryAttachments';
 import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
 import { markSessionOpen } from '../../terminal/openTiming';
 import { dictationInserted } from '../native/composer/dictationTarget';
-import { receivePageThumbnail, type PageThumbnailTheme } from '../native/transcript/pageThumbnails';
+import {
+  receivePageThumbnail,
+  type PageThumbnailFormat,
+  type PageThumbnailTheme,
+} from '../native/transcript/pageThumbnails';
 import { forgetRecording, requestEnded, wordsAsked, wordsAwaited } from '../../voice/dictation';
 import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAloudChat } from '../../voice/readAloud';
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
@@ -303,11 +307,11 @@ export class RustChatHost {
   /** Boot + retained snapshot reads kicked off in parallel with `start` so disk/AsyncStorage overlap WASM IPC. */
   private prefetchedBoot: Promise<ComposerBootRead | null> | null = null;
   private prefetchedSnapshot: Promise<string | null> | null = null;
-  /** Backfills `theme` / `transparent` when running against an older bundled `gx-chat-wasm` core. */
+  /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
   private readonly pageThumbnailRequestedTheme = new Map<string, PageThumbnailTheme>();
   private readonly pageThumbnailRpcMeta = new Map<
     string,
-    { theme: PageThumbnailTheme | null; transparent: boolean }
+    { theme: PageThumbnailTheme | null; transparent: boolean; format: PageThumbnailFormat }
   >();
 
   constructor(private target: RustChatTarget) {
@@ -1325,11 +1329,15 @@ export class RustChatHost {
         const pageId = typeof fields.pageId === 'string' ? fields.pageId.toLowerCase() : '';
         const meta = pageId.length > 0 ? this.pageThumbnailRpcMeta.get(pageId) : undefined;
         if (meta !== undefined) this.pageThumbnailRpcMeta.delete(pageId);
-        if (meta !== undefined && (fields.theme === undefined || fields.transparent === undefined)) {
+        if (
+          meta !== undefined &&
+          (fields.theme === undefined || fields.transparent === undefined || fields.format === undefined)
+        ) {
           receivePageThumbnail({
             ...fields,
             ...(fields.theme === undefined && meta.theme !== null ? { theme: meta.theme } : {}),
             ...(fields.transparent === undefined ? { transparent: meta.transparent } : {}),
+            ...(fields.format === undefined ? { format: meta.format } : {}),
           });
         } else {
           receivePageThumbnail(fields);
@@ -1605,6 +1613,7 @@ export class RustChatHost {
     let thumbnailRequestedTheme: PageThumbnailTheme | null = null;
     if (method === 'readVisualPageThumbnail') {
       thumbnailPageId = typeof fields.pageId === 'string' ? fields.pageId.toLowerCase() : '';
+      fields.acceptWebp = true;
       if (fields.theme === 'dark' || fields.theme === 'light') {
         thumbnailRequestedTheme = fields.theme;
       } else if (thumbnailPageId.length > 0) {
@@ -1634,6 +1643,7 @@ export class RustChatHost {
         this.pageThumbnailRpcMeta.set(thumbnailPageId, {
           theme: resolvedTheme,
           transparent: result.transparent === true,
+          format: result.format === 'webp' ? 'webp' : 'png',
         });
       }
       if (

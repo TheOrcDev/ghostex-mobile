@@ -20,7 +20,13 @@ import { File } from 'expo-file-system';
 import { AppState, type AppStateStatus } from 'react-native';
 import { create } from 'zustand';
 
-import { downloadUpdateApk, hasDownloadedApk, launchApkInstaller, updateApkFile } from './androidApkInstall';
+import {
+  deleteDownloadedApk,
+  downloadUpdateApk,
+  hasDownloadedApk,
+  launchApkInstaller,
+  updateApkFile,
+} from './androidApkInstall';
 import { fetchLatestRelease, installedAppVersion, isNewerVersion, UPDATE_CHECK_INTERVAL_MS } from './androidSelfUpdate';
 import {
   fetchAppStoreVersion,
@@ -32,6 +38,8 @@ import {
 import { checkForAppUpdate, overTheAirReleaseVersion, type OverTheAirCheckOutcome } from './overTheAir';
 
 const LAST_CHECKED_STORAGE_KEY = 'androidSelfUpdate.lastCheckedAt.v1';
+const DOWNLOADED_APK_VERSION_STORAGE_KEY = 'androidSelfUpdate.downloadedApkVersion.v1';
+const STALE_APK_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /** A newer app to install; `apk` only for the GitHub APK. */
 export type NewApp = { version: string; apk: { url: string; size: number } | null };
@@ -131,6 +139,38 @@ async function rememberCheckedAt(checkedAt: number): Promise<void> {
   await AsyncStorage.setItem(LAST_CHECKED_STORAGE_KEY, String(checkedAt));
 }
 
+async function rememberDownloadedApkVersion(version: string | null): Promise<void> {
+  if (version === null) {
+    await AsyncStorage.removeItem(DOWNLOADED_APK_VERSION_STORAGE_KEY).catch(() => undefined);
+  } else {
+    await AsyncStorage.setItem(DOWNLOADED_APK_VERSION_STORAGE_KEY, version).catch(() => undefined);
+  }
+}
+
+/**
+ * Removes a cached `ghostex-android.apk` once the installed app has caught up to (or passed) the
+ * downloaded version, or if an untracked leftover APK has sat in cache for more than 7 days.
+ */
+export async function cleanupStaleDownloadedApk(nowMs = Date.now()): Promise<boolean> {
+  if (useAppUpdateStore.getState().download.phase === 'downloading') return false;
+  const file = updateApkFile();
+  if (!file.exists) {
+    await rememberDownloadedApkVersion(null);
+    return false;
+  }
+  const recordedVersion = await AsyncStorage.getItem(DOWNLOADED_APK_VERSION_STORAGE_KEY).catch(() => null);
+  if (recordedVersion !== null && !isNewerVersion(recordedVersion, installedAppVersion())) {
+    const deleted = deleteDownloadedApk();
+    await rememberDownloadedApkVersion(null);
+    return deleted;
+  }
+  const modified = file.modificationTime;
+  if (recordedVersion === null && typeof modified === 'number' && modified > 0 && nowMs - modified > STALE_APK_MAX_AGE_MS) {
+    return deleteDownloadedApk();
+  }
+  return false;
+}
+
 export const useAppUpdateStore = create<AppUpdateState>()((set, get) => ({
   source: installSourceSync(),
   check: { phase: 'idle' },
@@ -161,6 +201,8 @@ export const useAppUpdateStore = create<AppUpdateState>()((set, get) => ({
             download: { phase: 'ready', version: newApp.version, fileUri: updateApkFile().uri, installError: null },
           });
         } else if (newApp === null && download.phase !== 'downloading') {
+          deleteDownloadedApk();
+          void rememberDownloadedApkVersion(null);
           set({ download: { phase: 'idle' } });
         }
       } catch (error) {
@@ -212,6 +254,7 @@ export const useAppUpdateStore = create<AppUpdateState>()((set, get) => ({
         abort.signal,
       );
       if (abort.signal.aborted) return;
+      void rememberDownloadedApkVersion(latest.version);
       set({ download: { phase: 'ready', version: latest.version, fileUri: file.uri, installError: null } });
     } catch (error) {
       if (abort.signal.aborted) return;

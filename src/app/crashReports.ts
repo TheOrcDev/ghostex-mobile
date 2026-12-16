@@ -24,6 +24,8 @@ import { formatAppLog, logAppEvent, useAppLogStore } from './appLog';
 
 /** The reports the launch prompt already offered, so each crash is offered once. */
 const OFFERED_KEY = 'crashReports.offered.v1';
+/** Kept crash reports expire after 30 days, matching desktop (Q1708, 2026-12-16). */
+const CRASH_REPORT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
 const LOG_TAIL_ENTRIES = 60;
 const CONTEXT_THROTTLE_MS = 1_000;
 
@@ -91,12 +93,52 @@ type CrashPromptState = {
 export const useCrashPromptStore = create<CrashPromptState>()(() => ({ pending: null }));
 
 /**
+ * Deletes kept crash reports older than 30 days using the existing native bridge, and removes any
+ * expired or gone report ids from the offered list in AsyncStorage.
+ */
+export async function pruneExpiredCrashReports(now = Date.now()): Promise<number> {
+  const [reports, stored] = await Promise.all([
+    listCrashReports(),
+    AsyncStorage.getItem(OFFERED_KEY).catch(() => null),
+  ]);
+  const cutoff = now - CRASH_REPORT_MAX_AGE_MS;
+  const expired = reports.filter((report) => report.at > 0 && report.at < cutoff);
+  let removed = 0;
+  for (const report of expired) {
+    try {
+      await deleteCrashReport(report.id);
+      removed += 1;
+    } catch {
+      // Leave for a later launch if the file cannot be removed right now.
+    }
+  }
+  if (stored !== null) {
+    try {
+      const parsed = JSON.parse(stored) as unknown;
+      if (Array.isArray(parsed)) {
+        const expiredIds = new Set(expired.map((report) => report.id));
+        const liveIds = new Set(reports.map((report) => report.id).filter((id) => !expiredIds.has(id)));
+        const kept = parsed.filter((id): id is string => typeof id === 'string' && liveIds.has(id));
+        if (kept.length !== parsed.length) {
+          if (kept.length === 0) await AsyncStorage.removeItem(OFFERED_KEY).catch(() => undefined);
+          else await AsyncStorage.setItem(OFFERED_KEY, JSON.stringify(kept)).catch(() => undefined);
+        }
+      }
+    } catch {
+      // Corrupt offered list will be overwritten on the next offer.
+    }
+  }
+  return removed;
+}
+
+/**
  * Looks for a crash from an earlier run that was never offered, once per launch, and offers the newest of those. On iOS
  * reports stay on the phone after the prompt, so the newest report may already have been offered while an older one
  * never was (two crashes before one launch, or a report that arrived after a newer one was offered); that one is
  * offered at a later launch. Android, whose Dismiss still deletes the reports, looks at the newest report only, as before.
  */
 export async function checkForCrashReport(): Promise<void> {
+  await pruneExpiredCrashReports().catch(() => 0);
   const [reports, stored] = await Promise.all([
     listCrashReports(),
     AsyncStorage.getItem(OFFERED_KEY).catch(() => null),

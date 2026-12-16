@@ -33,6 +33,18 @@ export function hasDownloadedApk(expectedSize: number): boolean {
   return file.exists && file.size === expectedSize;
 }
 
+/** Deletes any cached update APK; no-op when absent. */
+export function deleteDownloadedApk(): boolean {
+  const file = updateApkFile();
+  if (!file.exists) return false;
+  try {
+    file.delete();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function downloadUpdateApk(
   url: string,
   expectedSize: number,

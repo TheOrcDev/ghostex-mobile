@@ -29,6 +29,11 @@ export type AppLogEntry = {
 const MAX_ENTRIES = 2_000;
 /** What the stored copy may take, about 400 KB of text; the oldest lines go first. */
 const MAX_STORED_CHARS = 400_000;
+/**
+ * Entries older than 14 days are dropped on startup and live appends, matching desktop idle log
+ * retention (Q1708, 2026-12-16).
+ */
+const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1_000;
 const STORAGE_KEY = 'app.log.v1';
 const SAVE_DELAY_MS = 2_000;
 /** One event's longest text: an oversized error is cut, never allowed to push the whole log out. */
@@ -43,8 +48,10 @@ export const useAppLogStore = create<AppLogState>()(() => ({ entries: [] }));
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let hydrated = false;
 
-function bounded(entries: AppLogEntry[]): AppLogEntry[] {
-  let kept = entries.length > MAX_ENTRIES ? entries.slice(-MAX_ENTRIES) : entries;
+function bounded(entries: AppLogEntry[], now = Date.now()): AppLogEntry[] {
+  const cutoff = now - MAX_AGE_MS;
+  let kept = entries.filter((entry) => (entry.lastAt ?? entry.at) >= cutoff);
+  if (kept.length > MAX_ENTRIES) kept = kept.slice(-MAX_ENTRIES);
   let chars = 0;
   for (let index = kept.length - 1; index >= 0; index -= 1) {
     chars += kept[index]!.message.length + 16;

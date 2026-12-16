@@ -13,6 +13,7 @@
  */
 
 import { hydrateAppLog, logAppEvent, setStoredLogScrubber } from './appLog';
+import { runStartupStorageCleanup } from './storageCleanup';
 import { hydrateProjectIcons } from '../inventory/projectIcons';
 import { AppState, type AppStateStatus } from 'react-native';
 
@@ -39,6 +40,10 @@ export function initAppLifecycle(): void {
   setStoredLogScrubber((text) => scrubLogText(text));
   void hydrateProjectIcons();
   void hydrateAppLog().then(() => logAppEvent('App: started', appBuildLine()));
+  // Defer cache and AsyncStorage sweeps so startup rendering and connections finish first.
+  setTimeout(() => {
+    void runStartupStorageCleanup().catch(() => undefined);
+  }, 5_000);
   let last: AppStateStatus = AppState.currentState as AppStateStatus;
   AppState.addEventListener('change', (next) => {
     const cameFromBackground = last === 'background' || last === 'inactive';
