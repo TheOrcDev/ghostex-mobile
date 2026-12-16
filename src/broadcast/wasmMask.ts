@@ -79,6 +79,8 @@ let wantedKnownJson = JSON.stringify({ values: [] });
 /** The private values the page of generation `page` (the bridge's `callOnPage`) acknowledged. */
 let appliedKnown: { json: string; page: number } | null = null;
 let applyingKnown: { json: string; promise: Promise<boolean> } | null = null;
+/** Goes up each time a page acknowledges the private values the phone wants (`currentMaskAck`). */
+let ackSequence = 0;
 /** Goes up each time the private values change: every mask made before is stale. */
 let cacheGeneration = 0;
 /** Goes up when a page becomes ready, takes new private values, or turns out unsupported. */
@@ -257,11 +259,16 @@ function markUnsupported(): void {
   invalidateMasks();
 }
 
-/** Whether the ready page has acknowledged the private values the phone wants masked now. */
-export function knownValuesCurrent(): boolean {
-  return (
-    appliedKnown !== null && appliedKnown.json === wantedKnownJson && appliedKnown.page === wasmCoreBridge.currentPage()
-  );
+/**
+ * The acknowledgement under which the ready page holds the private values the phone wants masked now, or null while
+ * it does not (not acknowledged yet, failed, or a page since). A chat masked after it is masked with them (host.ts).
+ */
+export function currentMaskAck(): number | null {
+  return appliedKnown !== null &&
+    appliedKnown.json === wantedKnownJson &&
+    appliedKnown.page === wasmCoreBridge.currentPage()
+    ? ackSequence
+    : null;
 }
 
 /**
@@ -279,6 +286,7 @@ function ensureKnownValues(): Promise<boolean> {
     try {
       const answer = await wasmCoreBridge.callOnPage({ op: 'setKnownValues', args: [json] });
       appliedKnown = { json, page: answer.page };
+      ackSequence += 1;
       for (const listener of [...knownValuesListeners]) listener();
       bumpEpoch();
       return true;

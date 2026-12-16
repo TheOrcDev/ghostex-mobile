@@ -10,6 +10,10 @@
 
 import { create } from 'zustand';
 
+import { subscribeMaskGeneration } from '../../../broadcast/wasmMask';
+import { isBroadcastModeOn } from '../../../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../../../settingsSync/syncedEntries';
+
 /** One image as the document projects it (`images` on a message): `transport` is `url`, `data`,
  * `read` or `none`; `read` images are fetched with the `loadImage` action. */
 export type ChatImage = {
@@ -46,3 +50,19 @@ export function openChatTablePreview(source: string, realSource?: string): void 
 export function closeChatOverlays(): void {
   useChatOverlayStore.setState({ imageViewer: null, tablePreview: null });
 }
+
+/*
+ * CDXC:ScreenshotMode 2026-12-19 WHY: an open preview keeps the text it was opened with, so a table opened before
+ * Broadcast mode was turned on elsewhere kept showing its email (Astra seventh check). A preview is closed whenever
+ * Broadcast mode flips or its private values change; opened again, it carries the text as drawn now.
+ */
+let broadcastMode = isBroadcastModeOn();
+useSyncedEntriesStore.subscribe(() => {
+  const next = isBroadcastModeOn();
+  if (next === broadcastMode) return;
+  broadcastMode = next;
+  closeChatOverlays();
+});
+subscribeMaskGeneration(() => {
+  if (isBroadcastModeOn()) closeChatOverlays();
+});

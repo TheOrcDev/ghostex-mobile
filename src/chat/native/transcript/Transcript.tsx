@@ -247,16 +247,11 @@ function SubagentRow({ item }: { item: TranscriptItem }) {
 const QUESTION_SETTLE_MS = 80;
 const QUESTION_SETTLE_TRIES = 15;
 
-/** The rows a transcript draws while its masks are stale. */
-const NO_ROWS: TranscriptItem[] = [];
-
 export function NativeTranscript({ chat, items, main = true, active = true }: NativeTranscriptProps) {
   const theme = useTranscriptTheme();
   const state = chat.state;
-  // Masked with private values that changed since: nothing is drawn until it is masked again (`masksStale`, host.ts).
-  const masksStale = state?.masksStale === true;
-  const document = masksStale ? null : (state?.document ?? null);
-  const rows = masksStale ? NO_ROWS : (items ?? state?.items ?? []);
+  const document = state?.document ?? null;
+  const rows = items ?? state?.items ?? [];
   const { dispatch } = chat;
 
   const horizontalSwipe = useHorizontalSwipeGesture();
