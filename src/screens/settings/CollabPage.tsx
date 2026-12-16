@@ -32,6 +32,8 @@ import {
   useMachinesStore,
   type MachineRecord,
 } from '../../machines/store';
+import { MASK_SHORT_DOTS, maskScreenText } from '../../broadcast/mask';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
 import { SettingsSection } from './SectionBoundary';
@@ -285,6 +287,7 @@ function CollabBody({
   send: (params: Record<string, unknown>) => Promise<void>;
   uninstall: () => void;
 }) {
+  const broadcastMode = useBroadcastMode();
   const shares = view.shares ?? [];
   const [logOpen, setLogOpen] = useState(false);
   return (
@@ -339,7 +342,7 @@ function CollabBody({
           {shares.map((share) => (
             <LinkRow
               key={share.shareId}
-              title={share.title}
+              title={broadcastMode ? maskScreenText(share.title) : share.title}
               description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
               onPress={() => void send({ op: 'stop', shareId: share.shareId })}
             />
@@ -351,11 +354,11 @@ function CollabBody({
         <SectionHeader title="Guest messages log" />
         <LinkRow
           title="Open log"
-          description={log[0] !== undefined ? `Latest: ${logTitle(log[0])}` : 'Nothing yet'}
+          description={log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode)}` : 'Nothing yet'}
           onPress={() => setLogOpen(true)}
         />
       </SettingsSection>
-      <LogSheet visible={logOpen} log={log} onClose={() => setLogOpen(false)} />
+      <LogSheet visible={logOpen} log={log} broadcastMode={broadcastMode} onClose={() => setLogOpen(false)} />
     </>
   );
 }
@@ -374,6 +377,7 @@ function NameRow({
 }) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setText(value), [value]);
@@ -390,7 +394,8 @@ function NameRow({
         <TextInput
           accessibilityLabel="Your name"
           value={text}
-          placeholder={placeholder}
+          placeholder={broadcastMode ? MASK_SHORT_DOTS : placeholder}
+          secureTextEntry={broadcastMode}
           placeholderTextColor={appearance.muted}
           maxLength={40}
           autoCorrect={false}
@@ -408,10 +413,12 @@ function NameRow({
 }
 
 /** A log entry's title: the guest and what they sent, or that they joined, left or were removed. */
-function logTitle(entry: LogEntry): string {
+function logTitle(entry: LogEntry, broadcastMode = false): string {
+  const guest = broadcastMode ? MASK_SHORT_DOTS : entry.guest;
+  const text = entry.text && entry.text.length > 0 ? (broadcastMode ? maskScreenText(entry.text) : entry.text) : '';
   return entry.event === 'message'
-    ? `${entry.guest}: ${entry.text && entry.text.length > 0 ? entry.text : plural(entry.images ?? 0, 'picture', 'pictures')}`
-    : `${entry.guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
+    ? `${guest}: ${text.length > 0 ? text : plural(entry.images ?? 0, 'picture', 'pictures')}`
+    : `${guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
 }
 
 /**
@@ -419,7 +426,17 @@ function logTitle(entry: LogEntry): string {
  *
  * CDXC:Settings 2026-12-09 DECISION: User, on the long Settings pages that show a log: "we can move those logs to a pop up modal btw would be fine with me". The page keeps one Open log row and the entries open over it (desktop: settings_modal/fields/log_dialog.rs).
  */
-function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]; onClose: () => void }) {
+function LogSheet({
+  visible,
+  log,
+  broadcastMode,
+  onClose,
+}: {
+  visible: boolean;
+  log: LogEntry[];
+  broadcastMode: boolean;
+  onClose: () => void;
+}) {
   const appearance = useAppearance();
   const insets = useSafeAreaInsets();
   return (
@@ -462,7 +479,7 @@ function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]
               </View>
             ) : null}
             {log.map((entry, index) => (
-              <LogRow key={`${entry.atMs}-${index}`} entry={entry} />
+              <LogRow key={`${entry.atMs}-${index}`} entry={entry} broadcastMode={broadcastMode} />
             ))}
           </ScrollView>
         </Pressable>
@@ -471,7 +488,7 @@ function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]
   );
 }
 
-function LogRow({ entry }: { entry: LogEntry }) {
+function LogRow({ entry, broadcastMode }: { entry: LogEntry; broadcastMode: boolean }) {
   const styles = useSettingsStyles();
   const what =
     entry.event === 'message'
@@ -481,14 +498,15 @@ function LogRow({ entry }: { entry: LogEntry }) {
         : entry.event === 'left'
           ? 'Left'
           : 'Removed and blocked';
-  const title = logTitle(entry);
+  const title = logTitle(entry, broadcastMode);
+  const chatTitle = broadcastMode ? maskScreenText(entry.title) : entry.title;
   return (
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.rowLabel} numberOfLines={2}>
           {title}
         </Text>
-        <Caption>{`${what} · ${entry.title} · ${ago(entry.atMs)}`}</Caption>
+        <Caption>{`${what} · ${chatTitle} · ${ago(entry.atMs)}`}</Caption>
       </View>
     </View>
   );

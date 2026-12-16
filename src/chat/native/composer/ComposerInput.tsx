@@ -36,6 +36,13 @@ import {
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+import {
+  findScreenSecretSpans,
+  maskScreenText,
+  useKnownMaskValues,
+  type KnownMaskValues,
+} from '../../../broadcast/mask';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
 import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste';
@@ -267,9 +274,15 @@ export const ComposerInput = forwardRef<
     return () => subscription.remove();
   }, []);
 
+  const broadcastMode = useBroadcastMode();
+  const knownMaskValues = useKnownMaskValues();
   const live = parsedFor === draft ? references : parse(draft);
+  const effectiveReferences = useMemo(
+    () => (broadcastMode ? withBroadcastMaskReferences(draft, live, knownMaskValues) : live),
+    [broadcastMode, draft, live, knownMaskValues],
+  );
   const icons = useChipIconFont() ? ICONS : NO_ICONS;
-  const text = useMemo(() => projectDraft(draft, live, icons), [draft, live, icons]);
+  const text = useMemo(() => projectDraft(draft, effectiveReferences, icons), [draft, effectiveReferences, icons]);
   /** The text the field showed last; an edit is diffed against it before the next render. */
   const textRef = useRef<ChipText>(text);
 
@@ -579,9 +592,11 @@ function chipChildren(
     // CDXC:SessionChat 2026-11-15 DECISION: User, after mentions lost their frame in the chat (CDXC:SessionChat 2026-11-15 on `mention_card` in gx-chat-core): the chat box too, "plain text with the same faint dotted underline ... instead of the framed pill, keeping it one piece for delete and cursor moves". A session's run is the field's own text in the sent name's ink with the faint dotted underline (`dottedUnderline`, Android draws it solid), no fill; the caret still steps over it whole. Supersedes the tinted run of 2026-11-13 (Q3062).
     // CDXC:SessionChat 2026-11-16 DECISION: the user picked the "Soft chip" (on `mention_card` in gx-chat-core): a session's run is the field's own text in medium weight on a faint fill, no underline and no state dot, its no-break edges keeping it clear of the words beside it; the caret still steps over it whole. A field's run cannot round its corners or draw the logo and computer icon, which the sent chip has (SessionPill.tsx). Supersedes the dotted run of 2026-11-15 below.
     const look =
-      chip.reference.kind === 'session'
-        ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
-        : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
+      chip.reference.kind === 'broadcastMask'
+        ? { color: P.muted, backgroundColor: P.ink(0.08) }
+        : chip.reference.kind === 'session'
+          ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
+          : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
@@ -621,3 +636,40 @@ const useStyles = themedStyles((P) => ({
   // The picture glyph sits in its font's 0.6em cell; a size up from the line's 15 brings it near desktop's 1em icon.
   chipIcon: { fontFamily: CHIP_ICON_FAMILY, fontSize: 17 },
 }));
+
+/**
+ * CDXC:ScreenshotMode 2026-12-16 DECISION:
+ * User (Q29): While Broadcast mode is on, secrets, emails, IPs, and home paths typed or pasted
+ * into the phone's chat box are shown as locked atomic chips (`broadcastMask`). Backspace deletes
+ * them whole, tapping or holding never reveals them, and the underlying draft stays untouched so
+ * agents receive the real prompt.
+ */
+function withBroadcastMaskReferences(
+  draft: string,
+  references: readonly ComposerReference[],
+  known: KnownMaskValues,
+): ComposerReference[] {
+  const maskedRefs: ComposerReference[] = references.map((reference) => {
+    const maskedLabel = maskScreenText(reference.label, known);
+    const maskedPill = typeof reference.pill === 'string' ? maskScreenText(reference.pill, known) : undefined;
+    if (maskedLabel === reference.label && maskedPill === reference.pill) return reference;
+    return {
+      ...reference,
+      label: maskedLabel,
+      ...(maskedPill !== undefined ? { pill: maskedPill } : {}),
+    };
+  });
+  const spans = findScreenSecretSpans(draft, known);
+  if (spans.length === 0) return maskedRefs;
+  for (const span of spans) {
+    if (maskedRefs.some((ref) => ref.start < span.end && span.start < ref.end)) continue;
+    maskedRefs.push({
+      start: span.start,
+      end: span.end,
+      kind: 'broadcastMask',
+      label: span.replacement,
+      path: '',
+    });
+  }
+  return maskedRefs.sort((a, b) => a.start - b.start);
+}

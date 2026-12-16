@@ -14,11 +14,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 
+import { MASK_SHORT_DOTS, maskScreenText } from '../../broadcast/mask';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { useFormStyles } from './styles';
 import { showAlert } from '../../components/common/dialog/alert';
@@ -65,10 +67,17 @@ export function readServerLinks(result: unknown): ServerLinkRow[] | null {
 }
 
 /** Where a link stands, in a line (the desktop's `row_detail`). */
-export function serverLinkLine(row: ServerLinkRow, computer: string): string {
+export function serverLinkLine(row: ServerLinkRow, computer: string, broadcastMode = false): string {
   const copy = EditMachineCopy.serverLinks;
-  if (row.state === 'pairing') return copy.waiting(row.name, row.words.join(' · '));
-  if (row.state === 'ended') return copy.ended(row.error);
+  if (row.state === 'pairing') {
+    const words = broadcastMode
+      ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
+      : row.words.join(' · ');
+    return copy.waiting(row.name, words);
+  }
+  if (row.state === 'ended') {
+    return copy.ended(broadcastMode && row.error !== null ? maskScreenText(row.error) : row.error);
+  }
   if (!row.agentAccess) return copy.accessOff;
   if (row.outgoing && row.incoming) return copy.bothWays;
   if (row.outgoing) return copy.oneWay;
@@ -78,6 +87,7 @@ export function serverLinkLine(row: ServerLinkRow, computer: string): string {
 
 export default function ServerLinksSection({ machine, reachable }: { machine: MachineRecord; reachable: boolean }) {
   const formStyles = useFormStyles();
+  const broadcastMode = useBroadcastMode();
   const appearance = useAppearance();
   const copy = EditMachineCopy.serverLinks;
   const [rows, setRows] = useState<ServerLinkRow[] | null>(null);
@@ -142,7 +152,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
           const main = (
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{row.name}</Text>
-              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine))}</Text>
+              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine), broadcastMode)}</Text>
             </View>
           );
           return (

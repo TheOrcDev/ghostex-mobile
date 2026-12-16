@@ -1,0 +1,170 @@
+/**
+ * Broadcast mode (`screenshotMode` + `screenshotModeAuto`) synced across computers and this phone.
+ *
+ * CDXC:ScreenshotMode 2026-12-16 DECISION:
+ * User (Q24-Q33): grow Screenshot mode into Broadcast mode (no second switch), keep the stored key
+ * `screenshotMode` (`always/setting/screenshotMode`) plus `screenshotModeAuto`
+ * (`always/setting/screenshotModeAuto`) so it syncs everywhere (all computers and the phone),
+ * superseding the 2026-11-20 "never synced to other computers" rule. Turn on automatically when
+ * the phone records or mirrors its screen (`phoneCapture:<phoneId>`), and turn off automatically
+ * only when the same source turned it on. No reveal on hover or tap: seeing a hidden value means
+ * turning Broadcast mode off.
+ *
+ * SEE-ALSO: contract.md (desktop/server PR <-> phone PR),
+ * packages/gx-core/src/settings_sync/settings_keys.rs (`ALWAYS_SYNCED_KEYS`),
+ * modules/ghostex-native/ios/GhostexScreenCaptureObserver.swift,
+ * modules/ghostex-native/android/src/main/java/expo/modules/ghostexnative/GhostexScreenCaptureObserver.kt.
+ */
+
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AppState } from 'react-native';
+
+import { GhostexNative } from '../../modules/ghostex-native/src';
+import { showToast } from '../components/common/appToast';
+import { editSyncedEntries, ensureSettingsSyncLoaded, getSettingsSyncPhoneId } from './settingsSync';
+import { useSyncedEntriesStore } from './syncedEntries';
+
+export const SCREENSHOT_MODE_SYNC_KEY = 'always/setting/screenshotMode';
+export const SCREENSHOT_MODE_AUTO_SYNC_KEY = 'always/setting/screenshotModeAuto';
+
+const PHONE_CAPTURE_PREFIX = 'phoneCapture:';
+const FIRST_NOTICE_KEY = 'broadcastMode.firstNoticeShown.v1';
+
+/** Whether Broadcast mode is currently active (read reactively from synced entries). */
+export function useBroadcastMode(): boolean {
+  return useSyncedEntriesStore((state) => state.values[SCREENSHOT_MODE_SYNC_KEY] === true);
+}
+
+/** Who automatically turned Broadcast mode on (`""` when manual or off). */
+export function useBroadcastModeAuto(): string {
+  return useSyncedEntriesStore((state) => {
+    const value = state.values[SCREENSHOT_MODE_AUTO_SYNC_KEY];
+    return typeof value === 'string' ? value : '';
+  });
+}
+
+/** Non-hook snapshot of whether Broadcast mode is currently active. */
+export function isBroadcastModeOn(): boolean {
+  return useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_SYNC_KEY] === true;
+}
+
+/** Non-hook snapshot of `screenshotModeAuto` (`""` when manual or off). */
+export function broadcastModeAutoSource(): string {
+  const value = useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_AUTO_SYNC_KEY];
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * Human-readable origin label for an automatic Broadcast mode source, or null when set by hand.
+ * Uses "computer", never "Mac".
+ */
+export function broadcastAutoOriginLabel(autoSource: string): string | null {
+  if (autoSource.startsWith(PHONE_CAPTURE_PREFIX)) {
+    return 'Turned on automatically while this phone records or mirrors its screen.';
+  }
+  if (autoSource.startsWith('remoteScreen:')) {
+    return "Turned on automatically while a computer's Remote screen is being shared.";
+  }
+  return null;
+}
+
+async function maybeShowFirstEnableToast(): Promise<void> {
+  try {
+    const seen = await AsyncStorage.getItem(FIRST_NOTICE_KEY);
+    if (seen === '1') return;
+    await AsyncStorage.setItem(FIRST_NOTICE_KEY, '1');
+    showToast('Broadcast mode is on. Passwords that look like words, pictures and other apps can still show.');
+  } catch {
+    // Non-fatal: the Settings row carries the same disclosure.
+  }
+}
+
+/**
+ * Manual toggle of Broadcast mode (Settings switch, Broadcasting pill, or cover action).
+ * Always writes `screenshotMode` and clears `screenshotModeAuto = ""` in one synced edit so a
+ * switch the user touched by hand never turns itself off automatically (contract §2 rule 3).
+ */
+export async function setBroadcastModeByHand(enabled: boolean): Promise<void> {
+  await editSyncedEntries([
+    [SCREENSHOT_MODE_SYNC_KEY, enabled],
+    [SCREENSHOT_MODE_AUTO_SYNC_KEY, ''],
+  ]);
+  if (enabled) {
+    void maybeShowFirstEnableToast();
+  }
+}
+
+let captureInitDone = false;
+let captureQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Applies a phone screen-capture state change (screen recording or mirroring) following
+ * contract §2 rules 1 and 2:
+ * - Auto on: if `screenshotMode` is false, write `screenshotMode = true` and
+ *   `screenshotModeAuto = "phoneCapture:<phoneId>"` in one edit. If already true, write nothing.
+ * - Auto off: only if `screenshotMode === true` and `screenshotModeAuto === "phoneCapture:<phoneId>"`,
+ *   write `screenshotMode = false` and `screenshotModeAuto = ""` in one edit and show a toast.
+ */
+export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void> {
+  const run = captureQueue.then(async () => {
+    await ensureSettingsSyncLoaded();
+    const phoneId = await getSettingsSyncPhoneId();
+    const source = `${PHONE_CAPTURE_PREFIX}${phoneId}`;
+    const values = useSyncedEntriesStore.getState().values;
+    const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
+    const currentAuto =
+      typeof values[SCREENSHOT_MODE_AUTO_SYNC_KEY] === 'string' ? values[SCREENSHOT_MODE_AUTO_SYNC_KEY] : '';
+
+    if (captured) {
+      if (!isOn) {
+        await editSyncedEntries([
+          [SCREENSHOT_MODE_SYNC_KEY, true],
+          [SCREENSHOT_MODE_AUTO_SYNC_KEY, source],
+        ]);
+      }
+      return;
+    }
+
+    if (isOn && currentAuto === source) {
+      await editSyncedEntries([
+        [SCREENSHOT_MODE_SYNC_KEY, false],
+        [SCREENSHOT_MODE_AUTO_SYNC_KEY, ''],
+      ]);
+      showToast('Broadcast mode is off: screen recording stopped');
+    }
+  });
+  captureQueue = run.catch(() => undefined);
+  return run;
+}
+
+function pollNativeScreenCapture(): void {
+  if (typeof GhostexNative.isScreenCaptured !== 'function') return;
+  void GhostexNative.isScreenCaptured()
+    .then((captured) => handlePhoneScreenCaptureChange(Boolean(captured)))
+    .catch(() => undefined);
+}
+
+/**
+ * Starts native screen-recording and screen-mirroring detection once at app boot.
+ * Safe on older native builds (OTA updates): native methods are feature-checked before calling.
+ */
+export function initBroadcastScreenCapture(): void {
+  if (captureInitDone) return;
+  captureInitDone = true;
+
+  const hasObserver =
+    typeof GhostexNative.emitsScreenCapture === 'function' && GhostexNative.emitsScreenCapture();
+  if (hasObserver) {
+    GhostexNative.addListener('onScreenCaptureChange', ({ captured }) => {
+      void handlePhoneScreenCaptureChange(Boolean(captured));
+    });
+  }
+
+  pollNativeScreenCapture();
+
+  AppState.addEventListener('change', (next) => {
+    if (next === 'active') {
+      pollNativeScreenCapture();
+    }
+  });
+}

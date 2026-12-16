@@ -10,6 +10,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { maskHost, maskScreenText } from '../../broadcast/mask';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
@@ -57,6 +58,7 @@ import {
   setRequirePresence,
   usePlainApprovals,
 } from '../../security/approvals';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { machineCardStatus, machineCardTitle } from '../machines-screen/machineCardModel';
 import { EasyConnectFallbackSwitch } from './EasyConnectFallbackSwitch';
@@ -107,6 +109,7 @@ function ComputerPageBody({
   onRemoved: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const formStyles = useFormStyles();
   const edges = useScrollToBarEdges(formStyles.scroll);
   const copy = ComputerPageCopy;
@@ -260,13 +263,15 @@ function ComputerPageBody({
     });
   };
 
+  const shownHost = broadcastMode ? maskHost(machine.host) : machine.host;
+  const routeLabel = path === null ? null : broadcastMode ? maskScreenText(easyConnectRouteName(path)) : easyConnectRouteName(path);
   const how = viaEasyConnect
-    ? path === null
+    ? routeLabel === null
       ? copy.easyConnect
-      : copy.easyConnectRoute(easyConnectRouteName(path))
+      : copy.easyConnectRoute(routeLabel)
     : isTailscaleSshMachine(machine)
-      ? copy.tailscale(machine.host)
-      : copy.ssh(machine.host);
+      ? copy.tailscale(shownHost)
+      : copy.ssh(shownHost);
   const dotColor =
     status === 'connected' ? appearance.connected : status === 'failed' ? appearance.danger : appearance.muted;
 
@@ -340,7 +345,7 @@ function ComputerPageBody({
           <View style={formStyles.errorCallout}>
             <Text style={formStyles.errorCalloutText}>
               {EditMachineCopy.errorPrefix(name)}
-              {inventory.lastError}{' '}
+              {broadcastMode ? maskScreenText(inventory.lastError) : inventory.lastError}{' '}
               <Text style={formStyles.link} onPress={() => navigation.navigate('CantReach', { machineId: machine.id })}>
                 {EditMachineCopy.whatCanICheck}
               </Text>
@@ -373,7 +378,7 @@ function ComputerPageBody({
                     <Text style={formStyles.rowLabel}>{sshRouteLabel(machine)}</Text>
                   </View>
                   <Text style={formStyles.rowDetail}>
-                    {copy.routes.tailscaleDetail(machine.host, connectedNow && liveRoute === 'tailscale')}
+                    {copy.routes.tailscaleDetail(shownHost, connectedNow && liveRoute === 'tailscale')}
                   </Text>
                 </View>
               </View>
@@ -572,6 +577,7 @@ function PageRow({
   onPress: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const formStyles = useFormStyles();
   const pressedStyle = useMemo(() => ({ backgroundColor: appearance.cardActive }), [appearance]);
   return (

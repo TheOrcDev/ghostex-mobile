@@ -18,6 +18,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { pairingDeviceName } from '../machines/pairing';
@@ -140,7 +142,7 @@ async function load(): Promise<Stored> {
   if (stored !== null) return stored;
   let parsed: Partial<Stored> = {};
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
+    const raw = await readStartupKey(STORAGE_KEY);
     if (raw !== null) parsed = JSON.parse(raw) as Partial<Stored>;
   } catch {
     // A damaged copy starts empty; the computers hold everything it had.
@@ -326,6 +328,17 @@ export async function editSyncedEntries(
  */
 export async function editSyncedEntry(key: string, value: unknown): Promise<void> {
   await editSyncedEntries([[key, value]]);
+}
+
+/** This phone's stable settings-sync id (the same `phoneId` sent in `settingsSyncExchange`). */
+export async function getSettingsSyncPhoneId(): Promise<string> {
+  const state = await load();
+  return state.phoneId;
+}
+
+/** Ensures synced entries are loaded from storage before reading `useSyncedEntriesStore`. */
+export async function ensureSettingsSyncLoaded(): Promise<void> {
+  await load();
 }
 
 /** Starts the rounds: every half minute and whenever the app comes to the front. */

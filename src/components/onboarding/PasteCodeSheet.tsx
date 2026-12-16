@@ -11,8 +11,10 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { maskUsername } from '../../broadcast/mask';
 import { ScanCopy } from '../../copy';
 import { isGhostexPairingPayload, readPairingCode, type ReadPairingCodeResult } from '../../machines/pairingCodes';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
 import { CheckGlyph } from './SetupIcons';
@@ -27,13 +29,15 @@ export type PasteCodeSheetProps = {
   onCode: (code: Exclude<ReadPairingCodeResult, null>) => void;
 };
 
-function validityLine(parsed: ReadPairingCodeResult, text: string): string {
+function validityLine(parsed: ReadPairingCodeResult, text: string, broadcastMode: boolean): string {
   if (parsed === null) return isGhostexPairingPayload(text) ? ScanCopy.paste.outdated : ScanCopy.paste.invalid;
   if (parsed.kind === 'easyConnect') {
-    return ScanCopy.paste.validEasyConnect(parsed.code.user, parsed.code.name);
+    const user = broadcastMode ? maskUsername(parsed.code.user) : parsed.code.user;
+    return ScanCopy.paste.validEasyConnect(user, parsed.code.name);
   }
   if (parsed.kind === 'tailscale') {
-    return ScanCopy.paste.validTailscale(parsed.code.user, parsed.code.name);
+    const user = broadcastMode ? maskUsername(parsed.code.user) : parsed.code.user;
+    return ScanCopy.paste.validTailscale(user, parsed.code.name);
   }
   return ScanCopy.paste.validLegacy;
 }
@@ -41,6 +45,7 @@ function validityLine(parsed: ReadPairingCodeResult, text: string): string {
 export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode }: PasteCodeSheetProps) {
   const setupText = useSetupText();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [text, setText] = useState('');
   const parsed = useMemo(() => (text.trim().length === 0 ? null : readPairingCode(text)), [text]);
@@ -74,7 +79,8 @@ export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode 
           style={styles.input}
           placeholder={ScanCopy.paste.placeholder}
           placeholderTextColor={appearance.muted}
-          multiline
+          multiline={!broadcastMode}
+          secureTextEntry={broadcastMode}
           autoCapitalize="none"
           autoCorrect={false}
           spellCheck={false}
@@ -86,7 +92,7 @@ export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode 
           <View style={styles.hintRow}>
             {parsed !== null ? <CheckGlyph size={14} color={appearance.connected} /> : null}
             <Text style={[styles.hint, parsed !== null ? styles.hintOk : styles.hintError]}>
-              {validityLine(parsed, text)}
+              {validityLine(parsed, text, broadcastMode)}
             </Text>
           </View>
         ) : null}

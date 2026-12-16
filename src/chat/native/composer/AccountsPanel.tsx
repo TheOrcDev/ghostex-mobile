@@ -18,7 +18,9 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { SwitchRow } from '../../../components/common/SwitchRow';
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
+import { maskAccountSlot, maskEmail, maskScreenText } from '../../../broadcast/mask';
 import { UsageCopy } from '../../../copy';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { currentProblem, usageColumns, usageLines, type UsageColumn } from './accountUsage';
 import { Glyph } from './icons';
 import { arr, isTrue, num, obj, str, type JsonRecord } from './json';
@@ -37,6 +39,7 @@ function withField(policy: JsonRecord | null, key: string, value: unknown): Json
 export function AccountsPanel({ panel, onCommand }: { panel: JsonRecord; onCommand: Run }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const broadcastMode = useBroadcastMode();
   const [customize, setCustomize] = useState(false);
   if (str(panel, 'kind') === 'noAccounts') {
     return (
@@ -70,10 +73,10 @@ export function AccountsPanel({ panel, onCommand }: { panel: JsonRecord; onComma
       </View>
       {error.length > 0 ? (
         <View style={styles.alert} accessibilityRole="alert">
-          <Text style={styles.paragraph}>{error}</Text>
+          <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(error) : error}</Text>
         </View>
       ) : null}
-      {message.length > 0 ? <Text style={styles.paragraph}>{message}</Text> : null}
+      {message.length > 0 ? <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(message) : message}</Text> : null}
       {message.length === 0 && session !== null ? (
         <SessionBlocks
           session={session}
@@ -117,6 +120,7 @@ function SessionBlocks({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const broadcastMode = useBroadcastMode();
   const recovery = obj(session.recovery);
   const usage = usageColumns(session.usage);
   const policyState = obj(session.policy);
@@ -167,8 +171,8 @@ function SessionBlocks({
       ) : null}
       <NameLine
         account={obj(session.current)}
-        name={str(session, 'name')}
-        email={email}
+        name={broadcastMode ? maskAccountSlot(0) : str(session, 'name')}
+        email={broadcastMode ? (email.length > 0 ? maskEmail(email) : '') : email}
         active={str(session, 'activeLabel')}
       >
         {problem?.action !== undefined ? (
@@ -182,8 +186,12 @@ function SessionBlocks({
           </Pressable>
         ) : null}
       </NameLine>
-      {problem !== null ? <Text style={styles.paragraph}>{problem.message}</Text> : null}
-      {usage.length > 0 ? (
+      {problem !== null ? (
+        <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(problem.message) : problem.message}</Text>
+      ) : null}
+      {broadcastMode ? (
+        <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
+      ) : usage.length > 0 ? (
         <UsageRow columns={usage} resets appearance={P} />
       ) : problem === null ? (
         <Text style={styles.paragraph}>Usage is unavailable for this login.</Text>
@@ -193,11 +201,14 @@ function SessionBlocks({
         const ready = isTrue(row, 'ready');
         const rowError = str(row, 'usageError');
         const record = obj(row) ?? {};
+        const rowName = broadcastMode ? maskAccountSlot(index + 1) : str(row, 'name');
+        const rowEmail = str(row, 'email');
+        const displayRowEmail = broadcastMode ? (rowEmail.length > 0 ? maskEmail(rowEmail) : '') : rowEmail;
         return (
           <Pressable
             key={`${index}:${str(row, 'id')}`}
             accessibilityRole="button"
-            accessibilityLabel={`${str(row, 'name')} ${str(row, 'action')}`}
+            accessibilityLabel={`${rowName} ${str(row, 'action')}`}
             disabled={busy}
             onPress={() =>
               onCommand(
@@ -209,12 +220,12 @@ function SessionBlocks({
             }
             style={({ pressed }) => [styles.account, pressed ? styles.pressed : null, busy ? styles.dim : null]}
           >
-            <NameLine account={record} name={str(row, 'name')} email={str(row, 'email')}>
+            <NameLine account={record} name={rowName} email={displayRowEmail}>
               <Text style={styles.accountAction}>{str(row, 'action')}</Text>
             </NameLine>
             {rowError.length > 0 ? (
-              <Text style={styles.paragraph}>{rowError}</Text>
-            ) : (
+              <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(rowError) : rowError}</Text>
+            ) : broadcastMode ? null : (
               <UsageRow columns={usageColumns(record.usage)} resets={false} appearance={P} />
             )}
           </Pressable>

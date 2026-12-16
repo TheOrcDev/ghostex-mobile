@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { maskScreenText, maskTerminalLinePreserveCells, useKnownMaskValues } from '../../broadcast/mask';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
@@ -30,6 +31,7 @@ import { OverlappedDots } from '../../components/sessions/StatusDotStack';
 import type { SessionItem } from '../../contract/grouping';
 import { agentIconTint, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy, WallCopy } from '../../copy';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, neutralButtonFills } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { statusBadge } from './badge';
@@ -146,6 +148,8 @@ function TileFrame({
   children,
 }: TileFrameProps) {
   const tileRef = useRef<ViewInstance | null>(null);
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
   const preview = useWallPreviewStore((state) => state.previews[sessionKey]);
   const iconId = resolveAgentIconId(
     session.agentIcon,
@@ -153,7 +157,8 @@ function TileFrame({
   );
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const ink = useSidebarInk();
-  const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
+  const rawTitle = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
+  const title = broadcastMode ? maskScreenText(rawTitle, known) : rawTitle;
 
   return (
     <Pressable
@@ -187,16 +192,19 @@ function TileFrame({
         {preview?.kind === 'unavailable' ? (
           <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
         ) : (
-          preview?.lines.map((line, index) => (
-            <Text
-              key={index}
-              style={[styles.line, { color: appearance.foreground }]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {line.length > 0 ? line : ' '}
-            </Text>
-          ))
+          preview?.lines.map((line, index) => {
+            const shownLine = broadcastMode && line.length > 0 ? maskTerminalLinePreserveCells(line, known) : line;
+            return (
+              <Text
+                key={index}
+                style={[styles.line, { color: appearance.foreground }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {shownLine.length > 0 ? shownLine : ' '}
+              </Text>
+            );
+          })
         )}
       </View>
       {ring !== null ? <View pointerEvents="none" style={[styles.ring, { borderColor: ring }]} /> : null}

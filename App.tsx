@@ -28,6 +28,7 @@ import { hydrateRemoteEnvironments } from './src/remote/commands';
 import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
+import { initBroadcastScreenCapture } from './src/settingsSync/broadcastMode';
 import { initLiveActivity } from './src/notifications/liveActivity';
 import { initLiveActivityPush } from './src/notifications/liveActivityPushStore';
 import { initWidgets } from './src/notifications/widgets';
@@ -103,6 +104,7 @@ import SshPairingNotices from './src/components/security/SshPairingNotices';
 import EasyConnectFallbackAsk from './src/components/security/EasyConnectFallbackAsk';
 import ApprovalAlerts from './src/components/security/ApprovalAlerts';
 import SwitchRequestToast from './src/components/common/SwitchRequestToast';
+import BroadcastIndicator from './src/components/common/BroadcastIndicator';
 import { ToastHost } from './src/components/common/appToast';
 import { AlertHost } from './src/components/common/dialog/AlertHost';
 import TestFlightNotice from './src/components/common/TestFlightNotice';
@@ -186,6 +188,7 @@ export default function App() {
       'machines.cleanHealSig.v1',
       'machines.provenServerKeys.v1',
       'settings.v1',
+      'settingsSync.v1',
       'extraKeys.v1',
       'agentHotkeys.v1',
       'verticalBar.geometry.v1',
@@ -215,6 +218,7 @@ export default function App() {
     // A computer that accepts this phone's own key ends the tunnel on the shared key: dial again on the new one.
     installEasyConnectLinkKeys(redialAfterServerStop);
     initSettingsSync();
+    initBroadcastScreenCapture();
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
@@ -481,6 +485,8 @@ export default function App() {
         <SwitchRequestToast />
         {/* TestFlight installs only: switch to the App Store version (src/updates/testFlightNotice.ts). */}
         <TestFlightNotice />
+        {/* Always-visible indicator while Broadcast mode is active (never masked). */}
+        <BroadcastIndicator />
         {/* Short notices (src/components/common/appToast.tsx). */}
         <ToastHost />
             {/* `alert()` questions while no sheet is open (src/components/common/dialog/AlertHost.tsx). */}

@@ -10,7 +10,9 @@
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 
-import { GhostexTerminalView } from '../../modules/ghostex-native/src';
+import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
+import { maskScreenText, useKnownMaskValues } from '../broadcast/mask';
+import BroadcastCover from '../components/common/BroadcastCover';
 import DemoTerminalView from '../demo/DemoTerminalView';
 import { isDemoMachineId } from '../demo/identity';
 import NotSentSign from '../components/terminal/NotSentSign';
@@ -20,6 +22,7 @@ import { summarizeFailure } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
 import { useMachinesStore } from '../machines/store';
 import { sessionProjectIdFor } from '../screens/terminal-screen/session-lookups';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useTerminalStore } from '../terminal/sessions';
 import { useOpenMachineLink } from '../webPreview/useOpenMachineLink';
 import type { PaneSize } from './geometry';
@@ -36,6 +39,8 @@ export type SessionPaneProps = {
 
 export default function SessionPane({ sessionKey, view, covered, active }: SessionPaneProps) {
   const tab = useTerminalStore((state) => state.tabs.find((entry) => entry.sessionKey === sessionKey) ?? null);
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
   const projectId = useInventoryStore((state) =>
     sessionProjectIdFor(tab, tab === null ? undefined : state.inventoriesByMachineId[tab.machineId]?.summary),
   );
@@ -65,6 +70,11 @@ export default function SessionPane({ sessionKey, view, covered, active }: Sessi
   const offset = terminalSlideOffset(caretTop, view.height, covered);
   // The sign stands 16 pt above what covers the pane's bottom, at the pane's right edge, as the round buttons do.
   const notSentBottom = covered + 16;
+  const nativeTerminalMasking =
+    typeof GhostexNative.supportsTerminalMasking === 'function' && GhostexNative.supportsTerminalMasking();
+  const terminalCovered = broadcastMode && !nativeTerminalMasking;
+  const rawError = tab.error !== undefined ? summarizeFailure(tab.error, true) : null;
+  const errorCaption = rawError !== null && broadcastMode ? maskScreenText(rawError, known) : rawError;
   return (
     <>
       <GhostexTerminalView
@@ -74,9 +84,10 @@ export default function SessionPane({ sessionKey, view, covered, active }: Sessi
         onOpenUrl={({ nativeEvent }) => openMachineLink(tab.machineId, nativeEvent.url, { projectId })}
         {...(Platform.OS === 'ios' ? { paneFocus: active } : {})}
       />
+      {terminalCovered ? <BroadcastCover kind="terminal" /> : null}
       <TerminalStateOverlay
         tab={tab}
-        errorCaption={tab.error !== undefined ? summarizeFailure(tab.error, true) : null}
+        errorCaption={errorCaption}
         onRetry={() => void useTerminalStore.getState().reopenTab(sessionKey)}
         onReconnect={() => void useTerminalStore.getState().reopenTab(sessionKey)}
         onResetConnection={() => void useInventoryStore.getState().retryMachine(tab.machineId)}

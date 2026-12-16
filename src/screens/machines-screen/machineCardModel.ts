@@ -4,6 +4,7 @@
  * all on one line each. Pure functions so the card component only renders.
  */
 
+import { maskScreenText, maskUserAtHost, maskUsername } from '../../broadcast/mask';
 import { MachinesCopy } from '../../copy/machines';
 import { DemoCopy } from '../../demo/copy';
 import { isDemoMachine } from '../../demo/identity';
@@ -67,20 +68,25 @@ export function machineCardDetail(
   status: MachineCardStatus,
   inventory: MachineInventory | undefined,
   now: Date,
+  broadcastMode = false,
 ): string {
   const parts: string[] = [machineTransportLabel(machine)];
   if (isDemoMachine(machine)) {
     parts.push(DemoCopy.cardDetail);
   } else if (machine.transport === 'tailcat') {
-    parts.push(machine.username);
+    parts.push(broadcastMode ? maskUsername(machine.username) : machine.username);
     if (machine.pairedAt !== undefined) {
       parts.push(MachinesCopy.detail.paired(formatPairedDate(machine.pairedAt, now)));
     }
+  } else if (broadcastMode) {
+    parts.push(maskUserAtHost(machine.username, machine.host, machine.port));
   } else {
     const portSuffix = machine.port === 22 ? '' : `:${machine.port}`;
     parts.push(`${machine.username}@${machine.host}${portSuffix}`);
   }
   // A hidden computer says so in its badge only.
-  if (status === 'failed' && inventory?.lastError) parts.push(inventory.lastError);
+  if (status === 'failed' && inventory?.lastError) {
+    parts.push(broadcastMode ? maskScreenText(inventory.lastError) : inventory.lastError);
+  }
   return parts.join(' · ');
 }

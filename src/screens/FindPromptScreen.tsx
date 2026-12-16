@@ -20,6 +20,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { beginOpening, type OpeningCheck } from '../app/currentOpening';
+import { maskHomePath, maskScreenText, useKnownMaskValues } from '../broadcast/mask';
 import ActionSheet from '../components/common/ActionSheet';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { CopyGlyph, GitForkGlyph, PlayGlyph, StarGlyph } from '../components/sessions/icons';
@@ -37,6 +38,7 @@ import {
 } from '../find/promptSearch';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../terminal/sessions';
 import { holdTerminal } from '../terminal/terminalHold';
 import { revealSessionWorkspace } from '../workspaces/store';
@@ -55,6 +57,8 @@ function errorMessage(error: unknown): string {
 export default function FindPromptScreen({ navigation, route }: Props) {
   const { machineId, promptKey } = route.params;
   const appearance = useAppearanceHeader();
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
   const styles = createStyles(appearance);
   const insets = useSafeAreaInsets();
   // The prompt reaches under the iPhone Duo's side bar, its content keeps clear of it.
@@ -141,6 +145,15 @@ export default function FindPromptScreen({ navigation, route }: Props) {
   }
 
   const text = fullText ?? row.text;
+  const shownTitle = broadcastMode ? maskScreenText(row.title, known) : row.title;
+  const shownProject =
+    row.project.length > 0
+      ? broadcastMode
+        ? maskScreenText(maskHomePath(row.project, known.usernames), known)
+        : row.project
+      : FindPromptsCopy.noProject;
+  // Display only: Copy below still copies the real unmasked `text`.
+  const shownText = broadcastMode ? maskScreenText(text, known) : text;
   const metaLine = formatPromptMetaLine(row.meta);
   const copy = async () => {
     try {
@@ -157,19 +170,19 @@ export default function FindPromptScreen({ navigation, route }: Props) {
         <View style={styles.headerLine}>
           <Text style={[styles.agent, { color: row.agentColor || appearance.muted }]}>{row.agent}</Text>
           <Text style={styles.title} numberOfLines={2}>
-            {row.title}
+            {shownTitle}
           </Text>
         </View>
-        <Text style={styles.meta} numberOfLines={2} ellipsizeMode="middle" selectable>
-          {row.project.length > 0 ? row.project : FindPromptsCopy.noProject}
+        <Text style={styles.meta} numberOfLines={2} ellipsizeMode="middle" selectable={!broadcastMode}>
+          {shownProject}
         </Text>
         <Text style={styles.meta}>
           {formatLastActiveFull(row.ts)}
           {metaLine.length > 0 ? ` ${metaLine}` : ''}
         </Text>
         <View style={styles.promptCard}>
-          <Text style={styles.prompt} selectable>
-            {text}
+          <Text style={styles.prompt} selectable={!broadcastMode}>
+            {shownText}
           </Text>
           {row.truncated && fullText === undefined ? (
             <ActivityIndicator style={styles.more} size="small" color={appearance.mutedGlyph} />
@@ -184,7 +197,9 @@ export default function FindPromptScreen({ navigation, route }: Props) {
           accessibilityRole="alert"
         >
           {status.message}
-          {status.detail !== undefined ? <Text> {status.detail}</Text> : null}
+          {status.detail !== undefined ? (
+            <Text> {broadcastMode ? maskScreenText(status.detail, known) : status.detail}</Text>
+          ) : null}
         </Text>
       ) : null}
 

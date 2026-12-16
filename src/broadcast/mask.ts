@@ -1,0 +1,592 @@
+/**
+ * Display-only masking for Broadcast mode across phone screens.
+ *
+ * CDXC:ScreenshotMode 2026-12-16 DECISION:
+ * User (Q24-Q33): display only (prompts reach agents unchanged, Copy copies the real text, files
+ * and logs are untouched). No reveal on hover or tap: to see a value, turn Broadcast mode off.
+ * Hide user names and home folders (`~/…`); computer names stay. Keep the kind and hide the body
+ * (`sk-ant-••••••••`, `m•••3@•••••.•••`, `•••.•••.•••.•••`), fixed width in labels and chat, and
+ * cell-width preserving in terminal lines.
+ *
+ * SEE-ALSO: contract.md §4 (shared detector contract; when the WASM core exports its screen
+ * detector function in §6, callers may delegate async/batch masking to it while synchronous React
+ * renders and composer typing stay immediate).
+ */
+
+import { useMemo } from 'react';
+
+import { useMachinesStore } from '../machines/store';
+import { isLoopbackHost, parseHttpUrl } from '../webPreview/urls';
+
+export const MASK_DOTS = '••••••••';
+export const MASK_SHORT_DOTS = '••••';
+export const MASK_IPV4 = '•••.•••.•••.•••';
+export const MASK_IPV6 = '••••:••••:••••';
+export const MASK_HOST = '•••••.•••';
+
+export type KnownMaskValues = {
+  readonly hosts?: readonly string[];
+  readonly usernames?: readonly string[];
+  readonly emails?: readonly string[];
+};
+
+export type ScreenSecretKind =
+  | 'privateKey'
+  | 'key'
+  | 'jwt'
+  | 'envSecret'
+  | 'bearer'
+  | 'urlParam'
+  | 'email'
+  | 'ip'
+  | 'homePath'
+  | 'known';
+
+export type ScreenSecretSpan = {
+  /** UTF-16 start offset in the source text. */
+  readonly start: number;
+  /** UTF-16 end offset in the source text. */
+  readonly end: number;
+  readonly kind: ScreenSecretKind;
+  /** Fixed-width display replacement for labels, chat and composer chips. */
+  readonly replacement: string;
+  /** Visible prefix kept before bullets when preserving terminal cell width. */
+  readonly prefixLength: number;
+};
+
+/**
+ * Known key and token prefixes (kept aligned with `src/chat/rust/secretLike.ts` and
+ * `packages/gx-chat-core/src/composer/secret_like.rs`).
+ */
+const KEY_PREFIXES: ReadonlyArray<readonly [prefix: string, body: number, separators: boolean, words: boolean]> = [
+  ['sk-ant-', 20, true, false],
+  ['sk-proj-', 20, true, false],
+  ['sk-', 20, true, true],
+  ['sk_live_', 16, true, false],
+  ['sk_test_', 16, true, false],
+  ['rk_live_', 16, true, false],
+  ['lin_api_', 20, true, false],
+  ['lin_oauth_', 20, true, false],
+  ['ghp_', 20, true, false],
+  ['gho_', 20, true, false],
+  ['ghu_', 20, true, false],
+  ['ghs_', 20, true, false],
+  ['ghr_', 20, true, false],
+  ['github_pat_', 20, true, false],
+  ['glpat-', 16, true, false],
+  ['xoxb-', 10, true, false],
+  ['xoxp-', 10, true, false],
+  ['xoxa-', 10, true, false],
+  ['xoxr-', 10, true, false],
+  ['xoxs-', 10, true, false],
+  ['xapp-', 10, true, false],
+  ['npm_', 30, false, true],
+  ['hf_', 30, false, false],
+  ['AIza', 30, true, false],
+  ['gxs_', 20, true, false],
+  ['gxo_', 20, true, false],
+  ['gxd_', 20, true, false],
+];
+
+/** Matches desktop's `account_display_text` email format: `m•••3@•••••.•••`. */
+export function maskEmail(email: string): string {
+  const trimmed = email.trim();
+  const at = trimmed.indexOf('@');
+  if (at <= 0 || at === trimmed.length - 1) return MASK_DOTS;
+  const local = Array.from(trimmed.slice(0, at));
+  const first = local[0] ?? '';
+  const last = local.length > 1 ? (local[local.length - 1] ?? '') : '';
+  return `${first}•••${last}@•••••.•••`;
+}
+
+/** Slot-based account name (`"Account 1"`, `"Account 2"`), matching desktop's titlebar/Settings. */
+export function maskAccountSlot(index: number): string {
+  return `Account ${index + 1}`;
+}
+
+/** Masks a username (`••••`). */
+export function maskUsername(username: string): string {
+  return username.trim().length === 0 ? '' : MASK_SHORT_DOTS;
+}
+
+/** Masks an IP address or hostname while keeping localhost/loopback readable. */
+export function maskHost(host: string): string {
+  const trimmed = host.trim();
+  if (trimmed.length === 0) return '';
+  const bare = trimmed.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (isLoopbackHost(bare)) return trimmed;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) return MASK_IPV4;
+  if (bare.includes(':')) return MASK_IPV6;
+  return MASK_HOST;
+}
+
+/** Masks `user@host` (with optional `:port`). */
+export function maskUserAtHost(username: string, host: string, port?: number): string {
+  const userPart = username.trim().length > 0 ? `${MASK_SHORT_DOTS}@` : '';
+  const hostPart = maskHost(host);
+  const portPart = port !== undefined && port !== 22 ? `:${port}` : '';
+  return `${userPart}${hostPart}${portPart}`;
+}
+
+/** Fixed-width mask for pairing codes, share passcodes, tokens, and 6-digit sign-in codes. */
+export function maskCode(code: string): string {
+  return code.trim().length === 0 ? '' : MASK_DOTS;
+}
+
+/**
+ * Replaces home directory prefixes (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`) with `~`,
+ * hiding the OS user name and home folder while leaving the project path readable.
+ */
+export function maskHomePath(path: string, knownUsernames?: readonly string[]): string {
+  if (path.length === 0) return path;
+  let result = path
+    .replace(/(^|[\s"'`(=:])(?:\/Users|\/home)\/[^/\s"'`)}\]>]+(?=\/|$|[\s"'`)}\]>])/g, '$1~')
+    .replace(/(^|[\s"'`(=:])[A-Za-z]:\\Users\\[^\\\s"'`)}\]>]+(?=\\|$|[\s"'`)}\]>])/gi, '$1~');
+  if (knownUsernames && knownUsernames.length > 0) {
+    for (const rawUser of knownUsernames) {
+      const user = rawUser.trim();
+      if (user.length < 2) continue;
+      const escaped = escapeRegExp(user);
+      result = result.replace(new RegExp(`(^|[/\\\\@])${escaped}(?=[/\\\\:@]|$)`, 'g'), `$1${MASK_SHORT_DOTS}`);
+    }
+  }
+  return result;
+}
+
+const SECRET_QUERY_PARAMS =
+  /([?&](?:token|access_token|id_token|refresh_token|api[_-]?key|key|secret|client_secret|passcode|password|pwd|auth|code|sig|signature|session|jwt|bearer)=)([^&#\s]+)/gi;
+
+/**
+ * Masks URLs for display in Broadcast mode:
+ * - Localhost / loopback URLs remain readable (secret query parameters are still masked).
+ * - When `siteOnly` is true for non-localhost URLs, returns only the site host (or masked IP)
+ *   without path or query parameters.
+ * - Otherwise masks secret query params and IP hosts while preserving the host name.
+ */
+export function maskUrlForDisplay(url: string, options?: { siteOnly?: boolean; hideHost?: boolean }): string {
+  const trimmed = url.trim();
+  if (trimmed.length === 0) return trimmed;
+  const parsed = parseHttpUrl(trimmed);
+  if (parsed === null) {
+    return trimmed.replace(SECRET_QUERY_PARAMS, `$1${MASK_DOTS}`);
+  }
+  if (isLoopbackHost(parsed.host)) {
+    return trimmed.replace(SECRET_QUERY_PARAMS, `$1${MASK_DOTS}`);
+  }
+  const maskedHost = options?.hideHost ? MASK_HOST : isIpLiteral(parsed.host) ? maskHost(parsed.host) : parsed.host;
+  if (options?.siteOnly) {
+    return maskedHost;
+  }
+  const portPart =
+    (parsed.scheme === 'http' && parsed.port === 80) || (parsed.scheme === 'https' && parsed.port === 443)
+      ? ''
+      : `:${parsed.port}`;
+  const maskedPathAndQuery = parsed.pathAndQuery.replace(SECRET_QUERY_PARAMS, `$1${MASK_DOTS}`);
+  return `${parsed.scheme}://${maskedHost}${portPart}${maskedPathAndQuery}`;
+}
+
+function isIpLiteral(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, '');
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare) || bare.includes(':');
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function mixed(run: string): boolean {
+  return /[0-9]/.test(run) || (/[A-Z]/.test(run) && /[a-z]/.test(run));
+}
+
+function wordCased(word: string): boolean {
+  return /^[A-Za-z][a-z]*$/.test(word) && /[aeiouy]/i.test(word) && !/[^aeiouy]{4}/i.test(word);
+}
+
+function camelWords(run: string): string[] {
+  const isLower = (c: string | undefined) => c !== undefined && c >= 'a' && c <= 'z';
+  const isUpper = (c: string | undefined) => c !== undefined && c >= 'A' && c <= 'Z';
+  const words: string[] = [];
+  let start = 0;
+  for (let i = 1; i < run.length; i += 1) {
+    const lowerToUpper = isLower(run[i - 1]) && isUpper(run[i]);
+    const acronymEnd = isUpper(run[i - 1]) && isUpper(run[i]) && isLower(run[i + 1]);
+    if (lowerToUpper || acronymEnd) {
+      words.push(run.slice(start, i));
+      start = i;
+    }
+  }
+  if (start < run.length) words.push(run.slice(start));
+  return words;
+}
+
+function wordShaped(token: string): boolean {
+  const alphanumeric = (token.match(/[A-Za-z0-9]/g) ?? []).length;
+  if (alphanumeric === 0) return false;
+  let inWords = 0;
+  for (const run of token.split(/[^A-Za-z]/)) {
+    for (const word of camelWords(run)) {
+      if (word.length >= 4 && wordCased(word)) inWords += word.length;
+    }
+  }
+  return inWords * 2 >= alphanumeric;
+}
+
+function entropy(token: string): number {
+  const counts = new Map<string, number>();
+  for (const c of token) counts.set(c, (counts.get(c) ?? 0) + 1);
+  let bits = 0;
+  for (const n of counts.values()) {
+    const p = n / token.length;
+    bits -= p * Math.log2(p);
+  }
+  return bits;
+}
+
+function matchKeyPrefix(token: string): string | null {
+  for (const [prefix, body, separators, words] of KEY_PREFIXES) {
+    if (!token.startsWith(prefix)) continue;
+    const rest = token.slice(prefix.length);
+    const run = (separators ? /^[A-Za-z0-9_-]*/ : /^[A-Za-z0-9]*/).exec(rest)?.[0] ?? '';
+    if (run.length >= body && mixed(run) && !(words && wordShaped(run))) {
+      return prefix;
+    }
+  }
+  if (/^(AKIA|ASIA)[A-Z0-9]{16}/.test(token)) {
+    return token.slice(0, 4);
+  }
+  return null;
+}
+
+function looksLikeRandomSecret(raw: string): boolean {
+  const token = raw.replace(/[.!?]+$/, '');
+  if (
+    token.length < 32 ||
+    token.includes('//') ||
+    token.startsWith('/') ||
+    token.startsWith('~') ||
+    !/^[A-Za-z0-9_+/.-]+$/.test(token)
+  ) {
+    return false;
+  }
+  const count = (pattern: RegExp) => (token.match(pattern) ?? []).length;
+  const path = token.split('/').some(wordShaped);
+  const longestRun = Math.max(
+    0,
+    ...token
+      .split(path ? /[/.]/ : /\./)
+      .filter((part) => /[A-Z]/.test(part) && /[a-z]/.test(part))
+      .map((part) => part.length),
+  );
+  return (
+    count(/[A-Z]/g) >= 2 &&
+    count(/[a-z]/g) >= 2 &&
+    count(/[0-9]/g) >= 1 &&
+    longestRun >= 24 &&
+    entropy(token) >= 4.0 &&
+    !wordShaped(token)
+  );
+}
+
+function isValidIpv4(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (part.length === 0 || (part.length > 1 && part.startsWith('0'))) return false;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return false;
+  }
+  // Keep loopback / unspecified addresses visible (dev servers & local addresses).
+  if (parts[0] === '127' || ip === '0.0.0.0') return false;
+  return true;
+}
+
+const PRIVATE_KEY_BLOCK =
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
+const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const BEARER_PATTERN = /\b(Bearer\s+)([A-Za-z0-9._~+/=-]{12,})/gi;
+const ENV_SECRET_PATTERN =
+  /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|AUTH_KEY|CLIENT_SECRET|WEBHOOK_URL|DATABASE_URL|DSN)\s*[:=]\s*["']?)([^\s"'`,;)}\]]{6,})/gi;
+const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
+const IPV4_PATTERN = /(?<![A-Za-z0-9._-])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![A-Za-z0-9._-])/g;
+const IPV6_PATTERN = /(?<![A-Fa-f0-9:])((?:[A-Fa-f0-9]{1,4}:){3,7}[A-Fa-f0-9]{1,4})(?![A-Fa-f0-9:])/g;
+const HOME_PATH_PATTERN = /(?:\/Users|\/home)\/[^/\s"'`)}\]>]+|[A-Za-z]:\\Users\\[^\\\s"'`)}\]>]+/g;
+const TOKEN_PATTERN = /[^\s\u0085\ufeff"'`=:,;()[\]{}<>]+/g;
+
+/**
+ * Finds all screen-mask spans in `text`, sorted by start offset and merged without overlap.
+ * Covers keys/tokens, JWTs, private key blocks, `NAME=value` secrets, secret URL query params,
+ * emails, non-loopback IPv4/IPv6 addresses, home directory paths, and known hosts/usernames/emails.
+ */
+export function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
+  if (text.length === 0) return [];
+  const raw: ScreenSecretSpan[] = [];
+
+  // 1. Private key blocks.
+  for (const match of text.matchAll(PRIVATE_KEY_BLOCK)) {
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + match[0].length,
+      kind: 'privateKey',
+      replacement: `PRIVATE KEY ${MASK_DOTS}`,
+      prefixLength: 0,
+    });
+  }
+
+  // 2. JWTs.
+  for (const match of text.matchAll(JWT_PATTERN)) {
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + match[0].length,
+      kind: 'jwt',
+      replacement: `eyJ${MASK_DOTS}`,
+      prefixLength: 3,
+    });
+  }
+
+  // 3. Bearer tokens.
+  for (const match of text.matchAll(BEARER_PATTERN)) {
+    const start = (match.index ?? 0) + match[1].length;
+    raw.push({
+      start,
+      end: start + match[2].length,
+      kind: 'bearer',
+      replacement: MASK_DOTS,
+      prefixLength: 0,
+    });
+  }
+
+  // 4. Secret query parameters inside URLs (`?token=…`, `&api_key=…`).
+  for (const match of text.matchAll(SECRET_QUERY_PARAMS)) {
+    const start = (match.index ?? 0) + match[1].length;
+    raw.push({
+      start,
+      end: start + match[2].length,
+      kind: 'urlParam',
+      replacement: MASK_DOTS,
+      prefixLength: 0,
+    });
+  }
+
+  // 5. `NAME=value` secrets.
+  for (const match of text.matchAll(ENV_SECRET_PATTERN)) {
+    const value = match[2];
+    if (/^[•*]+$/.test(value)) continue;
+    const start = (match.index ?? 0) + match[1].length;
+    const prefix = matchKeyPrefix(value);
+    raw.push({
+      start,
+      end: start + value.length,
+      kind: 'envSecret',
+      replacement: prefix !== null ? `${prefix}${MASK_DOTS}` : MASK_DOTS,
+      prefixLength: prefix !== null ? prefix.length : 0,
+    });
+  }
+
+  // 6. Known-prefix keys and high-entropy random tokens.
+  for (const match of text.matchAll(TOKEN_PATTERN)) {
+    const token = match[0];
+    const start = match.index ?? 0;
+    // Skip URLs here so URL query params are handled cleanly by rule 4 without masking the whole URL.
+    if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(token)) continue;
+    const prefix = matchKeyPrefix(token);
+    if (prefix !== null) {
+      raw.push({
+        start,
+        end: start + token.length,
+        kind: 'key',
+        replacement: `${prefix}${MASK_DOTS}`,
+        prefixLength: prefix.length,
+      });
+      continue;
+    }
+    if (looksLikeRandomSecret(token)) {
+      raw.push({
+        start,
+        end: start + token.length,
+        kind: 'key',
+        replacement: MASK_DOTS,
+        prefixLength: 0,
+      });
+    }
+  }
+
+  // 7. Email addresses.
+  for (const match of text.matchAll(EMAIL_PATTERN)) {
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + match[0].length,
+      kind: 'email',
+      replacement: maskEmail(match[0]),
+      prefixLength: 1,
+    });
+  }
+
+  // 8. IPv4 and IPv6 addresses (excluding loopback).
+  for (const match of text.matchAll(IPV4_PATTERN)) {
+    const ip = match[1];
+    if (!isValidIpv4(ip)) continue;
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + ip.length,
+      kind: 'ip',
+      replacement: MASK_IPV4,
+      prefixLength: 0,
+    });
+  }
+  for (const match of text.matchAll(IPV6_PATTERN)) {
+    const ip = match[1];
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + ip.length,
+      kind: 'ip',
+      replacement: MASK_IPV6,
+      prefixLength: 0,
+    });
+  }
+
+  // 9. Home directory paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`).
+  for (const match of text.matchAll(HOME_PATH_PATTERN)) {
+    const start = match.index ?? 0;
+    raw.push({
+      start,
+      end: start + match[0].length,
+      kind: 'homePath',
+      replacement: '~',
+      prefixLength: 0,
+    });
+  }
+
+  // 10. Known runtime values (saved computer hosts, SSH usernames, account emails).
+  if (known !== undefined) {
+    for (const rawHost of known.hosts ?? []) {
+      const host = rawHost.trim();
+      if (host.length < 4 || host.startsWith('tailcat-') || isLoopbackHost(host.toLowerCase())) continue;
+      const re = new RegExp(`(?<![A-Za-z0-9._-])${escapeRegExp(host)}(?![A-Za-z0-9._-])`, 'gi');
+      for (const match of text.matchAll(re)) {
+        const start = match.index ?? 0;
+        raw.push({
+          start,
+          end: start + match[0].length,
+          kind: 'known',
+          replacement: maskHost(match[0]),
+          prefixLength: 0,
+        });
+      }
+    }
+    for (const rawEmail of known.emails ?? []) {
+      const email = rawEmail.trim();
+      if (email.length < 4 || !email.includes('@')) continue;
+      const re = new RegExp(escapeRegExp(email), 'gi');
+      for (const match of text.matchAll(re)) {
+        const start = match.index ?? 0;
+        raw.push({
+          start,
+          end: start + match[0].length,
+          kind: 'email',
+          replacement: maskEmail(match[0]),
+          prefixLength: 1,
+        });
+      }
+    }
+    for (const rawUser of known.usernames ?? []) {
+      const user = rawUser.trim();
+      if (user.length < 2) continue;
+      // Match username when it appears in `user@` or path segment boundaries so ordinary English
+      // words aren't over-masked when someone has a short username.
+      const re = new RegExp(`(?<![A-Za-z0-9._-])(${escapeRegExp(user)})(?=@)`, 'g');
+      for (const match of text.matchAll(re)) {
+        const start = match.index ?? 0;
+        raw.push({
+          start,
+          end: start + match[1].length,
+          kind: 'known',
+          replacement: MASK_SHORT_DOTS,
+          prefixLength: 0,
+        });
+      }
+    }
+  }
+
+  if (raw.length === 0) return [];
+  raw.sort((a, b) => a.start - b.start || b.end - a.end);
+  const merged: ScreenSecretSpan[] = [];
+  for (const span of raw) {
+    const prev = merged[merged.length - 1];
+    if (prev !== undefined && span.start < prev.end) continue;
+    merged.push(span);
+  }
+  return merged;
+}
+
+/** Replaces every detected secret/PII span in `text` with its fixed-width masked form. */
+export function maskScreenText(text: string, known?: KnownMaskValues): string {
+  if (text.length === 0) return text;
+  const spans = findScreenSecretSpans(text, known);
+  if (spans.length === 0) return text;
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    out += text.slice(cursor, span.start) + span.replacement;
+    cursor = span.end;
+  }
+  return out + text.slice(cursor);
+}
+
+/**
+ * Masks a terminal line while keeping the exact character count of every masked span so terminal
+ * columns, cursors, and drawn boxes never shift.
+ */
+export function maskTerminalLinePreserveCells(line: string, known?: KnownMaskValues): string {
+  if (line.length === 0) return line;
+  const spans = findScreenSecretSpans(line, known);
+  if (spans.length === 0) return line;
+  let out = '';
+  let cursor = 0;
+  for (const span of spans) {
+    out += line.slice(cursor, span.start);
+    const slice = line.slice(span.start, span.end);
+    const keep = Math.min(span.prefixLength, slice.length);
+    out += slice.slice(0, keep) + '•'.repeat(slice.length - keep);
+    cursor = span.end;
+  }
+  return out + line.slice(cursor);
+}
+
+/** Non-hook snapshot of known computer hosts and SSH usernames from saved computers. */
+export function getKnownMaskValues(): KnownMaskValues {
+  const machines = useMachinesStore.getState().machines;
+  const hosts: string[] = [];
+  const usernames: string[] = [];
+  for (const machine of machines) {
+    if (machine.transport !== 'tailcat' && machine.host.trim().length > 0) {
+      hosts.push(machine.host.trim());
+    }
+    if (machine.username.trim().length > 0) {
+      usernames.push(machine.username.trim());
+    }
+  }
+  return { hosts, usernames };
+}
+
+/** Reactive known hosts and SSH usernames from saved computers for screen masking. */
+export function useKnownMaskValues(): KnownMaskValues {
+  const machines = useMachinesStore((state) => state.machines);
+  return useMemo(() => {
+    const hosts: string[] = [];
+    const usernames: string[] = [];
+    for (const machine of machines) {
+      if (machine.transport !== 'tailcat' && machine.host.trim().length > 0) {
+        hosts.push(machine.host.trim());
+      }
+      if (machine.username.trim().length > 0) {
+        usernames.push(machine.username.trim());
+      }
+    }
+    return { hosts, usernames };
+  }, [machines]);
+}

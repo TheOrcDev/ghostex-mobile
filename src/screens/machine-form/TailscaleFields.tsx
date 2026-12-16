@@ -8,6 +8,7 @@ import { useAppearance } from '../../theme/useAppearance';
 import { Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { TailscaleFormCopy } from '../../copy/machines';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 
 import { useFormStyles } from './styles';
 
@@ -128,6 +129,7 @@ export default function TailscaleFields({
   focusPassword = false,
 }: TailscaleFieldsProps) {
   const copy = TailscaleFormCopy.fields;
+  const broadcastMode = useBroadcastMode();
   return (
     <>
       <FormField
@@ -138,7 +140,8 @@ export default function TailscaleFields({
         hint={copy.addressHint}
         error={addressError}
         mono
-        keyboardType="url"
+        secureTextEntry={broadcastMode}
+        keyboardType={broadcastMode ? 'default' : 'url'}
       />
       <FormField
         label={copy.username}
@@ -147,6 +150,7 @@ export default function TailscaleFields({
         placeholder={copy.usernamePlaceholder}
         error={usernameError}
         mono
+        secureTextEntry={broadcastMode}
       />
       {passwordDisabled ? null : (
         <FormField

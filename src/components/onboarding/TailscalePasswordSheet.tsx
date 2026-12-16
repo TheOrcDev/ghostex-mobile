@@ -11,8 +11,10 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { maskHost, maskScreenText, maskUsername } from '../../broadcast/mask';
 import { ScanCopy } from '../../copy';
 import { tailscaleCodeAddress, type TailscaleCode } from '../../machines/pairingCodes';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
 import { LockGlyph, ShieldGlyph } from './SetupIcons';
@@ -30,6 +32,7 @@ export type TailscalePasswordSheetProps = {
 export default function TailscalePasswordSheet({ code, busy, error, onClose, onSave }: TailscalePasswordSheetProps) {
   const setupText = useSetupText();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -63,12 +66,19 @@ export default function TailscalePasswordSheet({ code, busy, error, onClose, onS
               compact
               mono
               label={ScanCopy.tailscalePassword.summary.address}
-              value={tailscaleCodeAddress(code)}
+              value={broadcastMode ? maskHost(tailscaleCodeAddress(code)) : tailscaleCodeAddress(code)}
             />
-            <SetupRow compact mono label={ScanCopy.tailscalePassword.summary.username} value={code.user} />
+            <SetupRow
+              compact
+              mono
+              label={ScanCopy.tailscalePassword.summary.username}
+              value={broadcastMode ? maskUsername(code.user) : code.user}
+            />
           </SetupRows>
           <View style={styles.field}>
-            <Text style={styles.label}>{ScanCopy.tailscalePassword.passwordLabel(code.user)}</Text>
+            <Text style={styles.label}>
+              {ScanCopy.tailscalePassword.passwordLabel(broadcastMode ? maskUsername(code.user) : code.user)}
+            </Text>
             <View style={styles.inputRow}>
               <LockGlyph size={14} color={appearance.muted} />
               <TextInput
@@ -85,7 +95,11 @@ export default function TailscalePasswordSheet({ code, busy, error, onClose, onS
                 returnKeyType="go"
               />
             </View>
-            {emptyError !== null || error !== null ? <Text style={styles.error}>{error ?? emptyError}</Text> : null}
+            {emptyError !== null || error !== null ? (
+              <Text style={styles.error}>
+                {broadcastMode && error !== null ? maskScreenText(error) : (error ?? emptyError)}
+              </Text>
+            ) : null}
           </View>
           <SetupButton
             variant="primary"

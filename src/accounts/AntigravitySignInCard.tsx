@@ -17,7 +17,9 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { maskScreenText } from '../broadcast/mask';
 import { AccountsCopy } from '../copy';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
@@ -57,6 +59,7 @@ export function AntigravitySignInCard({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [code, setCode] = useState('');
   const amber = appearance.light ? NEEDS_SIGN_IN_AMBER.light : NEEDS_SIGN_IN_AMBER.dark;
@@ -80,7 +83,13 @@ export function AntigravitySignInCard({
         <Text style={styles.strong}>
           {signIn.codeFailure === 'refused' ? AccountsCopy.codeDidntWork : AccountsCopy.didntFinish}
         </Text>
-        <Text style={styles.body}>{signIn.error.length > 0 ? signIn.error : AccountsCopy.failed}</Text>
+        <Text style={styles.body}>
+          {signIn.error.length > 0
+            ? broadcastMode
+              ? maskScreenText(signIn.error)
+              : signIn.error
+            : AccountsCopy.failed}
+        </Text>
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
@@ -139,6 +148,7 @@ export function AntigravitySignInCard({
                 <TextInput
                   value={code}
                   onChangeText={setCode}
+                  secureTextEntry={broadcastMode}
                   onSubmitEditing={finish}
                   placeholder={AccountsCopy.pasteCode}
                   placeholderTextColor={appearance.muted}

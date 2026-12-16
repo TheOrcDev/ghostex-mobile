@@ -105,7 +105,7 @@ export const SETTINGS_PAGES: Readonly<
   advanced: { title: 'Advanced', description: 'Older settings most people never change.' },
   privacy: {
     title: 'Privacy & Analytics',
-    description: 'Anonymous usage analytics and what Ghostex sends.',
+    description: 'Broadcast mode, anonymous usage analytics, and what Ghostex sends.',
   },
   demo: { title: DemoCopy.settingsTitle, description: DemoCopy.settingsDescription },
   licences: { title: LicencesCopy.pageTitle, description: LicencesCopy.pageDescription },

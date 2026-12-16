@@ -23,6 +23,8 @@ import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
+import { maskScreenText, useKnownMaskValues } from '../../broadcast/mask';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { DeviceChecks, ForgetComputer } from './DeviceChecks';
 import { MemoryGuardRows } from './MemoryGuardRows';
@@ -41,6 +43,8 @@ import {
 export default function ConnectionPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
+  const knownMaskValues = useKnownMaskValues();
   const styles = useSettingsStyles();
   const label = usePermissionLabels();
   const saved = useMachinesStore((state) => state.machines);
@@ -70,17 +74,18 @@ export default function ConnectionPage() {
       ) : null}
       {entries.map((entry) => {
         const color = linkStatusColor(entry.status, appearance);
+        const shownRoute = broadcastMode ? maskScreenText(entry.route, knownMaskValues) : entry.route;
         const detail =
           entry.status === 'failed' && entry.tailscaleOff
             ? `${ConnectionsCopy.status.failed} · ${ConnectionsCopy.tailscaleOff}`
             : entry.status === 'connected'
-              ? entry.route
-              : `${ConnectionsCopy.status[entry.status]} · ${entry.route}`;
+              ? shownRoute
+              : `${ConnectionsCopy.status[entry.status]} · ${shownRoute}`;
         return (
           <SettingsSearchAnchor key={entry.machine.id} label={entry.name}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${entry.name}, ${ConnectionsCopy.status[entry.status]}, ${entry.route}`}
+              accessibilityLabel={`${entry.name}, ${ConnectionsCopy.status[entry.status]}, ${shownRoute}`}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               onPress={() => navigation.navigate('MachineForm', { machineId: entry.machine.id })}
             >

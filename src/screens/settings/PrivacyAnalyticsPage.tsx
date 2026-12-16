@@ -34,6 +34,12 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
+import {
+  broadcastAutoOriginLabel,
+  setBroadcastModeByHand,
+  useBroadcastMode,
+  useBroadcastModeAuto,
+} from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
@@ -91,7 +97,11 @@ export default function PrivacyAnalyticsPage() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const { machine, machines } = useAnalyticsComputer(pickedId);
   const localEnabled = useSettingsStore((state) => state.settings.analyticsEnabled);
+  const settingsSyncThroughPhone = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const broadcastMode = useBroadcastMode();
+  const broadcastModeAuto = useBroadcastModeAuto();
+  const broadcastAutoLabel = broadcastAutoOriginLabel(broadcastModeAuto);
 
   const [remoteState, setRemoteState] = useState<SyncedSettingState>({ kind: 'loading' });
   const [syncNotice, setSyncNotice] = useState<{ tone: 'info' | 'error'; title: string; detail: string } | null>(null);
@@ -213,6 +223,25 @@ export default function PrivacyAnalyticsPage() {
 
   return (
     <SettingsScreenLayout>
+      {/* CDXC:ScreenshotMode 2026-12-16 DECISION: One Broadcast mode switch synced across computers and phone. */}
+      <SettingsSection name="settings:privacy:broadcast">
+        <SectionHeader title="Broadcast mode" />
+        <ToggleRow
+          label="Broadcast mode"
+          detail="Hide account emails and names, computer hosts and user names, keys, IPs, pairing and sharing codes, Find results, terminals, and non-local web previews while streaming or recording. Syncs across your computers and this phone, and turns on automatically while this phone records or mirrors its screen."
+          value={broadcastMode}
+          onValueChange={(next) => void setBroadcastModeByHand(next)}
+        />
+        {broadcastMode && broadcastAutoLabel !== null ? <Caption>{broadcastAutoLabel}</Caption> : null}
+        {!settingsSyncThroughPhone ? (
+          <Caption>Settings Sync through this phone is off, so this switch applies to this phone only.</Caption>
+        ) : null}
+        <Caption>
+          Passwords that look like words, text inside pictures, and other apps can still show. To see a hidden value,
+          turn Broadcast mode off.
+        </Caption>
+      </SettingsSection>
+
       <SettingsSection name="settings:privacy:analytics">
         <SectionHeader title="Usage analytics" />
         {machine !== null && machines.length > 1 ? (

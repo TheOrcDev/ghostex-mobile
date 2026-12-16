@@ -23,8 +23,10 @@ import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
+import { maskScreenText, useKnownMaskValues } from '../../broadcast/mask';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import {
   dismissSwitchRequest,
   SWITCH_REQUEST_DURATION_MS,
@@ -35,6 +37,8 @@ import { useReduceTransparency } from './reduceTransparency';
 
 export default function SwitchRequestToast() {
   const active = useSwitchRequestStore((state) => state.active);
+  const broadcastMode = useBroadcastMode();
+  const knownMaskValues = useKnownMaskValues();
   const machines = useMachinesStore((state) => state.machines);
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
@@ -70,6 +74,10 @@ export default function SwitchRequestToast() {
     request.subtitle !== undefined && computer !== undefined && !request.subtitle.includes(computer)
       ? `${request.subtitle} · ${computer}`
       : (request.subtitle ?? computer);
+
+  const shownTitle = broadcastMode ? maskScreenText(request.title, knownMaskValues) : request.title;
+  const shownSubtitle =
+    subtitle !== undefined ? (broadcastMode ? maskScreenText(subtitle, knownMaskValues) : subtitle) : undefined;
 
   const accept = () => {
     dismissSwitchRequest(request.id);
@@ -156,11 +164,11 @@ export default function SwitchRequestToast() {
         <View style={styles.row}>
           <View style={styles.textColumn}>
             <Text style={styles.title} numberOfLines={2}>
-              {request.title}
+              {shownTitle}
             </Text>
-            {subtitle !== undefined ? (
+            {shownSubtitle !== undefined ? (
               <Text style={styles.subtitle} numberOfLines={1}>
-                {subtitle}
+                {shownSubtitle}
               </Text>
             ) : null}
           </View>

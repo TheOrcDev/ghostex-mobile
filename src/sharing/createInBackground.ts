@@ -7,8 +7,10 @@
 
 import * as Clipboard from 'expo-clipboard';
 
+import { maskScreenText } from '../broadcast/mask';
 import { clearToast, showToast } from '../components/common/appToast';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
 import { sharingRpc, type ShareItem, type SharingState } from './api';
 
 /** A link made in this time shows no "Creating share link" notice, so a quick one doesn't flash. */
@@ -33,9 +35,12 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
   clearTimeout(slow);
   if (waiting !== 0) clearToast(waiting);
   const url = answer.error === null ? answer.result.share?.url : undefined;
+  const broadcastMode = isBroadcastModeOn();
+  const safeSubject = broadcastMode ? maskScreenText(subject) : subject;
   if (url === undefined || url.length === 0) {
     const why = answer.error ?? 'Ghostex could not create the link.';
-    showToast(`${subject}. ${why}`, {
+    const safeWhy = broadcastMode ? maskScreenText(why) : why;
+    showToast(`${safeSubject}. ${safeWhy}`, {
       error: true,
       title: 'Share link not created',
       lasting: true,
@@ -44,14 +49,15 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
     return;
   }
   const passcode = answer.result?.share?.passcode;
-  showToast(passcode ? `${subject}. Passcode ${passcode}.` : `${subject}.`, {
+  // CDXC:ScreenshotMode 2026-12-16 DECISION: Drop share passcodes from toasts while Broadcast mode is on; Copy still copies the real link.
+  showToast(passcode && !broadcastMode ? `${safeSubject}. Passcode ${passcode}.` : `${safeSubject}.`, {
     title: 'Share link ready',
     lasting: true,
     action: {
       label: 'Copy link',
       onPress: () => {
         void Clipboard.setStringAsync(url);
-        showToast(subject, { title: 'Link copied' });
+        showToast(safeSubject, { title: 'Link copied' });
       },
     },
   });

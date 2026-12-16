@@ -111,6 +111,22 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   emitsNetworkChanges?(): boolean;
 
   /**
+   * True when this build sends `onScreenCaptureChange` and exposes `isScreenCaptured` (Broadcast mode
+   * auto-on while recording or mirroring the phone screen). Absent on older native builds; check before calling.
+   */
+  emitsScreenCapture?(): boolean;
+
+  /** True while this phone is currently recording or mirroring its screen. Absent on older native builds. */
+  isScreenCaptured?(): Promise<boolean>;
+
+  /**
+   * True when the native terminal renderer masks sensitive cells in place for Broadcast mode
+   * (Android's `TerminalBroadcastMasker`). Absent on iOS and older Android builds, which cover the
+   * terminal surface in JS instead.
+   */
+  supportsTerminalMasking?(): boolean;
+
+  /**
    * True when `connect` takes `dialTimeoutSec`. Only in app builds from the native-ssh-connect-timeout
    * change on; an older build has no such function, so `remote/connection.ts` checks for it.
    */

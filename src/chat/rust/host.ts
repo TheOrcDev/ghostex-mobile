@@ -30,6 +30,8 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { useSettingsStore } from '../../settings/store';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
@@ -299,6 +301,7 @@ export class RustChatHost {
   private unsubscribeModelCatalog: (() => void) | null = null;
   private unsubscribeToolCards: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
+  private unsubscribeBroadcastMode: (() => void) | null = null;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
@@ -450,10 +453,12 @@ export class RustChatHost {
       detailedDefault = nextDetailed;
       composerRow = nextRow;
       quietView = nextQuiet;
+      const broadcastMode = isBroadcastModeOn();
       this.enqueue({
         type: 'settingsChanged',
         settings: {
-          hideAccountEmails: false,
+          hideAccountEmails: broadcastMode,
+          screenshotMode: broadcastMode,
           title: this.title,
           toolCards: next,
           detailedDefault: nextDetailed,
@@ -464,9 +469,24 @@ export class RustChatHost {
     });
     // The computer's Chat Status Line extension (`statusLineSwitch.ts`): the boot read carries the
     // answer in, and a flip while the chat is open goes in here.
-    this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) =>
-      this.enqueue({ type: 'settingsChanged', settings: { hideAccountEmails: false, title: this.title, statusLine } }),
-    );
+    this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) => {
+      const broadcastMode = isBroadcastModeOn();
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title, statusLine },
+      });
+    });
+    // CDXC:ScreenshotMode 2026-12-16 DECISION: Push Broadcast mode flips live into the WASM chat core.
+    let lastBroadcastMode = isBroadcastModeOn();
+    this.unsubscribeBroadcastMode = useSyncedEntriesStore.subscribe(() => {
+      const nextBroadcast = isBroadcastModeOn();
+      if (nextBroadcast === lastBroadcastMode) return;
+      lastBroadcastMode = nextBroadcast;
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: nextBroadcast, screenshotMode: nextBroadcast, title: this.title },
+      });
+    });
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
     // the one already known.
     this.unsubscribeModelCatalog = chatMachineLink(this.target.machine).onModelCatalog((catalog) =>
@@ -537,6 +557,8 @@ export class RustChatHost {
     this.unsubscribeToolCards = null;
     this.unsubscribeStatusLine?.();
     this.unsubscribeStatusLine = null;
+    this.unsubscribeBroadcastMode?.();
+    this.unsubscribeBroadcastMode = null;
     this.unregisterReadAloud?.();
     this.unregisterReadAloud = null;
     this.poll.stop();
@@ -664,7 +686,11 @@ export class RustChatHost {
   setTitle(title: string | null): void {
     if (title === this.title) return;
     this.title = title;
-    this.enqueue({ type: 'settingsChanged', settings: { hideAccountEmails: false, title } });
+    const broadcastMode = isBroadcastModeOn();
+    this.enqueue({
+      type: 'settingsChanged',
+      settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title },
+    });
   }
 
   private title: string | null = null;
@@ -1215,7 +1241,11 @@ export class RustChatHost {
         // The boot read clears the core's title, and a retried read comes after `setTitle` already
         // pushed it, so the known title goes back in behind every read.
         if (this.title !== null) {
-          answers.push({ type: 'settingsChanged', settings: { hideAccountEmails: false, title: this.title } });
+          const broadcastMode = isBroadcastModeOn();
+          answers.push({
+            type: 'settingsChanged',
+            settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title },
+          });
         }
         return;
       }

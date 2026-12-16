@@ -30,7 +30,9 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type 
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { maskAccountSlot, maskEmail, maskScreenText } from '../broadcast/mask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
@@ -291,7 +293,7 @@ export default function UsageView({
         {/* The cards' frame is the cards and nothing else, which a drop's place (limitsDrag.ts) relies on. */}
         {accounts !== null && accounts.length > 0 ? (
         <View ref={listRef} collapsable={false} style={styles.cards}>
-        {accounts.map((account) => (
+        {accounts.map((account, index) => (
           <MovableCard
             key={`${account.provider}:${account.id}`}
             movable={movable && account.limitsKey.length > 0}
@@ -304,6 +306,7 @@ export default function UsageView({
           >
           <AccountSection
             account={account}
+            slotIndex={index}
             refreshing={refreshing === account.id || (account.usageOnly && busy)}
             onRefresh={
               known && refreshing === null && (!account.usageOnly || !busy)
@@ -433,6 +436,7 @@ const liftedStyles = StyleSheet.create({ lifted: { zIndex: 1, opacity: 0.92 } })
 
 function AccountSection({
   account,
+  slotIndex,
   refreshing,
   onRefresh,
   computer,
@@ -441,6 +445,7 @@ function AccountSection({
   onUseReset,
 }: {
   account: LimitsAccount;
+  slotIndex: number;
   refreshing: boolean;
   /** Null while another account is being read, or the computer is unknown. */
   onRefresh: (() => void) | null;
@@ -454,6 +459,7 @@ function AccountSection({
   onUseReset: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   // CDXC:AgentProviders 2026-11-21 DECISION: User: "change how we indicate that an account has issues: instead of the
   // text name of the account becoming yellow, add a small dot top right of the account's icon". A signed-out account
@@ -473,13 +479,21 @@ function AccountSection({
   const iconId = usageProviderIconId(account.provider);
   const Icon = AGENT_ICONS[iconId];
   const iconColor = usageProviderIconColor(iconId, appearance.light, appearance.foreground);
-  const displayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
-  const subtitle =
-    account.hub.length > 0
+  const rawDisplayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
+  const displayName = broadcastMode ? maskAccountSlot(slotIndex) : rawDisplayName;
+  const subtitle = broadcastMode
+    ? account.hub.length > 0
+      ? UsageCopy.onHub('••••')
+      : account.email.length > 0
+        ? maskEmail(account.email)
+        : ''
+    : account.hub.length > 0
       ? UsageCopy.onHub(account.hub)
       : [account.email, account.plan].filter((part) => part.length > 0).join(' · ');
   const detailLine =
-    account.details.length > 0 ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ') : '';
+    !broadcastMode && account.details.length > 0
+      ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
+      : '';
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
@@ -565,8 +579,14 @@ function AccountSection({
           </Pressable>
         )}
       </View>
-      {account.usageError.length > 0 && !unread ? <Text style={styles.paragraph}>{account.usageError}</Text> : null}
-      {account.limits.length > 0 ? (
+      {account.usageError.length > 0 && !unread ? (
+        <Text style={styles.paragraph}>
+          {broadcastMode ? maskScreenText(account.usageError) : account.usageError}
+        </Text>
+      ) : null}
+      {broadcastMode ? (
+        <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
+      ) : account.limits.length > 0 ? (
         <LimitsList limits={account.limits} />
       ) : account.status === 'loading' ? (
         <Text style={styles.paragraph}>{UsageCopy.loadingAccount}</Text>
@@ -595,7 +615,7 @@ function AccountSection({
         <Text style={styles.paragraph}>{UsageCopy.unavailable}</Text>
       )}
       {detailLine.length > 0 ? <Text style={styles.paragraph}>{detailLine}</Text> : null}
-      {account.resets !== null ? (
+      {!broadcastMode && account.resets !== null ? (
         <ResetsFooter
           count={account.resets}
           resets={account.limitResets}
@@ -629,6 +649,7 @@ const LIMIT_FIXED_COLUMNS = 64 + 70 + 3 * 10;
  */
 function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [names, setNames] = useState<number | null>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -716,6 +737,7 @@ function ResetsFooter({
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);

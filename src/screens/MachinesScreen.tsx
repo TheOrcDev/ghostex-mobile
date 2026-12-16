@@ -45,6 +45,7 @@ import { clearDuplicateNotices, hydrateDuplicateNotices, useDuplicateNoticeStore
 import { useMachinesStore, type MachineRecord } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useRemovalAsksComputer } from '../notifications/pushStore';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import MachineCard from './machines-screen/MachineCard';
 import { machineCardDetail, machineCardStatus, machineCardTitle } from './machines-screen/machineCardModel';
@@ -57,6 +58,7 @@ const NONE: Overlay = { kind: 'none' };
 
 export default function MachinesScreen({ navigation }: Props) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const machines = useMachinesStore((state) => state.machines);
   // The list reaches under the iPhone Duo's side bar, its content keeps clear of it.
@@ -125,7 +127,7 @@ export default function MachinesScreen({ navigation }: Props) {
                 <MachineCard
                   key={machine.id}
                   title={machineCardTitle(machine)}
-                  detail={machineCardDetail(machine, status, inventory, now)}
+                  detail={machineCardDetail(machine, status, inventory, now, broadcastMode)}
                   status={status}
                   update={
                     view !== null && line !== null

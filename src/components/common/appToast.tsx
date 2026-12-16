@@ -11,6 +11,8 @@ import { useSyncExternalStore } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { getKnownMaskValues, maskScreenText } from '../../broadcast/mask';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import NoticeToast, { type Notice } from './NoticeToast';
 import { useKeyboardTop } from './keyboard/keyboardFrame';
 
@@ -28,8 +30,12 @@ export function showToast(
   }: { error?: boolean; title?: string; action?: Notice['action']; lasting?: boolean } = {},
 ): number {
   if (message.length === 0) return 0;
+  const broadcastMode = isBroadcastModeOn();
+  const known = broadcastMode ? getKnownMaskValues() : undefined;
+  const shownMessage = broadcastMode ? maskScreenText(message, known) : message;
+  const shownTitle = broadcastMode && title !== undefined ? maskScreenText(title, known) : title;
   const id = nextId++;
-  notice = { id, title, message, error, announce: true, action, lasting };
+  notice = { id, title: shownTitle, message: shownMessage, error, announce: true, action, lasting };
   for (const listener of listeners) listener();
   return id;
 }

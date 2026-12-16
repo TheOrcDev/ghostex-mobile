@@ -62,6 +62,9 @@ import {
   type RailButtons,
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
+import { useBroadcastAllowStore } from '../broadcast/allowList';
+import { maskScreenText, maskUrlForDisplay } from '../broadcast/mask';
+import BroadcastCover from '../components/common/BroadcastCover';
 import ContextMenu, { type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   ArrowIcon,
@@ -79,6 +82,7 @@ import { hasPassword } from '../machines/credentials';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { describeForwardFailure, startWebPreviewForward, type WebPreviewFailure } from '../webPreview/forwards';
 import { holdComputerForward, releaseComputerForward } from '../webPreview/machineLinks';
@@ -328,6 +332,9 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const [address, setAddress] = useState<PreviewAddress>(() =>
     page.url ? { kind: 'external', url: page.url } : { kind: 'remote', ...intendedRef.current },
   );
+  const broadcastMode = useBroadcastMode();
+  const allowedWebKeys = useBroadcastAllowStore((state) => state.allowedWebKeys);
+  const allowWebKey = useBroadcastAllowStore((state) => state.allowWebKey);
   const [addressDraft, setAddressDraft] = useState(() => addressText(address));
   const editingAddressRef = useRef(false);
   const addressInputRef = useRef<TextInputInstance>(null);
@@ -934,13 +941,29 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     [address, controlInset, failure, retry],
   );
 
+  // CDXC:ScreenshotMode 2026-12-16 DECISION: Web views are covered until allowed for that tab; localhost stays shown.
+  const parsedAddressUrl =
+    currentUrl !== null
+      ? parseHttpUrl(currentUrl)
+      : address.kind === 'external'
+        ? parseHttpUrl(address.url)
+        : null;
+  const isLocalPreview =
+    address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
+  const webAllowKey = siteKey ?? parsedAddressUrl?.host ?? (address.kind === 'external' ? address.url : 'web');
+  const webCovered = broadcastMode && !isLocalPreview && !allowedWebKeys[webAllowKey];
+  const shownAddressValue =
+    broadcastMode && !isLocalPreview && !editingAddressRef.current
+      ? maskUrlForDisplay(addressDraft, { siteOnly: true })
+      : addressDraft;
+
   const addressBar = (
     <View style={[styles.addressBar, inPane && styles.paneAddressBar]}>
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}
         ref={addressInputRef}
         style={styles.addressText}
-        value={addressDraft}
+        value={shownAddressValue}
         onFocus={() => {
           editingAddressRef.current = true;
         }}
@@ -973,7 +996,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const addressAlert =
     addressError !== null ? (
       <Text accessibilityRole="alert" style={styles.errorBannerBody}>
-        {addressError}
+        {broadcastMode ? maskScreenText(addressError) : addressError}
       </Text>
     ) : null;
 
@@ -1111,7 +1134,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         onLayout={(event) => setContentBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
       >
         <View testID="preview-content" style={[styles.contentArea, contentInset > 0 && { marginBottom: contentInset }]}>
-          {source !== null ? (
+          {source !== null && !webCovered ? (
             <WebView<object>
               ref={webviewRef}
               key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
@@ -1156,6 +1179,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           ) : null}
           {source === null && failure === null ? <ConnectingSurface address={address} /> : null}
 
+          {webCovered ? (
+            <BroadcastCover
+              kind="web"
+              siteLabel={
+                parsedAddressUrl !== null
+                  ? maskUrlForDisplay(`${parsedAddressUrl.scheme}://${parsedAddressUrl.host}/`, { siteOnly: true })
+                  : null
+              }
+              onAllow={() => allowWebKey(webAllowKey)}
+            />
+          ) : null}
           {/* Progress for work happening behind a page that is already on screen:
               opening the next port's forward, or loading the next page. */}
           {(connecting || pageLoading) && source !== null && failure === null ? (
