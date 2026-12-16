@@ -9,7 +9,7 @@
  * cell-width preserving in terminal lines.
  *
  * CDXC:ScreenshotMode 2026-12-16 WHY:
- * React renders and synchronous composer edits cannot await the async hidden-WebView WASM bridge
+ * The Session Wall on an older chat-core page (`unknownOp`) cannot use the hidden-WebView WASM bridge
  * (`src/broadcast/wasmMask.ts`), and Android's native `TerminalRenderer.onDraw` runs on the UI
  * thread in Java. Keep this file and
  * `modules/ghostex-native/android/src/main/java/com/termux/view/TerminalBroadcastMasker.java`
@@ -52,7 +52,7 @@ export type ScreenSecretSpan = {
   /** UTF-16 end offset in the source text. */
   readonly end: number;
   readonly kind: ScreenSecretKind;
-  /** Fixed-width display replacement for labels, chat and composer chips. */
+  /** Fixed-width display replacement for labels and chat. */
   readonly replacement: string;
   /** Visible prefix kept before bullets when preserving terminal cell width. */
   readonly prefixLength: number;
@@ -391,7 +391,7 @@ const TOKEN_PATTERN = /[^\s\u0085\ufeff"'`=:,;()[\]{}<>]+/g;
  * emails, non-loopback IPv4 and full/compressed IPv6 addresses, home directory paths, and known
  * hosts/usernames/emails.
  */
-export function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
+function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
   if (text.length === 0) return [];
   const raw: ScreenSecretSpan[] = [];
 

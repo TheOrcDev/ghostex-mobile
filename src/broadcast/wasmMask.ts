@@ -60,8 +60,8 @@ export type WasmScreenMaskOptions = {
   /** Chat Markdown (`"chat": true`): keeps `ghostex-run:` addresses and fence `run` values real. */
   readonly chat?: boolean;
   /**
-   * `false` keeps the answer out of the shared cache: text that changes on every keystroke (the
-   * chat box's draft) would push out the titles and rows every screen draws from it.
+   * `false` keeps the answer out of the shared cache: a caller that keeps its own answer (a whole
+   * message's real text, `Markdown.tsx`) would push out the titles and rows every screen draws from it.
    */
   readonly remember?: boolean;
 };
@@ -111,7 +111,7 @@ function isUnknownOp(error: unknown): boolean {
 }
 
 /** Returns the cached `fixed`-style `screenMask` answer for `text`, if already resolved. */
-export function cachedWasmScreenMask(text: string, options?: WasmScreenMaskOptions): CachedWasmScreenMask | undefined {
+function cachedWasmScreenMask(text: string, options?: WasmScreenMaskOptions): CachedWasmScreenMask | undefined {
   return fixedMaskCache.get(fixedCacheKey(text, options?.chat === true));
 }
 
@@ -195,7 +195,7 @@ export async function maskScreenTextAsync(
 
 /**
  * Fixed-width display mask for one span reported by `screenMask` (`packages/gx-chat-core/src/screen_mask/render.rs`
- * `push_fixed`), used by the chat box to draw each locked `broadcastMask` chip with the exact Rust look.
+ * `push_fixed`), used to tell a masked value from one drawn as it is when mapping links (`Markdown.tsx`).
  */
 export function wasmSpanReplacement(source: string, span: WasmScreenMaskSpan): string {
   const body = source.slice(span.start, span.end);

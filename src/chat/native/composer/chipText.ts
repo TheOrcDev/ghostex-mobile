@@ -9,7 +9,7 @@
  * CDXC:SessionChat 2026-11-07 WHY: A React Native `TextInput` cannot draw a view or other words over its own text, so the chip's label is the text itself. It starts and ends with a hair space drawn untinted: the keyboard sees a word break at both edges (Gboard never composes a typed word into the chip), iOS gives text typed against it the plain style of that space, and the chip keeps a hairline gap from its neighbours.
  */
 
-import { diffEdit, type ComposerReference, type EditSelections } from './references';
+import { diffEdit, type ComposerReference } from './references';
 
 export type Chip = {
   reference: ComposerReference;
@@ -134,53 +134,6 @@ export function draftOffset(text: ChipText, shown: number): number {
   return shown + delta;
 }
 
-/**
- * One user-perceived character: a code point with what joins it (marks, variation selectors, skin tones, tags, a
- * zero-width joiner and the code point after it), or a flag's two regional indicators.
- */
-const GRAPHEME =
-  /[\u{1F1E6}-\u{1F1FF}]{2}|[\s\S](?:[\p{M}\u200C\uFE00-\uFE0F\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]|\u200D[\s\S])*/gu;
-
-/** The veil's dot. */
-const VEIL_DOT = '\u2022';
-/** Fills the rest of a veiled character's UTF-16 units: an invisible variation selector, which joins the dot. */
-const VEIL_FILL = '\uFE0E';
-
-/**
- * `text` with the draft's `ranges` drawn as one dot per character, outside chips.
- *
- * CDXC:ScreenshotMode 2026-12-19 WHY: while Rust has not answered for a draft, the words it may mask used to become
- * locked chips, so Backspace deleted a whole ordinary word (Astra review). The veil is display only: each dot stands
- * for exactly one character of the draft, so the caret, typing and Backspace treat it as text, and an edit keeps the
- * draft's own characters for every dot it leaves (`editShown`). A Rust answer turns real secrets into locked chips.
- * A character is a grapheme, not a UTF-16 unit: an emoji was two dots, and Backspace took half its surrogate pair
- * (Astra re-review). Its dot is followed by invisible variation selectors up to its length, so the shown text keeps
- * the draft's offsets and the field deletes the dot and its fill as one character.
- */
-export function veilText(text: ChipText, ranges: readonly { start: number; end: number }[]): ChipText {
-  if (ranges.length === 0) return text;
-  const units = text.shown.split('');
-  const veiled = (from: number, to: number): boolean =>
-    ranges.some((range) => range.start < to && from < range.end) &&
-    !text.chips.some((chip) => from < chip.reference.end && chip.reference.start < to);
-  for (const match of text.draft.matchAll(GRAPHEME)) {
-    const from = match.index;
-    const to = from + match[0].length;
-    if (/^\s/u.test(match[0]) || !veiled(from, to)) continue;
-    const shown = shownOffset(text, from);
-    if (shown + match[0].length > units.length) continue;
-    units[shown] = VEIL_DOT;
-    for (let unit = 1; unit < match[0].length; unit += 1) units[shown + unit] = VEIL_FILL;
-  }
-  const shown = units.join('');
-  return shown === text.shown ? text : { ...text, shown };
-}
-
-const isHighSurrogate = (unit: string | undefined): boolean =>
-  unit !== undefined && unit >= '\uD800' && unit <= '\uDBFF';
-const isLowSurrogate = (unit: string | undefined): boolean =>
-  unit !== undefined && unit >= '\uDC00' && unit <= '\uDFFF';
-
 export type ShownEdit = {
   /** The draft and shown text after the edit. */
   text: ChipText;
@@ -196,8 +149,8 @@ export type ShownEdit = {
  * that deletes any part of a chip deletes its whole reference (desktop's Backspace steps over a pill
  * as one character), and text typed inside a chip lands after it.
  */
-export function editShown(text: ChipText, next: string, selections?: EditSelections): ShownEdit {
-  const edit = diffEdit(text.shown, next, selections);
+export function editShown(text: ChipText, next: string): ShownEdit {
+  const edit = diffEdit(text.shown, next);
   let start = edit.start;
   let end = edit.removedEnd;
   for (const chip of text.chips) {
@@ -211,26 +164,8 @@ export function editShown(text: ChipText, next: string, selections?: EditSelecti
       end = chip.end;
     }
   }
-  let draftStart = draftOffset(text, start);
-  let draftEnd = draftOffset(text, end);
-  // An edit never splits a surrogate pair of the draft (a veiled emoji's dot and fill are not its code units): a cut
-  // takes the whole code point, and text typed inside one goes after it. Outside chips the shown text and the draft
-  // move one unit for one.
-  if (isLowSurrogate(text.draft[draftStart]) && isHighSurrogate(text.draft[draftStart - 1])) {
-    if (end > start) {
-      draftStart -= 1;
-      start -= 1;
-    } else {
-      draftStart += 1;
-      draftEnd += 1;
-      start += 1;
-      end += 1;
-    }
-  }
-  if (end > start && isHighSurrogate(text.draft[draftEnd - 1]) && isLowSurrogate(text.draft[draftEnd])) {
-    draftEnd += 1;
-    end += 1;
-  }
+  const draftStart = draftOffset(text, start);
+  const draftEnd = draftOffset(text, end);
   const inserted = edit.inserted;
   const draft = text.draft.slice(0, draftStart) + inserted + text.draft.slice(draftEnd);
   const shown = text.shown.slice(0, start) + inserted + text.shown.slice(end);

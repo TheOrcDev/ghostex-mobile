@@ -38,60 +38,13 @@ export function parseReferences(draft: string, answer: unknown): ComposerReferen
   return references;
 }
 
-/**
- * The field's selection around an edit: `before` it (what it was last reported as) and `after` it (the change event's
- * own selection, when the platform sends one).
- */
-export type EditSelections = {
-  before?: { start: number; end: number } | null;
-  after?: { start: number; end: number } | null;
-};
-
 /** The single edit that turns `before` into `after`: `[start, removedEnd)` of `before` replaced. */
-export function diffEdit(
-  before: string,
-  after: string,
-  selections?: EditSelections,
-): { start: number; removedEnd: number; inserted: string } {
+export function diffEdit(before: string, after: string): { start: number; removedEnd: number; inserted: string } {
   let start = 0;
   const max = Math.min(before.length, after.length);
   while (start < max && before[start] === after[start]) start += 1;
   let tail = 0;
   while (tail < max - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
-  const removed = before.length - start - tail;
-  const added = after.length - start - tail;
-  /*
-   * CDXC:ScreenshotMode 2026-12-19 WHY: an edit inside a run of identical characters reads the same wherever in the run
-   * it is placed, and the diff above places it at the run's end. That is harmless for plain text, but the chat box's
-   * Broadcast-mode veil draws one dot for each of several different characters, so Backspace in the middle of a veiled
-   * word deleted its last character instead. The edit is placed where the caret says, as long as it gives the same
-   * text. The caret after the edit (the change event's selection) says it exactly: the inserted text ends there, and a
-   * deletion starts there whether it was Backspace or Forward Delete. Only without it is the caret before the edit
-   * used, and that cannot tell Forward Delete from Backspace (Astra re-review).
-   */
-  const shownAfter = selections?.after ?? null;
-  const shownBefore = selections?.before ?? null;
-  const guess =
-    shownAfter !== null && shownAfter.start === shownAfter.end
-      ? shownAfter.start - added
-      : shownBefore !== null
-        ? added === 0 && shownBefore.start === shownBefore.end
-          ? shownBefore.start - removed
-          : shownBefore.start
-        : null;
-  if (guess !== null) {
-    let leftmost = start;
-    while (leftmost > 0 && before[leftmost - 1] === before[leftmost - 1 + removed] && after[leftmost - 1] === after[leftmost - 1 + added]) {
-      leftmost -= 1;
-    }
-    const placed = Math.min(start, Math.max(leftmost, guess));
-    if (
-      placed !== start &&
-      before.slice(0, placed) + after.slice(placed, placed + added) + before.slice(placed + removed) === after
-    ) {
-      return { start: placed, removedEnd: placed + removed, inserted: after.slice(placed, placed + added) };
-    }
-  }
   return { start, removedEnd: before.length - tail, inserted: after.slice(start, after.length - tail) };
 }
 

@@ -23,7 +23,7 @@
  * theme changed (`fieldSource` below).
  */
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Keyboard,
   Platform,
@@ -31,28 +31,11 @@ import {
   TextInput,
   View,
   type TextInputInstance,
-  type TextInputChangeEvent,
   type TextInputSelectionChangeEvent,
 } from 'react-native';
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import {
-  findScreenSecretSpans,
-  maskScreenText,
-  useKnownMaskValues,
-  type KnownMaskValues,
-} from '../../../broadcast/mask';
-import {
-  cachedWasmScreenMask,
-  isWasmScreenMaskUnsupported,
-  screenMaskViaWasm,
-  useWasmMaskEpoch,
-  wasmMaskGeneration,
-  wasmSpanReplacement,
-  type WasmScreenMaskSpan,
-} from '../../../broadcast/wasmMask';
-import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
 import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste';
@@ -64,7 +47,6 @@ import {
   draftOffset,
   editShown,
   projectDraft,
-  veilText,
   shownOffset,
   snapSelection,
   type Chip,
@@ -285,70 +267,9 @@ export const ComposerInput = forwardRef<
     return () => subscription.remove();
   }, []);
 
-  const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
-  const maskEpoch = useWasmMaskEpoch();
-  const [wasmMaskRev, setWasmMaskRev] = useState(0);
-  /*
-   * CDXC:ScreenshotMode 2026-12-19 WHY: Rust's answer for the draft (`chat: true`) is kept here, not in the shared
-   * mask cache: the draft changes on every keystroke and pushed out the titles and rows every other screen draws from
-   * that cache, which then stayed blank (phone review 3).
-   */
-  const [draftMask, setDraftMask] = useState<DraftMask | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const askDraftMask = useCallback(async (value: string): Promise<void> => {
-    const generation = wasmMaskGeneration();
-    const result = await screenMaskViaWasm([value], 'fixed', { chat: true, remember: false });
-    const spans = result?.spans[0];
-    if (spans !== undefined && mounted.current) setDraftMask({ source: value, spans, generation });
-  }, []);
   const live = parsedFor === draft ? references : parse(draft);
-  const composerMasks = useMemo<ComposerMasks>(
-    () =>
-      broadcastMode
-        ? withBroadcastMaskReferences(draft, live, knownMaskValues, draftMask)
-        : { references: [...live], veil: [] },
-    // `wasmMaskRev` and `maskEpoch` stand for the shared cache the reference labels are read from.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [broadcastMode, draft, live, knownMaskValues, draftMask, wasmMaskRev, maskEpoch],
-  );
-  // Mask composer Markdown (`chat: true`) and reference labels through Rust's `screenMask` WASM
-  // detector while Broadcast mode is on so Rust-only kinds (such as `user@host` targets without a dot) stay masked too.
-  const maskUnsupported = isWasmScreenMaskUnsupported();
-  const draftMasked =
-    draftMask !== null && draftMask.source === draft && draftMask.generation === wasmMaskGeneration();
-  const draftNeedsMask = broadcastMode && !maskUnsupported && draft.length > 0 && !draftMasked;
-  useEffect(() => {
-    if (draftNeedsMask) void askDraftMask(draft);
-  }, [askDraftMask, draft, draftNeedsMask, maskEpoch]);
-  const missingRefs =
-    broadcastMode && !maskUnsupported
-      ? collectReferenceMaskInputs(live).filter((value) => cachedWasmScreenMask(value) === undefined)
-      : [];
-  const missingRefsKey = missingRefs.join('\u0000');
-  useEffect(() => {
-    if (missingRefs.length === 0) return;
-    let cancelled = false;
-    void screenMaskViaWasm(missingRefs, 'fixed').then((result) => {
-      if (!cancelled && result !== null) setWasmMaskRev((rev) => rev + 1);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // `missingRefsKey` stands for `missingRefs`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [missingRefsKey, maskEpoch]);
   const icons = useChipIconFont() ? ICONS : NO_ICONS;
-  const text = useMemo(
-    () => veilText(projectDraft(draft, composerMasks.references, icons), composerMasks.veil),
-    [draft, composerMasks, icons],
-  );
+  const text = useMemo(() => projectDraft(draft, live, icons), [draft, live, icons]);
   /** The text the field showed last; an edit is diffed against it before the next render. */
   const textRef = useRef<ChipText>(text);
 
@@ -379,60 +300,17 @@ export const ComposerInput = forwardRef<
     setForced(backward === true && Platform.OS === 'android' ? { start: end, end: start } : { start, end });
   };
 
-  /*
-   * The host replaced the text (a send, a pick, a restore, Add to Chat): show it.
-   *
-   * CDXC:ScreenshotMode 2026-12-19 WHY: with Broadcast mode on, the replaced text waits for Rust's mask first, so it
-   * is drawn masked from its first frame. The wait used to be cancelled by any re-render of the parent (its
-   * `onTextChange` is a new arrow each render), and the re-run then met the `seenSequence` guard, so Add to Chat or
-   * Reply text was lost while a reply streamed (phone review 3). The apply now reads the model and the callback through
-   * refs, marks the sequence seen only when it applies it, and is never cancelled except by a newer replacement. The
-   * wait is capped: past it the text is applied anyway and its unmasked runs draw as pending dots. Typing during the
-   * wait changes the model's text without a new sequence, so the apply uses the text and caret the replacement
-   * brought, not the model's text by then: the replacement wins (Astra review), in the model as well as on screen, so
-   * Send posts what the field shows (Astra re-review).
-   */
-  const modelRef = useRef(model);
-  modelRef.current = model;
-  const onTextChangeRef = useRef(onTextChange);
-  onTextChangeRef.current = onTextChange;
-  const inputRef = useRef(input);
-  inputRef.current = input;
-  const warmingSequence = useRef<number | null>(null);
+  // The host replaced the text (a send, a pick, a restore): show it.
   useEffect(() => {
-    const sequence = model.replaceSequence;
-    if (sequence === seenSequence.current || sequence === warmingSequence.current) return;
-    const replaced = model.text;
-    const replacedCaret = model.caret;
-    const apply = () => {
-      if (!mounted.current || modelRef.current.replaceSequence !== sequence || seenSequence.current === sequence) return;
-      seenSequence.current = sequence;
-      warmingSequence.current = null;
-      setDraft(replaced);
-      onTextChangeRef.current(replaced);
-      if (replacedCaret !== null) {
-        draftSelection.current = { start: replacedCaret, end: replacedCaret };
-        caretRequested.current = true;
-      }
-      if (modelRef.current.text !== replaced) {
-        const at = replacedCaret ?? replaced.length;
-        inputRef.current.edited(replaced, { start: at, end: at });
-      }
-    };
-    if (broadcastMode && replaced.length > 0 && !isWasmScreenMaskUnsupported()) {
-      warmingSequence.current = sequence;
-      const refs = collectReferenceMaskInputs(parse(replaced)).filter(
-        (value) => cachedWasmScreenMask(value) === undefined,
-      );
-      const warm = Promise.all([askDraftMask(replaced), refs.length > 0 ? screenMaskViaWasm(refs, 'fixed') : null]);
-      void Promise.race([warm, new Promise((resolve) => setTimeout(resolve, REPLACE_MASK_WAIT_MS))]).then(() => {
-        if (mounted.current) setWasmMaskRev((rev) => rev + 1);
-        apply();
-      });
-      return;
+    if (model.replaceSequence === seenSequence.current) return;
+    seenSequence.current = model.replaceSequence;
+    setDraft(model.text);
+    onTextChange(model.text);
+    if (model.caret !== null) {
+      draftSelection.current = { start: model.caret, end: model.caret };
+      caretRequested.current = true;
     }
-    apply();
-  }, [askDraftMask, broadcastMode, model.replaceSequence, model.text, model.caret, parse]);
+  }, [model.replaceSequence, model.text, model.caret, onTextChange]);
 
   /*
    * The caret this field placed by itself is the model's too (`input.selected`).
@@ -484,14 +362,7 @@ export const ComposerInput = forwardRef<
     caretPlaced(text, caret);
   }, [text]);
 
-  const onChange = (event: TextInputChangeEvent): void => {
-    const next = event.nativeEvent.text;
-    // Both platforms' change event carries the selection after the edit (React Native's `includeSelectionState`).
-    const reported = (event.nativeEvent as { selection?: { start?: unknown; end?: unknown } }).selection;
-    const after =
-      reported !== undefined && typeof reported.start === 'number' && typeof reported.end === 'number'
-        ? { start: reported.start, end: reported.end }
-        : null;
+  const onChangeText = (next: string): void => {
     const before = textRef.current;
     if (next === before.shown) return;
     // The user typed: the caret is theirs now.
@@ -499,8 +370,7 @@ export const ComposerInput = forwardRef<
     caretRequested.current = false;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    // The selection after the edit (or before it) places it inside a run of the veil's identical dots (`diffEdit`).
-    const result = editShown(before, next, { before: shownSelection.current, after });
+    const result = editShown(before, next);
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
     // an empty item's marker goes). The field holds the plain break until the new text is pushed to it.
     const listEdit = autoList ? listEditFor(before.draft, result.text.draft, result.draftCaret) : null;
@@ -623,7 +493,7 @@ export const ComposerInput = forwardRef<
   ) {
     const fresh = !pushNext.current;
     pushNext.current = false;
-    // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChange`).
+    // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChangeText`).
     settle.current = fresh ? Date.now() + PUSH_SETTLE_MS : null;
     fieldSource.current = { look, theme: P, styles, children: chipChildren(text, model.uploadTokens, P, styles) };
   } else if (text.chips.length === 0 && source !== null) {
@@ -653,7 +523,7 @@ export const ComposerInput = forwardRef<
           scrollEnabled
           {...(children === null ? { value: text.shown } : {})}
           {...(forced !== undefined ? { selection: forced } : {})}
-          onChange={onChange}
+          onChangeText={onChangeText}
           onSelectionChange={onSelectionChange}
           onFocus={() => input.focused()}
           onBlur={() => input.blurred()}
@@ -709,11 +579,9 @@ function chipChildren(
     // CDXC:SessionChat 2026-11-15 DECISION: User, after mentions lost their frame in the chat (CDXC:SessionChat 2026-11-15 on `mention_card` in gx-chat-core): the chat box too, "plain text with the same faint dotted underline ... instead of the framed pill, keeping it one piece for delete and cursor moves". A session's run is the field's own text in the sent name's ink with the faint dotted underline (`dottedUnderline`, Android draws it solid), no fill; the caret still steps over it whole. Supersedes the tinted run of 2026-11-13 (Q3062).
     // CDXC:SessionChat 2026-11-16 DECISION: the user picked the "Soft chip" (on `mention_card` in gx-chat-core): a session's run is the field's own text in medium weight on a faint fill, no underline and no state dot, its no-break edges keeping it clear of the words beside it; the caret still steps over it whole. A field's run cannot round its corners or draw the logo and computer icon, which the sent chip has (SessionPill.tsx). Supersedes the dotted run of 2026-11-15 below.
     const look =
-      chip.reference.kind === 'broadcastMask'
-        ? { color: P.muted, backgroundColor: P.ink(0.08) }
-        : chip.reference.kind === 'session'
-          ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
-          : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
+      chip.reference.kind === 'session'
+        ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
+        : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
@@ -753,151 +621,3 @@ const useStyles = themedStyles((P) => ({
   // The picture glyph sits in its font's 0.6em cell; a size up from the line's 15 brings it near desktop's 1em icon.
   chipIcon: { fontFamily: CHIP_ICON_FAMILY, fontSize: 17 },
 }));
-
-/**
- * CDXC:ScreenshotMode 2026-12-16 WHY:
- * React Native's `TextInput` cannot paint separate masks over its own text, so secrets, emails,
- * IPs, and home paths are projected as locked atomic `broadcastMask` chips (`chipText.ts`) that
- * Backspace deletes whole while leaving the underlying draft untouched for agents.
- * SEE-ALSO: src/broadcast/mask.ts (Q29 no-reveal decision).
- */
-/** Distinct non-empty strings from `references` that need plain `screenMask`. */
-function collectReferenceMaskInputs(references: readonly ComposerReference[]): string[] {
-  const seen = new Set<string>();
-  const add = (value: string | undefined) => {
-    if (value !== undefined && value.length > 0) seen.add(value);
-  };
-  for (const reference of references) {
-    add(reference.label);
-    add(reference.pill);
-  }
-  return [...seen];
-}
-
-/** Rust's `screenMask` answer for one draft, and the private-values generation it was made with. */
-type DraftMask = { source: string; spans: readonly WasmScreenMaskSpan[]; generation: number };
-
-/** A run of the draft to mask: a Rust span (`replacement` its mask), or a run Rust has not answered for (`pending`). */
-type MaskRun = { start: number; end: number; replacement: string; pending?: true };
-
-/** The chat box's Broadcast-mode masks: locked chips among the references, and the display-only veil. */
-type ComposerMasks = { references: ComposerReference[]; veil: { start: number; end: number }[] };
-
-/** How long Add to Chat or Reply text waits for Rust's mask before it is drawn with pending dots. */
-const REPLACE_MASK_WAIT_MS = 1_500;
-
-/** What a run with no mask from Rust yet draws: dots of about its width, never its words. */
-function pendingMask(length: number): string {
-  return '•'.repeat(Math.min(Math.max(length, 1), 8));
-}
-
-/**
- * The draft's mask runs from Rust's last answer. For the draft it was made from, its spans as they are. For a newer
- * draft (Rust has not answered yet), the spans outside the edit are moved through it, and the edit itself, widened to
- * the whole words it touches and to any span it touches, draws as pending dots until the answer for this draft comes.
- * With no answer of the current generation, the whole draft is pending.
- */
-function draftMaskRuns(draft: string, mask: DraftMask | null): MaskRun[] {
-  if (draft.length === 0) return [];
-  if (mask === null || mask.generation !== wasmMaskGeneration()) {
-    return [{ start: 0, end: draft.length, replacement: pendingMask(draft.length), pending: true }];
-  }
-  const old = mask.source;
-  if (old === draft) {
-    return mask.spans.map((span) => ({ start: span.start, end: span.end, replacement: wasmSpanReplacement(old, span) }));
-  }
-  const shortest = Math.min(old.length, draft.length);
-  let prefix = 0;
-  while (prefix < shortest && old.charCodeAt(prefix) === draft.charCodeAt(prefix)) prefix += 1;
-  let suffix = 0;
-  while (
-    suffix < shortest - prefix &&
-    old.charCodeAt(old.length - 1 - suffix) === draft.charCodeAt(draft.length - 1 - suffix)
-  ) {
-    suffix += 1;
-  }
-  const oldEditEnd = old.length - suffix;
-  const delta = draft.length - old.length;
-  let start = prefix;
-  let end = draft.length - suffix;
-  while (start > 0 && !/\s/.test(draft[start - 1]!)) start -= 1;
-  while (end < draft.length && !/\s/.test(draft[end]!)) end += 1;
-  const kept: MaskRun[] = [];
-  for (const span of mask.spans) {
-    const replacement = wasmSpanReplacement(old, span);
-    if (span.end < prefix) kept.push({ start: span.start, end: span.end, replacement });
-    else if (span.start > oldEditEnd) kept.push({ start: span.start + delta, end: span.end + delta, replacement });
-    else {
-      start = Math.min(start, span.start);
-      end = Math.max(end, span.end > oldEditEnd ? span.end + delta : draft.length - suffix);
-    }
-  }
-  // A kept span the widened edit now reaches joins it.
-  const runs: MaskRun[] = [];
-  for (const run of kept.sort((a, b) => a.start - b.start)) {
-    if (run.start < end && start < run.end) {
-      start = Math.min(start, run.start);
-      end = Math.max(end, run.end);
-    }
-  }
-  for (const run of kept) if (run.end <= start || run.start >= end) runs.push(run);
-  if (end > start) runs.push({ start, end, replacement: pendingMask(end - start), pending: true });
-  return runs.sort((a, b) => a.start - b.start);
-}
-
-/**
- * CDXC:ScreenshotMode 2026-12-19 WHY: the TypeScript detector stood in for Rust's mask between keystrokes, so
- * Rust-only kinds (`deploy@buildbox`) showed for a frame, and a pill whose label had no mask yet was left out and its
- * raw text drawn unpilled (phone review 3). Only a page without `screenMask` (`unknownOp`) uses the TypeScript
- * detector now; otherwise anything not yet masked by Rust draws as pending dots.
- *
- * CDXC:ScreenshotMode 2026-12-19 WHY: a mask that overlapped a pill was dropped, so a draft restored with a picture
- * pill and a private key showed the key until Rust answered (Astra review). Pending runs, and Rust spans that overlap
- * a pill, go to the display-only veil (`veilText`), which dots out everything outside the pills; the other Rust spans
- * stay locked chips.
- */
-function withBroadcastMaskReferences(
-  draft: string,
-  references: readonly ComposerReference[],
-  known: KnownMaskValues,
-  draftMask: DraftMask | null,
-): ComposerMasks {
-  const unsupported = isWasmScreenMaskUnsupported();
-  const maskPart = (value: string): string =>
-    value.length === 0
-      ? value
-      : unsupported
-        ? maskScreenText(value, known)
-        : (cachedWasmScreenMask(value)?.text ?? pendingMask(value.length));
-  const maskedRefs: ComposerReference[] = [];
-  for (const reference of references) {
-    const maskedLabel = maskPart(reference.label);
-    const maskedPill = typeof reference.pill === 'string' ? maskPart(reference.pill) : undefined;
-    if (maskedLabel === reference.label && maskedPill === reference.pill) {
-      maskedRefs.push(reference);
-    } else {
-      maskedRefs.push({
-        ...reference,
-        label: maskedLabel,
-        ...(maskedPill !== undefined ? { pill: maskedPill } : {}),
-      });
-    }
-  }
-  const spans: readonly MaskRun[] = unsupported ? findScreenSecretSpans(draft, known) : draftMaskRuns(draft, draftMask);
-  const veil: { start: number; end: number }[] = [];
-  const pills = [...maskedRefs];
-  for (const span of spans) {
-    if (span.pending === true || pills.some((ref) => ref.start < span.end && span.start < ref.end)) {
-      veil.push({ start: span.start, end: span.end });
-      continue;
-    }
-    maskedRefs.push({
-      start: span.start,
-      end: span.end,
-      kind: 'broadcastMask',
-      label: span.replacement,
-      path: '',
-    });
-  }
-  return { references: maskedRefs.sort((a, b) => a.start - b.start), veil };
-}
