@@ -197,31 +197,46 @@ type Edit = { start: number; removedEnd: number; inserted: string };
 
 /**
  * Broadcast mode: the field reported `next`. It holds `shown`'s text if the last projection given to it took, or
- * `reported` (the text it reported last) if it did not yet; either way `next` is one edit of it. That edit, made to
- * `shown`, with its whole chips (see {@link editShown}). What the edit inserted is kept as it is.
+ * `reported` (the text it reported last; `model` maps it to the draft when it read as a projection) if it did not
+ * yet; either way `next` is one edit of it. That edit, made to the draft, with its whole chips (see
+ * {@link editShown}). What the edit inserted is kept as it is.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY:
  * Broadcast mode masks values while they are typed, so the field is given new text after many keystrokes and a
  * keystroke can land before that text does. Diffing against the text the phone gave instead of the text the field
- * held lost letters (`deploy@a` + `b` + `b` kept one `b`), deleted the wrong one of two identical chips, put a chip's
- * remains into the draft, and dropped the second of two fast Backspaces (Astra eighth to tenth checks). A text equal
- * to `next` cannot be the one it was edited from (a change event means the text changed); otherwise the one the edit
- * reads as typed at the reported caret wins, then the smaller edit, then the reported text. An edit of the reported
- * text is carried onto `shown` through the one stretch where the two differ: an edit inside that stretch (Backspace
- * through a chip's remains) is made just before the stretch's end in `shown`, as the keystroke would have been.
+ * held lost letters (`deploy@a` + `b` + `b` kept one `b`, `b` + Backspace kept it), deleted the wrong one of two
+ * identical chips, left text after Select All, put a chip's remains into the draft, and dropped the second of two
+ * fast Backspaces (Astra eighth to twelfth checks). A change event is always the user's edit, so a text equal to
+ * `next` cannot be the one it was edited from; otherwise the one the edit reads as typed at the reported caret wins,
+ * then the smaller edit, then the reported text. An edit of the reported text goes through `model` when it maps that
+ * text (the edit before it was not rewritten); otherwise it is carried onto `shown` through the one stretch where the
+ * two differ (a chip's remains): an edit covering the stretch covers it in `shown`, a Backspace at its end deletes as
+ * many characters before it and a Forward Delete at its start as many after it, as the keystroke would have.
  * A change event's caret says where the edit ended, which tells two identical chips apart; the shortest diff cannot.
  */
-export function editField(shown: ChipText, reported: string, next: string, caret: number | null): ShownEdit {
-  let edit = fieldEdit(shown.shown, next, caret);
-  if (reported !== shown.shown && reported !== next) {
-    const fromReported = fieldEdit(reported, next, caret);
-    const cost = (e: Edit) => e.removedEnd - e.start + e.inserted.length;
-    const reportedWins =
-      fromReported.placed !== edit.placed ? fromReported.placed : cost(fromReported) <= cost(edit);
-    if (reportedWins) edit = { ...rebaseEdit(fromReported, reported, shown.shown), placed: true };
+export function editField(
+  shown: ChipText,
+  reported: string,
+  model: ChipText | null,
+  next: string,
+  caret: number | null,
+): ShownEdit {
+  const fromShown = next === shown.shown ? null : fieldEdit(shown.shown, next, caret);
+  const fromReported = reported === shown.shown || reported === next ? null : fieldEdit(reported, next, caret);
+  const cost = (e: Edit) => e.removedEnd - e.start + e.inserted.length;
+  const useReported =
+    fromReported !== null &&
+    (fromShown === null ||
+      (fromReported.placed !== fromShown.placed ? fromReported.placed : cost(fromReported) <= cost(fromShown)));
+  if (useReported && fromReported !== null) {
+    if (model !== null && model.shown === reported && model.draft === shown.draft) {
+      return editShown(model, next, fromReported);
+    }
+    const edit = rebaseEdit(fromReported, reported, shown.shown);
+    return editShown(shown, shown.shown.slice(0, edit.start) + edit.inserted + shown.shown.slice(edit.removedEnd), edit);
   }
-  const after = shown.shown.slice(0, edit.start) + edit.inserted + shown.shown.slice(edit.removedEnd);
-  return editShown(shown, after, edit);
+  const edit = fromShown ?? { start: 0, removedEnd: 0, inserted: '' };
+  return editShown(shown, next, edit);
 }
 
 /** The edit that made `after` from `before`: the common prefix and suffix, never splitting a surrogate pair, placed by the caret where they are ambiguous. */
@@ -253,11 +268,32 @@ function rebaseEdit(edit: Edit, from: string, to: string): Edit {
   const fromEnd = region.removedEnd;
   const toEnd = a + region.inserted.length;
   const { start, removedEnd, inserted } = edit;
-  const inside = start >= a && removedEnd <= fromEnd && removedEnd > a && start < fromEnd;
-  if (inside) return { start: Math.max(0, toEnd - (removedEnd - start)), removedEnd: toEnd, inserted };
+  const covers = start <= a && removedEnd >= fromEnd;
+  const inside = !covers && start >= a && removedEnd <= fromEnd && removedEnd > a && start < fromEnd;
+  if (inside) {
+    const count = Array.from(from.slice(start, removedEnd)).length;
+    if (inserted.length === 0 && removedEnd === fromEnd) return { start: stepCodePoints(to, toEnd, -count), removedEnd: toEnd, inserted };
+    if (inserted.length === 0 && start === a) return { start: toEnd, removedEnd: stepCodePoints(to, toEnd, count), inserted };
+    return { start: toEnd, removedEnd: toEnd, inserted };
+  }
   const map = (offset: number, inStretch: number) =>
     offset <= a ? offset : offset >= fromEnd ? offset + toEnd - fromEnd : inStretch;
   return { start: map(start, a), removedEnd: map(removedEnd, toEnd), inserted };
+}
+
+/** `count` code points on from `offset` in `text` (back when negative), never splitting a surrogate pair. */
+function stepCodePoints(text: string, offset: number, count: number): number {
+  let at = offset;
+  for (let step = 0; step < Math.abs(count); step++) {
+    if (count < 0) {
+      if (at <= 0) break;
+      at -= at >= 2 && isLowSurrogate(text.charCodeAt(at - 1)) && isHighSurrogate(text.charCodeAt(at - 2)) ? 2 : 1;
+    } else {
+      if (at >= text.length) break;
+      at += isHighSurrogate(text.charCodeAt(at)) && isLowSurrogate(text.charCodeAt(at + 1)) ? 2 : 1;
+    }
+  }
+  return at;
 }
 
 function isHighSurrogate(code: number): boolean {

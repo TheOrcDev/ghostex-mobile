@@ -247,6 +247,8 @@ export const ComposerInput = forwardRef<
    * push reaches the field.
    */
   const fieldReported = useRef<string | null>(null);
+  /** `fieldReported` as a projection of the draft, when the edit that made it was not rewritten. */
+  const fieldModel = useRef<ChipText | null>(null);
   const pushGeneration = useRef(0);
 
   useImperativeHandle(ref, () => ({
@@ -386,10 +388,9 @@ export const ComposerInput = forwardRef<
   }, [text]);
 
   const onChangeText = (next: string, reportedCaret: number | null): void => {
-    if (next === textRef.current.shown) {
-      if (broadcastMode) fieldReported.current = next;
-      return;
-    }
+    // Broadcast mode: a change event is the user's edit (React Native sends none for an unchanged text), even one that
+    // reads as the projection given since or as the text the field reported before (`editField`).
+    if (next === textRef.current.shown && (!broadcastMode || (fieldReported.current ?? next) === next)) return;
     // The user typed: the caret is theirs now.
     hostCaret.current = null;
     caretRequested.current = false;
@@ -397,9 +398,12 @@ export const ComposerInput = forwardRef<
     // text the last one left.
     const before = textRef.current;
     const result = broadcastMode
-      ? editField(before, fieldReported.current ?? before.shown, next, reportedCaret)
+      ? editField(before, fieldReported.current ?? before.shown, fieldModel.current, next, reportedCaret)
       : editShown(before, next);
-    if (broadcastMode) fieldReported.current = next;
+    if (broadcastMode) {
+      fieldReported.current = next;
+      fieldModel.current = result.text.shown === next ? result.text : null;
+    }
     // Broadcast mode: what the field holds now is `next`, so a projection that reads otherwise is pushed to it.
     const rewritten = broadcastMode ? result.text.shown !== next : result.rewritten;
     // Auto List: the edit added one line break at the caret on a list item, so the next item's marker follows it (or
@@ -458,7 +462,10 @@ export const ComposerInput = forwardRef<
     // iOS reports the text the selection belongs to: one about text the field no longer shows (the
     // chip Backspace half-deleted, before the phone's whole edit reached it) is stale.
     const reportedText = (event.nativeEvent as { text?: unknown }).text;
-    if (broadcastMode && typeof reportedText === 'string') fieldReported.current = reportedText;
+    if (broadcastMode && typeof reportedText === 'string' && reportedText !== fieldReported.current) {
+      fieldReported.current = reportedText;
+      fieldModel.current = reportedText === current.shown ? current : null;
+    }
     if (typeof reportedText === 'string' && reportedText !== current.shown) return;
     /*
      * CDXC:SessionChat 2026-11-28 DECISION: User (Q5375): "Hold on phone on the pill shows same options". A long press on
@@ -696,17 +703,31 @@ function withBroadcastMasks(
     const pill = typeof reference.pill === 'string' ? fixedMaskLabel(reference.pill, known) : null;
     return pill === null ? reference : { ...reference, pill };
   });
-  const spans = screenSpans(draft, known).filter(
-    (span) => !references.some((reference) => reference.start < span.end && span.start < reference.end),
-  );
-  if (spans.length === 0) return pills;
-  const masks: ComposerReference[] = spans.map((span) => ({
-    start: span.start,
-    end: span.end,
-    kind: BROADCAST_MASK_KIND,
-    label: fixedMask(draft.slice(span.start, span.end), span),
-    path: '',
-  }));
+  // A value running into a pill (`password=abc123[1](https://a.b)`) is masked up to the pill and after it, never
+  // dropped: a piece cut from its value is drawn as plain dots (Astra twelfth check; desktop skips the whole value).
+  const masks: ComposerReference[] = [];
+  const ordered = [...references].sort((x, y) => x.start - y.start);
+  for (const span of screenSpans(draft, known)) {
+    let from = span.start;
+    const pieces: [number, number][] = [];
+    for (const reference of ordered) {
+      if (reference.end <= from || reference.start >= span.end) continue;
+      if (reference.start > from) pieces.push([from, reference.start]);
+      from = Math.max(from, reference.end);
+    }
+    if (from < span.end) pieces.push([from, span.end]);
+    for (const [start, end] of pieces) {
+      const whole = start === span.start && end === span.end;
+      masks.push({
+        start,
+        end,
+        kind: BROADCAST_MASK_KIND,
+        label: whole ? fixedMask(draft.slice(start, end), span) : '••••••••',
+        path: '',
+      });
+    }
+  }
+  if (masks.length === 0) return pills;
   return [...pills, ...masks].sort((a, b) => a.start - b.start);
 }
 
