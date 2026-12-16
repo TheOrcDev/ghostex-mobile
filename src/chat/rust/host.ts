@@ -319,6 +319,10 @@ export class RustChatHost {
   private remaskEvents = new WeakMap<ChatCoreEvent, number | null>();
   /** The acknowledgement (`currentMaskAck`) of the last Broadcast mode `settingsChanged` the core handled. */
   private maskedAck: number | null = null;
+  /** Whether the last `visibility` the core handled hid it. */
+  private handledHidden = false;
+  /** A Broadcast mode `settingsChanged` the core handled while hidden: it counts once the core handles a show. */
+  private hiddenMaskAck: number | undefined = undefined;
   /** `getState`'s held copy of `state`, kept so its identity holds while `state` does. */
   private heldState: { from: RustChatState; held: RustChatState } | null = null;
   private unregisterReadAloud: (() => void) | null = null;
@@ -515,6 +519,8 @@ export class RustChatHost {
     this.unsubscribeMaskGeneration = subscribeMaskGeneration(() => this.holdMasks());
     // A new core masks with what the page holds when it starts: held until a re-mask under the current values.
     this.maskedAck = null;
+    this.handledHidden = false;
+    this.hiddenMaskAck = undefined;
     this.holdMasks();
     this.remask(isBroadcastModeOn());
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
@@ -652,6 +658,31 @@ export class RustChatHost {
     } else if (stale && (!isBroadcastModeOn() || isWasmScreenMaskUnsupported())) {
       this.update({ masksStale: false });
     }
+  }
+
+  /**
+   * Notes an event the core handled. A Broadcast mode `settingsChanged` masks the chat when the core handles it, unless
+   * the core was hidden: a hidden chat holds its rebuild back for up to five seconds (gx-chat-core `holds_rebuild`), so
+   * the frame after it can still carry the unmasked document, and showing a parked tab within those seconds drew it
+   * (Astra ninth check). Its acknowledgement then counts when the core handles a show, whose turn always rebuilds.
+   */
+  private maskHandled(event: ChatCoreEvent): void {
+    if (event.type === 'visibility') {
+      this.handledHidden = !event.shown;
+      if (event.shown && this.hiddenMaskAck !== undefined) {
+        this.maskedAck = this.hiddenMaskAck;
+        this.hiddenMaskAck = undefined;
+      }
+      return;
+    }
+    if (!this.remaskEvents.has(event)) return;
+    const ack = this.remaskEvents.get(event) ?? null;
+    if (this.handledHidden && ack !== null) {
+      this.hiddenMaskAck = ack;
+      return;
+    }
+    this.maskedAck = ack;
+    this.hiddenMaskAck = undefined;
   }
 
   /** Sends Broadcast mode to the core, tagged with the acknowledgement it goes under. */
@@ -1138,9 +1169,7 @@ export class RustChatHost {
           // events are already built, so the effects are performed in the same order as before.
           const handled = await this.handleRound(core, pending);
           if (handled === null) return;
-          for (const entry of pending) {
-            if (this.remaskEvents.has(entry.event)) this.maskedAck = this.remaskEvents.get(entry.event) ?? null;
-          }
+          for (const entry of pending) this.maskHandled(entry.event);
           if (this.core !== core) break;
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it

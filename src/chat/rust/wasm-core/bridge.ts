@@ -427,13 +427,15 @@ class WasmCoreBridge {
     // CDXC:ScreenshotMode 2026-12-19 WHY: a request the old page still owed never settled: a `setKnownValues` cut off by
     // the memory-limit reload kept Broadcast mode's labels blank, and a chat's `new` left that chat blank (Astra sixth
     // and seventh checks). What it owed is lost as when the page dies, so the chats waiting on it rebuild and the new
-    // page is given the private values when it is ready.
-    if (this.pending.size > 0) this.lose('The chat core page reloaded.');
+    // page is given the private values when it is ready. The old page stops being ready first: the chats restart inside
+    // `lose`, and a replacement `new` sent while it still read as ready found no view tag and failed for good (ninth check).
+    const owed = this.pending.size > 0;
     this.phase = 'loading';
     this.failure = null;
     this.failureRetryable = false;
     this.pageReady = false;
     this.viewTag = null;
+    if (owed) this.lose('The chat core page reloaded.');
     this.reloadSequence += 1;
     for (const listener of [...this.viewListeners]) listener();
   }

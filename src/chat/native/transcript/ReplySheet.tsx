@@ -339,8 +339,14 @@ export function ReplySheet({
   };
 
   // The quoted words as the reader selected them, without the `> ` markers.
-  // While Broadcast mode is on, draw `previewQuote` (already masked by Rust), or mask `preview`
-  // through Rust's `screenMask` so real text never shows; `onReply` still receives the real `quote`.
+  // While Broadcast mode is on, mask `preview` through Rust's `screenMask` so real text never shows; `onReply` still
+  // receives the real `quote`.
+  /*
+   * CDXC:ScreenshotMode 2026-12-17 WHY: a sheet opened before Broadcast mode came on (or before new private values
+   * came in) kept the quote and question it was opened with, so the title, the quote and the answer field's
+   * accessibility label stayed readable (Astra ninth check). While Broadcast mode is on, both are masked with the
+   * current values every time they change, and draw nothing while the chat's masks are held (`masksStale`).
+   */
   const stripQuote = (value: string) =>
     value
       .trim()
@@ -349,10 +355,12 @@ export function ReplySheet({
       .join('\n')
       .trim();
   const preview = stripQuote(quote ?? '');
-  const drawnPreview = previewQuote !== undefined ? stripQuote(previewQuote) : undefined;
+  const masksHeld = chat?.state?.masksStale === true;
   // Draws nothing until Rust's mask is in (fails closed when the page does not answer).
-  const maskedPreview = useWasmMaskedText(drawnPreview === undefined ? preview : '', { chat: true });
-  const shownPreview = !broadcastMode ? preview : (drawnPreview ?? maskedPreview);
+  const maskedPreview = useWasmMaskedText(broadcastMode ? stripQuote(previewQuote ?? quote ?? '') : '', { chat: true });
+  const shownPreview = !broadcastMode ? preview : masksHeld ? '' : maskedPreview;
+  const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
+  const shownQuestion = question === undefined || !broadcastMode ? question : masksHeld ? '' : maskedQuestion;
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
@@ -435,7 +443,9 @@ export function ReplySheet({
       autoFocus
       placeholder={question !== undefined ? 'Your answer…' : 'Reply…'}
       placeholderTextColor={P.placeholder}
-      accessibilityLabel={question === undefined ? 'Reply' : question.length > 0 ? `Your answer about ${question}` : 'Your answer'}
+      accessibilityLabel={
+        shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? `Your answer about ${shownQuestion}` : 'Your answer'
+      }
       style={styles.input}
     />
   );
@@ -445,7 +455,7 @@ export function ReplySheet({
   const mentionStatus = mentionPopup !== null ? str(mentionPopup, 'status') : '';
   const mentionVisible = mentionPopup !== null && (mentionRows.length > 0 || mentionStatus.length > 0);
   return (
-    <Sheet visible={quote !== null} onClose={onClose} title={question === undefined ? 'Reply' : question.length > 0 ? question : 'Your answer'}>
+    <Sheet visible={quote !== null} onClose={onClose} title={shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? shownQuestion : 'Your answer'}>
       <View style={styles.body}>
         {shownPreview.length > 0 ? (
           <Text style={styles.quote} numberOfLines={3}>
