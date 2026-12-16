@@ -36,6 +36,8 @@ import {
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+import { findScreenSecretSpans, useKnownMaskValues, type KnownMaskValues } from '../../../broadcast/mask';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
 import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste';
@@ -268,8 +270,14 @@ export const ComposerInput = forwardRef<
   }, []);
 
   const live = parsedFor === draft ? references : parse(draft);
+  const broadcastMode = useBroadcastMode();
+  const knownMaskValues = useKnownMaskValues();
+  const shownReferences = useMemo(
+    () => (broadcastMode ? withBroadcastMasks(draft, live, knownMaskValues) : live),
+    [broadcastMode, draft, live, knownMaskValues],
+  );
   const icons = useChipIconFont() ? ICONS : NO_ICONS;
-  const text = useMemo(() => projectDraft(draft, live, icons), [draft, live, icons]);
+  const text = useMemo(() => projectDraft(draft, shownReferences, icons), [draft, shownReferences, icons]);
   /** The text the field showed last; an edit is diffed against it before the next render. */
   const textRef = useRef<ChipText>(text);
 
@@ -578,10 +586,13 @@ function chipChildren(
     // CDXC:SessionChat 2026-11-15 DECISION: User: "Also pls make it look like it does on desktop." A reference in the chat box is desktop's pill: its kind's icon (a picture's, `chipIconFont.ts`) and its label in its kind's ink, no tinted box and no heavier weight. Supersedes the tinted run of 2026-11-07; the ink stays the transcript's brighter reference colour the phone's chips took before (theme.ts `reference`). A picture still uploading is the same chip in the muted ink; one whose upload failed is in the error ink until Send uploads it again.
     // CDXC:SessionChat 2026-11-15 DECISION: User, after mentions lost their frame in the chat (CDXC:SessionChat 2026-11-15 on `mention_card` in gx-chat-core): the chat box too, "plain text with the same faint dotted underline ... instead of the framed pill, keeping it one piece for delete and cursor moves". A session's run is the field's own text in the sent name's ink with the faint dotted underline (`dottedUnderline`, Android draws it solid), no fill; the caret still steps over it whole. Supersedes the tinted run of 2026-11-13 (Q3062).
     // CDXC:SessionChat 2026-11-16 DECISION: the user picked the "Soft chip" (on `mention_card` in gx-chat-core): a session's run is the field's own text in medium weight on a faint fill, no underline and no state dot, its no-break edges keeping it clear of the words beside it; the caret still steps over it whole. A field's run cannot round its corners or draw the logo and computer icon, which the sent chip has (SessionPill.tsx). Supersedes the dotted run of 2026-11-15 below.
+    // A Broadcast mode mask is drawn in the muted ink, as desktop draws it (`replacements`, BROADCAST_MASK_KIND).
     const look =
-      chip.reference.kind === 'session'
-        ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
-        : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
+      chip.reference.kind === BROADCAST_MASK_KIND
+        ? { color: P.muted }
+        : chip.reference.kind === 'session'
+          ? { color: P.foreground, fontWeight: '500' as const, backgroundColor: P.ink(0.1) }
+          : { color: upload === 'failed' ? P.error : upload === 'uploading' ? P.muted : tint };
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
@@ -621,3 +632,36 @@ const useStyles = themedStyles((P) => ({
   // The picture glyph sits in its font's 0.6em cell; a size up from the line's 15 brings it near desktop's 1em icon.
   chipIcon: { fontFamily: CHIP_ICON_FAMILY, fontSize: 17 },
 }));
+
+/** The kind of a Broadcast mode mask over a key, email or other private value in the chat box (desktop's kind). */
+const BROADCAST_MASK_KIND = 'broadcastMask';
+
+/**
+ * `references` with a Broadcast mode mask over each key, email, IP, `user@host` or private value in the draft that no
+ * pill already stands for, as desktop's `broadcast_masks` (apps/desktop/src/app/native_chat/composer_references.rs).
+ * A mask is a chip like a pill: the draft keeps the real text, which Send sends; the caret steps over the chip and
+ * Backspace removes it whole; it never opens.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 DECISION: OrcDev: "yes, match desktop. Hide keys and emails typed in the phone chat
+ * box the same way the desktop does." Found on each edit by the synchronous detector (`mask.ts`, with Rust's rules
+ * including its `user@host` Target), never by waiting on the chat core. Copy and Cut copy the chip's masked text, as
+ * they copy a pill's label: a React Native `TextInput` offers no hook to put the draft's text there instead.
+ */
+function withBroadcastMasks(
+  draft: string,
+  references: readonly ComposerReference[],
+  known: KnownMaskValues,
+): readonly ComposerReference[] {
+  const spans = findScreenSecretSpans(draft, known).filter(
+    (span) => !references.some((reference) => reference.start < span.end && span.start < reference.end),
+  );
+  if (spans.length === 0) return references;
+  const masks: ComposerReference[] = spans.map((span) => ({
+    start: span.start,
+    end: span.end,
+    kind: BROADCAST_MASK_KIND,
+    label: span.replacement,
+    path: '',
+  }));
+  return [...references, ...masks].sort((a, b) => a.start - b.start);
+}

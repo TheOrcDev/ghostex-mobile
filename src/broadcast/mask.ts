@@ -27,6 +27,8 @@ export const MASK_SHORT_DOTS = '••••';
 export const MASK_IPV4 = '•••.•••.•••.•••';
 export const MASK_IPV6 = '••••:••••:••••';
 export const MASK_HOST = '•••••.•••';
+/** Rust's `MaskKind::Target` look (`screen_mask/render.rs`). */
+export const MASK_TARGET = '•••@•••';
 
 export type KnownMaskValues = {
   readonly hosts?: readonly string[];
@@ -42,6 +44,7 @@ export type ScreenSecretKind =
   | 'bearer'
   | 'urlParam'
   | 'email'
+  | 'target'
   | 'ip'
   | 'homePath'
   | 'known';
@@ -384,6 +387,45 @@ const IPV4_PATTERN = /(?<![A-Za-z0-9._-])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?!
 const IPV6_CANDIDATE_PATTERN = /(?<![A-Fa-f0-9:])([A-Fa-f0-9:]{2,}(?::[A-Fa-f0-9:.]+|:)(?:%[A-Za-z0-9_.-]+)?)(?![A-Fa-f0-9:])/g;
 const HOME_PATH_PATTERN = /(?:\/Users|\/home)\/[^/\s"'`)}\]>]+|[A-Za-z]:\\Users\\[^\\\s"'`)}\]>]+/g;
 const TOKEN_PATTERN = /[^\s\u0085\ufeff"'`=:,;()[\]{}<>]+/g;
+/** Rust's chunks (`screen_mask/detect.rs` `chunk_sep`): runs between whitespace, quotes, brackets, `,;|` and `•`. */
+const ADDRESS_CHUNK_PATTERN = /[^\s\ufeff"'`<>()[\]{},;|•]+/g;
+const URL_CHUNK_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+
+/**
+ * `user@host` SSH targets with no dot in the host (`deploy@buildbox`) or an IPv4 host (`root@10.0.0.4`), as Rust's
+ * `address_spans` (`packages/gx-chat-core/src/screen_mask/detect.rs`) finds them; emails are `EMAIL_PATTERN`'s.
+ * `git@…` and a version (`pkg@1.2.3`) are not targets, and a link's `user:pass@host` is left to the link rules.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the chat box masks with this synchronous detector, and it lacked Rust's Target
+ * kind, so a typed `deploy@buildbox` showed where the desktop's chat box hides it.
+ */
+function targetSpans(text: string, out: ScreenSecretSpan[]): void {
+  for (const match of text.matchAll(ADDRESS_CHUNK_PATTERN)) {
+    const chunk = match[0].replace(/[.:!?*_]+$/u, '');
+    if (chunk.length === 0 || URL_CHUNK_PATTERN.test(chunk)) continue;
+    const chunkStart = match.index ?? 0;
+    for (let at = chunk.indexOf('@'); at >= 0; at = chunk.indexOf('@', at + 1)) {
+      let localStart = at;
+      while (localStart > 0 && /[A-Za-z0-9._%+-]/.test(chunk[localStart - 1]!)) localStart -= 1;
+      const local = chunk.slice(localStart, at);
+      if (local.length === 0 || local === 'git' || local.startsWith('.')) continue;
+      const rest = chunk.slice(at + 1);
+      const domain = (/^[A-Za-z0-9.-]*/.exec(rest)?.[0] ?? '').replace(/[.-]+$/u, '');
+      if (domain.length === 0 || !/^[A-Za-z0-9]/.test(domain)) continue;
+      const dots = domain.split('.').length - 1;
+      const numeric = /^[0-9.]+$/.test(domain);
+      if (numeric && dots !== 3) continue;
+      if (dots > 0 && !numeric) continue;
+      out.push({
+        start: chunkStart + localStart,
+        end: chunkStart + at + 1 + domain.length,
+        kind: 'target',
+        replacement: MASK_TARGET,
+        prefixLength: 0,
+      });
+    }
+  }
+}
 
 /**
  * Finds all screen-mask spans in `text`, sorted by start offset and merged without overlap.
@@ -391,7 +433,7 @@ const TOKEN_PATTERN = /[^\s\u0085\ufeff"'`=:,;()[\]{}<>]+/g;
  * emails, non-loopback IPv4 and full/compressed IPv6 addresses, home directory paths, and known
  * hosts/usernames/emails.
  */
-function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
+export function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
   if (text.length === 0) return [];
   const raw: ScreenSecretSpan[] = [];
 
@@ -497,6 +539,9 @@ function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSec
       prefixLength: 1,
     });
   }
+
+  // 7b. `user@host` SSH targets (Rust's `MaskKind::Target`).
+  targetSpans(text, raw);
 
   // 8. IPv4 and full/compressed IPv6 addresses (excluding loopback).
   for (const match of text.matchAll(IPV4_PATTERN)) {
