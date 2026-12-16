@@ -30,7 +30,8 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type 
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
-import { maskAccountSlot, maskEmail, maskScreenText } from '../broadcast/mask';
+import { maskAccountSlot, maskEmail } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
@@ -494,6 +495,7 @@ function AccountSection({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
+  const shownUsageError = useWasmMaskedText(account.usageError);
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
@@ -580,9 +582,7 @@ function AccountSection({
         )}
       </View>
       {account.usageError.length > 0 && !unread ? (
-        <Text style={styles.paragraph}>
-          {broadcastMode ? maskScreenText(account.usageError) : account.usageError}
-        </Text>
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
       ) : null}
       {broadcastMode ? (
         <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>

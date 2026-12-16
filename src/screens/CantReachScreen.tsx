@@ -22,7 +22,7 @@ import { Accordion, type AccordionItem } from '../components/common/Collapsible'
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { SetupButton, StatusDot, useSetupText } from '../components/onboarding/SetupPrimitives';
 import SshAccessHelpSheet, { SshOsButtons, type SshOs } from '../components/onboarding/SshAccessHelpSheet';
-import { maskScreenText, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { CantReachCopy } from '../copy/machines';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { FailureCopy } from '../copy';
@@ -232,14 +232,14 @@ export default function CantReachScreen({ navigation, route }: Props) {
   );
 
   const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
+  const rawLastError = inventory?.lastError ?? null;
+  const maskedLastError = useWasmMaskedText(rawLastError ?? '');
   if (machine === null) {
     return <SafeAreaView style={formStyles.page} edges={['bottom']} />;
   }
 
   const name = machine.name.length > 0 ? machine.name : broadcastMode ? 'Computer' : machine.username;
-  const rawLastError = inventory?.lastError ?? null;
-  const lastError = rawLastError !== null && broadcastMode ? maskScreenText(rawLastError, knownMaskValues) : rawLastError;
+  const lastError = rawLastError !== null ? maskedLastError : null;
   const reasonCode = inventory?.lastErrorCode ?? 'unknown';
   const easyConnect = machine.transport === 'tailcat';
   const steps = checklistFor(machine);

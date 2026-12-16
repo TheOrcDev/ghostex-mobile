@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { maskScreenText, useKnownMaskValues } from './mask';
+import { getKnownMaskValues, maskScreenText, useKnownMaskValues } from './mask';
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useMachinesStore } from '../machines/store';
 import { isBroadcastModeOn, useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -53,7 +53,7 @@ export type WasmScreenMaskOptions = {
   readonly chat?: boolean;
 };
 
-const MAX_FIXED_MASK_CACHE = 128;
+const MAX_FIXED_MASK_CACHE = 512;
 const fixedMaskCache = new Map<string, CachedWasmScreenMask>();
 const knownValuesListeners = new Set<() => void>();
 
@@ -91,6 +91,31 @@ export function subscribeKnownValuesApplied(listener: () => void): () => void {
 /** Whether the current chat-core WebView generation lacks the `screenMask` WASM op. */
 export function isWasmScreenMaskUnsupported(): boolean {
   return isUnsupported();
+}
+
+/**
+ * Async helper for non-React callers (notifications, accessibility announcements) to mask a list of
+ * strings through Rust's `screenMask` while Broadcast mode is on, falling back to `maskScreenText`
+ * only when the bundled WASM predates `screenMask`.
+ */
+export async function maskScreenTextsAsync(
+  texts: readonly string[],
+  options?: WasmScreenMaskOptions,
+): Promise<string[]> {
+  if (!isBroadcastModeOn() || texts.length === 0) return [...texts];
+  const result = await screenMaskViaWasm(texts, 'fixed', options);
+  if (result !== null && result.texts.length === texts.length) {
+    return [...result.texts];
+  }
+  const known = getKnownMaskValues();
+  return texts.map((text) => (text.length > 0 ? maskScreenText(text, known) : text));
+}
+
+/** Masks one string through `screenMask` for non-React callers while Broadcast mode is on. */
+export async function maskScreenTextAsync(text: string, options?: WasmScreenMaskOptions): Promise<string> {
+  if (!isBroadcastModeOn() || text.length === 0) return text;
+  const [masked] = await maskScreenTextsAsync([text], options);
+  return masked ?? text;
 }
 
 /**

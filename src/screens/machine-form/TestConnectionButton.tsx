@@ -8,7 +8,8 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { maskScreenText, maskUsername, useKnownMaskValues } from '../../broadcast/mask';
+import { maskUsername } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { TailscaleFormCopy } from '../../copy/machines';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
@@ -45,7 +46,6 @@ export default function TestConnectionButton({
 }: TestConnectionButtonProps) {
   const formStyles = useFormStyles();
   const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
   const copy = TailscaleFormCopy.test;
   const shownUsername = broadcastMode ? maskUsername(username) : username;
   const testing = state.kind === 'testing';
@@ -62,6 +62,8 @@ export default function TestConnectionButton({
     }
     onStateChange({ kind: 'done', outcome });
   };
+
+  const shownErrorMessage = useWasmMaskedText(state.kind === 'done' && !state.outcome.ok ? state.outcome.message : '');
 
   return (
     <View style={formStyles.stack}>
@@ -82,9 +84,7 @@ export default function TestConnectionButton({
           </View>
         ) : (
           <View style={formStyles.errorCallout}>
-            <Text style={formStyles.errorCalloutText}>
-              {broadcastMode ? maskScreenText(state.outcome.message, known) : state.outcome.message}
-            </Text>
+            <Text style={formStyles.errorCalloutText}>{shownErrorMessage}</Text>
           </View>
         )
       ) : null}

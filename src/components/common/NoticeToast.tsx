@@ -11,6 +11,7 @@ import { useMemo, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
+import { maskScreenTextAsync, useWasmMaskedText } from '../../broadcast/wasmMask';
 import { useReduceMotion } from './reduceMotion';
 
 export type Notice = {
@@ -66,9 +67,10 @@ export default function NoticeToast({
     }
     setShown(notice);
     if (notice.announce === true && Platform.OS === 'ios') {
-      AccessibilityInfo.announceForAccessibility(
-        notice.title === undefined ? notice.message : `${notice.title}. ${notice.message}`,
-      );
+      const announcement = notice.title === undefined ? notice.message : `${notice.title}. ${notice.message}`;
+      void maskScreenTextAsync(announcement).then((safe) => {
+        if (safe.length > 0) AccessibilityInfo.announceForAccessibility(safe);
+      });
     }
     if (reducesMotion()) {
       opacity.stopAnimation();
@@ -82,6 +84,8 @@ export default function NoticeToast({
     const timer = setTimeout(hide, notice.durationMs ?? NOTICE_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [notice, opacity]);
+  const shownTitle = useWasmMaskedText(shown?.title ?? '');
+  const shownMessage = useWasmMaskedText(shown?.message ?? '');
   if (shown === null) return null;
   const action = shown.action;
   return (
@@ -94,9 +98,9 @@ export default function NoticeToast({
     >
       <View style={[styles.toast, action !== undefined && styles.toastWithAction]}>
         <View style={styles.toastCopy}>
-          {shown.title !== undefined ? <Text style={styles.toastTitle}>{shown.title}</Text> : null}
+          {shown.title !== undefined ? <Text style={styles.toastTitle}>{shownTitle}</Text> : null}
           <Text style={[styles.toastText, shown.error && styles.toastError]} numberOfLines={3}>
-            {shown.message}
+            {shownMessage}
           </Text>
         </View>
         {action !== undefined ? (

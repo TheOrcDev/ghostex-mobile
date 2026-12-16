@@ -10,7 +10,8 @@ import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { maskHost, maskScreenText } from '../../broadcast/mask';
+import { maskHost } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
@@ -264,7 +265,10 @@ function ComputerPageBody({
   };
 
   const shownHost = broadcastMode ? maskHost(machine.host) : machine.host;
-  const routeLabel = path === null ? null : broadcastMode ? maskScreenText(easyConnectRouteName(path)) : easyConnectRouteName(path);
+  const rawRouteLabel = path === null ? '' : easyConnectRouteName(path);
+  const maskedRouteLabel = useWasmMaskedText(rawRouteLabel);
+  const shownLastError = useWasmMaskedText(inventory?.lastError ?? '');
+  const routeLabel = path === null ? null : maskedRouteLabel;
   const how = viaEasyConnect
     ? routeLabel === null
       ? copy.easyConnect
@@ -345,7 +349,7 @@ function ComputerPageBody({
           <View style={formStyles.errorCallout}>
             <Text style={formStyles.errorCalloutText}>
               {EditMachineCopy.errorPrefix(name)}
-              {broadcastMode ? maskScreenText(inventory.lastError) : inventory.lastError}{' '}
+              {shownLastError}{' '}
               <Text style={formStyles.link} onPress={() => navigation.navigate('CantReach', { machineId: machine.id })}>
                 {EditMachineCopy.whatCanICheck}
               </Text>

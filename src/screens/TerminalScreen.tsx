@@ -42,7 +42,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
-import { maskScreenText, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { reportTerminalSurface } from '../analytics/clientView';
@@ -1158,12 +1158,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
       />
     ) : null;
   const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
   const rawAgentSessionTitle =
     activeSession === null || activeSession.displayTitle.length === 0
       ? SessionCopy.fallbackTitle
       : activeSession.displayTitle;
-  const agentSessionTitle = broadcastMode ? maskScreenText(rawAgentSessionTitle, knownMaskValues) : rawAgentSessionTitle;
+  const agentSessionTitle = useWasmMaskedText(rawAgentSessionTitle);
   // Shell tabs have no gxserver session record; the menu still names the thing
   // it acts on, so fall back to the tab's own title before the generic copy.
   const rawMenuTitle =
@@ -1172,7 +1171,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
       : activeTab !== null && activeTab.title.length > 0
         ? activeTab.title
         : SessionCopy.fallbackTitle;
-  const menuTitle = broadcastMode ? maskScreenText(rawMenuTitle, knownMaskValues) : rawMenuTitle;
+  const menuTitle = useWasmMaskedText(rawMenuTitle);
   const nativeTerminalMasking =
     typeof GhostexNative.supportsTerminalMasking === 'function' && GhostexNative.supportsTerminalMasking();
   const terminalCovered = broadcastMode && !nativeTerminalMasking;

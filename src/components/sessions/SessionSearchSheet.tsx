@@ -34,6 +34,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { agentIconTint, isCoordinatorWorker, resolveAgentArtId, visibleSessions, type GhostexSession } from '../../contract/mobileSummary';
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionSearchCopy } from '../../copy';
@@ -255,6 +257,24 @@ export default function SessionSearchSheet({
     [sources, query, historyProjectId],
   );
   const sections = useMemo(() => groups.map((group) => ({ title: group.heading, data: group.rows })), [groups]);
+  const broadcastMode = useBroadcastMode();
+  const maskInputs = useMemo(() => {
+    if (!visible) return [] as string[];
+    const values: string[] = [];
+    if (projectHistory !== null && projectHistory.title.length > 0) values.push(projectHistory.title);
+    if (restoreError !== null && restoreError.length > 0) values.push(restoreError);
+    for (const group of groups) {
+      for (const row of group.rows) {
+        if (row.title.length > 0) values.push(row.title);
+        if (row.projectLabel.length > 0) values.push(row.projectLabel);
+        if (row.chatLine !== null && row.chatLine.text.length > 0) values.push(row.chatLine.text);
+      }
+    }
+    return values;
+  }, [groups, projectHistory, restoreError, visible]);
+  const maskText = useWasmMaskedTexts(maskInputs);
+  const shownHistoryTitle = projectHistory !== null ? maskText(projectHistory.title) : '';
+  const shownRestoreError = restoreError !== null ? maskText(restoreError) : null;
   const firstKey = groups[0]?.rows[0]?.key;
 
   const close = (): void => {
@@ -320,11 +340,14 @@ export default function SessionSearchSheet({
     const closed = item.kind === 'closed';
     const restoring = restoringKey === item.key;
     const chat = item.chatLine;
+    const shownTitle = maskText(item.title);
+    const shownProject = maskText(item.projectLabel);
+    const shownChatText = chat !== null ? maskText(chat.text) : '';
     const label = [
-      item.title,
-      item.projectLabel,
+      shownTitle,
+      shownProject,
       closed ? SessionSearchCopy.closedLabel : '',
-      chat === null ? '' : `${chat.who}: ${chat.text}`,
+      chat === null ? '' : `${chat.who}: ${shownChatText}`,
     ]
       .filter((part) => part.length > 0)
       .join(', ');
@@ -344,11 +367,15 @@ export default function SessionSearchSheet({
         <View style={styles.rowBody}>
           <View style={styles.rowText}>
             <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="tail">
-              <Highlighted text={item.title} ranges={item.titleHighlights} hitStyle={styles.hit} />
+              <Highlighted
+                text={shownTitle}
+                ranges={broadcastMode ? [] : item.titleHighlights}
+                hitStyle={styles.hit}
+              />
             </Text>
-            {item.projectLabel.length > 0 ? (
+            {shownProject.length > 0 ? (
               <Text style={styles.rowProject} numberOfLines={1} ellipsizeMode="tail">
-                {item.projectLabel}
+                {shownProject}
               </Text>
             ) : null}
           </View>
@@ -356,7 +383,11 @@ export default function SessionSearchSheet({
             // CDXC:Sessions 2026-11-27: the words a chat matched by, under its title, as the desktop draws them.
             <Text style={styles.rowChat} numberOfLines={1} ellipsizeMode="tail">
               <Text style={styles.rowChatWho}>{`${chat.who}: `}</Text>
-              <Highlighted text={chat.text} ranges={chat.highlights} hitStyle={styles.hit} />
+              <Highlighted
+                text={shownChatText}
+                ranges={broadcastMode ? [] : chat.highlights}
+                hitStyle={styles.hit}
+              />
             </Text>
           ) : null}
         </View>
@@ -440,7 +471,7 @@ export default function SessionSearchSheet({
                 editable={restoringKey === null}
                 placeholder={
                   projectHistory !== null
-                    ? `Search ${projectHistory.title} history...`
+                    ? `Search ${shownHistoryTitle} history...`
                     : SessionSearchCopy.placeholder
                 }
                 placeholderTextColor={appearance.muted}
@@ -470,9 +501,9 @@ export default function SessionSearchSheet({
               ) : null}
             </View>
           </View>
-          {restoreError !== null ? (
+          {shownRestoreError !== null ? (
             <Text style={styles.error} accessibilityLiveRegion="polite">
-              {restoreError}
+              {shownRestoreError}
             </Text>
           ) : null}
           <SectionList
@@ -514,7 +545,7 @@ export default function SessionSearchSheet({
                   title={projectHistory !== null ? SessionSearchCopy.noClosedTitle : SessionSearchCopy.noSessionsTitle}
                   detail={
                     projectHistory !== null
-                      ? `No closed sessions in ${projectHistory.title} yet.`
+                      ? `No closed sessions in ${shownHistoryTitle} yet.`
                       : SessionSearchCopy.noSessions
                   }
                 />

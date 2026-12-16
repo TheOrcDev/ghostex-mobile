@@ -10,7 +10,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
-import { maskAccountSlot, maskHost, maskScreenText, maskUrlForDisplay } from '../broadcast/mask';
+import { maskAccountSlot, maskHost, maskUrlForDisplay } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -454,6 +455,8 @@ function HubAccountRow({
             }
           : { label: CliProxyCopy.accountReady, color: goodColor };
 
+  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownStatusMessage = useWasmMaskedText(account.statusMessage);
   return (
     <View style={[styles.accountRow, account.status === 'disabled' && styles.dim]}>
       <View style={styles.accountLine}>
@@ -480,14 +483,10 @@ function HubAccountRow({
       ) : null}
 
       {account.usageError.length > 0 ? (
-        <Text style={styles.paragraph}>
-          {broadcastMode ? maskScreenText(account.usageError) : account.usageError}
-        </Text>
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
       ) : null}
       {account.status !== 'ready' && account.statusMessage.length > 0 ? (
-        <Text style={styles.paragraph}>
-          {broadcastMode ? maskScreenText(account.statusMessage) : account.statusMessage}
-        </Text>
+        <Text style={styles.paragraph}>{shownStatusMessage}</Text>
       ) : null}
 
       {onResetCooldown !== null ? (

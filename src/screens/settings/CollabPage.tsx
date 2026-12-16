@@ -32,7 +32,8 @@ import {
   useMachinesStore,
   type MachineRecord,
 } from '../../machines/store';
-import { MASK_SHORT_DOTS, maskScreenText } from '../../broadcast/mask';
+import { MASK_SHORT_DOTS } from '../../broadcast/mask';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
@@ -289,6 +290,9 @@ function CollabBody({
 }) {
   const broadcastMode = useBroadcastMode();
   const shares = view.shares ?? [];
+  const shareTitles = useMemo(() => shares.map((share) => share.title), [shares]);
+  const maskShareTitle = useWasmMaskedTexts(shareTitles);
+  const latestLogText = useWasmMaskedText(log[0]?.text ?? '');
   const [logOpen, setLogOpen] = useState(false);
   return (
     <>
@@ -342,7 +346,7 @@ function CollabBody({
           {shares.map((share) => (
             <LinkRow
               key={share.shareId}
-              title={broadcastMode ? maskScreenText(share.title) : share.title}
+              title={maskShareTitle(share.title)}
               description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
               onPress={() => void send({ op: 'stop', shareId: share.shareId })}
             />
@@ -354,7 +358,7 @@ function CollabBody({
         <SectionHeader title="Guest messages log" />
         <LinkRow
           title="Open log"
-          description={log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode)}` : 'Nothing yet'}
+          description={log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode, latestLogText)}` : 'Nothing yet'}
           onPress={() => setLogOpen(true)}
         />
       </SettingsSection>
@@ -423,9 +427,9 @@ function NameRow({
 }
 
 /** A log entry's title: the guest and what they sent, or that they joined, left or were removed. */
-function logTitle(entry: LogEntry, broadcastMode = false): string {
+function logTitle(entry: LogEntry, broadcastMode = false, shownText = entry.text ?? ''): string {
   const guest = broadcastMode ? MASK_SHORT_DOTS : entry.guest;
-  const text = entry.text && entry.text.length > 0 ? (broadcastMode ? maskScreenText(entry.text) : entry.text) : '';
+  const text = entry.text && entry.text.length > 0 ? shownText : '';
   return entry.event === 'message'
     ? `${guest}: ${text.length > 0 ? text : plural(entry.images ?? 0, 'picture', 'pictures')}`
     : `${guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
@@ -500,6 +504,8 @@ function LogSheet({
 
 function LogRow({ entry, broadcastMode }: { entry: LogEntry; broadcastMode: boolean }) {
   const styles = useSettingsStyles();
+  const shownText = useWasmMaskedText(entry.text ?? '');
+  const chatTitle = useWasmMaskedText(entry.title);
   const what =
     entry.event === 'message'
       ? (OUTCOMES[entry.outcome ?? ''] ?? 'Not accepted')
@@ -508,8 +514,7 @@ function LogRow({ entry, broadcastMode }: { entry: LogEntry; broadcastMode: bool
         : entry.event === 'left'
           ? 'Left'
           : 'Removed and blocked';
-  const title = logTitle(entry, broadcastMode);
-  const chatTitle = broadcastMode ? maskScreenText(entry.title) : entry.title;
+  const title = logTitle(entry, broadcastMode, shownText);
   return (
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 2 }}>

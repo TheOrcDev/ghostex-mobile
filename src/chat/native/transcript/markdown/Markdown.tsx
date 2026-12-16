@@ -6,7 +6,7 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type TextStyle } from 'react-native';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
@@ -25,7 +25,14 @@ import { InlineAnswers } from './InlineAnswers';
 import { QUESTION_TAGS, type QuestionTagState } from '../OpenQuestions';
 import { openTranscriptMenu } from '../transcriptMenuStore';
 import { highlightText, useOwnFind, useRowFind, type RowFind } from '../searchHighlight';
-import { inlineText, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
+import {
+  cachedWasmScreenMask,
+  isWasmScreenMaskUnsupported,
+  screenMaskViaWasm,
+  wasmSpanReplacement,
+  type WasmScreenMaskSpan,
+} from '../../../../broadcast/wasmMask';
+import { inlineText, parseInline, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
 import { BlockLongPress } from './blockLongPress';
 import { isRunCommandHref } from './runCommands';
 import { fitTableColumns } from './tableLayout';
@@ -67,7 +74,7 @@ type InlineContext = {
   realPieces: WeakMap<Block, string> | null;
   /** Real fence header `href`s paired by code-block index from `realText`; never drawn. */
   realCodeHrefs: WeakMap<Block, string> | null;
-  /** Real link addresses paired by order from `realText` for Open, Copy URL, and pill lookup; never drawn. */
+  /** Real link addresses mapped by position from `realText` for Open, Copy URL, and pill lookup; never drawn. */
   realLinks: WeakMap<Inline, string> | null;
 };
 
@@ -136,20 +143,138 @@ function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
   }
 }
 
+type MaskRange = {
+  shownStart: number;
+  shownEnd: number;
+  realStart: number;
+  realEnd: number;
+};
+
 /**
- * Pairs each copyable block (code, table, visual, math) and each link in `shown` with the item at
- * the same index in `real` (parsed with the same `parseMarkdown`). When the twin has a different
- * count of a kind (or the same drawn link address pairs with different real ones), that kind/link
- * falls back to drawn.
+ * Rebuilds the `(shown, real)` mask table from `gx_screen_mask(..., { chat: true })` spans; returns
+ * `null` unless applying those spans to `real` reproduces `shown` exactly (matching Rust's `masks_of`
+ * in `packages/gx-chat-core/src/transcript/real_selection.rs`).
  */
-function pairRealPieces(shown: readonly Block[], real: readonly Block[]): RealPairs {
+function buildMaskRanges(shown: string, real: string, spans: readonly WasmScreenMaskSpan[]): MaskRange[] | null {
+  const masks: MaskRange[] = [];
+  let drawn = '';
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor || span.end < span.start || span.end > real.length) return null;
+    drawn += real.slice(cursor, span.start);
+    const shownStart = drawn.length;
+    drawn += wasmSpanReplacement(real, span);
+    masks.push({ shownStart, shownEnd: drawn.length, realStart: span.start, realEnd: span.end });
+    cursor = span.end;
+  }
+  drawn += real.slice(cursor);
+  return drawn === shown ? masks : null;
+}
+
+/** Maps a UTF-16 offset in `shown` back to its offset in `real`, or `null` if it falls inside a mask. */
+function realAt(masks: readonly MaskRange[], at: number): number | null {
+  let shift = 0;
+  for (const mask of masks) {
+    if (at <= mask.shownStart) break;
+    if (at < mask.shownEnd) return null;
+    shift += mask.realEnd - mask.realStart - (mask.shownEnd - mask.shownStart);
+  }
+  const mapped = at + shift;
+  return mapped >= 0 ? mapped : null;
+}
+
+/**
+ * Maps each drawn link in `shownLinks` to its real address by source position against `realText`
+ * (matching Rust's `real_link` in `packages/gx-chat-core/src/transcript/real_selection.rs`). Two
+ * drawn links with the same masked address but different real addresses stay unmapped (open as drawn).
+ */
+function mapLinksByPosition(
+  shownText: string,
+  realText: string,
+  shownLinks: readonly Extract<Inline, { t: 'link' }>[],
+  spans: readonly WasmScreenMaskSpan[] | undefined,
+  breaks: boolean,
+): WeakMap<Inline, string> {
+  const out = new WeakMap<Inline, string>();
+  if (shownLinks.length === 0 || spans === undefined) return out;
+  const masks = buildMaskRanges(shownText, realText, spans);
+  if (masks === null) return out;
+  const byDrawnHref = new Map<string, Extract<Inline, { t: 'link' }>[]>();
+  for (const link of shownLinks) {
+    const list = byDrawnHref.get(link.href);
+    if (list !== undefined) list.push(link);
+    else byDrawnHref.set(link.href, [link]);
+  }
+  for (const [drawnHref, group] of byDrawnHref) {
+    const sources = new Set<string>();
+    let missingSource = false;
+    for (const link of group) {
+      if (typeof link.source !== 'string' || link.source.length === 0) {
+        missingSource = true;
+        break;
+      }
+      sources.add(link.source);
+    }
+    if (missingSource) continue;
+    let resolved: string | null = null;
+    let unsure = false;
+    for (const source of sources) {
+      let from = 0;
+      let matchedAny = false;
+      while (from <= shownText.length - source.length) {
+        const at = shownText.indexOf(source, from);
+        if (at < 0) break;
+        matchedAny = true;
+        const start = realAt(masks, at);
+        const end = realAt(masks, at + source.length);
+        if (start === null || end === null || end > realText.length) {
+          unsure = true;
+          break;
+        }
+        const realSlice = realText.slice(start, end);
+        const firstLink = parseInline(realSlice, breaks).find(
+          (inline): inline is Extract<Inline, { t: 'link' }> => inline.t === 'link',
+        );
+        if (firstLink === undefined) {
+          unsure = true;
+          break;
+        }
+        if (resolved !== null && resolved !== firstLink.href) {
+          unsure = true;
+          break;
+        }
+        resolved = firstLink.href;
+        from = at + 1;
+      }
+      if (!matchedAny) unsure = true;
+      if (unsure) break;
+    }
+    if (!unsure && resolved !== null && resolved !== drawnHref) {
+      for (const link of group) out.set(link, resolved);
+    }
+  }
+  return out;
+}
+
+/**
+ * Pairs each copyable block (code, table, visual, math) in `shown` with the item at the same index
+ * in `real` (parsed with the same `parseMarkdown`), and maps inline links by position against
+ * `realText` using `chat`-mode `screenMask` spans.
+ */
+function pairRealPieces(
+  shownText: string,
+  realText: string,
+  shown: readonly Block[],
+  real: readonly Block[],
+  spans: readonly WasmScreenMaskSpan[] | undefined,
+  breaks: boolean,
+): RealPairs {
   const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
   const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
   collectBlocks(shown, shownBuckets);
   collectBlocks(real, realBuckets);
   const blocks = new WeakMap<Block, string>();
   const codeHrefs = new WeakMap<Block, string>();
-  const links = new WeakMap<Inline, string>();
   if (shownBuckets.code.length === realBuckets.code.length) {
     shownBuckets.code.forEach((block, index) => {
       const realBlock = realBuckets.code[index]!;
@@ -166,20 +291,7 @@ function pairRealPieces(shown: readonly Block[], real: readonly Block[]): RealPa
   if (shownBuckets.math.length === realBuckets.math.length) {
     shownBuckets.math.forEach((block, index) => blocks.set(block, realBuckets.math[index]!.latex));
   }
-  if (shownBuckets.links.length === realBuckets.links.length) {
-    const byDrawnHref = new Map<string, string | null>();
-    shownBuckets.links.forEach((link, index) => {
-      const realHref = realBuckets.links[index]!.href;
-      const existing = byDrawnHref.get(link.href);
-      if (existing === undefined) byDrawnHref.set(link.href, realHref);
-      else if (existing !== realHref) byDrawnHref.set(link.href, null);
-    });
-    shownBuckets.links.forEach((link, index) => {
-      if (byDrawnHref.get(link.href) !== null) {
-        links.set(link, realBuckets.links[index]!.href);
-      }
-    });
-  }
+  const links = mapLinksByPosition(shownText, realText, shownBuckets.links, spans, breaks);
   return { blocks, codeHrefs, links };
 }
 
@@ -1387,12 +1499,33 @@ export const Markdown = memo(function Markdown({
   const find = useRowFind();
   const issueLinkBase = useIssueLinkBase();
   const blocks = useMemo(() => parseMarkdown(text, { breaks }), [breaks, text]);
+  const hasRealTwin = typeof realText === 'string' && realText.length > 0 && realText !== text;
+  const hasLinks = useMemo(() => {
+    if (!hasRealTwin) return false;
+    const buckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [] };
+    collectBlocks(blocks, buckets);
+    return buckets.links.length > 0;
+  }, [blocks, hasRealTwin]);
+  const [linkMaskRev, setLinkMaskRev] = useState(0);
+  const cachedLinkMask = hasRealTwin && hasLinks ? cachedWasmScreenMask(realText, { chat: true }) : undefined;
+  useEffect(() => {
+    if (!hasRealTwin || !hasLinks || isWasmScreenMaskUnsupported()) return;
+    if (cachedWasmScreenMask(realText, { chat: true }) !== undefined) return;
+    let cancelled = false;
+    void screenMaskViaWasm([realText], 'fixed', { chat: true }).then(() => {
+      if (!cancelled) setLinkMaskRev((rev) => rev + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasLinks, hasRealTwin, realText]);
   const realPairs = useMemo(
     () =>
-      typeof realText === 'string' && realText.length > 0 && realText !== text
-        ? pairRealPieces(blocks, parseMarkdown(realText, { breaks }))
+      hasRealTwin
+        ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), cachedLinkMask?.spans, breaks)
         : null,
-    [blocks, breaks, realText, text],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [blocks, breaks, cachedLinkMask, hasRealTwin, linkMaskRev, realText, text],
   );
   const referencesMap = useMemo(() => referenceMap(references), [references]);
   const openLink = useCallback(

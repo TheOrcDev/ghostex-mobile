@@ -18,6 +18,7 @@ import { useSettingsStore } from '../settings/store';
 import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
 import type { PermissionAdapter, PermissionState } from './firstAsk';
+import { maskScreenTextsAsync } from '../broadcast/wasmMask';
 import type { NotificationCentre, NotificationData } from './notify';
 import { effectiveSound, notificationSoundName } from './sounds';
 
@@ -113,11 +114,12 @@ function chosenSoundName(kind: 'finished' | 'needsYou'): string {
 
 export const expoNotificationCentre: NotificationCentre = {
   post: async (request) => {
+    const [title, body] = await maskScreenTextsAsync([request.title, request.line]);
     await Notifications.scheduleNotificationAsync({
       identifier: request.identifier,
       content: {
-        title: request.title,
-        body: request.line,
+        title: title ?? request.title,
+        body: body ?? request.line,
         // The chosen Agent needs you sound for a wait, else the Agent finished sound (`default` for Standard).
         sound: request.sound && chosenSoundName(request.data.kind === 'needsInput' ? 'needsYou' : 'finished'),
         data: request.data,

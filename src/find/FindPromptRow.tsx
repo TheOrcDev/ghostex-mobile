@@ -5,10 +5,10 @@
  * place; tapping the row opens the prompt screen.
  */
 
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { maskHomePath, maskScreenText, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { StarGlyph } from '../components/sessions/icons';
 import { FindPromptsCopy } from '../copy';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -28,11 +28,13 @@ export type FindPromptRowProps = {
 
 function FindPromptRow({ row, timeLabel, styles, dimColor, onOpen, onToggleFavorite }: FindPromptRowProps) {
   const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
   const segments = broadcastMode ? null : promptLineSegments(row.text, row.highlights);
-  const maskedPrompt = broadcastMode ? maskScreenText(row.text.replace(/\s+/g, ' ').trim(), known) : '';
-  const shownTitle = broadcastMode ? maskScreenText(row.title, known) : row.title;
-  const shownProject = broadcastMode ? maskHomePath(row.projectName, known.usernames) : row.projectName;
+  const rawPrompt = useMemo(() => row.text.replace(/\s+/g, ' ').trim(), [row.text]);
+  const maskInputs = useMemo(() => [rawPrompt, row.title, row.projectName], [rawPrompt, row.projectName, row.title]);
+  const maskText = useWasmMaskedTexts(maskInputs);
+  const maskedPrompt = broadcastMode ? maskText(rawPrompt) : '';
+  const shownTitle = maskText(row.title);
+  const shownProject = maskText(row.projectName);
   return (
     <Pressable
       accessibilityRole="button"

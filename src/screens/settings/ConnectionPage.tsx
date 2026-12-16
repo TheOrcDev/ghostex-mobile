@@ -23,8 +23,7 @@ import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
-import { maskScreenText, useKnownMaskValues } from '../../broadcast/mask';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useAppearance } from '../../theme/useAppearance';
 import { DeviceChecks, ForgetComputer } from './DeviceChecks';
 import { MemoryGuardRows } from './MemoryGuardRows';
@@ -43,8 +42,6 @@ import {
 export default function ConnectionPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
-  const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
   const styles = useSettingsStyles();
   const label = usePermissionLabels();
   const saved = useMachinesStore((state) => state.machines);
@@ -55,6 +52,8 @@ export default function ConnectionPage() {
     void tailscaleOnPhone().then(setTailscale);
   }, []);
   const entries = useConnectionEntries(machines, tailscale);
+  const routeInputs = useMemo(() => entries.map((entry) => entry.route), [entries]);
+  const maskRoute = useWasmMaskedTexts(routeInputs);
 
   return (
     <SettingsScreenLayout>
@@ -74,7 +73,7 @@ export default function ConnectionPage() {
       ) : null}
       {entries.map((entry) => {
         const color = linkStatusColor(entry.status, appearance);
-        const shownRoute = broadcastMode ? maskScreenText(entry.route, knownMaskValues) : entry.route;
+        const shownRoute = maskRoute(entry.route);
         const detail =
           entry.status === 'failed' && entry.tailscaleOff
             ? `${ConnectionsCopy.status.failed} · ${ConnectionsCopy.tailscaleOff}`

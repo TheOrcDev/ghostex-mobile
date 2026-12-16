@@ -11,6 +11,7 @@ import { BlurView } from 'expo-blur';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { useReduceTransparency } from '../../components/common/reduceTransparency';
 import { errorHue } from './cards/ErrorLine';
 import { Glyph } from './cards/icons';
@@ -43,6 +44,8 @@ export function ChatToast({ toast }: { toast: Toast }) {
     }, toast.durationMs ?? 2600);
     return () => clearTimeout(timer);
   }, [opacity, toast]);
+  const shownTitle = useWasmMaskedText(shown?.title ?? '');
+  const shownMessage = useWasmMaskedText(shown?.message ?? '');
   if (shown === null) return null;
   const action = shown.action;
   return (
@@ -81,7 +84,7 @@ export function ChatToast({ toast }: { toast: Toast }) {
         ) : null}
         <View style={styles.words}>
           {shown.title !== undefined ? (
-            <Text style={[styles.toastTitle, { color: theme.foreground }]}>{shown.title}</Text>
+            <Text style={[styles.toastTitle, { color: theme.foreground }]}>{shownTitle}</Text>
           ) : null}
           <Text
             style={[
@@ -89,7 +92,7 @@ export function ChatToast({ toast }: { toast: Toast }) {
               { color: shown.title === undefined ? theme.foreground : theme.cardMuted },
             ]}
           >
-            {shown.message}
+            {shownMessage}
           </Text>
         </View>
         {action !== undefined ? (

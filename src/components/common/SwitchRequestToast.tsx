@@ -23,10 +23,9 @@ import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
-import { maskScreenText, useKnownMaskValues } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import {
   dismissSwitchRequest,
   SWITCH_REQUEST_DURATION_MS,
@@ -37,8 +36,6 @@ import { useReduceTransparency } from './reduceTransparency';
 
 export default function SwitchRequestToast() {
   const active = useSwitchRequestStore((state) => state.active);
-  const broadcastMode = useBroadcastMode();
-  const knownMaskValues = useKnownMaskValues();
   const machines = useMachinesStore((state) => state.machines);
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
@@ -65,19 +62,19 @@ export default function SwitchRequestToast() {
     setExternalBrowser(activeExternalBrowser);
   }, [activeRequestId, activeExternalBrowser]);
 
+  const shownTitle = useWasmMaskedText(active?.request.title ?? '');
+  const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
   if (active === null) return null;
 
   const { machineId, request } = active;
   const record = machines.find((machine) => machine.id === machineId);
   const computer = record !== undefined ? machineDisplayLabel(record) : undefined;
-  const subtitle =
-    request.subtitle !== undefined && computer !== undefined && !request.subtitle.includes(computer)
-      ? `${request.subtitle} · ${computer}`
-      : (request.subtitle ?? computer);
-
-  const shownTitle = broadcastMode ? maskScreenText(request.title, knownMaskValues) : request.title;
   const shownSubtitle =
-    subtitle !== undefined ? (broadcastMode ? maskScreenText(subtitle, knownMaskValues) : subtitle) : undefined;
+    request.subtitle !== undefined
+      ? computer !== undefined && !request.subtitle.includes(computer)
+        ? `${maskedRequestSubtitle} · ${computer}`
+        : maskedRequestSubtitle
+      : computer;
 
   const accept = () => {
     dismissSwitchRequest(request.id);

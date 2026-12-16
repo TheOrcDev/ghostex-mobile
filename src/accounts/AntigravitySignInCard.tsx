@@ -18,7 +18,8 @@ import { useMemo, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { MASK_DOTS, maskScreenText } from '../broadcast/mask';
+import { MASK_DOTS } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { AccountsCopy } from '../copy';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii } from '../theme/palette';
@@ -64,6 +65,10 @@ export function AntigravitySignInCard({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [code, setCode] = useState('');
   const amber = appearance.light ? NEEDS_SIGN_IN_AMBER.light : NEEDS_SIGN_IN_AMBER.dark;
+  const shownSignInError = useWasmMaskedText(
+    card.kind !== 'connected' && card.signIn.state === 'failed' ? card.signIn.error : '',
+  );
+  const shownFormError = useWasmMaskedText(error ?? '');
 
   if (card.kind === 'connected') {
     return (
@@ -85,11 +90,7 @@ export function AntigravitySignInCard({
           {signIn.codeFailure === 'refused' ? AccountsCopy.codeDidntWork : AccountsCopy.didntFinish}
         </Text>
         <Text style={styles.body}>
-          {signIn.error.length > 0
-            ? broadcastMode
-              ? maskScreenText(signIn.error)
-              : signIn.error
-            : AccountsCopy.failed}
+          {signIn.error.length > 0 ? shownSignInError : AccountsCopy.failed}
         </Text>
         <View style={styles.actions}>
           <Pressable
@@ -201,7 +202,7 @@ export function AntigravitySignInCard({
         </>
       )}
       {error !== null ? (
-        <Text style={reconnect ? [styles.paragraph, { color: amber }] : styles.body}>{error}</Text>
+        <Text style={reconnect ? [styles.paragraph, { color: amber }] : styles.body}>{shownFormError}</Text>
       ) : null}
       <Pressable accessibilityRole="button" hitSlop={6} onPress={onCancel} style={styles.quietButton}>
         <Text style={styles.quietLabel}>{AccountsCopy.cancel}</Text>

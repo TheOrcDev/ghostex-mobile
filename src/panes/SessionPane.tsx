@@ -11,7 +11,6 @@ import { useEffect, useState } from 'react';
 import { Platform, StyleSheet } from 'react-native';
 
 import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
-import { maskScreenText, useKnownMaskValues } from '../broadcast/mask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import DemoTerminalView from '../demo/DemoTerminalView';
 import { isDemoMachineId } from '../demo/identity';
@@ -40,7 +39,6 @@ export type SessionPaneProps = {
 export default function SessionPane({ sessionKey, view, covered, active }: SessionPaneProps) {
   const tab = useTerminalStore((state) => state.tabs.find((entry) => entry.sessionKey === sessionKey) ?? null);
   const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
   const projectId = useInventoryStore((state) =>
     sessionProjectIdFor(tab, tab === null ? undefined : state.inventoriesByMachineId[tab.machineId]?.summary),
   );
@@ -73,8 +71,7 @@ export default function SessionPane({ sessionKey, view, covered, active }: Sessi
   const nativeTerminalMasking =
     typeof GhostexNative.supportsTerminalMasking === 'function' && GhostexNative.supportsTerminalMasking();
   const terminalCovered = broadcastMode && !nativeTerminalMasking;
-  const rawError = tab.error !== undefined ? summarizeFailure(tab.error, true) : null;
-  const errorCaption = rawError !== null && broadcastMode ? maskScreenText(rawError, known) : rawError;
+  const errorCaption = tab.error !== undefined ? summarizeFailure(tab.error, true) : null;
   return (
     <>
       <GhostexTerminalView

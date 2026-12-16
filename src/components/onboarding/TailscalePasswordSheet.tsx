@@ -11,7 +11,8 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { maskHost, maskScreenText, maskUsername } from '../../broadcast/mask';
+import { maskHost, maskUsername } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { ScanCopy } from '../../copy';
 import { tailscaleCodeAddress, type TailscaleCode } from '../../machines/pairingCodes';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
@@ -43,6 +44,7 @@ export default function TailscalePasswordSheet({ code, busy, error, onClose, onS
     setTouched(false);
   }, [code]);
   const emptyError = touched && password.length === 0 ? ScanCopy.tailscalePassword.emptyPassword : null;
+  const shownError = useWasmMaskedText(error ?? '');
 
   const submit = (): void => {
     setTouched(true);
@@ -96,9 +98,7 @@ export default function TailscalePasswordSheet({ code, busy, error, onClose, onS
               />
             </View>
             {emptyError !== null || error !== null ? (
-              <Text style={styles.error}>
-                {broadcastMode && error !== null ? maskScreenText(error) : (error ?? emptyError)}
-              </Text>
+              <Text style={styles.error}>{error !== null ? shownError : emptyError}</Text>
             ) : null}
           </View>
           <SetupButton

@@ -22,7 +22,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { MASK_DOTS, maskCode, maskScreenText } from '../broadcast/mask';
+import { MASK_DOTS, maskCode } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
 import type { MachineConnectionTarget } from '../machines/credentials';
@@ -160,9 +161,12 @@ export function ShareLinkSheet({
     }
   };
 
+  const rawTitleLabel =
+    target !== null ? (target.kind === 'page' ? target.title : `${target.title} (:${target.port})`) : '';
+  const titleLabel = useWasmMaskedText(rawTitleLabel);
+  const shownError = useWasmMaskedText(error ?? '');
   if (!visible || !target) return null;
 
-  const titleLabel = target.kind === 'page' ? target.title : `${target.title} (:${target.port})`;
   const privacyNote =
     target.kind === 'page'
       ? 'Anyone with the link can view this Live page and answer its questions. Outside answers arrive in this chat labeled with their name.'
@@ -220,9 +224,7 @@ export function ShareLinkSheet({
 
           {error ? (
             <View style={[styles.errorBox, { borderColor: `${danger}55`, backgroundColor: `${danger}18` }]}>
-              <Text style={[styles.errorText, { color: danger }]}>
-                {broadcastMode ? maskScreenText(error) : error}
-              </Text>
+              <Text style={[styles.errorText, { color: danger }]}>{shownError}</Text>
             </View>
           ) : null}
 

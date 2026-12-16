@@ -13,12 +13,13 @@
  * Context row and the "Switching resumes" sentence go.
  */
 
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { SwitchRow } from '../../../components/common/SwitchRow';
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
-import { maskAccountSlot, maskEmail, maskScreenText } from '../../../broadcast/mask';
+import { maskAccountSlot, maskEmail } from '../../../broadcast/mask';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { UsageCopy } from '../../../copy';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { currentProblem, usageColumns, usageLines, type UsageColumn } from './accountUsage';
@@ -39,8 +40,11 @@ function withField(policy: JsonRecord | null, key: string, value: unknown): Json
 export function AccountsPanel({ panel, onCommand }: { panel: JsonRecord; onCommand: Run }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const broadcastMode = useBroadcastMode();
   const [customize, setCustomize] = useState(false);
+  const error = str(panel, 'error');
+  const message = str(panel, 'message');
+  const shownError = useWasmMaskedText(error);
+  const shownMessage = useWasmMaskedText(message);
   if (str(panel, 'kind') === 'noAccounts') {
     return (
       <View style={styles.panel}>
@@ -53,8 +57,6 @@ export function AccountsPanel({ panel, onCommand }: { panel: JsonRecord; onComma
     );
   }
   const busy = isTrue(panel, 'busy');
-  const error = str(panel, 'error');
-  const message = str(panel, 'message');
   const session = obj(panel.session);
   return (
     <View style={styles.panel}>
@@ -73,10 +75,10 @@ export function AccountsPanel({ panel, onCommand }: { panel: JsonRecord; onComma
       </View>
       {error.length > 0 ? (
         <View style={styles.alert} accessibilityRole="alert">
-          <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(error) : error}</Text>
+          <Text style={styles.paragraph}>{shownError}</Text>
         </View>
       ) : null}
-      {message.length > 0 ? <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(message) : message}</Text> : null}
+      {message.length > 0 ? <Text style={styles.paragraph}>{shownMessage}</Text> : null}
       {message.length === 0 && session !== null ? (
         <SessionBlocks
           session={session}
@@ -132,6 +134,16 @@ function SessionBlocks({
   const atLimitSwitch = str(policy, 'atLimit') === 'switch';
   const problem = currentProblem(session);
   const email = str(session, 'email');
+  const maskInputs = useMemo(() => {
+    const values: string[] = [];
+    if (problem !== null && problem.message.length > 0) values.push(problem.message);
+    for (const row of arr(session.others)) {
+      const rowError = str(row, 'usageError');
+      if (rowError.length > 0) values.push(rowError);
+    }
+    return values;
+  }, [problem, session.others]);
+  const maskText = useWasmMaskedTexts(maskInputs);
   return (
     <>
       {recovery !== null ? (
@@ -187,7 +199,7 @@ function SessionBlocks({
         ) : null}
       </NameLine>
       {problem !== null ? (
-        <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(problem.message) : problem.message}</Text>
+        <Text style={styles.paragraph}>{maskText(problem.message)}</Text>
       ) : null}
       {broadcastMode ? (
         <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
@@ -224,7 +236,7 @@ function SessionBlocks({
               <Text style={styles.accountAction}>{str(row, 'action')}</Text>
             </NameLine>
             {rowError.length > 0 ? (
-              <Text style={styles.paragraph}>{broadcastMode ? maskScreenText(rowError) : rowError}</Text>
+              <Text style={styles.paragraph}>{maskText(rowError)}</Text>
             ) : broadcastMode ? null : (
               <UsageRow columns={usageColumns(record.usage)} resets={false} appearance={P} />
             )}

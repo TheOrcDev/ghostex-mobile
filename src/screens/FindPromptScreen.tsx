@@ -12,7 +12,7 @@
  * folder it has never seen).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CommonActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
@@ -20,7 +20,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { beginOpening, type OpeningCheck } from '../app/currentOpening';
-import { maskHomePath, maskScreenText, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import ActionSheet from '../components/common/ActionSheet';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { CopyGlyph, GitForkGlyph, PlayGlyph, StarGlyph } from '../components/sessions/icons';
@@ -58,7 +58,6 @@ export default function FindPromptScreen({ navigation, route }: Props) {
   const { machineId, promptKey } = route.params;
   const appearance = useAppearanceHeader();
   const broadcastMode = useBroadcastMode();
-  const known = useKnownMaskValues();
   const styles = createStyles(appearance);
   const insets = useSafeAreaInsets();
   // The prompt reaches under the iPhone Duo's side bar, its content keeps clear of it.
@@ -136,6 +135,16 @@ export default function FindPromptScreen({ navigation, route }: Props) {
     [busy, machine, openPlan, promptKey],
   );
 
+  const text = fullText ?? row?.text ?? '';
+  const rawTitle = row?.title ?? '';
+  const rawProject = row?.project ?? '';
+  const rawStatusDetail = status?.detail ?? '';
+  const maskInputs = useMemo(
+    () => [rawTitle, rawProject, text, rawStatusDetail],
+    [rawProject, rawStatusDetail, rawTitle, text],
+  );
+  const maskText = useWasmMaskedTexts(maskInputs);
+
   if (machine === undefined || row === undefined) {
     return (
       <View style={styles.page}>
@@ -144,16 +153,10 @@ export default function FindPromptScreen({ navigation, route }: Props) {
     );
   }
 
-  const text = fullText ?? row.text;
-  const shownTitle = broadcastMode ? maskScreenText(row.title, known) : row.title;
-  const shownProject =
-    row.project.length > 0
-      ? broadcastMode
-        ? maskScreenText(maskHomePath(row.project, known.usernames), known)
-        : row.project
-      : FindPromptsCopy.noProject;
+  const shownTitle = maskText(row.title);
+  const shownProject = row.project.length > 0 ? maskText(row.project) : FindPromptsCopy.noProject;
   // Display only: Copy below still copies the real unmasked `text`.
-  const shownText = broadcastMode ? maskScreenText(text, known) : text;
+  const shownText = maskText(text);
   const metaLine = formatPromptMetaLine(row.meta);
   const copy = async () => {
     try {
@@ -198,7 +201,7 @@ export default function FindPromptScreen({ navigation, route }: Props) {
         >
           {status.message}
           {status.detail !== undefined ? (
-            <Text> {broadcastMode ? maskScreenText(status.detail, known) : status.detail}</Text>
+            <Text> {maskText(status.detail)}</Text>
           ) : null}
         </Text>
       ) : null}

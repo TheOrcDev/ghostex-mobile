@@ -52,6 +52,7 @@ import {
 import { accountsDeepLink } from '../app/deepLinkHandler';
 import { navigationRef, openDeepLink } from '../app/deepLinks';
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import BottomSheet from '../components/common/BottomSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
@@ -251,6 +252,18 @@ function RowContent({
       : expanded
         ? NotificationsCopy.feed.showLess
         : NotificationsCopy.feed.showFullText;
+  const rawTitle = feedRowTitle(row);
+  const rawBody = row.body ?? '';
+  const rawSubtitle = row.subtitle ?? '';
+  const maskInputs = useMemo(
+    () => [rawTitle, rawBody, disclosure, rawSubtitle],
+    [disclosure, rawBody, rawSubtitle, rawTitle],
+  );
+  const maskText = useWasmMaskedTexts(maskInputs);
+  const shownTitle = maskText(rawTitle);
+  const shownBody = maskText(rawBody);
+  const shownDisclosure = maskText(disclosure);
+  const shownSubtitle = maskText(rawSubtitle);
   // The footer takes the card's accent while unread, as on the desktop, moved toward the text colour until it reads.
   const footerColor = !unread ? ink.muted : feedRowUrgent(row) ? ink.danger : ink.attention;
   return (
@@ -280,23 +293,23 @@ function RowContent({
           numberOfLines={expanded ? undefined : 2}
           ellipsizeMode="tail"
         >
-          {feedRowTitle(row)}
+          {shownTitle}
         </Text>
-        {(row.body ?? '').length > 0 ? (
+        {shownBody.length > 0 ? (
           <Text
             testID="attention-card-body"
             style={[styles.body, { color: ink.muted }]}
             numberOfLines={expanded ? undefined : 2}
             ellipsizeMode="tail"
           >
-            {row.body}
+            {shownBody}
           </Text>
         ) : null}
         {trailing ? (
           <View style={styles.footerLine}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={disclosure}
+              accessibilityLabel={shownDisclosure}
               accessibilityState={{ expanded }}
               testID={`attention-row-details-${row.id}`}
               onPress={(event) => {
@@ -311,7 +324,7 @@ function RowContent({
                 style={[styles.footer, { color: footerColor }]}
                 numberOfLines={expanded ? undefined : 1}
               >
-                {disclosure}
+                {shownDisclosure}
               </Text>
             </Pressable>
             {trailing}
@@ -319,7 +332,7 @@ function RowContent({
         ) : null}
         {(expanded && deviceId) || (!trailing && row.subtitle && row.subtitle !== kind) ? (
           <Text style={[styles.body, { color: ink.muted }]} numberOfLines={expanded ? undefined : 1}>
-            {row.subtitle}
+            {shownSubtitle}
           </Text>
         ) : null}
       </View>
@@ -328,11 +341,11 @@ function RowContent({
 }
 
 /** What the card shows, in its order, with the read state in words (VoiceOver hears no colour). */
-function rowLabel(row: PanelRow, now: number): string {
-  const parts = [row.read ? null : NotificationsCopy.rowUnread, `${feedRowTitle(row)}.`];
+function rowLabel(row: PanelRow, now: number, maskText: (value: string) => string = (value) => value): string {
+  const parts = [row.read ? null : NotificationsCopy.rowUnread, `${maskText(feedRowTitle(row))}.`];
   if (row.machineLabel !== null) parts.push(`${row.machineLabel}.`);
-  if ((row.body ?? '').length > 0) parts.push(sentence(row.body ?? ''));
-  parts.push(sentence(feedRowMeta(row)));
+  if ((row.body ?? '').length > 0) parts.push(sentence(maskText(row.body ?? '')));
+  parts.push(sentence(maskText(feedRowMeta(row))));
   const time = feedRelativeTime(row.createdAt, now);
   if (time.length > 0) parts.push(`${time}.`);
   return parts.filter((part) => part !== null).join(' ');
@@ -403,11 +416,16 @@ const Row = memo(function Row({
   const unread = !row.read;
   const accent = accentOf(row);
   const check = feedRowCanBeDone(row);
+  const labelInputs = useMemo(
+    () => [feedRowTitle(row), row.body ?? '', feedRowMeta(row), row.removeDevice?.name ?? ''],
+    [row],
+  );
+  const maskText = useWasmMaskedTexts(labelInputs);
   return (
     <Pressable
       ref={ref}
       accessibilityRole="button"
-      accessibilityLabel={rowLabel(row, now)}
+      accessibilityLabel={rowLabel(row, now, maskText)}
       accessibilityHint={
         feedRowOpensNothing(row)
           ? undefined
@@ -442,7 +460,7 @@ const Row = memo(function Row({
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={NotificationsCopy.feed.removeDeviceLabel(
-                  row.removeDevice.name,
+                  maskText(row.removeDevice.name),
                   machineNameById(row.machineId),
                 )}
                 testID={`attention-row-remove-${row.id}`}
@@ -578,6 +596,11 @@ function EndedSheet({
     });
   }, [target, onClose]);
 
+  const endedMaskInputs = useMemo(
+    () => [target?.title ?? '', target?.ended.restoreUnavailableReason ?? ''],
+    [target],
+  );
+  const maskEndedText = useWasmMaskedTexts(endedMaskInputs);
   let title = '';
   let body: ReactNode = null;
   let buttons: ReactNode = null;
@@ -616,13 +639,13 @@ function EndedSheet({
       <>
         {target.title.length > 0 ? (
           <Text style={[styles.sheetText, { color: appearance.foreground }]} numberOfLines={2}>
-            {target.title}
+            {maskEndedText(target.title)}
           </Text>
         ) : null}
         <Text style={[styles.sheetText, { color: appearance.muted }]}>
           {ended.isRestorable || ended.restoreUnavailableReason.length === 0
             ? NotificationsCopy.ended.text
-            : `${NotificationsCopy.ended.text} ${ended.restoreUnavailableReason}`}
+            : `${NotificationsCopy.ended.text} ${maskEndedText(ended.restoreUnavailableReason)}`}
         </Text>
       </>
     );

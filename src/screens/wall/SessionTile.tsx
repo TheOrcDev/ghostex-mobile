@@ -14,7 +14,8 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from '
 import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { maskScreenText, maskTerminalLinePreserveCells, useKnownMaskValues } from '../../broadcast/mask';
+import { maskTerminalLinePreserveCells, useKnownMaskValues } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
@@ -158,13 +159,14 @@ function TileFrame({
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const ink = useSidebarInk();
   const rawTitle = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
-  const title = broadcastMode ? maskScreenText(rawTitle, known) : rawTitle;
+  const title = useWasmMaskedText(rawTitle);
+  const shownWorktree = useWasmMaskedText(worktree ?? '');
 
   return (
     <Pressable
       ref={tileRef}
       accessibilityRole="button"
-      accessibilityLabel={WallCopy.tile(title, statusWord, worktree)}
+      accessibilityLabel={WallCopy.tile(title, statusWord, worktree !== undefined ? shownWorktree : undefined)}
       style={({ pressed }) => [
         styles.tile,
         { backgroundColor: pressed ? appearance.cardActive : appearance.card, borderColor: appearance.border },

@@ -63,7 +63,8 @@ import {
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
 import { useBroadcastAllowStore } from '../broadcast/allowList';
-import { maskScreenText, maskUrlForDisplay } from '../broadcast/mask';
+import { maskUrlForDisplay } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import ContextMenu, { type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
@@ -1024,10 +1025,11 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
       />
     </View>
   );
+  const shownAddressError = useWasmMaskedText(addressError ?? '');
   const addressAlert =
     addressError !== null ? (
       <Text accessibilityRole="alert" style={styles.errorBannerBody}>
-        {broadcastMode ? maskScreenText(addressError) : addressError}
+        {shownAddressError}
       </Text>
     ) : null;
 

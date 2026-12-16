@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { sessionDeepLink } from '../app/deepLinkHandler';
 import { openDeepLink } from '../app/deepLinks';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { machineShortName } from '../components/sessions/machineNotice';
 import { ShareCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
@@ -32,8 +33,9 @@ type ChatRow = {
   machineId: string;
   sessionId: string;
   title: string;
-  /** "project · computer". */
-  place: string;
+  projectName: string;
+  /** Computer name; stays real under Broadcast mode. */
+  computer: string;
   /** When it was last used, for the newest-first order (milliseconds, 0 when unknown). */
   lastUsed: number;
   /** Lower-case words the search looks in. */
@@ -69,7 +71,8 @@ function useChatRows(): ChatRow[] {
           machineId: machine.id,
           sessionId: session.sessionId,
           title,
-          place,
+          projectName: session.projectName,
+          computer,
           lastUsed: lastUsedOf(session.lastInteractionAt, session.lastActiveAt, session.updatedAt, session.createdAt),
           searchText: `${title} ${session.alias} ${place}`.toLowerCase(),
         });
@@ -91,6 +94,8 @@ export default function ShareToChatScreen({ navigation }: Props) {
     .split(/\s+/u)
     .filter((word) => word.length > 0);
   const shown = words.length === 0 ? rows : rows.filter((row) => words.every((word) => row.searchText.includes(word)));
+  const maskInputs = useMemo(() => shown.flatMap((row) => [row.title, row.projectName]), [shown]);
+  const maskText = useWasmMaskedTexts(maskInputs);
 
   const leave = useCallback(() => {
     if (navigation.canGoBack()) navigation.goBack();
@@ -150,21 +155,26 @@ export default function ShareToChatScreen({ navigation }: Props) {
         ListEmptyComponent={
           <Text style={styles.empty}>{rows.length === 0 ? ShareCopy.noChats : ShareCopy.noMatch}</Text>
         }
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={ShareCopy.sendTo(item.title)}
-            onPress={() => pick(item)}
-            style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-          >
-            <Text style={styles.rowTitle} numberOfLines={1}>
-              {item.title}
-            </Text>
-            <Text style={styles.rowPlace} numberOfLines={1}>
-              {item.place}
-            </Text>
-          </Pressable>
-        )}
+        renderItem={({ item }) => {
+          const shownTitle = maskText(item.title);
+          const shownProject = item.projectName.length > 0 ? maskText(item.projectName) : '';
+          const shownPlace = shownProject.length > 0 ? `${shownProject} · ${item.computer}` : item.computer;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={ShareCopy.sendTo(shownTitle)}
+              onPress={() => pick(item)}
+              style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+            >
+              <Text style={styles.rowTitle} numberOfLines={1}>
+                {shownTitle}
+              </Text>
+              <Text style={styles.rowPlace} numberOfLines={1}>
+                {shownPlace}
+              </Text>
+            </Pressable>
+          );
+        }}
       />
     </SafeAreaView>
   );

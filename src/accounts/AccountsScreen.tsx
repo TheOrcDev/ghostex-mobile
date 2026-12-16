@@ -18,7 +18,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
-import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail, maskScreenText } from '../broadcast/mask';
+import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import ActionSheet from '../components/common/ActionSheet';
@@ -1181,6 +1182,7 @@ function AccountRow({
     !broadcastMode && account.details.length > 0
       ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
       : '';
+  const shownUsageError = useWasmMaskedText(account.usageError);
   return (
     <View style={styles.account}>
       <View style={styles.nameLine}>
@@ -1242,9 +1244,7 @@ function AccountRow({
         </Text>
       ) : null}
       {!account.disabled && account.usageError.length > 0 ? (
-        <Text style={styles.paragraph}>
-          {broadcastMode ? maskScreenText(account.usageError) : account.usageError}
-        </Text>
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
       ) : null}
       {!account.disabled && account.usageError.length === 0 && account.needsSignIn ? (
         <Text style={styles.paragraph}>
