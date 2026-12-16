@@ -234,6 +234,7 @@ export const SessionCopy = localized({
   fallbackTitle: 'Ghostex Session',
   /** A worktree session's branch, as its badge reads to a screen reader (the Project list's row, a Session Wall tile). */
   inWorktree: (branch: string) => `In worktree ${branch}`,
+  inProject: (project: string) => `In project ${project}`,
   /** A Unified card's third line for a session whose folder is not under git. */
   noSourceControl: 'Untracked',
   /** A Unified card's third line while its branch is not known and none was seen before. */

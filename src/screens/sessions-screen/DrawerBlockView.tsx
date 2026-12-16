@@ -159,6 +159,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
         treeAnchor={treeAnchor}
         coordinatorBadge={item.coordinatorBadge}
         worktree={item.worktree}
+        threadProject={item.threadProject}
         onToggleThreads={() => actions.toggleCoordinator(machineId, item)}
         machineFold={item.machineFold}
         workActions={actions.workChipActions(rowMachineId, item)}
@@ -253,7 +254,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
                 above.session,
                 linksDisplay,
                 actions.workChipActions(above.machineId, above) !== undefined,
-                above.worktree,
+                above.worktree ?? above.threadProject,
                 above.nesting?.cleanupInBanner === true,
               )
             : undefined;

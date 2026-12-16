@@ -268,6 +268,11 @@ export type SessionItem = {
    */
   worktree?: string;
   /**
+   * A coordinator's thread the list moved here from another project (`foldCrossProjectThreads`): that project's name,
+   * which the row shows under its title. Absent everywhere else.
+   */
+  threadProject?: string;
+  /**
    * In the one list of every computer, a row given back its own computer (drawerModel.ts `withOrigins`): the
    * coordinatorRowKey of the list's copy, which the list's folds were read under. That copy's project can carry the
    * entry's id (contract/mergedComputers.ts renames a merged copy's project), so the row's own `session` gives another
@@ -1518,7 +1523,17 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
       collectionColor,
       nesting: nesting.get(coordinatorRowKey(session)),
       coordinatorBadge: crewBadgeOf(session, badges, nesting.get(coordinatorRowKey(session))),
+      ...threadProjectOf(session),
     });
+    // A thread moved here from another project names it (CDXC:Coordinators 2026-12-16 in gx-core thread_fold.rs); a
+    // thread from No project or the home folder names none, as on the desktop.
+    const threadProjectOf = (session: GhostexSession): { threadProject?: string } => {
+      if (session.projectId === projectId || !movedThreads.has(coordinatorRowKey(session))) return {};
+      const own = projectById.get(session.projectId);
+      if (own === undefined || own.isNoProject === true || own.isHome === true) return {};
+      const name = projectDisplayName(own).trim();
+      return name.length > 0 ? { threadProject: name } : {};
+    };
 
     /*
      * Desktop parity (session-group-section.tsx ProjectSessionSectionToggle):

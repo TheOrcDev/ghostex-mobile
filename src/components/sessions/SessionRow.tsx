@@ -74,6 +74,7 @@ import {
   CloudGlyph,
   CoordinatorGlyph,
   CrownGlyph,
+  FolderGlyph,
   PencilGlyph,
   HeadsetGlyph,
   ServerGlyph,
@@ -495,6 +496,11 @@ export type SessionRowProps = {
    * the title (a thread under the row takes `treeAnchorBelowRow` with the same value).
    */
   worktree?: string;
+  /**
+   * The project a coordinator's thread runs in, when the list nests it under a coordinator of another project
+   * (grouping.ts `foldCrossProjectThreads`): named on the line under the title, before its worktree's branch.
+   */
+  threadProject?: string;
   /** A small muted word after the title: "Chief" on a GBot chat Chief of Staff opened (contract/gbots.ts). */
   openerTag?: string;
   /**
@@ -530,6 +536,7 @@ export default function SessionRow({
   dimSleeping = false,
   voiceCall = false,
   worktree,
+  threadProject,
   openerTag,
   machineId,
   machineFold,
@@ -634,7 +641,10 @@ export default function SessionRow({
   // Mounted from the first open on, so the sheet still slides away when the answer takes the offer (and the badge) away.
   const [mergeSheetUsed, setMergeSheetUsed] = useState(false);
   const prNumber = session.work?.pullRequestNumber ?? null;
-  const branchLine = worktree !== undefined && worktree.length > 0 ? worktree : null;
+  const branch = worktree !== undefined && worktree.length > 0 ? worktree : null;
+  const inProject = threadProject !== undefined && threadProject.length > 0 ? threadProject : null;
+  // A thread from another project names it on this line (CDXC:Coordinators 2026-12-16 in gx-core thread_fold.rs).
+  const branchLine = inProject !== null ? (branch !== null ? `${inProject} · ${branch}` : inProject) : branch;
   // CDXC:SessionLinks 2026-11-24 DECISION: hide automatic suggested-link badges on coordinator
   // rows and coordinator thread rows; manual linking stays available in the row's menu.
   const showSuggestedBadge =
@@ -951,10 +961,16 @@ export default function SessionRow({
         {branchLine !== null ? (
           <View
             accessible
-            accessibilityLabel={SessionCopy.inWorktree(branchLine)}
+            accessibilityLabel={
+              inProject !== null ? SessionCopy.inProject(branchLine) : SessionCopy.inWorktree(branchLine)
+            }
             style={[styles.branchLine, { paddingLeft: linePaddingLeft }]}
           >
-            <BranchGlyph size={ds(12)} color={ink.muted} />
+            {inProject !== null ? (
+              <FolderGlyph size={ds(12)} color={ink.muted} />
+            ) : (
+              <BranchGlyph size={ds(12)} color={ink.muted} />
+            )}
             <Text style={[styles.branchLineLabel, inkStyle.agentboxLabel]} numberOfLines={1} ellipsizeMode="tail">
               {branchLine}
             </Text>
