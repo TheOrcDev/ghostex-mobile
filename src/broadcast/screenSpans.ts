@@ -98,6 +98,27 @@ export function fixedMaskLabel(label: string, known: readonly ScreenKnownValue[]
   return out + label.slice(cursor);
 }
 
+/**
+ * `words`, selected from `source`, masked as they read in `source`: a value only recognisable with its context (the
+ * `abc123` of `password: abc123`) is masked too. '' when `words` is not found exactly once in `source`.
+ */
+export function fixedMaskWithin(source: string, words: string, known: readonly ScreenKnownValue[]): string {
+  const at = source.indexOf(words);
+  if (words.length === 0 || at < 0 || source.indexOf(words, at + 1) >= 0) return '';
+  const end = at + words.length;
+  let out = '';
+  let cursor = at;
+  for (const span of screenSpans(source, known)) {
+    if (span.end <= at || span.start >= end) continue;
+    const inside = span.start >= at && span.end <= end;
+    out +=
+      source.slice(cursor, Math.max(span.start, at)) +
+      (inside ? fixedMask(source.slice(span.start, span.end), span) : '••••••••');
+    cursor = Math.min(span.end, end);
+  }
+  return out + source.slice(cursor, end);
+}
+
 // ---- span.rs -------------------------------------------------------------------------------------------------------
 
 function span(start: number, end: number, keep: number, kind: ScreenMaskKind): ScreenMaskSpan {

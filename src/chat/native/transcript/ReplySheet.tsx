@@ -33,7 +33,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import { useWasmMaskedText } from '../../../broadcast/wasmMask';
+import { fixedMaskWithin, useScreenKnownValues } from '../../../broadcast/screenSpans';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
@@ -101,7 +102,7 @@ function withPictures(reply: string, pictures: readonly Picture[]): string {
 
 export function ReplySheet({
   quote,
-  previewQuote,
+  quoteSource,
   question,
   chat,
   onClose,
@@ -112,8 +113,8 @@ export function ReplySheet({
 }: {
   /** The Reply row's `quote` (Add to Chat's text); null closes the sheet. */
   quote: string | null;
-  /** The drawn (Rust-masked) text for the preview while Broadcast mode is on; `onReply` still receives `quote`. */
-  previewQuote?: string;
+  /** The real message the quote's words were selected from, so Broadcast mode masks them as they read there. */
+  quoteSource?: string;
   /**
    * Set when it answers a question, form, page or work item instead: what it is about, by its
    * title or the question's words (gx-chat-core `reply_name`), never its Q tags; empty when the
@@ -344,8 +345,11 @@ export function ReplySheet({
   /*
    * CDXC:ScreenshotMode 2026-12-17 WHY: a sheet opened before Broadcast mode came on (or before new private values
    * came in) kept the quote and question it was opened with, so the title, the quote and the answer field's
-   * accessibility label stayed readable (Astra ninth check). While Broadcast mode is on, both are masked with the
-   * current values every time they change, and draw nothing while the chat's masks are held (`masksStale`).
+   * accessibility label stayed readable (Astra ninth check). While Broadcast mode is on, both are masked from their
+   * real text with the current values at every render, and draw nothing while the chat's masks are held
+   * (`masksStale`). Words selected out of a message are masked as they read in it (`abc123` of `password: abc123`,
+   * Astra eleventh check), and hidden when they cannot be placed in it. The `+` picker's rows and the sheet's errors
+   * are masked as the session list and other errors are.
    */
   const stripQuote = (value: string) =>
     value
@@ -356,9 +360,12 @@ export function ReplySheet({
       .trim();
   const preview = stripQuote(quote ?? '');
   const masksHeld = chat?.state?.masksStale === true;
-  // Draws nothing until Rust's mask is in (fails closed when the page does not answer).
-  const maskedPreview = useWasmMaskedText(broadcastMode ? stripQuote(previewQuote ?? quote ?? '') : '', { chat: true });
-  const shownPreview = !broadcastMode ? preview : masksHeld ? '' : maskedPreview;
+  const known = useScreenKnownValues();
+  const shownPreview = !broadcastMode
+    ? preview
+    : masksHeld
+      ? ''
+      : fixedMaskWithin(quoteSource ?? preview, preview, known);
   const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
   const shownQuestion = question === undefined || !broadcastMode ? question : masksHeld ? '' : maskedQuestion;
   const saving = pictures.some((picture) => picture.path === null);
@@ -454,6 +461,12 @@ export function ReplySheet({
   const mentionHeading = mentionPopup !== null ? str(mentionPopup, 'heading') : '';
   const mentionStatus = mentionPopup !== null ? str(mentionPopup, 'status') : '';
   const mentionVisible = mentionPopup !== null && (mentionRows.length > 0 || mentionStatus.length > 0);
+  // Broadcast mode: sessions' titles and projects, as the session list masks them.
+  const maskMention = useWasmMaskedTexts([
+    mentionStatus,
+    ...mentionRows.flatMap((row) => [str(row, 'label'), str(row, 'detail'), str(row, 'section')]),
+  ]);
+  const shownStatus = useWasmMaskedText(status?.text ?? '');
   return (
     <Sheet visible={quote !== null} onClose={onClose} title={shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? shownQuestion : 'Your answer'}>
       <View style={styles.body}>
@@ -499,13 +512,13 @@ export function ReplySheet({
             </View>
             <ScrollView keyboardShouldPersistTaps="always" style={styles.mentionScroll} contentContainerStyle={styles.mentionContent}>
               {mentionStatus.length > 0 && mentionRows.length === 0 ? (
-                <Text style={styles.mentionStatus}>{mentionStatus}</Text>
+                <Text style={styles.mentionStatus}>{maskMention(mentionStatus)}</Text>
               ) : null}
               {mentionRows.map((row, index) => (
                 <Fragment key={`${index}:${str(row, 'label')}`}>
                   {str(row, 'section').length > 0 ? (
                     <Text style={styles.mentionSection} accessibilityRole="header">
-                      {str(row, 'section').toUpperCase()}
+                      {maskMention(str(row, 'section')).toUpperCase()}
                     </Text>
                   ) : null}
                   <Pressable
@@ -533,7 +546,7 @@ export function ReplySheet({
                       )
                     ) : null}
                     <Text style={styles.mentionLabel} numberOfLines={1}>
-                      {str(row, 'label')}
+                      {maskMention(str(row, 'label'))}
                     </Text>
                     <Text
                       style={[
@@ -542,7 +555,7 @@ export function ReplySheet({
                       ]}
                       numberOfLines={1}
                     >
-                      {str(row, 'detail')}
+                      {maskMention(str(row, 'detail'))}
                     </Text>
                   </Pressable>
                 </Fragment>
@@ -576,7 +589,7 @@ export function ReplySheet({
         ) : null}
         {status !== null || voice !== 'idle' ? (
           <Text style={[styles.status, status?.error === true ? { color: P.error } : null]} numberOfLines={2}>
-            {voice === 'recording' ? 'Listening…' : voice === 'transcribing' ? 'Transcribing…' : status?.text}
+            {voice === 'recording' ? 'Listening…' : voice === 'transcribing' ? 'Transcribing…' : shownStatus}
           </Text>
         ) : null}
         <View style={[styles.footer, question !== undefined ? styles.footerOneRow : null]}>

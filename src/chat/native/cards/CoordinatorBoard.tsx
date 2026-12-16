@@ -804,6 +804,8 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const owner = useQuestionReplyOwner();
   // The Topic being rewritten in place, and its words so far.
   const [topicDraft, setTopicDraft] = useState<string | null>(null);
+  // The stored topic when the editor opened: what a save compares with while the sheet has no board (masks held).
+  const topicOpenedOn = useRef('');
   // CDXC:Coordinators 2026-12-09 SEE-ALSO: hidden unless the computer's Work item topics flag is on (the user's words are in apps/desktop/src/app/native_chat/work_topic.rs).
   const topicsShown = useWorkItemTopics();
   const board = obj(document.coordinatorBoard);
@@ -833,7 +835,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
     if (topicDraft === null) return;
     const words = topicDraft.replace(/\s+/g, ' ').trim();
     setTopicDraft(null);
-    if (words !== realTopic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
+    if (words !== (board === null ? topicOpenedOn.current : realTopic)) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
   };
   // Puts a card's reference in the chat box so the user can comment on it, and closes the sheet.
   const mention = (reference: string) => {
@@ -888,7 +890,13 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       {((board === null && topicDraft !== null) || (isTrue(board, 'topicEditable') && topicsShown)) &&
         (topicDraft === null && topic.length === 0 ? (
           <View style={styles.topicAdd}>
-            <ChatButton label="Add a topic" onPress={() => setTopicDraft('')} />
+            <ChatButton
+              label="Add a topic"
+              onPress={() => {
+                topicOpenedOn.current = realTopic;
+                setTopicDraft('');
+              }}
+            />
           </View>
         ) : (
           <View style={styles.topicBlock}>
@@ -918,7 +926,10 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Topic: ${topic}. Tap to rewrite it`}
-                onPress={() => setTopicDraft(topic)}
+                onPress={() => {
+                  topicOpenedOn.current = realTopic;
+                  setTopicDraft(topic);
+                }}
               >
                 <Text style={styles.topic} numberOfLines={2}>
                   {topic}

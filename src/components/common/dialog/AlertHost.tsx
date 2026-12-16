@@ -13,6 +13,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
+
 import DialogSheet, { type DialogSheetProps } from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogRow, DialogRows, DialogTitle } from './DialogParts';
 import {
@@ -135,6 +137,9 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
     // Only on mount: a sheet that was shown leaves through `onClosed`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Broadcast mode: an alert can carry a session's title or an error's path (`showAlert` callers), so both are masked.
+  const title = useWasmMaskedText(request.title);
+  const message = useWasmMaskedText(request.message ?? '');
   return (
     <DialogSheet
       key={attempt}
@@ -143,12 +148,12 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
       onShow={() => {
         presented.current = true;
       }}
-      accessibilityLabel={request.title}
+      accessibilityLabel={title}
       onDismiss={() => dismissAlert(request.id)}
       onClosed={() => alertClosed(request.id)}
     >
-      <DialogTitle>{request.title}</DialogTitle>
-      {request.message !== undefined ? <DialogMessage>{request.message}</DialogMessage> : null}
+      <DialogTitle>{title}</DialogTitle>
+      {request.message !== undefined ? <DialogMessage>{message}</DialogMessage> : null}
       {asRows ? (
         <DialogRows>
           {actions.map((button, index) => (

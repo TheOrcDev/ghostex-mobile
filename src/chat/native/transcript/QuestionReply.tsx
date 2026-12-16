@@ -80,7 +80,7 @@ export type QuestionReplyTarget = {
    * about" (CDXC:Coordinators 2026-11-15 DECISION).
    */
   name?: string;
-  /** Real-text twin of `name` (`realName`) for building the chat box pill while Broadcast mode masks `name`; never drawn. */
+  /** Real-text twin of `name` (`realName`) for the chat box pill, and the title the Reply sheet masks while Broadcast mode is on. */
   realName?: string;
 };
 
@@ -238,7 +238,8 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
   return (
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
-      question={target?.name ?? ''}
+      // The real title: the sheet masks it while Broadcast mode is on, at every render (`ReplySheet`).
+      question={target?.realName ?? target?.name ?? ''}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}

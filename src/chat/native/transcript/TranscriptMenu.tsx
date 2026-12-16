@@ -152,9 +152,10 @@ export function TranscriptMenuSheet({
       if (useTranscriptMenuStore.getState().quote === quote) useTranscriptMenuStore.setState({ quote: null });
     };
   }, [enabled, quote]);
-  // The Reply sheet's quote (real text for the agent + drawn masked preview), and the one waiting for the menu sheet to finish going away (iOS).
-  const [replyQuote, setReplyQuote] = useState<{ real: string; preview: string | null } | null>(null);
-  const replyAfterDismiss = useRef<Promise<{ real: string; preview: string | null }> | null>(null);
+  // The Reply sheet's quote (real text for the agent, and the message its words were selected from, which Broadcast
+  // mode masks them in), and the one waiting for the menu sheet to finish going away (iOS).
+  const [replyQuote, setReplyQuote] = useState<{ real: string; source: string | null } | null>(null);
+  const replyAfterDismiss = useRef<Promise<{ real: string; source: string | null }> | null>(null);
   const onMenuDismissed = useCallback(() => {
     const quote = replyAfterDismiss.current;
     replyAfterDismiss.current = null;
@@ -225,8 +226,9 @@ export function TranscriptMenuSheet({
       if (str(command, 'type') === 'replyToSelection') {
         const quote = str(command, 'quote');
         if (quote.length === 0) return false;
-        const drawnPreview = useTranscriptMenuStore.getState().request?.drawnSelection ?? null;
-        const pending = replyQuoteFor(quote).then((real) => ({ real, preview: drawnPreview }));
+        const held = useTranscriptMenuStore.getState().request;
+        const source = held !== null && held.selectedWords !== null ? held.selection : null;
+        const pending = replyQuoteFor(quote).then((real) => ({ real, source }));
         if (Platform.OS === 'ios') replyAfterDismiss.current = pending;
         else void pending.then(setReplyQuote);
         return false;
@@ -247,7 +249,7 @@ export function TranscriptMenuSheet({
       />
       <ReplySheet
         quote={replyQuote?.real ?? null}
-        previewQuote={replyQuote?.preview ?? undefined}
+        {...(replyQuote?.source != null ? { quoteSource: replyQuote.source } : {})}
         chat={chat}
         onClose={() => setReplyQuote(null)}
         onReply={onReply}
