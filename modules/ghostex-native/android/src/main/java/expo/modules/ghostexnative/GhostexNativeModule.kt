@@ -596,6 +596,7 @@ class GhostexNativeModule : Module() {
         settings.broadcastMode,
         settings.broadcastKnownHosts,
         settings.broadcastKnownUsernames,
+        settings.broadcastKnownEmails,
       )
       mainHandler.post {
         for (sessionKey in terminalRegistry.keys()) {

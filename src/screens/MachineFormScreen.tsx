@@ -83,6 +83,8 @@ import EasyConnectSummary from './machine-form/EasyConnectSummary';
 import { SwitchRow } from '../components/common/SwitchRow';
 import PrecheckList from './machine-form/PrecheckList';
 import { useFormStyles } from './machine-form/styles';
+import { MASK_HOST, MASK_SHORT_DOTS, maskHost, maskUsername } from '../broadcast/mask';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import TailscaleFields, { NameField, PairingAddressField, FormField } from './machine-form/TailscaleFields';
 import { TEST_MACHINE_ID, type ConnectionTestPlan } from './machine-form/testConnection';
 import TestConnectionButton, { useTestState } from './machine-form/TestConnectionButton';
@@ -133,6 +135,7 @@ export default function MachineFormScreen(props: Props) {
 
 function MachineFormBody({ navigation, route }: Props) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const setupText = useSetupText();
   const formStyles = useFormStyles();
   const machineId = route.params?.machineId ?? null;
@@ -798,6 +801,7 @@ function MachineFormBody({ navigation, route }: Props) {
                   placeholder={SshDetailsFormCopy.fields.hostPlaceholder}
                   error={hostCode ?? errors?.host ?? errors?.duplicate}
                   mono
+                  broadcastHidden={broadcastMode ? (maskHost(address) || MASK_HOST) : undefined}
                   keyboardType="url"
                 />
                 <FormField
@@ -808,6 +812,7 @@ function MachineFormBody({ navigation, route }: Props) {
                   hint={SshDetailsFormCopy.fields.usernameHint}
                   error={errors?.username}
                   mono
+                  broadcastHidden={broadcastMode ? (maskUsername(username) || MASK_SHORT_DOTS) : undefined}
                 />
                 {tailscaleSsh ? null : (
                   <FormField
@@ -835,6 +840,7 @@ function MachineFormBody({ navigation, route }: Props) {
                 placeholder={TailscaleFormCopy.fields.usernamePlaceholder}
                 error={errors?.username}
                 mono
+                broadcastHidden={broadcastMode ? (maskUsername(username) || MASK_SHORT_DOTS) : undefined}
               />
               <PairingAddressField
                 value={tailcatToken}

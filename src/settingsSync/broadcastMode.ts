@@ -10,8 +10,7 @@
  * only when the same source turned it on. No reveal on hover or tap: seeing a hidden value means
  * turning Broadcast mode off.
  *
- * SEE-ALSO: contract.md (desktop/server PR <-> phone PR),
- * packages/gx-core/src/settings_sync/settings_keys.rs (`ALWAYS_SYNCED_KEYS`),
+ * SEE-ALSO: packages/gx-core/src/settings_sync/settings_keys.rs (`ALWAYS_SYNCED_KEYS`),
  * modules/ghostex-native/ios/GhostexScreenCaptureObserver.swift,
  * modules/ghostex-native/android/src/main/java/expo/modules/ghostexnative/GhostexScreenCaptureObserver.kt.
  */
@@ -21,7 +20,7 @@ import { AppState } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { showToast } from '../components/common/appToast';
-import { editSyncedEntries, ensureSettingsSyncLoaded, getSettingsSyncPhoneId } from './settingsSync';
+import { editSyncedEntries, ensureSettingsSyncLoaded, getSettingsSyncPhoneId, syncNow } from './settingsSync';
 import { useSyncedEntriesStore } from './syncedEntries';
 
 export const SCREENSHOT_MODE_SYNC_KEY = 'always/setting/screenshotMode';
@@ -110,12 +109,10 @@ export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void>
     await ensureSettingsSyncLoaded();
     const phoneId = await getSettingsSyncPhoneId();
     const source = `${PHONE_CAPTURE_PREFIX}${phoneId}`;
-    const values = useSyncedEntriesStore.getState().values;
-    const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
-    const currentAuto =
-      typeof values[SCREENSHOT_MODE_AUTO_SYNC_KEY] === 'string' ? values[SCREENSHOT_MODE_AUTO_SYNC_KEY] : '';
 
     if (captured) {
+      const values = useSyncedEntriesStore.getState().values;
+      const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
       if (!isOn) {
         await editSyncedEntries([
           [SCREENSHOT_MODE_SYNC_KEY, true],
@@ -124,6 +121,14 @@ export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void>
       }
       return;
     }
+
+    // Wait for an exchange with connected computers before any auto-off write so a manual
+    // takeover on another computer while this phone was backgrounded is never overwritten.
+    await syncNow().catch(() => undefined);
+    const values = useSyncedEntriesStore.getState().values;
+    const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
+    const currentAuto =
+      typeof values[SCREENSHOT_MODE_AUTO_SYNC_KEY] === 'string' ? values[SCREENSHOT_MODE_AUTO_SYNC_KEY] : '';
 
     if (isOn && currentAuto === source) {
       await editSyncedEntries([

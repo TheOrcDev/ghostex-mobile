@@ -99,6 +99,8 @@ export type TerminalRuntimeSettings = {
   broadcastKnownHosts?: string[];
   /** Saved computer usernames to mask in terminal cells when Broadcast mode is on. */
   broadcastKnownUsernames?: string[];
+  /** Known account emails to mask in terminal cells when Broadcast mode is on. */
+  broadcastKnownEmails?: string[];
 };
 
 /**

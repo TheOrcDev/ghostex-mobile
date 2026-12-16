@@ -476,7 +476,7 @@ export class RustChatHost {
         settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title, statusLine },
       });
     });
-    // CDXC:ScreenshotMode 2026-12-16 DECISION: Push Broadcast mode flips live into the WASM chat core.
+    // CDXC:ScreenshotMode 2026-12-16 WHY: Push synced Broadcast mode flips live into open chat cores so transcripts update without reopening.
     let lastBroadcastMode = isBroadcastModeOn();
     this.unsubscribeBroadcastMode = useSyncedEntriesStore.subscribe(() => {
       const nextBroadcast = isBroadcastModeOn();

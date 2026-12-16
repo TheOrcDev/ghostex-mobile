@@ -66,6 +66,7 @@ struct TerminalRuntimeSettingsRecord: Record {
     @Field var broadcastMode: Bool = false
     @Field var broadcastKnownHosts: [String] = []
     @Field var broadcastKnownUsernames: [String] = []
+    @Field var broadcastKnownEmails: [String] = []
 }
 
 struct TerminalColorsRecord: Record {

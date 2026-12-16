@@ -638,11 +638,11 @@ const useStyles = themedStyles((P) => ({
 }));
 
 /**
- * CDXC:ScreenshotMode 2026-12-16 DECISION:
- * User (Q29): While Broadcast mode is on, secrets, emails, IPs, and home paths typed or pasted
- * into the phone's chat box are shown as locked atomic chips (`broadcastMask`). Backspace deletes
- * them whole, tapping or holding never reveals them, and the underlying draft stays untouched so
- * agents receive the real prompt.
+ * CDXC:ScreenshotMode 2026-12-16 WHY:
+ * React Native's `TextInput` cannot paint separate masks over its own text, so secrets, emails,
+ * IPs, and home paths are projected as locked atomic `broadcastMask` chips (`chipText.ts`) that
+ * Backspace deletes whole while leaving the underlying draft untouched for agents.
+ * SEE-ALSO: src/broadcast/mask.ts (Q29 no-reveal decision).
  */
 function withBroadcastMaskReferences(
   draft: string,

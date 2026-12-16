@@ -1635,9 +1635,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
                   openMachineLink(activeTab.machineId, nativeEvent.url, { projectId: activeProjectId })
                 }
               />
-              {terminalCovered ? (
-                <BroadcastCover kind="terminal" onSwitchToChat={chatCapable ? toggleChatView : undefined} />
-              ) : null}
+              {terminalCovered ? <BroadcastCover kind="terminal" /> : null}
             </>
           )
         ) : null}

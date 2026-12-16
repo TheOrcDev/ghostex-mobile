@@ -329,9 +329,8 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     optionStates,
     modelOutboxes,
     modelCatalog: resolvedGlobal.modelCatalog,
-    // CDXC:ScreenshotMode 2026-12-16 DECISION:
-    // Broadcast mode (`screenshotMode`) now syncs to the phone (`always/setting/screenshotMode`)
-    // and implies `hideAccountEmails`. Supersedes the 2026-09-24 note that the phone had no hide-emails setting.
+    // CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts (supersedes the 2026-09-24
+    // note that the phone had no hide-emails setting; Broadcast mode implies `hideAccountEmails`).
     // Tool call lines (`chatToolCallLines`) is the phone's own switch, which draws the tool call
     // card as one quiet line. Tool call cards is retired (gx-chat-core chat_look.rs, 2026-11-13).
     chatSettings: {

@@ -15,9 +15,10 @@
  */
 
 import { useMemo, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { maskScreenText } from '../broadcast/mask';
+import { MASK_DOTS, maskScreenText } from '../broadcast/mask';
 import { AccountsCopy } from '../copy';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii } from '../theme/palette';
@@ -145,20 +146,40 @@ export function AntigravitySignInCard({
                 <Text style={styles.neutralLabel}>{AccountsCopy.openPage}</Text>
               </Pressable>
               <View style={styles.codeLine}>
-                <TextInput
-                  value={code}
-                  onChangeText={setCode}
-                  secureTextEntry={broadcastMode}
-                  onSubmitEditing={finish}
-                  placeholder={AccountsCopy.pasteCode}
-                  placeholderTextColor={appearance.muted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  returnKeyType="done"
-                  style={[styles.input, styles.mono]}
-                />
+                {broadcastMode ? (
+                  <>
+                    <View style={[styles.input, { justifyContent: 'center' }]}>
+                      <Text style={[styles.mono, { color: appearance.muted, fontSize: 14 }]}>
+                        {code.trim().length > 0 ? MASK_DOTS : 'Hidden in Broadcast mode'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void Clipboard.getStringAsync().then((clip) => {
+                          if (typeof clip === 'string' && clip.trim().length > 0) setCode(clip);
+                        });
+                      }}
+                      style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                    >
+                      <Text style={styles.neutralLabel}>Paste</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <TextInput
+                    value={code}
+                    onChangeText={setCode}
+                    onSubmitEditing={finish}
+                    placeholder={AccountsCopy.pasteCode}
+                    placeholderTextColor={appearance.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="off"
+                    importantForAutofill="no"
+                    returnKeyType="done"
+                    style={[styles.input, styles.mono]}
+                  />
+                )}
                 <Pressable
                   accessibilityRole="button"
                   disabled={!canFinish}

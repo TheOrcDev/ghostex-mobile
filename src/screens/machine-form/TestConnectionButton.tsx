@@ -8,8 +8,10 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
+import { maskScreenText, maskUsername, useKnownMaskValues } from '../../broadcast/mask';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { TailscaleFormCopy } from '../../copy/machines';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useFormStyles } from './styles';
 import { runConnectionTest, type ConnectionTestOutcome, type ConnectionTestPlan } from './testConnection';
 
@@ -42,7 +44,10 @@ export default function TestConnectionButton({
   onStateChange,
 }: TestConnectionButtonProps) {
   const formStyles = useFormStyles();
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
   const copy = TailscaleFormCopy.test;
+  const shownUsername = broadcastMode ? maskUsername(username) : username;
   const testing = state.kind === 'testing';
 
   const run = async (): Promise<void> => {
@@ -71,13 +76,15 @@ export default function TestConnectionButton({
           <View style={formStyles.okCallout}>
             <Text style={formStyles.okCalloutText}>
               {state.outcome.version === null
-                ? copy.successNoCli(computerName, username)
-                : copy.success(computerName, username, state.outcome.version, state.outcome.sessionCount)}
+                ? copy.successNoCli(computerName, shownUsername)
+                : copy.success(computerName, shownUsername, state.outcome.version, state.outcome.sessionCount)}
             </Text>
           </View>
         ) : (
           <View style={formStyles.errorCallout}>
-            <Text style={formStyles.errorCalloutText}>{state.outcome.message}</Text>
+            <Text style={formStyles.errorCalloutText}>
+              {broadcastMode ? maskScreenText(state.outcome.message, known) : state.outcome.message}
+            </Text>
           </View>
         )
       ) : null}

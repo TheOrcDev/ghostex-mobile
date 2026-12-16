@@ -391,22 +391,32 @@ function NameRow({
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 6 }}>
         <Text style={styles.rowLabel}>Your name</Text>
-        <TextInput
-          accessibilityLabel="Your name"
-          value={text}
-          placeholder={broadcastMode ? MASK_SHORT_DOTS : placeholder}
-          secureTextEntry={broadcastMode}
-          placeholderTextColor={appearance.muted}
-          maxLength={40}
-          autoCorrect={false}
-          style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4 }}
-          onChangeText={(next) => {
-            setText(next);
-            if (timer.current) clearTimeout(timer.current);
-            timer.current = setTimeout(() => onSave(next), 700);
-          }}
-        />
-        <Caption>{`What guests see for you. Empty uses your user name on ${computer}.`}</Caption>
+        {broadcastMode ? (
+          <>
+            <Text style={{ color: appearance.muted, fontSize: 15, paddingVertical: 4 }}>
+              {text.length > 0 || placeholder.length > 0 ? MASK_SHORT_DOTS : 'Hidden in Broadcast mode'}
+            </Text>
+            <Caption>Hidden in Broadcast mode. Turn Broadcast mode off to view or edit.</Caption>
+          </>
+        ) : (
+          <>
+            <TextInput
+              accessibilityLabel="Your name"
+              value={text}
+              placeholder={placeholder}
+              placeholderTextColor={appearance.muted}
+              maxLength={40}
+              autoCorrect={false}
+              style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4 }}
+              onChangeText={(next) => {
+                setText(next);
+                if (timer.current) clearTimeout(timer.current);
+                timer.current = setTimeout(() => onSave(next), 700);
+              }}
+            />
+            <Caption>{`What guests see for you. Empty uses your user name on ${computer}.`}</Caption>
+          </>
+        )}
       </View>
     </View>
   );

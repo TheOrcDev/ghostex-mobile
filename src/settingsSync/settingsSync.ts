@@ -130,6 +130,7 @@ function publishEntries(state: Stored): void {
 
 let stored: Stored | null = null;
 let running = false;
+let inflightRound: Promise<void> | null = null;
 let started = false;
 
 function newPhoneId(): string {
@@ -178,65 +179,77 @@ function categoryOf(key: string): string {
 }
 
 /** One exchange with each connected computer. */
-async function round(): Promise<void> {
-  if (running || AppState.currentState !== 'active') return;
-  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return;
+function round(): Promise<void> {
+  if (inflightRound !== null) return inflightRound;
+  if (running || AppState.currentState !== 'active') return Promise.resolve();
+  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return Promise.resolve();
   running = true;
-  try {
-    const state = await load();
-    for (const machine of useMachinesStore.getState().machines) {
-      if (isCloudBoxMachineId(machine.id)) continue;
-      const link = chatMachineLink(machine);
-      if (link.current() !== 'socket') continue;
-      const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
-      const answer = await link.rpc(
-        'settingsSyncExchange',
-        { phoneId: state.phoneId, name: pairingDeviceName(), entries: Object.values(state.entries) },
-        EXCHANGE_TIMEOUT_MS,
-      );
-      if (answer.error !== null) {
-        // A computer that removed this phone says so; an older Ghostex has no settings sync.
-        if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
-        continue;
+  const run = (async () => {
+    try {
+      const state = await load();
+      for (const machine of useMachinesStore.getState().machines) {
+        if (isCloudBoxMachineId(machine.id)) continue;
+        const link = chatMachineLink(machine);
+        if (link.current() !== 'socket') continue;
+        const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
+        const answer = await link.rpc(
+          'settingsSyncExchange',
+          { phoneId: state.phoneId, name: pairingDeviceName(), entries: Object.values(state.entries) },
+          EXCHANGE_TIMEOUT_MS,
+        );
+        if (answer.error !== null) {
+          // A computer that removed this phone says so; an older Ghostex has no settings sync.
+          if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
+          continue;
+        }
+        const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
+        const categories = new Set(result.categories ?? []);
+        for (const [key, entry] of Object.entries(state.entries)) {
+          // What the computer was sent comes back merged; an edit made here since then stays.
+          if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
+        }
+        for (const entry of result.entries ?? []) {
+          if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
+          // An edit made on this phone while the exchange was under way is newer than what came back.
+          const current = state.entries[entry.key];
+          if (current !== undefined && current.hlc > entry.hlc) continue;
+          state.entries[entry.key] = entry;
+        }
+        state.categories[machine.id] = [...categories];
+        if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
+        state.lastSyncAt[machine.id] = Date.now();
+        delete state.refused[machine.id];
       }
-      const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
-      const categories = new Set(result.categories ?? []);
-      for (const [key, entry] of Object.entries(state.entries)) {
-        // What the computer was sent comes back merged; an edit made here since then stays.
-        if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
+      // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
+      // Only once the saved computers are loaded: before that the list is empty and every id would go.
+      const machines = useMachinesStore.getState();
+      if (machines.hydrated) {
+        const saved = new Set(machines.machines.map((machine) => machine.id));
+        for (const machineId of Object.keys(state.serverIds)) {
+          if (!saved.has(machineId)) delete state.serverIds[machineId];
+        }
       }
-      for (const entry of result.entries ?? []) {
-        if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
-        // An edit made on this phone while the exchange was under way is newer than what came back.
-        const current = state.entries[entry.key];
-        if (current !== undefined && current.hlc > entry.hlc) continue;
-        state.entries[entry.key] = entry;
+      applySyncedAppearance(state);
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
+      publishEntries(state);
+    } finally {
+      running = false;
+      inflightRound = null;
+      if (againAfterRound) {
+        againAfterRound = false;
+        syncSoon();
       }
-      state.categories[machine.id] = [...categories];
-      if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
-      state.lastSyncAt[machine.id] = Date.now();
-      delete state.refused[machine.id];
     }
-    // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
-    // Only once the saved computers are loaded: before that the list is empty and every id would go.
-    const machines = useMachinesStore.getState();
-    if (machines.hydrated) {
-      const saved = new Set(machines.machines.map((machine) => machine.id));
-      for (const machineId of Object.keys(state.serverIds)) {
-        if (!saved.has(machineId)) delete state.serverIds[machineId];
-      }
-    }
-    applySyncedAppearance(state);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
-    publishEntries(state);
-  } finally {
-    running = false;
-    if (againAfterRound) {
-      againAfterRound = false;
-      syncSoon();
-    }
-  }
+  })();
+  inflightRound = run;
+  return run;
+}
+
+/** Runs or joins a settings sync round now so callers can read fresh merged entries before writing. */
+export async function syncNow(): Promise<void> {
+  await load();
+  await round();
 }
 
 let againAfterRound = false;

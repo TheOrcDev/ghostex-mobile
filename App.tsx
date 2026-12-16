@@ -29,6 +29,8 @@ import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
 import { initBroadcastScreenCapture } from './src/settingsSync/broadcastMode';
+import { initBroadcastWasmKnownValues } from './src/broadcast/wasmMask';
+import { useSyncedEntriesStore } from './src/settingsSync/syncedEntries';
 import { initLiveActivity } from './src/notifications/liveActivity';
 import { initLiveActivityPush } from './src/notifications/liveActivityPushStore';
 import { initWidgets } from './src/notifications/widgets';
@@ -177,6 +179,7 @@ export default function App() {
     };
   }, [appearance]);
   const hydrated = useMachinesStore((state) => state.hydrated);
+  const syncLoaded = useSyncedEntriesStore((state) => state.loaded);
   const hasMachines = useMachinesStore((state) => state.machines.length > 0);
 
   useEffect(() => {
@@ -219,6 +222,7 @@ export default function App() {
     installEasyConnectLinkKeys(redialAfterServerStop);
     initSettingsSync();
     initBroadcastScreenCapture();
+    initBroadcastWasmKnownValues();
     initTerminalKeepAwake();
     initChatGridClaim();
     initMobileAnalytics();
@@ -266,7 +270,7 @@ export default function App() {
             Mounted immediately (never gated behind `hydrated`) so the hidden WebView and WASM warm
             in parallel with startup hydration, keeping the exact same fiber position across renders. */}
         <ChatCoreWebViewHost />
-        {!hydrated ? (
+        {!hydrated || !syncLoaded ? (
           <View style={[styles.splash, { backgroundColor: appearance.background }]} />
         ) : (
           <>

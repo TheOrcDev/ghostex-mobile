@@ -49,7 +49,7 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
     return;
   }
   const passcode = answer.result?.share?.passcode;
-  // CDXC:ScreenshotMode 2026-12-16 DECISION: Drop share passcodes from toasts while Broadcast mode is on; Copy still copies the real link.
+  // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/mask.ts (drop share passcodes from toasts while broadcasting; Copy still copies the real link).
   showToast(passcode && !broadcastMode ? `${safeSubject}. Passcode ${passcode}.` : `${safeSubject}.`, {
     title: 'Share link ready',
     lasting: true,

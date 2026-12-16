@@ -18,7 +18,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
-import { maskAccountSlot, maskCode, maskEmail, maskScreenText } from '../broadcast/mask';
+import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail, maskScreenText } from '../broadcast/mask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import ActionSheet from '../components/common/ActionSheet';
@@ -1379,17 +1379,37 @@ function SignInCard({
           ) : null}
           {askCode ? (
             <View style={styles.codeLine}>
-              <TextInput
-                value={code}
-                onChangeText={setCode}
-                secureTextEntry={broadcastMode}
-                placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
-                placeholderTextColor={appearance.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                {...(address ? { keyboardType: 'url' as const } : {})}
-                style={styles.input}
-              />
+              {broadcastMode ? (
+                <>
+                  <View style={[styles.input, { justifyContent: 'center' }]}>
+                    <Text style={{ color: appearance.muted, fontSize: 14 }}>
+                      {code.trim().length > 0 ? MASK_DOTS : 'Hidden in Broadcast mode'}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void Clipboard.getStringAsync().then((clip) => {
+                        if (typeof clip === 'string' && clip.trim().length > 0) setCode(clip);
+                      });
+                    }}
+                    style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                  >
+                    <Text style={styles.neutralLabel}>Paste</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <TextInput
+                  value={code}
+                  onChangeText={setCode}
+                  placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
+                  placeholderTextColor={appearance.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  {...(address ? { keyboardType: 'url' as const } : {})}
+                  style={styles.input}
+                />
+              )}
               <Pressable
                 accessibilityRole="button"
                 disabled={code.trim().length === 0}

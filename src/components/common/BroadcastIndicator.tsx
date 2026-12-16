@@ -1,16 +1,16 @@
 /**
  * Always-visible "Broadcasting" pill shown at the app root while Broadcast mode is active.
- * Never masked itself; tapping turns Broadcast mode off by hand (`setBroadcastModeByHand(false)`).
+ * Never masked itself; tapping confirms before turning Broadcast mode off so a stray header tap
+ * while streaming cannot accidentally expose hidden values.
  *
- * CDXC:ScreenshotMode 2026-12-16 DECISION:
- * User (Q24-Q33): clear "Broadcasting" indicator while active; to see hidden values, turn
- * Broadcast mode off (no hover or tap reveal).
+ * CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts, src/broadcast/mask.ts.
  */
 
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { showAlert } from './dialog/alert';
 import {
   setBroadcastModeByHand,
   useBroadcastMode,
@@ -35,13 +35,30 @@ export default function BroadcastIndicator() {
         ? 'Auto-on while a computer shares its Remote screen. Tap to turn off Broadcast mode.'
         : 'Tap to turn off Broadcast mode.';
 
+  const confirmTurnOff = () => {
+    showAlert(
+      'Turn off Broadcast mode?',
+      'Hidden account emails, computer hosts, keys, and web previews will be visible on screen again.',
+      [
+        { text: 'Keep broadcasting', style: 'cancel' },
+        {
+          text: 'Turn off',
+          style: 'destructive',
+          onPress: () => {
+            void setBroadcastModeByHand(false);
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <View pointerEvents="box-none" style={[styles.layer, { top: Math.max(insets.top + 4, 10) }]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Broadcasting"
         accessibilityHint={autoHint}
-        onPress={() => void setBroadcastModeByHand(false)}
+        onPress={confirmTurnOff}
         style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
         testID="broadcast-indicator-pill"
       >

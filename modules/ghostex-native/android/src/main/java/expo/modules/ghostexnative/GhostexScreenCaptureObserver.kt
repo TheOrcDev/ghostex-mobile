@@ -21,10 +21,7 @@ import java.util.function.Consumer
  * - On all Android versions, watches [DisplayManager.DisplayListener] for active presentation /
  *   virtual mirroring displays (Cast, Miracast, HDMI mirroring, MediaProjection screen capture).
  *
- * CDXC:ScreenshotMode 2026-12-16 DECISION:
- * User (Q28): Broadcast mode turns on automatically when the phone records or mirrors its screen,
- * and turns off automatically only when the same source turned it on (`phoneCapture:<phoneId>`).
- * SEE-ALSO: src/settingsSync/broadcastMode.ts,
+ * CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts,
  * modules/ghostex-native/ios/GhostexScreenCaptureObserver.swift.
  */
 internal class GhostexScreenCaptureObserver(

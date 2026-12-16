@@ -223,7 +223,7 @@ export default function PrivacyAnalyticsPage() {
 
   return (
     <SettingsScreenLayout>
-      {/* CDXC:ScreenshotMode 2026-12-16 DECISION: One Broadcast mode switch synced across computers and phone. */}
+      {/* CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts */}
       <SettingsSection name="settings:privacy:broadcast">
         <SectionHeader title="Broadcast mode" />
         <ToggleRow

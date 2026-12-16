@@ -3,9 +3,7 @@
  * current Broadcast session) and over native terminals on platforms without in-place cell masking
  * (iOS prebuilt GhosttyKit, or older Android builds).
  *
- * CDXC:ScreenshotMode 2026-12-16 DECISION:
- * User (Q29, Q30): Web views are covered until you allow that tab (localhost shown); seeing a
- * hidden value elsewhere means turning Broadcast mode off.
+ * CDXC:ScreenshotMode SEE-ALSO: src/broadcast/allowList.ts, src/broadcast/mask.ts.
  */
 
 import { useMemo } from 'react';
@@ -24,8 +22,6 @@ export type BroadcastCoverProps =
     }
   | {
       kind: 'terminal';
-      /** Optional callback to switch this session into masked Chat view. */
-      onSwitchToChat?: () => void;
     };
 
 export default function BroadcastCover(props: BroadcastCoverProps) {
@@ -33,14 +29,13 @@ export default function BroadcastCover(props: BroadcastCoverProps) {
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
   const title = props.kind === 'web' ? 'Web preview hidden in Broadcast mode' : 'Terminal hidden in Broadcast mode';
+  // CDXC:ScreenshotMode 2026-12-16 WHY: Do not promise masked chat transcripts until the chat WASM is rebuilt from the desktop PR.
   const detail =
     props.kind === 'web'
       ? props.siteLabel
         ? `${props.siteLabel} is covered while broadcasting. Localhost dev servers stay visible.`
         : 'Non-local web pages are covered while broadcasting. Localhost dev servers stay visible.'
-      : props.onSwitchToChat !== undefined
-        ? 'Switch to Chat view for masked transcripts, or turn Broadcast mode off to view this terminal.'
-        : 'Turn Broadcast mode off to view this terminal.';
+      : 'Terminal output is covered while Broadcast mode is on. Turn Broadcast mode off to view this terminal.';
 
   return (
     <View style={styles.cover} pointerEvents="auto" accessibilityViewIsModal testID={`broadcast-cover-${props.kind}`}>
@@ -59,14 +54,6 @@ export default function BroadcastCover(props: BroadcastCoverProps) {
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
               <Text style={styles.primaryLabel}>Allow this tab</Text>
-            </Pressable>
-          ) : props.onSwitchToChat !== undefined ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={props.onSwitchToChat}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.primaryLabel}>Switch to Chat</Text>
             </Pressable>
           ) : null}
           <Pressable

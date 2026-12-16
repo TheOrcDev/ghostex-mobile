@@ -335,6 +335,14 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const broadcastMode = useBroadcastMode();
   const allowedWebKeys = useBroadcastAllowStore((state) => state.allowedWebKeys);
   const allowWebKey = useBroadcastAllowStore((state) => state.allowWebKey);
+  const [editingAddress, setEditingAddress] = useState(false);
+  const [broadcastAddressInput, setBroadcastAddressInput] = useState('');
+  // Keeps an already-allowed tab uncovered across redirects (e.g. www.x.com -> x.com -> app.x.com)
+  // until Broadcast mode turns off or the user navigates to a new address manually.
+  const [tabAllowedInBroadcast, setTabAllowedInBroadcast] = useState(false);
+  useEffect(() => {
+    if (!broadcastMode) setTabAllowedInBroadcast(false);
+  }, [broadcastMode]);
   const [addressDraft, setAddressDraft] = useState(() => addressText(address));
   const editingAddressRef = useRef(false);
   const addressInputRef = useRef<TextInputInstance>(null);
@@ -539,17 +547,27 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
 
   const submitAddress = useCallback((): void => {
-    const url = parseAddressInput(addressDraft);
+    const rawInput = broadcastMode && !isLocalPreviewRef.current ? broadcastAddressInput : addressDraft;
+    if (broadcastMode && !isLocalPreviewRef.current && rawInput.trim().length === 0) {
+      editingAddressRef.current = false;
+      setEditingAddress(false);
+      addressInputRef.current?.blur();
+      return;
+    }
+    const url = parseAddressInput(rawInput);
     if (url === null) {
       setAddressError(WebPreviewCopy.invalidAddress);
       return;
     }
     editingAddressRef.current = false;
+    setEditingAddress(false);
+    setBroadcastAddressInput('');
     addressInputRef.current?.blur();
     setAddressError(null);
+    setTabAllowedInBroadcast(false);
     setAddressDraft(url);
     openAddress(url);
-  }, [addressDraft, openAddress]);
+  }, [addressDraft, broadcastAddressInput, broadcastMode, openAddress]);
 
   /*
    * Retry re-establishes only the port that failed. The forward it is replacing
@@ -941,7 +959,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     [address, controlInset, failure, retry],
   );
 
-  // CDXC:ScreenshotMode 2026-12-16 DECISION: Web views are covered until allowed for that tab; localhost stays shown.
+  // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/allowList.ts (Q30: covered until allowed; localhost shown).
   const parsedAddressUrl =
     currentUrl !== null
       ? parseHttpUrl(currentUrl)
@@ -950,12 +968,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         : null;
   const isLocalPreview =
     address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
-  const webAllowKey = siteKey ?? parsedAddressUrl?.host ?? (address.kind === 'external' ? address.url : 'web');
-  const webCovered = broadcastMode && !isLocalPreview && !allowedWebKeys[webAllowKey];
-  const shownAddressValue =
-    broadcastMode && !isLocalPreview && !editingAddressRef.current
-      ? maskUrlForDisplay(addressDraft, { siteOnly: true })
-      : addressDraft;
+  const isLocalPreviewRef = useRef(isLocalPreview);
+  isLocalPreviewRef.current = isLocalPreview;
+  const normalizedHost = parsedAddressUrl !== null ? parsedAddressUrl.host.replace(/^www\./, '') : null;
+  const webAllowKey = siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web');
+  const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
+  const maskAddressField = broadcastMode && !isLocalPreview;
+  const shownAddressValue = maskAddressField
+    ? editingAddress
+      ? broadcastAddressInput
+      : maskUrlForDisplay(addressDraft, { siteOnly: true })
+    : addressDraft;
 
   const addressBar = (
     <View style={[styles.addressBar, inPane && styles.paneAddressBar]}>
@@ -966,17 +989,25 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         value={shownAddressValue}
         onFocus={() => {
           editingAddressRef.current = true;
+          setEditingAddress(true);
+          if (maskAddressField) setBroadcastAddressInput('');
         }}
         onBlur={() => {
           editingAddressRef.current = false;
+          setEditingAddress(false);
+          setBroadcastAddressInput('');
         }}
         onChangeText={(value) => {
-          setAddressDraft(value);
+          if (maskAddressField) {
+            setBroadcastAddressInput(value);
+          } else {
+            setAddressDraft(value);
+          }
           setAddressError(null);
         }}
         onSubmitEditing={submitAddress}
         accessibilityLabel={WebPreviewCopy.manualSection}
-        placeholder={WebPreviewCopy.manualPlaceholder}
+        placeholder={maskAddressField ? 'Enter a new URL or port' : WebPreviewCopy.manualPlaceholder}
         placeholderTextColor={appearance.muted}
         keyboardType="url"
         returnKeyType="go"
@@ -984,7 +1015,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
-        selectTextOnFocus
+        selectTextOnFocus={!maskAddressField}
       />
       <ToolbarButton
         label={WebPreviewCopy.openButton}
@@ -1187,7 +1218,10 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
                   ? maskUrlForDisplay(`${parsedAddressUrl.scheme}://${parsedAddressUrl.host}/`, { siteOnly: true })
                   : null
               }
-              onAllow={() => allowWebKey(webAllowKey)}
+              onAllow={() => {
+                setTabAllowedInBroadcast(true);
+                allowWebKey(webAllowKey);
+              }}
             />
           ) : null}
           {/* Progress for work happening behind a page that is already on screen:

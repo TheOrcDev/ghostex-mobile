@@ -9,9 +9,10 @@
 import { useMemo, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
+import * as Clipboard from 'expo-clipboard';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { maskUsername } from '../../broadcast/mask';
+import { MASK_DOTS, maskUsername } from '../../broadcast/mask';
 import { ScanCopy } from '../../copy';
 import { isGhostexPairingPayload, readPairingCode, type ReadPairingCodeResult } from '../../machines/pairingCodes';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
@@ -74,20 +75,38 @@ export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode 
         {ScanCopy.paste.ledeSuffix}
       </Text>
       <View style={styles.field}>
-        <TextInput
-          keyboardAppearance={appearance.light ? 'light' : 'dark'}
-          style={styles.input}
-          placeholder={ScanCopy.paste.placeholder}
-          placeholderTextColor={appearance.muted}
-          multiline={!broadcastMode}
-          secureTextEntry={broadcastMode}
-          autoCapitalize="none"
-          autoCorrect={false}
-          spellCheck={false}
-          autoFocus
-          value={text}
-          onChangeText={setText}
-        />
+        {broadcastMode ? (
+          <>
+            <View style={[styles.input, { minHeight: 52, justifyContent: 'center' }]}>
+              <Text style={{ color: appearance.muted, fontFamily: SETUP_MONOSPACE, fontSize: 13 }}>
+                {text.trim().length > 0 ? MASK_DOTS : 'Code hidden while Broadcast mode is on.'}
+              </Text>
+            </View>
+            <SetupButton
+              small
+              label="Paste from clipboard"
+              onPress={() => {
+                void Clipboard.getStringAsync().then((clip) => {
+                  if (typeof clip === 'string' && clip.trim().length > 0) setText(clip);
+                });
+              }}
+            />
+          </>
+        ) : (
+          <TextInput
+            keyboardAppearance={appearance.light ? 'light' : 'dark'}
+            style={styles.input}
+            placeholder={ScanCopy.paste.placeholder}
+            placeholderTextColor={appearance.muted}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            autoFocus
+            value={text}
+            onChangeText={setText}
+          />
+        )}
         {showHint ? (
           <View style={styles.hintRow}>
             {parsed !== null ? <CheckGlyph size={14} color={appearance.connected} /> : null}

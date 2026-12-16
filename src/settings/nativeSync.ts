@@ -40,6 +40,7 @@ function runtimeSettings(settings: GhostexSettings, systemIsLight: boolean): Ter
     broadcastMode,
     broadcastKnownHosts: known ? [...(known.hosts ?? [])] : [],
     broadcastKnownUsernames: known ? [...(known.usernames ?? [])] : [],
+    broadcastKnownEmails: known ? [...(known.emails ?? [])] : [],
   };
 }
 

@@ -2,15 +2,19 @@
  * Display-only masking for Broadcast mode across phone screens.
  *
  * CDXC:ScreenshotMode 2026-12-16 DECISION:
- * User (Q24-Q33): display only (prompts reach agents unchanged, Copy copies the real text, files
+ * User (Q29, Q33): display only (prompts reach agents unchanged, Copy copies the real text, files
  * and logs are untouched). No reveal on hover or tap: to see a value, turn Broadcast mode off.
  * Hide user names and home folders (`~/…`); computer names stay. Keep the kind and hide the body
  * (`sk-ant-••••••••`, `m•••3@•••••.•••`, `•••.•••.•••.•••`), fixed width in labels and chat, and
  * cell-width preserving in terminal lines.
  *
- * SEE-ALSO: contract.md §4 (shared detector contract; when the WASM core exports its screen
- * detector function in §6, callers may delegate async/batch masking to it while synchronous React
- * renders and composer typing stay immediate).
+ * CDXC:ScreenshotMode 2026-12-16 WHY:
+ * React renders and synchronous composer edits cannot await the async hidden-WebView WASM bridge
+ * (`src/broadcast/wasmMask.ts`), and Android's native `TerminalRenderer.onDraw` runs on the UI
+ * thread in Java. Keep this file and
+ * `modules/ghostex-native/android/src/main/java/com/termux/view/TerminalBroadcastMasker.java`
+ * aligned rule-for-rule (prefixes, min lengths, private-key blocks, random tokens, JWTs, Bearer,
+ * env secrets, URL query params, emails, IPv4, full/compressed IPv6, home paths, known values).
  */
 
 import { useMemo } from 'react';
@@ -55,8 +59,8 @@ export type ScreenSecretSpan = {
 };
 
 /**
- * Known key and token prefixes (kept aligned with `src/chat/rust/secretLike.ts` and
- * `packages/gx-chat-core/src/composer/secret_like.rs`).
+ * Known key and token prefixes (kept aligned with `src/chat/rust/secretLike.ts`,
+ * `packages/gx-chat-core/src/composer/secret_like.rs`, and `TerminalBroadcastMasker.java`).
  */
 const KEY_PREFIXES: ReadonlyArray<readonly [prefix: string, body: number, separators: boolean, words: boolean]> = [
   ['sk-ant-', 20, true, false],
@@ -114,7 +118,7 @@ export function maskHost(host: string): string {
   const trimmed = host.trim();
   if (trimmed.length === 0) return '';
   const bare = trimmed.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (isLoopbackHost(bare)) return trimmed;
+  if (isLoopbackHost(bare) || bare === '::1' || bare === '::') return trimmed;
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) return MASK_IPV4;
   if (bare.includes(':')) return MASK_IPV6;
   return MASK_HOST;
@@ -187,7 +191,7 @@ export function maskUrlForDisplay(url: string, options?: { siteOnly?: boolean; h
 
 function isIpLiteral(host: string): boolean {
   const bare = host.replace(/^\[|\]$/g, '');
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare) || bare.includes(':');
+  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare) || isNonLoopbackIpv6(bare);
 }
 
 function escapeRegExp(value: string): string {
@@ -300,6 +304,75 @@ function isValidIpv4(ip: string): boolean {
   return true;
 }
 
+function isIpv4Syntax(ip: string): boolean {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (part.length === 0 || (part.length > 1 && part.startsWith('0'))) return false;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return false;
+  }
+  return true;
+}
+
+/**
+ * Validates full and compressed IPv6 literals (including Tailscale `fd7a:115c:a1e0::1`,
+ * `fe80::1%en0`, and IPv4-mapped `::ffff:10.0.0.1`) while excluding loopback (`::1`,
+ * `::ffff:127.0.0.1`), unspecified (`::`), and timestamps (`12:34:56`).
+ */
+export function isNonLoopbackIpv6(raw: string): boolean {
+  let s = raw.trim();
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  const zone = s.indexOf('%');
+  if (zone >= 0) s = s.slice(0, zone);
+  if (s.length < 3 || !s.includes(':')) return false;
+  const lower = s.toLowerCase();
+  if (lower === '::' || lower === '::1' || lower === '::ffff:127.0.0.1' || lower === '::ffff:7f00:1') return false;
+
+  const doubleColon = lower.indexOf('::');
+  const hasCompression = doubleColon >= 0;
+  if (hasCompression && lower.indexOf('::', doubleColon + 2) >= 0) return false;
+
+  const left = hasCompression ? lower.slice(0, doubleColon) : lower;
+  const right = hasCompression ? lower.slice(doubleColon + 2) : '';
+  const leftGroups = left.length === 0 ? [] : left.split(':');
+  const rightGroups = right.length === 0 ? [] : right.split(':');
+
+  // Check optional embedded IPv4 tail (e.g. `::ffff:192.0.2.1`).
+  let ipv4Tail = false;
+  const tailList = hasCompression ? rightGroups : leftGroups;
+  if (tailList.length > 0 && tailList[tailList.length - 1].includes('.')) {
+    const last = tailList[tailList.length - 1];
+    if (!isIpv4Syntax(last)) return false;
+    ipv4Tail = true;
+    tailList.pop();
+  }
+
+  const allGroups = [...leftGroups, ...rightGroups];
+  if (allGroups.length === 0 && !ipv4Tail) return false;
+  for (const g of allGroups) {
+    if (g.length < 1 || g.length > 4 || !/^[0-9a-f]+$/.test(g)) return false;
+  }
+  const groupCount = allGroups.length + (ipv4Tail ? 2 : 0);
+  if (hasCompression) {
+    if (groupCount > 7) return false;
+  } else if (groupCount !== 8) {
+    return false;
+  }
+
+  // Exclude expanded loopback `0:0:0:0:0:0:0:1` and unspecified `0:0:0:0:0:0:0:0`.
+  if (!ipv4Tail && allGroups.every((g) => /^0+$/.test(g))) return false;
+  if (
+    !ipv4Tail &&
+    groupCount === 8 &&
+    allGroups.slice(0, 7).every((g) => /^0+$/.test(g)) &&
+    /^0*1$/.test(allGroups[7] ?? '')
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const PRIVATE_KEY_BLOCK =
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g;
 const JWT_PATTERN = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
@@ -308,14 +381,15 @@ const ENV_SECRET_PATTERN =
   /\b([A-Z0-9_]*(?:API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|AUTH_KEY|CLIENT_SECRET|WEBHOOK_URL|DATABASE_URL|DSN)\s*[:=]\s*["']?)([^\s"'`,;)}\]]{6,})/gi;
 const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const IPV4_PATTERN = /(?<![A-Za-z0-9._-])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![A-Za-z0-9._-])/g;
-const IPV6_PATTERN = /(?<![A-Fa-f0-9:])((?:[A-Fa-f0-9]{1,4}:){3,7}[A-Fa-f0-9]{1,4})(?![A-Fa-f0-9:])/g;
+const IPV6_CANDIDATE_PATTERN = /(?<![A-Fa-f0-9:])([A-Fa-f0-9:]{2,}(?::[A-Fa-f0-9:.]+|:)(?:%[A-Za-z0-9_.-]+)?)(?![A-Fa-f0-9:])/g;
 const HOME_PATH_PATTERN = /(?:\/Users|\/home)\/[^/\s"'`)}\]>]+|[A-Za-z]:\\Users\\[^\\\s"'`)}\]>]+/g;
 const TOKEN_PATTERN = /[^\s\u0085\ufeff"'`=:,;()[\]{}<>]+/g;
 
 /**
  * Finds all screen-mask spans in `text`, sorted by start offset and merged without overlap.
  * Covers keys/tokens, JWTs, private key blocks, `NAME=value` secrets, secret URL query params,
- * emails, non-loopback IPv4/IPv6 addresses, home directory paths, and known hosts/usernames/emails.
+ * emails, non-loopback IPv4 and full/compressed IPv6 addresses, home directory paths, and known
+ * hosts/usernames/emails.
  */
 export function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSecretSpan[] {
   if (text.length === 0) return [];
@@ -424,7 +498,7 @@ export function findScreenSecretSpans(text: string, known?: KnownMaskValues): Sc
     });
   }
 
-  // 8. IPv4 and IPv6 addresses (excluding loopback).
+  // 8. IPv4 and full/compressed IPv6 addresses (excluding loopback).
   for (const match of text.matchAll(IPV4_PATTERN)) {
     const ip = match[1];
     if (!isValidIpv4(ip)) continue;
@@ -437,8 +511,9 @@ export function findScreenSecretSpans(text: string, known?: KnownMaskValues): Sc
       prefixLength: 0,
     });
   }
-  for (const match of text.matchAll(IPV6_PATTERN)) {
+  for (const match of text.matchAll(IPV6_CANDIDATE_PATTERN)) {
     const ip = match[1];
+    if (!isNonLoopbackIpv6(ip)) continue;
     const start = match.index ?? 0;
     raw.push({
       start,
@@ -496,8 +571,7 @@ export function findScreenSecretSpans(text: string, known?: KnownMaskValues): Sc
     for (const rawUser of known.usernames ?? []) {
       const user = rawUser.trim();
       if (user.length < 2) continue;
-      // Match username when it appears in `user@` or path segment boundaries so ordinary English
-      // words aren't over-masked when someone has a short username.
+      // Match username when it appears in `user@` so ordinary English words aren't over-masked.
       const re = new RegExp(`(?<![A-Za-z0-9._-])(${escapeRegExp(user)})(?=@)`, 'g');
       for (const match of text.matchAll(re)) {
         const start = match.index ?? 0;
