@@ -16,7 +16,13 @@ import { AppState, Platform } from 'react-native';
 import { GhostexLiveActivity } from '../../modules/ghostex-live-activity/src/GhostexLiveActivity';
 import { logAppEvent } from '../app/appLog';
 import { useInventoryStore, type MachineInventory } from '../inventory/store';
-import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
+import {
+  enabledMachines,
+  machineDisplayLabel,
+  machineDisplayLabelForBroadcast,
+  useMachinesStore,
+  type MachineRecord,
+} from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
@@ -159,7 +165,8 @@ function sameInputs(
 /** A computer's name as the app shows it, for a row while the activity shows more than one computer. */
 function computerName(machineId: string): string {
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
-  return machine === undefined ? '' : machineDisplayLabel(machine);
+  if (machine === undefined) return '';
+  return broadcastModeForOutsideText() ? machineDisplayLabelForBroadcast(machine) : machineDisplayLabel(machine);
 }
 
 /** Brings the activity in line with the latest summaries, the settings and whether the app is in front. */

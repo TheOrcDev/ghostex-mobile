@@ -1,0 +1,224 @@
+/**
+ * What every module in src/ and App.tsx gets when it imports `react-native` (metro.config.js sends it here): React
+ * Native itself, with the components that draw text masked while Broadcast mode is on.
+ *
+ * - `Text` masks the strings it draws, and its nested `Text` children's, as one string, so a value split over styled
+ *   runs (a highlighted search match, a bold name) is still found whole and its mask drawn where it starts.
+ * - `Text`, `TextInput`, `Pressable`, `Switch` and the `Touchable*` components mask `accessibilityLabel`,
+ *   `accessibilityHint`, `aria-label` and `placeholder`; a read-only `TextInput` also masks its value.
+ * - `Alert.alert` and `Alert.prompt` mask their title, message and button words.
+ * - `Animated.Text` is built on the masked `Text`.
+ *
+ * An editable field's own text is never masked here: the chat box and the transcript (already masked by the chat
+ * core) draw through `RawText`/`RawTextInput` (src/broadcast/rawText.ts). With Broadcast mode off every component
+ * renders React Native's own with the same props.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: masking each drawn string where it is drawn kept missing surfaces: fifteen
+ * review rounds each found new unmasked strings (titles, labels, captions, button words, alerts). Every drawn string
+ * now goes through the mask by default, and only the chat box, editable fields and the core-masked transcript opt
+ * out. A module that imports `react-native` cannot reach the raw components except through rawText.ts.
+ * SEE-ALSO: metro.config.js, src/broadcast/drawnMask.ts, src/broadcast/rawText.ts.
+ */
+
+import {
+  cloneElement,
+  createElement,
+  Fragment,
+  isValidElement,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import * as RN from 'react-native';
+
+import { drawnMaskState, subscribeDrawnMask, type DrawnMaskState, type DrawnSpan } from './drawnRegistry';
+
+export * from 'react-native';
+
+type AnyProps = Record<string, unknown>;
+
+const LABEL_PROPS = ['accessibilityLabel', 'accessibilityHint', 'aria-label', 'placeholder'] as const;
+const READ_ONLY_VALUE_PROPS = ['value', 'defaultValue'] as const;
+const NO_PROPS = [] as const;
+
+/** Set on a nested `Text` whose strings its parent already masked with the parent's own. */
+const MASKED_ABOVE = 'gxMaskedAbove';
+
+function useDrawnMask(): DrawnMaskState {
+  return useSyncExternalStore(subscribeDrawnMask, drawnMaskState);
+}
+
+/** `props` with its label props (and `extra`) masked; the same object when nothing changes. */
+function maskedLabels<P extends AnyProps>(props: P, mask: DrawnMaskState, extra: readonly string[] = NO_PROPS): P {
+  let out: AnyProps | null = null;
+  const visit = (key: string) => {
+    const value = props[key];
+    if (typeof value !== 'string' || value.length === 0) return;
+    const shown = mask.mask(value);
+    if (shown === value) return;
+    out ??= { ...props };
+    out[key] = shown;
+  };
+  for (const key of LABEL_PROPS) visit(key);
+  for (const key of extra) visit(key);
+  return (out ?? props) as P;
+}
+
+// ---- Text ----------------------------------------------------------------------------------------------------------
+
+/** A nested element whose strings belong to the parent's text: a fragment, or a masked `Text` not yet masked above. */
+function joinsParent(node: ReactElement): node is ReactElement<AnyProps> {
+  if (node.type === Fragment) return true;
+  return node.type === BroadcastText && (node.props as AnyProps)[MASKED_ABOVE] !== true;
+}
+
+type Joined = { text: string; starts: number[] };
+
+function gather(node: ReactNode, joined: Joined): void {
+  if (node === null || node === undefined || typeof node === 'boolean') return;
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
+    joined.starts.push(joined.text.length);
+    joined.text += String(node);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) gather(child as ReactNode, joined);
+    return;
+  }
+  if (isValidElement(node) && joinsParent(node)) {
+    gather(node.props.children as ReactNode, joined);
+    return;
+  }
+  // Any other element draws its own text (and masks it there): a word break, so no value runs across it.
+  joined.text += ' ';
+}
+
+/** The part `[start, end)` of `text` as drawn: a span that starts here draws its whole mask here, the rest nothing. */
+function maskedPiece(text: string, start: number, end: number, spans: readonly DrawnSpan[]): string {
+  let out = '';
+  let cursor = start;
+  for (const span of spans) {
+    if (span.end <= start) continue;
+    if (span.start >= end) break;
+    if (span.start > cursor) out += text.slice(cursor, span.start);
+    if (span.start >= start) out += span.replacement;
+    cursor = Math.min(span.end, end);
+  }
+  return out + text.slice(cursor, end);
+}
+
+function rebuild(node: ReactNode, joined: Joined, spans: readonly DrawnSpan[], at: { index: number }): ReactNode {
+  if (node === null || node === undefined || typeof node === 'boolean') return node;
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
+    const start = joined.starts[at.index++] ?? 0;
+    const real = String(node);
+    const shown = maskedPiece(joined.text, start, start + real.length, spans);
+    return shown === real ? node : shown;
+  }
+  if (Array.isArray(node)) return node.map((child) => rebuild(child as ReactNode, joined, spans, at));
+  if (isValidElement(node) && joinsParent(node)) {
+    const children = rebuild(node.props.children as ReactNode, joined, spans, at);
+    return cloneElement(node, node.type === Fragment ? { children } : { children, [MASKED_ABOVE]: true });
+  }
+  return node;
+}
+
+/** `children` with every private value masked, read as the one string they draw; the same value when none is. */
+function maskedChildren(children: ReactNode, mask: DrawnMaskState): ReactNode {
+  const joined: Joined = { text: '', starts: [] };
+  gather(children, joined);
+  if (joined.starts.length === 0) return children;
+  const spans = mask.spans(joined.text);
+  if (spans.length === 0) return children;
+  return rebuild(children, joined, spans, { index: 0 });
+}
+
+function BroadcastText(props: RN.TextProps): ReactElement {
+  const mask = useDrawnMask();
+  if (!mask.on) return createElement(RN.Text, props);
+  const { [MASKED_ABOVE]: maskedAbove, ...rest } = props as RN.TextProps & AnyProps;
+  const labelled = maskedLabels(rest, mask);
+  if (maskedAbove === true) return createElement(RN.Text, labelled);
+  const children = maskedChildren(rest.children as ReactNode, mask);
+  return createElement(RN.Text, children === rest.children ? labelled : { ...labelled, children });
+}
+
+export const Text = BroadcastText as unknown as typeof RN.Text;
+
+// ---- Fields and controls -------------------------------------------------------------------------------------------
+
+function BroadcastTextInput(props: RN.TextInputProps): ReactElement {
+  const mask = useDrawnMask();
+  if (!mask.on) return createElement(RN.TextInput, props);
+  const readOnly = props.editable === false || props.readOnly === true;
+  return createElement(
+    RN.TextInput,
+    maskedLabels(props as AnyProps, mask, readOnly ? READ_ONLY_VALUE_PROPS : NO_PROPS),
+  );
+}
+// `TextInput.State` (the focused field) is read through the masked component too.
+Object.assign(BroadcastTextInput, { State: RN.TextInput.State });
+
+export const TextInput = BroadcastTextInput as unknown as typeof RN.TextInput;
+
+function labelled<C>(Component: C, name: string): C {
+  function Labelled(props: AnyProps): ReactElement {
+    const mask = useDrawnMask();
+    return createElement(Component as ComponentType<AnyProps>, mask.on ? maskedLabels(props, mask) : props);
+  }
+  Labelled.displayName = name;
+  return Labelled as unknown as C;
+}
+
+export const Pressable = labelled(RN.Pressable, 'Pressable');
+export const Switch = labelled(RN.Switch, 'Switch');
+export const TouchableOpacity = labelled(RN.TouchableOpacity, 'TouchableOpacity');
+export const TouchableHighlight = labelled(RN.TouchableHighlight, 'TouchableHighlight');
+export const TouchableWithoutFeedback = labelled(RN.TouchableWithoutFeedback, 'TouchableWithoutFeedback');
+export const TouchableNativeFeedback = labelled(RN.TouchableNativeFeedback, 'TouchableNativeFeedback');
+
+// ---- Alert ---------------------------------------------------------------------------------------------------------
+
+type AlertButtons = RN.AlertButton[] | undefined;
+
+function maskedButtons(buttons: AlertButtons, mask: DrawnMaskState): AlertButtons {
+  return buttons?.map((button) =>
+    typeof button.text === 'string' ? { ...button, text: mask.mask(button.text) } : button,
+  );
+}
+
+export const Alert = {
+  alert(...[title, message, buttons, options]: Parameters<typeof RN.Alert.alert>): void {
+    const mask = drawnMaskState();
+    if (!mask.on) {
+      RN.Alert.alert(title, message, buttons, options);
+      return;
+    }
+    RN.Alert.alert(
+      typeof title === 'string' ? mask.mask(title) : title,
+      typeof message === 'string' ? mask.mask(message) : message,
+      maskedButtons(buttons, mask),
+      options,
+    );
+  },
+  prompt(...args: Parameters<typeof RN.Alert.prompt>): void {
+    const mask = drawnMaskState();
+    if (mask.on) {
+      const [title, message, callbackOrButtons] = args;
+      if (typeof title === 'string') args[0] = mask.mask(title);
+      if (typeof message === 'string') args[1] = mask.mask(message);
+      if (Array.isArray(callbackOrButtons)) args[2] = maskedButtons(callbackOrButtons, mask);
+    }
+    RN.Alert.prompt(...args);
+  },
+} as unknown as typeof RN.Alert;
+
+// ---- Animated ------------------------------------------------------------------------------------------------------
+
+const AnimatedText = RN.Animated.createAnimatedComponent(Text);
+
+export const Animated = Object.defineProperties(
+  {},
+  { ...Object.getOwnPropertyDescriptors(RN.Animated), Text: { value: AnimatedText, enumerable: true } },
+) as typeof RN.Animated;

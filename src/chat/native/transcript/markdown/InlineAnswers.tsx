@@ -198,14 +198,17 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                 accessibilityLabel="Write your own answer"
                 onPress={() => {
                   const realQuestion = str(mark, 'realQuestion');
+                  const question = str(mark, 'question');
+                  // The whole title always goes with the Reply, also when Broadcast mode is off (`question` is then
+                  // the real text): the sheet masks it whole and then cuts it, even when Broadcast mode turns on
+                  // after it opened. A title cut before that showed `alice@…` (Astra fifteenth check).
                   openQuestionReply(
                     {
                       form: formId,
                       tag,
-                      name: cutReplyName(plainName(str(mark, 'question'))),
-                      ...(realQuestion.length > 0
-                        ? { realName: cutReplyName(plainName(realQuestion)), realTitle: plainName(realQuestion) }
-                        : {}),
+                      name: cutReplyName(plainName(question)),
+                      realTitle: plainName(realQuestion.length > 0 ? realQuestion : question),
+                      ...(realQuestion.length > 0 ? { realName: cutReplyName(plainName(realQuestion)) } : {}),
                     },
                     owner,
                   );

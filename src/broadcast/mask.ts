@@ -161,9 +161,13 @@ export const MASK_SHARE_CODE = '••••••';
  */
 export function maskHomePath(path: string, knownUsernames?: readonly string[]): string {
   if (path.length === 0) return path;
-  let result = path
-    .replace(/(^|[\s"'`(=:])(?:\/Users|\/home)\/[^/\s"'`)}\]>]+(?=\/|$|[\s"'`)}\]>])/g, '$1~')
-    .replace(/(^|[\s"'`(=:])[A-Za-z]:\\Users\\[^\\\s"'`)}\]>]+(?=\\|$|[\s"'`)}\]>])/gi, '$1~');
+  let result = '';
+  let cursor = 0;
+  for (const home of homePathSpans(path)) {
+    result += path.slice(cursor, home.start) + '~';
+    cursor = home.end;
+  }
+  result += path.slice(cursor);
   if (knownUsernames && knownUsernames.length > 0) {
     for (const rawUser of knownUsernames) {
       const user = rawUser.trim();
@@ -173,6 +177,42 @@ export function maskHomePath(path: string, knownUsernames?: readonly string[]): 
     }
   }
   return result;
+}
+
+/*
+ * A home folder (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`), after the start or a space, quote, `(`, `=` or
+ * `:`. A Windows name may hold spaces (`C:\Users\Alice Smith`): it runs to the next `\`, else to the end of the text
+ * or a closing quote or bracket, else to the first space. Unix home folder names have no spaces.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the name stopped at the first space, so `C:\Users\Alice Smith\repo` showed as
+ * `~ Smith\repo` (Astra fifteenth check).
+ */
+const HOME_STOP = String.raw`\s"'\x60)}\]>`;
+const UNIX_HOME = new RegExp(
+  String.raw`(^|[\s"'\x60(=:])((?:\/Users|\/home)\/[^/${HOME_STOP}]+(?=\/|$|[${HOME_STOP}]))`,
+  'g',
+);
+const WINDOWS_HOME = new RegExp(
+  String.raw`(^|[\s"'\x60(=:])([A-Za-z]:\\Users\\(?:[^\\${HOME_STOP}]+(?: [^\\${HOME_STOP}]+)*(?=\\|$|["'\x60)}\]>])|[^\\${HOME_STOP}]+(?=$|[${HOME_STOP}])))`,
+  'gi',
+);
+
+/** Where `text` names a home folder (the part `maskHomePath` draws as `~`), in order, never overlapping. */
+export function homePathSpans(text: string): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = [];
+  for (const pattern of [UNIX_HOME, WINDOWS_HOME]) {
+    for (const match of text.matchAll(pattern)) {
+      const start = (match.index ?? 0) + (match[1]?.length ?? 0);
+      found.push({ start, end: start + (match[2]?.length ?? 0) });
+    }
+  }
+  found.sort((a, b) => a.start - b.start);
+  const spans: { start: number; end: number }[] = [];
+  for (const span of found) {
+    const last = spans[spans.length - 1];
+    if (last === undefined || span.start >= last.end) spans.push(span);
+  }
+  return spans;
 }
 
 const SECRET_QUERY_PARAMS =

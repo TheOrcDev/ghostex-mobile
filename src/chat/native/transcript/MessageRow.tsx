@@ -699,7 +699,8 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
             accessibilityElementsHidden={open}
             style={[styles.boxedThoughtPreview, { color: theme.prose }, previewStyle]}
           >
-            {preview}
+            {/* Reanimated's Text is React Native's own: the words go through the masked `Text` (src/broadcast/reactNative.tsx). */}
+            <Text>{preview}</Text>
           </Animated.Text>
         </View>
         {calls !== undefined ? <SingleLinePill label={calls} color={theme.muted} /> : null}

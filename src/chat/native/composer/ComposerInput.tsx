@@ -28,7 +28,6 @@ import {
   Keyboard,
   Platform,
   Text,
-  TextInput,
   View,
   type TextInputInstance,
   type TextInputSelectionChangeEvent,
@@ -37,6 +36,8 @@ import {
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
 import { fixedMask, fixedMaskLabel, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../../../broadcast/screenSpans';
+// The field draws the draft it edits and masks it itself (its own Broadcast projection), so it and its runs draw as given.
+import { RawText, RawTextInput as TextInput } from '../../../broadcast/rawText';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
@@ -540,9 +541,9 @@ export const ComposerInput = forwardRef<
     // Broadcast mode: every push reaches the field, even one equal to the last (see `fieldReported`).
     const children = broadcastMode
       ? [
-          <Text key="push" style={{ textDecorationColor: pushGeneration.current % 2 === 0 ? UNDRAWN_A : UNDRAWN_B }}>
+          <RawText key="push" style={{ textDecorationColor: pushGeneration.current % 2 === 0 ? UNDRAWN_A : UNDRAWN_B }}>
             {built}
-          </Text>,
+          </RawText>,
         ]
       : built;
     fieldSource.current = { look, broadcast: broadcastMode, theme: P, styles, children };
@@ -622,7 +623,7 @@ function chipChildren(
   let cursor = 0;
   text.chips.forEach((chip, index) => {
     plain += text.shown.slice(cursor, chip.bodyStart);
-    if (plain.length > 0) parts.push(<Text key={`text:${index}`}>{plain}</Text>);
+    if (plain.length > 0) parts.push(<RawText key={`text:${index}`}>{plain}</RawText>);
     const tint = P.reference[chip.reference.kind] ?? P.reference.file ?? P.foreground;
     const upload = chipUpload(chip, uploads);
     // CDXC:SessionChat 2026-11-15 DECISION: User: "Also pls make it look like it does on desktop." A reference in the chat box is desktop's pill: its kind's icon (a picture's, `chipIconFont.ts`) and its label in its kind's ink, no tinted box and no heavier weight. Supersedes the tinted run of 2026-11-07; the ink stays the transcript's brighter reference colour the phone's chips took before (theme.ts `reference`). A picture still uploading is the same chip in the muted ink; one whose upload failed is in the error ink until Send uploads it again.
@@ -638,23 +639,23 @@ function chipChildren(
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
-      <Text key={`chip:${index}`} style={look}>
+      <RawText key={`chip:${index}`} style={look}>
         {icon < 0 ? (
           body
         ) : (
           <>
             {body.slice(0, icon)}
-            <Text style={styles.chipIcon}>{body.slice(icon, icon + 1)}</Text>
+            <RawText style={styles.chipIcon}>{body.slice(icon, icon + 1)}</RawText>
             {body.slice(icon + 1)}
           </>
         )}
-      </Text>,
+      </RawText>,
     );
     plain = text.shown.slice(chip.bodyEnd, chip.end);
     cursor = chip.end;
   });
   plain += text.shown.slice(cursor);
-  if (plain.length > 0) parts.push(<Text key="text:end">{plain}</Text>);
+  if (plain.length > 0) parts.push(<RawText key="text:end">{plain}</RawText>);
   return parts;
 }
 

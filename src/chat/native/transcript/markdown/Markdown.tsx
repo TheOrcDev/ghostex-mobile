@@ -8,7 +8,10 @@
 import { Masked } from '../../../../broadcast/Masked';
 import * as Clipboard from 'expo-clipboard';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, Text, View, type TextStyle } from 'react-native';
+import { Pressable, View, type TextStyle } from 'react-native';
+// The chat core masks the whole chat document in Broadcast mode (with the real text beside it for Copy), so the
+// transcript's words draw as given instead of through the drawn-text mask a second time (src/broadcast/rawText.ts).
+import { RawText as Text } from '../../../../broadcast/rawText';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 

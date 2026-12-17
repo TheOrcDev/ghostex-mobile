@@ -9,7 +9,7 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -28,6 +28,7 @@ import { hydrateRemoteEnvironments } from './src/remote/commands';
 import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
+import { useBroadcastMode } from './src/settingsSync/broadcastMode';
 import { initBroadcastScreenCapture } from './src/settingsSync/broadcastMode';
 import { initBroadcastWasmKnownValues } from './src/broadcast/wasmMask';
 import { useSyncedEntriesStore } from './src/settingsSync/syncedEntries';
@@ -139,6 +140,27 @@ import { useTerminalColours } from './src/theme/useTerminalColours';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+/** A screen's title, drawn through the masked `Text` (src/broadcast/reactNative.tsx). */
+function BroadcastHeaderTitle({ children, tintColor }: { children: string; tintColor?: string }) {
+  return (
+    <Text numberOfLines={1} style={[styles.headerTitle, tintColor !== undefined ? { color: tintColor } : null]}>
+      {children}
+    </Text>
+  );
+}
+
+/**
+ * Broadcast mode's header: the title is drawn by the app, masked, and the back button shows no word.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the native header draws `options.title` itself, past every drawn-text mask, and
+ * the iOS back button and its long-press menu draw the screens below by their titles (a project or computer name).
+ */
+const BROADCAST_HEADER: NativeStackNavigationOptions = {
+  headerTitle: BroadcastHeaderTitle,
+  headerBackButtonDisplayMode: 'minimal',
+  headerBackButtonMenuEnabled: false,
+};
+
 /**
  * The stack, with the iPhone Duo's header in the status band or side bar (StackHeader) where it has one.
  * While Settings shows two columns its screens change without a push or pop animation: picking a
@@ -153,11 +175,12 @@ function DuoStackNavigator({
 }) {
   const duoOptions = useStackHeaderOptions();
   const twoColumns = useTwoColumns();
+  const broadcastMode = useBroadcastMode();
   const options = useMemo(() => {
-    const merged = { ...screenOptions, ...duoOptions };
+    const merged = { ...screenOptions, ...(broadcastMode ? BROADCAST_HEADER : null), ...duoOptions };
     return ({ route }: { route: { name: string } }): NativeStackNavigationOptions =>
       twoColumns && isSettingsRoute(route.name) ? { ...merged, animation: 'none' } : merged;
-  }, [screenOptions, duoOptions, twoColumns]);
+  }, [screenOptions, duoOptions, twoColumns, broadcastMode]);
   return <Stack.Navigator screenOptions={options}>{children}</Stack.Navigator>;
 }
 
@@ -510,4 +533,9 @@ const styles = StyleSheet.create({
   splash: {
     flex: 1,
   },
+  /** The native header title's look: iOS 17 semibold, Android 20 medium. */
+  headerTitle: Platform.select({
+    ios: { fontSize: 17, fontWeight: '600' },
+    default: { fontSize: 20, fontWeight: '500' },
+  }),
 });
