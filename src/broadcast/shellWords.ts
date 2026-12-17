@@ -25,11 +25,12 @@
  * redirection's file) starts a comment to its line's end, where only a quote closed on that line holds a word. A mask that breaks it is clipped, never extended, until it holds. What a clip cuts off is read again on
  * its own (twice at most), so a value it held is still found (`?code=val123;API_KEY=secret456`), and a value cut at a
  * hard boundary inside its own quote or word keeps every piece masked (`'abc123↵xyz456'` → `'••••••••↵••••••••'`,
- * `abc\;xyz456` → `••••••••\;••••••••`, `"abc123$(date)xyz456"` → `"••••••••$(date)••••••••"`). In runnable code a last cut does not
- * read quotes at all (`cutRuns`; desktop twelfth review: `sh -c "API_KEY=\"abc123\$(./deploy --force)\" ./app"` hid
- * `$(./deploy --force)` one escaped quote level deeper again): every `$(`…`)` and backtick span, escaped or not, is cut
- * out of a mask before the clip, and each piece left keeps its mask. A mask never ends between the two characters of an
- * escape pair (`\"`). Exceptions: a mask over a code span's whole content with no shell operator or
+ * `abc\;xyz456` → `••••••••\;••••••••`, `"abc123$(date)xyz456"` → `"••••••••$(date)••••••••"`). In runnable code every word, quote and
+ * substitution comes from the shell tokenizer (src/broadcast/shell.ts), which reads them as bash does, also inside shell
+ * bodies (`sh -c`, `eval`, `ssh host`) and escaped substitutions an inner shell reads (`\$(…)`): each substitution is cut
+ * out of a mask before the clip, and each piece left keeps its mask (desktop twelfth and thirteenth reviews: a
+ * substitution hidden one quote level deeper, a quoted `)` ending one early). A mask never ends between the two
+ * characters of an escape pair (`\"`). Exceptions: a mask over a code span's whole content with no shell operator or
  * command substitution in it (the span is the value, `` Password: `correct horse` ``), a reference's label, a private
  * key block, a saved value and a home folder (`C:\Users\Alice Smith`), which match exact text and never run on.
  *
@@ -40,6 +41,7 @@
 
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
 import { mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import { escapedChar, Shell } from './shell';
 
 /**
  * A code span's or block's content: whether it is a code span (not a block), and whether it is text a shell may run or
@@ -66,7 +68,9 @@ type Words = {
   /** Each word's range, in order. */
   readonly words: Range[];
   /** Each quote: its opening character, where its inside starts and its closing character, in order. */
-  readonly quotes: [number, number, number][];
+  quotes: [number, number, number][];
+  /** Each quote's closest enclosing quote (a quote inside a substitution inside a quote). */
+  quoteParents: (number | null)[];
   /** What a mask never covers, in order: unclosed quotes, a command substitution's marks, operators in runnable code. */
   stops: Range[];
   /** Each command substitution, marks included, in order of its start (they may nest). */
@@ -74,8 +78,8 @@ type Words = {
   /** Each substitution's opening mark (`$(`, a backtick), in order: a mask never moves past one into what runs. */
   readonly opens: number[];
   /**
-   * In runnable text, every command substitution found without reading quotes, in order of its opening mark (`runs`),
-   * and the indexes of those that close, in order of their closing mark.
+   * In runnable text, every command substitution as the shell tokenizer reads it, in order of its opening mark, and the
+   * indexes of those that close, in order of their closing mark.
    */
   runs: Run[];
   closes: number[];
@@ -84,8 +88,8 @@ type Words = {
 };
 
 /**
- * `markup::Run`: a command substitution found without reading quotes: its opening mark (`$(`, a backtick, each also
- * escaped: `\$(`, `` \` ``) and its closing mark (`)`, a backtick on its line), if any.
+ * `markup::Run`: a command substitution as the shell tokenizer reads it: its opening mark (`$(`, a backtick, with the
+ * backslash escaping it when it is one an inner shell reads, `\$(`) and its closing mark, if any.
  */
 type Run = { readonly open: Range; close: Range | null };
 
@@ -184,7 +188,7 @@ function hasSorted(list: readonly number[], value: number): boolean {
 }
 
 function newWords(): Words {
-  return { words: [], quotes: [], stops: [], subs: [], opens: [], runs: [], closes: [], escaped: [] };
+  return { words: [], quotes: [], quoteParents: [], stops: [], subs: [], opens: [], runs: [], closes: [], escaped: [] };
 }
 
 /** `markup::SUBSTITUTION_DEPTH`: how deep command substitutions are read inside each other; deeper ones are stops whole. */
@@ -234,15 +238,9 @@ function doubleQuoteEnd(text: string, at: number, end: number): number | null {
  * is never covered.
  */
 function codeWords(text: string, range: Range, runnable: boolean): Words {
+  if (runnable) return shellCodeWords(text, range);
   const words = newWords();
   words.escaped = escapedChars(text, range);
-  if (runnable) {
-    words.runs = runs(text, range);
-    words.closes = [];
-    for (let index = 0; index < words.runs.length; index++)
-      if (words.runs[index]!.close !== null) words.closes.push(index);
-    words.closes.sort((a, b) => words.runs[a]!.close!.start - words.runs[b]!.close!.start);
-  }
   walk(words, text, range, runnable, 0);
   words.words.sort((a, b) => a.start - b.start);
   words.quotes.sort((a, b) => a[0] - b[0]);
@@ -259,6 +257,166 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
   }
   words.stops = joined;
   unescapeSingleQuotes(words, text);
+  nestQuotes(words);
+  return words;
+}
+
+/** `Words::nest_quotes`: each quote's enclosing quote, once `quotes` is in order. */
+function nestQuotes(words: Words): void {
+  const open: number[] = [];
+  words.quoteParents = [];
+  for (let index = 0; index < words.quotes.length; index++) {
+    const start = words.quotes[index]![0];
+    while (open.length > 0 && words.quotes[open[open.length - 1]!]![2] < start) open.pop();
+    words.quoteParents.push(open.length > 0 ? open[open.length - 1]! : null);
+    open.push(index);
+  }
+}
+
+/** `Words::quote_around`: the innermost quote holding `at` (opened before it, closing at or after it). */
+function quoteAround(words: Words, at: number): [number, number, number] | null {
+  let index: number | null = partitionPoint(words.quotes.length, (i) => words.quotes[i]![0] < at) - 1;
+  if (index < 0) index = null;
+  while (index !== null) {
+    const quote = words.quotes[index]!;
+    if (quote[2] >= at) return quote;
+    index = words.quoteParents[index]!;
+  }
+  return null;
+}
+
+/**
+ * `Words::shell`: the words of runnable code, as the shell tokenizer reads them (src/broadcast/shell.ts): each word
+ * apart from the substitutions and shell bodies inside it, whose own words are words of their own. A substitution's
+ * marks, a shell body's quote marks, an unclosed quote, and `;`, `&`, `|`, `<`, `>`, a line end or a line continuation
+ * inside a word (quoted or escaped) are stops.
+ */
+function shellCodeWords(text: string, range: Range): Words {
+  const shell = new Shell(text, range);
+  const words = newWords();
+  const seen = new Set<number>();
+  const holes: Range[] = shell.bodyRegions.map((region) => ({ start: region.start, end: region.end }));
+  for (const sub of shell.subs) {
+    if (seen.has(sub.open.start)) continue;
+    seen.add(sub.open.start);
+    // An escaped mark an inner shell reads (`\$(`) is cut with its backslash.
+    const open =
+      sub.open.start > 0 && text[sub.open.start - 1] === '\\'
+        ? { start: sub.open.start - 1, end: sub.open.end }
+        : { start: sub.open.start, end: sub.open.end };
+    words.opens.push(sub.open.start);
+    words.stops.push(open);
+    if (sub.close !== null) {
+      words.stops.push({ start: sub.close.start, end: sub.close.end });
+      words.subs.push({ start: sub.open.start, end: sub.close.end });
+      holes.push({ start: sub.open.start, end: sub.close.end });
+    }
+    words.runs.push({ open, close: sub.close === null ? null : { start: sub.close.start, end: sub.close.end } });
+  }
+  for (const body of shell.bodies) words.stops.push({ start: body.start, end: body.end });
+  for (const at of shell.unclosed) words.stops.push({ start: at, end: at + 1 });
+  for (const quote of shell.quotes) {
+    if (!shell.levels[quote.level]!.data) words.quotes.push([quote.open, quote.inside, quote.closing]);
+  }
+  // Every `$(` and backtick outside single quotes is a stop too, whatever bash makes of it (`$$(date)`, an escaped
+  // `\$(` no shell reads): a mask only ever shrinks around one.
+  const single = shell.parts
+    .filter((part) => part.kind === 'single')
+    .map((part) => part.range)
+    .sort((a, b) => a.start - b.start);
+  const quoted = (at: number) => {
+    const index = partitionPoint(single.length, (i) => single[i]!.start <= at);
+    return index > 0 && at < single[index - 1]!.end;
+  };
+  for (let at = range.start; at < range.end; at++) {
+    const c = text[at];
+    if ((c === '`' || (c === '$' && text[at + 1] === '(')) && !quoted(at)) {
+      words.stops.push({ start: at, end: at + (c === '`' ? 1 : 2) });
+    }
+  }
+  for (const part of shell.parts) {
+    if (part.kind === 'single' || part.kind === 'double') {
+      for (let at = part.range.start; at < part.range.end; at++) {
+        if (isOperator(text[at])) words.stops.push({ start: at, end: at + 1 });
+      }
+    } else if (part.kind === 'escape') {
+      const escaped = escapedChar(text, part.range);
+      words.escaped.push(escaped.start);
+      if (escaped.start < text.length && isOperator(text[escaped.start])) {
+        words.stops.push({ start: part.range.start, end: part.range.end });
+      }
+    } else if (part.kind === 'continuation') {
+      words.stops.push({ start: part.range.start, end: part.range.end });
+    }
+  }
+  // Each word without the substitutions and bodies inside it.
+  holes.sort((a, b) => a.start - b.start);
+  for (const word of shell.words) {
+    if (shell.levels[word.level]!.data) continue;
+    let start = word.range.start;
+    const first = partitionPoint(holes.length, (i) => holes[i]!.start < word.range.start);
+    for (let index = first; index < holes.length && holes[index]!.start < word.range.end; index++) {
+      const hole = holes[index]!;
+      const same = hole.start === word.range.start && hole.end === word.range.end;
+      if (hole.end > word.range.end || same) {
+        if (same) start = word.range.end;
+        continue;
+      }
+      if (hole.start > start) words.words.push({ start, end: hole.start });
+      start = Math.max(start, hole.end);
+    }
+    if (start < word.range.end) words.words.push({ start, end: word.range.end });
+  }
+  // A comment's words, as before: a quote closed on its line holds one. A `$(` or a backtick in it is a stop too, though
+  // a comment runs nothing.
+  for (const [comment, level] of shell.comments) {
+    if (shell.levels[level]!.data) continue;
+    walk(words, text, comment, true, 0);
+    for (let at = comment.start; at < comment.end; at++) {
+      const c = text[at];
+      if (
+        c === '`' ||
+        (c === '$' && text[at + 1] === '(') ||
+        (c === '\\' && (text[at + 1] === '\n' || text[at + 1] === '\r'))
+      ) {
+        words.stops.push({ start: at, end: at + (c === '`' ? 1 : 2) });
+      }
+    }
+  }
+  words.words.sort((a, b) => a.start - b.start || a.end - b.end);
+  // Segments of words read twice (a body and the quote it was read from) may overlap: keep the shorter, inner one.
+  const kept: Range[] = [];
+  for (const word of words.words) {
+    const last = kept[kept.length - 1];
+    if (last !== undefined && last.start === word.start && last.end === word.end) continue;
+    if (last !== undefined && word.start < last.end) {
+      if (word.end <= last.end) kept[kept.length - 1] = word;
+    } else {
+      kept.push(word);
+    }
+  }
+  words.words.length = 0;
+  words.words.push(...kept);
+  words.quotes.sort((a, b) => a[0] - b[0]);
+  words.quotes = words.quotes.filter((quote, index) => index === 0 || words.quotes[index - 1]![0] !== quote[0]);
+  nestQuotes(words);
+  words.subs.sort((a, b) => a.start - b.start);
+  words.opens.sort((a, b) => a - b);
+  words.escaped = [...new Set(words.escaped)].sort((a, b) => a - b);
+  words.runs.sort((a, b) => a.open.start - b.open.start);
+  words.closes = [];
+  for (let index = 0; index < words.runs.length; index++)
+    if (words.runs[index]!.close !== null) words.closes.push(index);
+  words.closes.sort((a, b) => words.runs[a]!.close!.start - words.runs[b]!.close!.start);
+  words.stops.sort((a, b) => a.start - b.start);
+  const joined: Range[] = [];
+  for (const stop of words.stops) {
+    const last = joined[joined.length - 1];
+    if (last !== undefined && stop.start < last.end)
+      joined[joined.length - 1] = { start: last.start, end: Math.max(last.end, stop.end) };
+    else joined.push(stop);
+  }
+  words.stops = joined;
   return words;
 }
 
@@ -277,76 +435,6 @@ function escapedChars(text: string, range: Range): number[] {
     run = text[at] === '\\' ? run + 1 : 0;
   }
   return escaped;
-}
-
-/**
- * `markup::runs`: every command substitution in runnable `range`, at any depth and in any quote, read without quotes:
- * `$(` to its matching `)` by parentheses alone, a backtick to the next on its line, each mark with the backslash
- * escaping it. One kind of single quote is skipped: a value right after `=` outside every double quote and substitution
- * (`API_KEY='abc`x`y'`), which is data.
- *
- * CDXC:ScreenshotMode 2026-12-17 WHY: four desktop review rounds in a row found a substitution hidden one quote level
- * deeper than the quote reader followed (`?code=$(./deploy)`, `sh -c '… "abc123$(./deploy)"'`, `sh -c
- * "API_KEY=\"abc123\$(./deploy --force)\" ./app"`), so rule 0 also cuts every mask around substitutions found this
- * way, which no quote can hide (twelfth review). Counting parentheses without quotes may end a substitution early
- * (`$(echo ")")`); that only cuts more.
- */
-function runs(text: string, range: Range): Run[] {
-  const found: Run[] = [];
-  // Open parentheses: a substitution's index, or null for a plain one.
-  const parens: (number | null)[] = [];
-  let openSubs = 0;
-  let tick: number | null = null;
-  let doubles = 0;
-  let at = range.start;
-  while (at < range.end) {
-    const c = text[at]!;
-    const escaped = at > range.start && text[at - 1] === '\\';
-    const mark = escaped ? at - 1 : at;
-    if (c === '"') {
-      if (!escaped) doubles += 1;
-    } else if (
-      c === "'" &&
-      !escaped &&
-      doubles % 2 === 0 &&
-      openSubs === 0 &&
-      tick === null &&
-      at > range.start &&
-      text[at - 1] === '='
-    ) {
-      const closing = text.indexOf("'", at + 1);
-      if (closing !== -1 && closing < range.end) {
-        at = closing + 1;
-        continue;
-      }
-    } else if (c === '$' && at + 1 < range.end && text[at + 1] === '(') {
-      found.push({ open: { start: mark, end: at + 2 }, close: null });
-      parens.push(found.length - 1);
-      openSubs += 1;
-      at += 2;
-      continue;
-    } else if (c === '(') {
-      parens.push(null);
-    } else if (c === ')') {
-      const index = parens.pop();
-      if (index !== undefined && index !== null) {
-        found[index]!.close = { start: at, end: at + 1 };
-        openSubs -= 1;
-      }
-    } else if (c === '`') {
-      if (tick !== null) {
-        found[tick]!.close = { start: mark, end: at + 1 };
-        tick = null;
-      } else {
-        found.push({ open: { start: mark, end: at + 1 }, close: null });
-        tick = found.length - 1;
-      }
-    } else if (c === '\n' || c === '\r') {
-      tick = null;
-    }
-    at += 1;
-  }
-  return found;
 }
 
 /**
@@ -602,6 +690,7 @@ function proseWords(text: string, code: readonly CodeRange[]): Words {
   }
   close(text.length);
   unescapeSingleQuotes(words, text);
+  nestQuotes(words);
   return words;
 }
 
@@ -619,8 +708,7 @@ function quotedParts(words: Words, text: string, piece: Range, kept: Range): Ran
     piece.start > 0 &&
     (text[piece.start - 1] === '"' || text[piece.start - 1] === "'") &&
     text[piece.end] === text[piece.start - 1];
-  const around = partitionPoint(words.quotes.length, (at) => words.quotes[at]![0] < kept.start);
-  const near = around > 0 ? words.quotes[around - 1]! : undefined;
+  const near = quoteAround(words, kept.start) ?? undefined;
   const quote =
     near !== undefined && near[1] <= kept.start && kept.end <= near[2] ? { start: near[1], end: near[2] } : null;
   const holding = words.words[partitionPoint(words.words.length, (at) => words.words[at]!.end <= kept.start)];
@@ -729,16 +817,24 @@ function clip(words: Words, piece: Range): Range | null {
   for (;;) {
     const before = [start, end];
     // The quote around the start closes before the end: the mask ends inside it.
-    const around = partitionPoint(words.quotes.length, (at) => words.quotes[at]![0] < start);
-    if (around > 0) {
-      const closing = words.quotes[around - 1]![2];
+    const around = quoteAround(words, start);
+    if (around !== null) {
+      const closing = around[2];
       if (closing >= start && closing < end) end = closing;
     }
     // A quote opening inside that closes after the end: the mask ends before it, or, when it opens at the start, starts
-    // inside it.
-    const last = partitionPoint(words.quotes.length, (at) => words.quotes[at]![0] < end);
-    if (last > 0) {
-      const [open, inside, closing] = words.quotes[last - 1]!;
+    // inside it. Quotes may nest, so the outermost.
+    let index: number | null = partitionPoint(words.quotes.length, (at) => words.quotes[at]![0] < end) - 1;
+    if (index < 0) index = null;
+    let outer: [number, number, number] | null = null;
+    while (index !== null) {
+      const quote = words.quotes[index]!;
+      if (quote[0] < start) break;
+      if (quote[2] >= end) outer = quote;
+      index = words.quoteParents[index]!;
+    }
+    if (outer !== null) {
+      const [open, inside, closing] = outer;
       if (open >= start && closing >= end) {
         if (open > start) end = open;
         else start = inside;

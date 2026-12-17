@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
+import { escapedChar, Shell, type ShellPart } from './shell';
 import { apostrophe, shellBody, shellWords, substitutionEnd } from './shellWords';
 
 /**
@@ -109,10 +110,13 @@ function spansWith(
   const spans: ScreenMaskSpan[] = [];
   privateKeyBlocks(text, spans);
   knownValues(text, known, spans);
+  // Runnable text as bash reads it, for every reader of it.
+  const shells = runnable.map((range) => new Shell(text, range));
   if (values) {
     bearerTokens(text, spans);
-    secretAssignments(text, runnable, spans);
+    secretAssignments(text, runnable, shells, spans);
   }
+  for (const shell of shells) shellLinkValues(text, shell, spans);
   let covered = 0;
   for (const [start, chunk] of chunks(text)) {
     chunkSpans(start, chunk, spans);
@@ -352,7 +356,7 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
     if (later === null) return linkEnd;
     offset = end + later + 1;
   }
-  for (const pair of text.slice(offset, linkEnd).split(/[&#]/)) {
+  for (const pair of text.slice(offset, linkEnd).split(/[&#?]/)) {
     const eq = pair.indexOf('=');
     if (eq >= 0 && eq + 1 < pair.length && secretParameter(pair.slice(0, eq))) {
       spans.push(span(offset + eq + 1, offset + pair.length, 0, 'value'));
@@ -719,7 +723,12 @@ function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
   }
 }
 
-function secretAssignments(text: string, runnable: readonly Range[], spans: ScreenMaskSpan[]): void {
+function secretAssignments(
+  text: string,
+  runnable: readonly Range[],
+  shells: readonly Shell[],
+  spans: ScreenMaskSpan[],
+): void {
   const ident = (c: string | undefined) => c !== undefined && (isAsciiAlnum(c) || '_-.'.includes(c));
   /*
    * CDXC:ScreenshotMode 2026-12-17 WHY: a name had to start after a non-name character, and `-` is one, so the `--flag`
@@ -771,6 +780,8 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
     let first = 0;
     while (first < runnable.length && runnable[first]!.end <= nameStart) first += 1;
     const runnableHere = first < runnable.length && runnable[first]!.start <= nameStart;
+    // In an unquoted shell word, the value is the word's literal text after the separator.
+    if (runnableHere && shellAssignment(text, shells[first]!, nameStart, index, flag, name, spans)) continue;
     let cursor = index;
     const afterSpaces = (from: number) => {
       let at = from;
@@ -874,6 +885,308 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
       // on their own; skipping past the value hid nothing of `export TOKEN="$(API_KEY="abc123" ./deploy)"` (desktop
       // random run).
       index = inCode && (value.includes('$(') || value.includes('`')) ? valueStart : end;
+    }
+  }
+}
+
+/**
+ * `detect::shell_assignment`: a secret's value in an unquoted shell word of runnable text, read with the shell tokenizer
+ * (src/broadcast/shell.ts): after `NAME=` or `--name=`, the rest of that word; after `--name` or `NAME:` ending a word,
+ * the next word of its command. The value is every literal part of that word (unquoted, quoted, escaped, a parameter),
+ * never a command substitution, which runs. Returns whether the name was such a word's (whether a mask was found or
+ * not); a name inside quotes is quoted data, read as before.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the value reader found a value's end with rules of its own and kept disagreeing
+ * with bash: a quoted `)` inside `$(…)` ended it early and hid `--force` while showing `xyz456` (`"abc123$(./deploy
+ * --format '%s)' --force)xyz456"`), and literal parts after a substitution showed (`"$(cat "my key")xyz456"`,
+ * `` `cat key`xyz456 ``, `$(cat key)"xyz456"`) (desktop thirteenth review). Reading the word the tokenizer gives makes
+ * every part agree with bash. A value that is only substitutions and parameters, or one followed by a path (`$HOME/t`,
+ * `$(cat t)/x`), is a placeholder; a word right before `(` is a call (`TOKEN=getToken()`).
+ */
+function shellAssignment(
+  text: string,
+  shell: Shell,
+  nameStart: number,
+  nameEnd: number,
+  flag: boolean,
+  name: string,
+  spans: ScreenMaskSpan[],
+): boolean {
+  const word = shell.wordAt(nameStart);
+  if (word === null) return false;
+  const part = shell
+    .partsOf(word)
+    .find((candidate) => candidate.range.start <= nameStart && nameStart < candidate.range.end);
+  if (part === undefined || part.kind !== 'plain' || nameEnd > part.range.end) return false;
+  // A value that would start past the code span the name is in (`` `API_KEY=`abc123 ``, `` `--token`=`abc123` ``,
+  // `` `Password:` abc123 ``) is read as before, across the span's end.
+  const pastCode = (at: number) => at >= text.length || text[at] === CODE_CLOSE;
+  let valueWord = word;
+  let from: number;
+  const separator = text[nameEnd];
+  if (separator === '=' && text[nameEnd + 1] !== '=' && nameEnd < part.range.end) {
+    if (pastCode(nameEnd + 1)) return false;
+    from = nameEnd + 1;
+  } else if (separator === ':' && !flag && nameEnd < part.range.end) {
+    if (nameEnd + 1 < word.range.end) {
+      from = nameEnd + 1;
+    } else {
+      const next = shell.nextWord(word);
+      if (next === null) return !pastCode(nameEnd + 1);
+      valueWord = next;
+      from = next.range.start;
+    }
+  } else if (flag && nameEnd === word.range.end) {
+    const next = shell.nextWord(word);
+    if (next === null) return !pastCode(nameEnd);
+    valueWord = next;
+    from = next.range.start;
+  } else {
+    return false;
+  }
+  const parts: ShellPart[] = shell
+    .partsOf(valueWord)
+    .filter((candidate) => candidate.range.end > from)
+    .map((candidate) => ({
+      range: { start: Math.max(candidate.range.start, from), end: candidate.range.end },
+      kind: candidate.kind,
+      sub: candidate.sub,
+    }));
+  // An empty assignment: the next word is the command it runs (`API_KEY= ./deploy`).
+  if (parts.length === 0) return true;
+  // A quote that never closes is no shell word bash would read (a syntax error): the value is read as before, which
+  // stops at that quote.
+  if (parts.some((candidate) => candidate.kind === 'mark' && shell.unclosed.includes(candidate.range.start)))
+    return false;
+  const literalKind = (kind: ShellPart['kind']) =>
+    kind === 'plain' || kind === 'single' || kind === 'double' || kind === 'escape';
+  const firstText = parts.findIndex((candidate) => literalKind(candidate.kind));
+  // Only variables and what commands print: a placeholder.
+  if (firstText < 0) return true;
+  // A flag's value is never the next flag (`--password --token abc123`).
+  if (from === valueWord.range.start && text.startsWith('--', from)) return true;
+  // A variable followed by a path or punctuation (`$HOME/t`, `$(cat t)/x`, `${T}.`).
+  const first = parts.findIndex((candidate) => candidate.kind !== 'mark');
+  if (
+    first >= 0 &&
+    first < firstText &&
+    (parts[first]!.kind === 'sub' || parts[first]!.kind === 'param') &&
+    '/]):.,'.includes(text[parts[firstText]!.range.start]!)
+  ) {
+    return true;
+  }
+  // A call (`TOKEN=getToken()`).
+  if (!flag && text[valueWord.range.end] === '(') return true;
+  let literal = '';
+  for (const candidate of parts) {
+    if (literalKind(candidate.kind) || candidate.kind === 'param') {
+      literal += text.slice(candidate.range.start, candidate.range.end);
+    }
+  }
+  const firstKind = parts[firstText]!.kind;
+  const quote = firstKind === 'single' ? "'" : firstKind === 'double' ? '"' : null;
+  const readable = flag && quote === null && readableArgument(name, literal, false, text.slice(valueWord.range.end));
+  const number = /^[0-9]+$/.test(literal);
+  if (readable || (number && !secretFlag(name)) || !secretValue(literal, flag || quote !== null, quote)) return true;
+  for (const piece of valuePieces(text, parts)) spans.push(span(piece.start, piece.end, 0, 'value'));
+  return true;
+}
+
+const isShellOperator = (c: string | undefined) =>
+  c === ';' || c === '&' || c === '|' || c === '<' || c === '>' || c === '\n' || c === '\r';
+/** A curly quote (U+2018 to U+201F): text to a shell, but it closes the prose around a command. */
+const isCurly = (c: string | undefined) => c !== undefined && c >= '\u2018' && c <= '\u201f';
+
+/**
+ * `detect::value_pieces`: the masks of a value made of `parts` of one shell word: the whole value (the inside of one
+ * quoted string), or, when a substitution, a line continuation or a hard boundary (`;`, `&`, `|`, `<`, `>`, a line end,
+ * also quoted or escaped) cuts it, every literal piece between them, its quote marks left drawn
+ * (`"••••••••$(date)••••••••"`, `'••••••••↵••••••••'`).
+ */
+function valuePieces(text: string, parts: readonly ShellPart[]): Range[] {
+  const blankOrEscape = (range: Range) => /[ \t\n\f\r\\]/.test(text.slice(range.start, range.end));
+  const anyIn = (range: Range, test: (c: string) => boolean) => {
+    for (let at = range.start; at < range.end; at++) if (test(text[at]!)) return true;
+    return false;
+  };
+  const split = parts.some((part) => {
+    switch (part.kind) {
+      case 'sub':
+      case 'continuation':
+        return true;
+      case 'param':
+        return blankOrEscape(part.range);
+      case 'plain':
+        return anyIn(part.range, isCurly);
+      case 'single':
+      case 'double':
+        return anyIn(part.range, (c) => isShellOperator(c) || isCurly(c));
+      case 'escape':
+        return isShellOperator(text[escapedChar(text, part.range).start]);
+      default:
+        return false;
+    }
+  });
+  if (!split) {
+    const first = parts[0];
+    const last = parts[parts.length - 1];
+    if (first === undefined || last === undefined) return [];
+    const oneQuote =
+      parts.length >= 3 &&
+      first.kind === 'mark' &&
+      last.kind === 'mark' &&
+      first.range.end - first.range.start === 1 &&
+      last.range.end - last.range.start === 1 &&
+      text[first.range.start] === text[last.range.start] &&
+      parts.slice(1, parts.length - 1).every((part) => part.kind !== 'mark');
+    if (oneQuote) return [{ start: first.range.end, end: last.range.start }];
+    const start = first.range.start;
+    let end = last.range.end;
+    // A sentence's punctuation after an unquoted value (`--token abc123.`).
+    if (last.kind === 'plain') while (end > start + 1 && '.,:!?'.includes(text[end - 1]!)) end -= 1;
+    return [{ start, end }];
+  }
+  const pieces: Range[] = [];
+  let current: Range | null = null;
+  const flush = () => {
+    if (current === null) return;
+    let start = current.start;
+    let end = current.end;
+    while (start < end && isAsciiWhitespace(text[start]!)) start += 1;
+    while (end > start && isAsciiWhitespace(text[end - 1]!)) end -= 1;
+    if (start < end) pieces.push({ start, end });
+    current = null;
+  };
+  const extend = (range: Range) => {
+    if (current !== null && current.end === range.start) current = { start: current.start, end: range.end };
+    else {
+      flush();
+      current = { start: range.start, end: range.end };
+    }
+  };
+  for (const part of parts) {
+    if (part.kind === 'plain' || part.kind === 'single' || part.kind === 'double') {
+      for (let at = part.range.start; at < part.range.end; at++) {
+        const c = text[at]!;
+        if (isCurly(c) || isShellOperator(c)) flush();
+        else extend({ start: at, end: at + 1 });
+      }
+    } else if (part.kind === 'escape') {
+      if (isShellOperator(text[escapedChar(text, part.range).start])) flush();
+      else extend(part.range);
+    } else if (part.kind === 'param' && !blankOrEscape(part.range)) {
+      // A parameter holding a blank or a line end (`$[1 + 2]`, `$abc\↵def`) is cut like a substitution.
+      extend(part.range);
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return pieces;
+}
+
+/**
+ * `detect::shell_link_values`: a secret query parameter's value in a link inside one shell word of runnable text, read
+ * with the shell tokenizer: from `=` to the next literal `&` or `#` in the word, through quotes and substitutions, so a
+ * quoted `;` belongs to the value (`"https://a.org/?token=abc123;def456&…"`) and a literal after a substitution is the
+ * value's (`?token=$(cat key)xyz456`). The masks are its literal pieces (`valuePieces`).
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the link reader cut a quoted link at `;` and at a substitution, so
+ * `?token=abc123;def456&force=true` and `?token=$(cat key)xyz456` in a quoted `curl` link showed their second piece
+ * (desktop thirteenth review).
+ */
+function shellLinkValues(text: string, shell: Shell, spans: ScreenMaskSpan[]): void {
+  type Item = { range: Range; char: string | null; cut: boolean };
+  for (const word of shell.words) {
+    if (
+      shell.levels[word.level]!.data ||
+      !text.slice(word.range.start, word.range.end).includes('://') ||
+      shell.handed(word)
+    ) {
+      continue;
+    }
+    const items: Item[] = [];
+    for (const part of shell.partsOf(word)) {
+      switch (part.kind) {
+        case 'plain':
+        case 'single':
+        case 'double':
+          // One item per character, so a piece never ends inside one.
+          for (let at = part.range.start; at < part.range.end;) {
+            let end = at + 1;
+            if (end < part.range.end && isLowSurrogate(text.charCodeAt(end))) end += 1;
+            items.push({ range: { start: at, end }, char: text[at]!, cut: false });
+            at = end;
+          }
+          break;
+        case 'escape':
+          items.push({ range: part.range, char: text[escapedChar(text, part.range).start]!, cut: false });
+          break;
+        case 'param':
+          if (/[ \t\n\f\r\\]/.test(text.slice(part.range.start, part.range.end)))
+            items.push({ range: part.range, char: null, cut: true });
+          else items.push({ range: part.range, char: null, cut: false });
+          break;
+        case 'mark':
+          break;
+        default:
+          items.push({ range: part.range, char: null, cut: true });
+      }
+    }
+    const byte = (at: number) => items[at]?.char ?? null;
+    let scheme = -1;
+    for (let at = 0; at < items.length; at++) {
+      if (byte(at) === ':' && byte(at + 1) === '/' && byte(at + 2) === '/') {
+        scheme = at;
+        break;
+      }
+    }
+    if (scheme < 0) continue;
+    let query = -1;
+    for (let at = scheme; at < items.length; at++) {
+      const c = byte(at);
+      if (c === '?' || c === '#') {
+        query = at;
+        break;
+      }
+    }
+    if (query < 0) continue;
+    let at = query + 1;
+    while (at < items.length) {
+      const nameStart = at;
+      while (/^[A-Za-z0-9_.-]$/.test(byte(at) ?? '')) at += 1;
+      let name = '';
+      for (let index = nameStart; index < at; index++) name += byte(index) ?? '';
+      if (at > nameStart && byte(at) === '=') {
+        at += 1;
+        const valueStart = at;
+        const secret = secretParameter(name);
+        // A link holds no blank, also inside quotes: it ends there.
+        const stops = secret ? '&# \t\n\r<>' : '?&# \t\n\r<>';
+        while (at < items.length && !stops.includes(byte(at) ?? '\u0000')) at += 1;
+        // Past a blank, `<` or `>` the link has ended: no pair after it is its own.
+        const after = byte(at);
+        const ended = after !== null && (isAsciiWhitespace(after) || after === '<' || after === '>');
+        if (secret) {
+          const value = items.slice(valueStart, at);
+          const textAt = value.findIndex((item) => item.char !== null);
+          const path = textAt > 0 && value[textAt]!.char === '/';
+          if (textAt >= 0 && !path) {
+            const parts: ShellPart[] = value.map((item) =>
+              item.cut
+                ? { range: { start: 0, end: 0 }, kind: 'continuation' as const, sub: -1 }
+                : { range: item.range, kind: 'plain' as const, sub: -1 },
+            );
+            // Always cut: a piece per run of literal text.
+            parts.push({ range: { start: 0, end: 0 }, kind: 'continuation', sub: -1 });
+            for (const piece of valuePieces(text, parts)) spans.push(span(piece.start, piece.end, 0, 'value'));
+          }
+        }
+        if (ended) break;
+      } else {
+        while (at < items.length && !'?&#'.includes(byte(at) ?? '\u0000')) at += 1;
+      }
+      at += 1;
     }
   }
 }
@@ -1104,8 +1417,10 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
  * lower case, is a generic word: `[--password arg]`), and in prose a plain word is read as prose only when the next word
  * is a plain lower-case word too (the sentence goes on), or when it is a word that joins or conditions a clause (`and`,
  * `with`, `without`, `for`, `instead`, `unless`, `if`, `when` …), whatever follows (`Use --token with SSO.`, `Use --token
- * unless API_KEY is set.`). Before an argument (`registry.example.com`, a quote, a path) or at the end it is the value. In
- * code every word after a flag is its value.
+ * unless API_KEY is set.`). An all-caps argument in help's brackets (`[--token JWT]`), or in prose before more of the
+ * sentence (`Use --token ONLY over HTTPS.`), is readable too (desktop thirteenth review). Before an argument
+ * (`registry.example.com`, a quote, a path) or at the end it is the value (`docker login --password SUNSHINE`). In code
+ * every word after a flag is its value, unless a metavariable in brackets.
  */
 function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
   const bare = trimMatches(value, '[]<>()');
@@ -1122,16 +1437,24 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
   // (`--password password` may be the password).
   const placeholder = words.length > 0 && /^[a-z_-]*$/.test(bare) && words.every((word) => PLACEHOLDER_WORDS.has(word));
   if (metavariable || placeholder) return true;
+  // A word the sentence goes on after: the next word is plain lower-case prose.
+  const goesOn = () => {
+    const lineEnd = after.indexOf('\n');
+    const rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
+    let next = rest.split(/[ \t\n\f\r]/)[0] ?? '';
+    while (next.length > 0 && '.,;:!?'.includes(next[next.length - 1]!)) next = next.slice(0, -1);
+    return isAsciiLower(rest[0]) && /^[a-z]+$/.test(next);
+  };
+  // An upper-case word in help's brackets (`[--token JWT]`), or in prose before more of the sentence (`Use --token ONLY
+  // over HTTPS.`). At a sentence's end it is the value (`docker login --password SUNSHINE`).
+  const capitals = /[A-Z]/.test(bare) && /^[A-Z0-9_-]*$/.test(bare);
+  const bracketed = bare.length !== value.length || after[0] === ']' || after[0] === '>';
+  if (capitals && (bracketed || (prose && goesOn()))) return true;
   if (!prose || !/^[a-z]+$/.test(value)) return false;
   // A word that joins or conditions the sentence opens a clause whatever follows (`Use --token unless API_KEY is set.`,
   // `Use --token with SSO.`, `Use --token for CI.`).
   if (CLAUSE_WORDS.has(value)) return true;
-  const lineEnd = after.indexOf('\n');
-  const rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
-  let next = rest.split(/[ \t\n\f\r]/)[0] ?? '';
-  while (next.length > 0 && '.,;:!?'.includes(next[next.length - 1]!)) next = next.slice(0, -1);
-  // A word the sentence goes on after: the next word is plain prose too.
-  return isAsciiLower(rest[0]) && /^[a-z]+$/.test(next);
+  return goesOn();
 }
 
 /** A help text's generic lower-case placeholders (`[--password arg]`). */
