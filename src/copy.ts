@@ -2768,6 +2768,9 @@ export const RemoteScreenCopy = localized({
   tryAgain: 'Try again',
   /** Copies the computer's fix steps and details, for an agent on that computer or a bug report. */
   copyFixSteps: 'Copy fix steps',
+  /** Under Open screen while that Mac hasn't allowed GhostexScreen yet. */
+  permissionHint: (computer: string, missing: string, canSee: boolean) =>
+    `${computer} still needs ${missing} turned on for GhostexScreen, in System Settings > Privacy & Security on ${computer}. Until then ${canSee ? 'you can see it but not control it' : "you can't see its screen"}.`,
   copied: 'Copied',
   /** Hides the "watch but not control" notice over an open screen. */
   hide: 'Hide',

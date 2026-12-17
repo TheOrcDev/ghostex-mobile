@@ -57,31 +57,63 @@ export type RemoteScreenDisplay = { id: number; name: string };
 export type RemoteScreenDisplays = { selected: number | null; available: RemoteScreenDisplay[] };
 
 /** Whether this computer has the remote screen switched on (false while unknown or unreachable). */
-export async function readRemoteScreenEnabled(machine: MachineConnectionTarget): Promise<boolean> {
+/**
+ * Whether Remote screen is on there, and what that Mac still has to allow first: a newer computer
+ * answers `permissions` (GhostexScreen's Screen Recording and Accessibility, macOS only; CDXC:RemoteScreen
+ * 2026-12-17 in the main repo's server/src/remote_screen/permissions.rs).
+ */
+export type RemoteScreenAvailability = { enabled: boolean; missing: string | null; canSee: boolean };
+
+const UNAVAILABLE: RemoteScreenAvailability = { enabled: false, missing: null, canSee: true };
+
+export async function readRemoteScreenAvailability(
+  machine: MachineConnectionTarget,
+): Promise<RemoteScreenAvailability> {
   const link = chatMachineLink(machine);
-  if ((await link.route()) !== 'socket') return false;
-  if (link.capabilities()?.includes(REMOTE_SCREEN_CAPABILITY) !== true) return false;
+  if ((await link.route()) !== 'socket') return UNAVAILABLE;
+  if (link.capabilities()?.includes(REMOTE_SCREEN_CAPABILITY) !== true) return UNAVAILABLE;
   const answer = await link.rpc('remoteScreenStatus', {}, STATUS_TIMEOUT_MS);
-  if (answer.error !== null) return false;
-  return (answer.result as { enabled?: unknown } | null)?.enabled === true;
+  if (answer.error !== null) return UNAVAILABLE;
+  const result = (answer.result ?? {}) as { enabled?: unknown; permissions?: unknown };
+  const permissions = (result.permissions ?? null) as { screenRecording?: unknown; accessibility?: unknown } | null;
+  const screen = permissions === null || permissions.screenRecording !== false;
+  const input = permissions === null || permissions.accessibility !== false;
+  const missing =
+    !screen && !input
+      ? 'Screen Recording and Accessibility'
+      : !screen
+        ? 'Screen Recording'
+        : !input
+          ? 'Accessibility'
+          : null;
+  return { enabled: result.enabled === true, missing, canSee: screen };
 }
 
-/** `readRemoteScreenEnabled` for a page: false until it answers. */
-export function useRemoteScreenEnabled(machine: MachineConnectionTarget | null): boolean {
-  const [enabled, setEnabled] = useState(false);
+export async function readRemoteScreenEnabled(machine: MachineConnectionTarget): Promise<boolean> {
+  return (await readRemoteScreenAvailability(machine)).enabled;
+}
+
+/** `readRemoteScreenAvailability` for a page: off until it answers. */
+export function useRemoteScreenAvailability(machine: MachineConnectionTarget | null): RemoteScreenAvailability {
+  const [availability, setAvailability] = useState<RemoteScreenAvailability>(UNAVAILABLE);
   const machineId = machine?.id ?? null;
   useEffect(() => {
     if (machine === null) return;
     let live = true;
-    void readRemoteScreenEnabled(machine).then((value) => {
-      if (live) setEnabled(value);
+    void readRemoteScreenAvailability(machine).then((value) => {
+      if (live) setAvailability(value);
     });
     return () => {
       live = false;
     };
     // The machine record changes identity on every store write; its id is what matters here.
   }, [machineId]);
-  return enabled;
+  return availability;
+}
+
+/** `readRemoteScreenEnabled` for a page: false until it answers. */
+export function useRemoteScreenEnabled(machine: MachineConnectionTarget | null): boolean {
+  return useRemoteScreenAvailability(machine).enabled;
 }
 
 /** Starts (or joins) the computer's screen at phone size and answers the viewer's address on this phone. */

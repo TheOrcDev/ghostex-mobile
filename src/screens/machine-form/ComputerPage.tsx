@@ -15,7 +15,7 @@ import { SwitchRow } from '../../components/common/SwitchRow';
 import { useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
 import { ChevronRightGlyph } from '../../components/onboarding/SetupIcons';
 import { SetupButton, StatusDot } from '../../components/onboarding/SetupPrimitives';
-import { ApprovalsCopy, SshPairingCopy } from '../../copy';
+import { ApprovalsCopy, RemoteScreenCopy, SshPairingCopy } from '../../copy';
 import { ComputerPageCopy, EditMachineCopy } from '../../copy/machines';
 import DemoMachineForm from '../../demo/DemoMachineForm';
 import { isDemoMachine } from '../../demo/identity';
@@ -48,7 +48,7 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
-import { useRemoteScreenEnabled } from '../../remoteScreen/api';
+import { useRemoteScreenAvailability } from '../../remoteScreen/api';
 import { useRemovalAsksComputer } from '../../notifications/pushStore';
 import {
   approvalMode,
@@ -111,7 +111,8 @@ function ComputerPageBody({
   const edges = useScrollToBarEdges(formStyles.scroll);
   const copy = ComputerPageCopy;
   /** Open screen shows only while that computer has Remote screen switched on (remoteScreen/api.ts). */
-  const remoteScreen = useRemoteScreenEnabled(machine);
+  const screenAvailability = useRemoteScreenAvailability(machine);
+  const remoteScreen = screenAvailability.enabled;
   const inventory = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]);
   const status = machineCardStatus(machine, inventory);
   const easyConnect = machine.transport === 'tailcat';
@@ -291,7 +292,10 @@ function ComputerPageBody({
           {
             key: 'screen',
             label: copy.rows.screen,
-            detail: copy.rows.screenDetail,
+            detail:
+              screenAvailability.missing === null
+                ? copy.rows.screenDetail
+                : RemoteScreenCopy.permissionHint(name, screenAvailability.missing, screenAvailability.canSee),
             onPress: () => navigation.navigate('RemoteScreen', { machineId: machine.id }),
           },
         ]
