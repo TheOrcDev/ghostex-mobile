@@ -8,7 +8,7 @@
  *   `accessibilityLabel`, `accessibilityHint`, `aria-label` and `placeholder` (an `Image` also `alt`); a read-only
  *   `TextInput` also masks its value.
  * - `Alert.alert` and `Alert.prompt` mask their title, message and button words.
- * - `Animated.Text` is built on the masked `Text`.
+ * - `Animated.Text`, `Animated.View` and `Animated.Image` are built on the masked components.
  *
  * An editable field's own text is never masked here: the chat box and the transcript (already masked by the chat
  * core) draw through `RawText`/`RawTextInput` (src/broadcast/rawText.ts). With Broadcast mode off every component
@@ -233,9 +233,23 @@ export const Alert = {
 
 // ---- Animated ------------------------------------------------------------------------------------------------------
 
-const AnimatedText = RN.Animated.createAnimatedComponent(Text);
+/*
+ * React Native builds its own `Animated.Text`, `Animated.View` and `Animated.Image` on its own components, past the
+ * masked ones; these are the same `createAnimatedComponent` over the masked `Text`, `View` and `Image`. Reanimated's
+ * are left alone: no app module gives them a label that is not a fixed word.
+ */
+const animatedMasked = {
+  Text: RN.Animated.createAnimatedComponent(Text),
+  View: RN.Animated.createAnimatedComponent(View),
+  Image: RN.Animated.createAnimatedComponent(Image),
+};
 
 export const Animated = Object.defineProperties(
   {},
-  { ...Object.getOwnPropertyDescriptors(RN.Animated), Text: { value: AnimatedText, enumerable: true } },
+  {
+    ...Object.getOwnPropertyDescriptors(RN.Animated),
+    Text: { value: animatedMasked.Text, enumerable: true },
+    View: { value: animatedMasked.View, enumerable: true },
+    Image: { value: animatedMasked.Image, enumerable: true },
+  },
 ) as typeof RN.Animated;
