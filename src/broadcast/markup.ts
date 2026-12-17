@@ -14,8 +14,8 @@
  * before its link's label. Every drawn character keeps the source it came from (an escape its two characters, an entity
  * its whole reference, also one that draws two characters, `&fjlig;`, a line ending its `\r\n` or `\r`; an indented
  * block has no fence). Every source character no drawn character comes from (a fence's info line, a link's address, a
- * reference's identifier, a definition, an image, a footnote's label) is read on its own, and a definition's label takes
- * its references' masks so they still match. Each mask covers only the source characters it spans, never markup.
+ * reference's identifier, a definition, an image, a footnote's label) is read on its own; an explicit `<…>` link's
+ * address is read whole; and every label of a reference identifier is masked alike, each identifier differently. Each mask covers only the source characters it spans, never markup.
  *
  * CDXC:ScreenshotMode 2026-12-17 DECISION: the phone's own chat parser (`chat/native/transcript/markdown/parse.ts`) is not
  * CommonMark, so where it draws differently the result must over-hide, never show (coordinator, 2026-12-17): on screen,
@@ -31,7 +31,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 
 import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
-import { isWhitespace, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import { isWhitespace, linkSpans, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
 
 /** The two detector reads (`detect::screen_spans` and `detect::token_spans`). */
 export type MarkdownDetector = {
@@ -89,34 +89,72 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
     }
     at = end;
   }
-  spans = mergeScreenSpans(spans);
-  // A definition's label masked as its references' labels are, so they still match.
-  if (drawn.references.length > 0 && drawn.definitions.length > 0) {
-    const copied: ScreenMaskSpan[] = [];
-    for (const reference of drawn.references) {
-      const label = text.slice(reference.start, reference.end);
-      let first = 0;
-      while (first < spans.length && spans[first]!.end <= reference.start) first += 1;
-      const inside: ScreenMaskSpan[] = [];
-      for (let index = first; index < spans.length && spans[index]!.start < reference.end; index++) {
-        const span = spans[index]!;
-        if (span.start >= reference.start && span.end <= reference.end) inside.push(span);
-      }
-      if (inside.length === 0) continue;
-      for (const definition of drawn.definitions) {
-        if (text.slice(definition.start, definition.end) !== label) continue;
-        for (const span of inside) {
-          copied.push({
-            ...span,
-            start: span.start - reference.start + definition.start,
-            end: span.end - reference.start + definition.start,
-          });
-        }
-      }
+  // An explicit link (`<https://…>`) runs to its `>`, wide punctuation included.
+  for (const address of drawn.autolinks) {
+    for (const inner of linkSpans(text.slice(address.start, address.end))) {
+      spans.push({ ...inner, start: inner.start + address.start, end: inner.end + address.start });
     }
-    if (copied.length > 0) spans = mergeScreenSpans([...spans, ...copied]);
   }
-  return spans;
+  return referenceGroups(text, drawn.labels, mergeScreenSpans(spans));
+}
+
+/**
+ * `markup::reference_groups`: the labels of references and definitions, masked by identifier: when a mask touches any
+ * label of an identifier (a reference's `[abc123]`, `][abc123]` or a definition's `[abc123]:`), every label of that
+ * identifier is masked whole with that identifier's own mask (`reference${group}`).
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: masking a reference's label broke its link (its definition no longer matched);
+ * copying the masks onto same-text definitions then missed `[ABC123]:` (identifiers match without case), left
+ * `[docs][abc123]` unmasked and broken, and made two masked identifiers draw alike so both links opened the first target
+ * (desktop reviews). Masking every label of an identifier the same way, and each identifier differently, keeps every
+ * reference resolving to its own definition.
+ */
+function referenceGroups(text: string, labels: readonly Label[], spans: ScreenMaskSpan[]): ScreenMaskSpan[] {
+  if (labels.length === 0 || spans.length === 0) return spans;
+  const touched = (range: Range) => {
+    const first = partitionPoint(spans.length, (at) => spans[at]!.end <= range.start);
+    return first < spans.length && spans[first]!.start < Math.max(range.end, range.start + 1);
+  };
+  const members = new Map<string, Range[]>();
+  for (const label of labels) {
+    const list = members.get(label.identifier);
+    if (list === undefined) members.set(label.identifier, [label.range]);
+    else list.push(label.range);
+  }
+  const covers: { range: Range; group: number }[] = [];
+  let group = 0;
+  for (const ranges of members.values()) {
+    if (!ranges.some(touched)) continue;
+    for (const range of ranges) if (range.end > range.start && range.end <= text.length) covers.push({ range, group });
+    group = Math.min(group + 1, 0xffff);
+  }
+  if (covers.length === 0) return spans;
+  covers.sort((a, b) => a.range.start - b.range.start);
+  const inside = (span: ScreenMaskSpan) => {
+    const after = partitionPoint(covers.length, (at) => covers[at]!.range.start <= span.start);
+    return after > 0 && span.end <= covers[after - 1]!.range.end;
+  };
+  return mergeScreenSpans([
+    ...spans.filter((span) => !inside(span)),
+    ...covers.map(({ range, group: g }): ScreenMaskSpan => ({
+      start: range.start,
+      end: range.end,
+      keep: 0,
+      kind: `reference${g}`,
+    })),
+  ]);
+}
+
+/** The first index in `0..length` where `before` turns false (it is true, then false). */
+function partitionPoint(length: number, before: (at: number) => boolean): number {
+  let low = 0;
+  let high = length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (before(middle)) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** Whether `text` is empty or only whitespace (`str::trim().is_empty()`). */
@@ -163,6 +201,9 @@ export function spokenMessageText(markdown: string, broadcastMode: boolean): str
 
 type Range = { readonly start: number; readonly end: number };
 
+/** A reference's or definition's label, with the identifier it matches by. */
+type Label = { readonly identifier: string; readonly range: Range };
+
 /** How the structure between two pieces of drawn text is read. */
 type Reading = 'values' | 'joined' | 'apart';
 
@@ -180,10 +221,10 @@ type Drawn = {
   /** The source range of every drawn character, `NO_SOURCE` for none (`Drawn::at`). */
   readonly atStart: readonly number[];
   readonly atEnd: readonly number[];
-  /** The labels of shortcut and collapsed references (`[abc123]`, `[abc123][]`), each inside its brackets. */
-  readonly references: readonly Range[];
-  /** The labels of definitions (`[abc123]: …`), each inside its brackets. */
-  readonly definitions: readonly Range[];
+  /** Each reference's label or identifier and each definition's label, inside its brackets, with its identifier. */
+  readonly labels: readonly Label[];
+  /** Each explicit link's address (`<https://…>`), inside its brackets. */
+  readonly autolinks: readonly Range[];
   reading(reading: Reading): Read;
 };
 
@@ -193,8 +234,8 @@ function drawnOf(source: string): Drawn {
   const atStart: number[] = [];
   const atEnd: number[] = [];
   const items: Item[] = [];
-  const references: Range[] = [];
-  const definitions: Range[] = [];
+  const labels: Label[] = [];
+  const autolinks: Range[] = [];
   /** Where the last drawn piece's source ends. */
   let lastEnd = 0;
   /** A block ended since the last drawn piece. */
@@ -303,13 +344,22 @@ function drawnOf(source: string): Drawn {
         pushText({ chars: ['\n'], atStart: [range.start], atEnd: [range.end] });
         lastEnd = range.end;
         return;
-      case 'linkReference':
-        if (node.referenceType !== 'full') {
-          const end = labelEnd(node.children, range.start);
-          references.push({ start: range.start + 1, end: Math.max(end, range.start + 1) });
+      case 'linkReference': {
+        const end = Math.max(labelEnd(node.children, range.start), range.start + 1);
+        let label: Range | null = { start: range.start + 1, end };
+        if (node.referenceType === 'full') {
+          // `][identifier]` after the label.
+          const found = source.slice(Math.min(end, range.end), range.end).indexOf(']');
+          const close = end + found;
+          label =
+            found >= 0 && source[close + 1] === '[' && close + 2 < range.end
+              ? { start: close + 2, end: range.end - 1 }
+              : null;
         }
+        if (label !== null) labels.push({ identifier: node.identifier, range: label });
         children(node);
         return;
+      }
       case 'definition': {
         block = true;
         // The label: from the first `[` to the `]:` that ends it.
@@ -317,7 +367,10 @@ function drawnOf(source: string): Drawn {
         const open = definition.indexOf('[');
         const close = definition.indexOf(']:');
         if (open >= 0 && close >= 0 && open < close) {
-          definitions.push({ start: range.start + open + 1, end: range.start + close });
+          labels.push({
+            identifier: node.identifier,
+            range: { start: range.start + open + 1, end: range.start + close },
+          });
         }
         return;
       }
@@ -327,6 +380,11 @@ function drawnOf(source: string): Drawn {
       case 'footnoteReference':
         return;
       case 'link':
+        if (source[range.start] === '<' && range.end - range.start >= 2) {
+          autolinks.push({ start: range.start + 1, end: range.end - 1 });
+        }
+        children(node);
+        return;
       case 'emphasis':
       case 'strong':
       case 'delete':
@@ -351,8 +409,8 @@ function drawnOf(source: string): Drawn {
     inlineStructure,
     atStart,
     atEnd,
-    references,
-    definitions,
+    labels,
+    autolinks,
     reading(reading) {
       const out: string[] = [];
       const start: number[] = [];

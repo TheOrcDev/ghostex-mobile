@@ -14,8 +14,22 @@ import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
 
+/**
+ * `reference${group}` is `MaskKind::Reference(group)`: a reference link's label or identifier, or its definition's
+ * label, holding a mask. Every label of one identifier draws the same, and each identifier (`group`) differently.
+ */
 export type ScreenMaskKind =
-  'key' | 'email' | 'target' | 'ipv4' | 'ipv6' | 'jwt' | 'homeFolder' | 'known' | 'value' | 'privateKey';
+  | 'key'
+  | 'email'
+  | 'target'
+  | 'ipv4'
+  | 'ipv6'
+  | 'jwt'
+  | 'homeFolder'
+  | 'known'
+  | 'value'
+  | 'privateKey'
+  | `reference${number}`;
 
 export type ScreenMaskSpan = { start: number; end: number; keep: number; kind: ScreenMaskKind };
 
@@ -77,6 +91,16 @@ function spansWith(text: string, known: readonly ScreenKnownValue[], values: boo
   return mergeScreenSpans(spans);
 }
 
+/**
+ * `detect::link_spans`: what to mask in `url`, read whole as one link's address (an explicit `<https://…>` link, which
+ * runs to its `>` whatever it holds).
+ */
+export function linkSpans(url: string): ScreenMaskSpan[] {
+  const spans: ScreenMaskSpan[] = [];
+  if (isUrl(url)) urlSpans(0, url, spans);
+  return mergeScreenSpans(spans);
+}
+
 /** `render::push_fixed`: the text drawn in place of one span. */
 export function fixedMask(body: string, span: ScreenMaskSpan): string {
   switch (span.kind) {
@@ -97,6 +121,9 @@ export function fixedMask(body: string, span: ScreenMaskSpan): string {
     case 'privateKey':
       return FIXED;
     default:
+      // One more bullet per reference group, so the labels of different groups never read alike and each reference still
+      // finds its own definition (`markup.ts`).
+      if (span.kind.startsWith('reference')) return FIXED + '•'.repeat(Number(span.kind.slice('reference'.length)));
       return body.slice(0, clampKeep(body, span.keep)) + FIXED;
   }
 }
@@ -556,14 +583,36 @@ function knownValues(text: string, known: readonly ScreenKnownValue[], spans: Sc
   }
 }
 
+/**
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a token needed a digit, and only one space could follow the scheme, so
+ * `Authorization: Bearer abcdefghijklmnop` and `Bearer  abc123456789xyz` showed (desktop review). On an `Authorization`
+ * header line any long token is the credential; elsewhere `Bearer`/`Basic`/`token` still need a digit, so prose
+ * (`Bearer authentication`) stays readable.
+ */
 function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
   const lower = asciiLower(text);
+  const headers: number[] = [];
+  for (let at = lower.indexOf('authorization'); at >= 0; at = lower.indexOf('authorization', at + 13)) headers.push(at);
+  const lines: number[] = [];
+  for (let at = lower.indexOf('\n'); at >= 0; at = lower.indexOf('\n', at + 1)) lines.push(at);
+  /** The last entry of sorted `list` below `index`, or -1. */
+  const lastBelow = (list: readonly number[], index: number) => {
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (list[middle]! < index) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 ? list[low - 1]! : -1;
+  };
   for (const scheme of ['bearer ', 'basic ', 'token ']) {
     for (let index = lower.indexOf(scheme); index >= 0; index = lower.indexOf(scheme, index + scheme.length)) {
       const before = codePointBefore(text, index);
       if (index > 0 && before !== undefined && isAlphanumeric(before)) continue;
-      // A token may sit in a code span or quotes (`Bearer `abc123…``).
+      // A token may follow more spaces, and sit in a code span or quotes (`Bearer `abc123…``).
       let from = index + scheme.length;
+      while (text[from] === ' ' || text[from] === '\t') from += 1;
       if (text[from] === CODE_OPEN || text[from] === '"' || text[from] === "'") from += 1;
       let len = 0;
       while (
@@ -573,7 +622,9 @@ function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
         len += 1;
       }
       const token = text.slice(from, from + len);
-      const tokenish = token.length >= 12 && /^[A-Za-z0-9\-_./+=]*$/.test(token) && /[0-9]/.test(token);
+      const lineStart = lastBelow(lines, index) + 1;
+      const header = scheme !== 'token ' && lastBelow(headers, index) >= lineStart;
+      const tokenish = token.length >= 12 && /^[A-Za-z0-9\-_./+=]*$/.test(token) && (header || /[0-9]/.test(token));
       if (tokenish) spans.push(span(from, from + len, 0, 'value'));
     }
   }
@@ -589,10 +640,10 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
   const flagStart = (at: number) =>
     at >= 2 && text[at - 1] === '-' && text[at - 2] === '-' && (at === 2 || !ident(text[at - 3]));
   let index = 0;
-  // Whether the name being read sits inside a code span or block (between `CODE_OPEN` and `CODE_CLOSE`), kept up to
-  // date as names are found left to right.
+  // Kept up to date as names are found left to right: whether the name sits inside a code span or block (between
+  // `CODE_OPEN` and `CODE_CLOSE`), and which quotes are open on its line.
   let scanned = 0;
-  let inCode = false;
+  const context = newContext();
   while (index < text.length) {
     if (
       !(isAsciiAlpha(text[index]) || text[index] === '_') ||
@@ -602,10 +653,7 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
       continue;
     }
     const nameStart = index;
-    for (let at = scanned; at < nameStart; at++) {
-      if (text[at] === CODE_OPEN) inCode = true;
-      else if (text[at] === CODE_CLOSE) inCode = false;
-    }
+    readContext(context, text, scanned, nameStart);
     scanned = nameStart;
     while (index < text.length && ident(text[index])) index += 1;
     // A name ends in a letter, digit or `_`: `Use --token. Then retry.` ends a sentence.
@@ -614,11 +662,24 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
     if (name.length > 64 || !(flag ? secretFlag(name) : secretName(name))) continue;
     let cursor = index;
+    const afterSpaces = (from: number) => {
+      let at = from;
+      while (text[at] === ' ' || text[at] === '\t') at += 1;
+      return at;
+    };
     // The quote or code span closing a quoted name (`"password":`, `` `API_KEY` = ``). A flag's value is in its own code
-    // span or run (`` `--token` instead `` is prose), unless `=` joins them (`` `--token`=`abc123` ``).
+    // span or run (`` `--token` instead `` is prose), unless `=` or the next code span follows (`` `--token` = `abc123` ``,
+    // `` `--password` `x` ``).
     const closer = text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`' || text[cursor] === CODE_CLOSE;
-    if (closer && (!flag || (text[cursor] === CODE_CLOSE && text[cursor + 1] === '='))) cursor += 1;
-    while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
+    if (
+      closer &&
+      (!flag ||
+        (text[cursor] === CODE_CLOSE &&
+          (text[afterSpaces(cursor + 1)] === '=' || text[afterSpaces(cursor + 1)] === CODE_OPEN)))
+    ) {
+      cursor += 1;
+    }
+    cursor = afterSpaces(cursor);
     const at = text[cursor];
     const colon = at === ':';
     let spaced: boolean;
@@ -630,19 +691,27 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
       spaced = true; // `--token"value`
     else continue;
     if (!spaced) cursor += 1;
-    // A label in a code span, its value after it (`` `Password:` abc123 ``). An assignment's value is in its code span
-    // (`` `export API_KEY=` to clear the key `` is prose).
-    if (colon && text[cursor] === CODE_CLOSE) cursor += 1;
-    while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
+    // The value after a code span that holds the name: right after it (`` `API_KEY=`abc123 ``) or, after a label's `:`,
+    // past a space (`` `Password:` abc123 ``). An assignment's code span followed by a space ends it (`` `export
+    // API_KEY=` to clear the key ``).
+    if (text[cursor] === CODE_CLOSE && (colon || (cursor + 1 < text.length && !isAsciiWhitespace(text[cursor + 1]!)))) {
+      cursor += 1;
+    }
+    cursor = afterSpaces(cursor);
     // A flag's value is the argument after it, never the next flag (`--password --token abc123`); `-abc123` is a value.
     if (spaced && text.startsWith('--', cursor)) continue;
+    const quotes = { ...context };
+    readContext(quotes, text, nameStart, cursor);
+    const inCode = context.inCode;
     // The shell's word rules hold in code; prose quotes and punctuates around a value.
     const shell = flag || text[cursor] === CODE_OPEN || inCode;
-    const quoted = text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`' || text[cursor] === CODE_OPEN;
-    const [valueStart, valueEnd, end] = shellValue(text, cursor, flag, shell);
+    const c = text[cursor];
+    const quote = c === '"' || c === "'" || c === '`' || c === CODE_OPEN ? c : null;
+    const word: Word = { flag, shell, enclosing: enclosingQuote(quotes), multiline: inCode };
+    const [valueStart, valueEnd, end] = shellValue(text, cursor, word);
     const value = text.slice(valueStart, valueEnd);
-    const readable = flag && !quoted && readableArgument(name, value, spaced);
-    if (!readable && secretValue(value, flag || quoted)) {
+    const readable = flag && quote === null && readableArgument(name, value, spaced && !inCode, text.slice(end));
+    if (!readable && secretValue(value, flag || quote !== null, quote)) {
       spans.push(span(valueStart, valueEnd, 0, 'value'));
       index = end;
     }
@@ -650,6 +719,48 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
 }
 
 const isAsciiWhitespace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
+
+/** `detect::Context`: where a name sits: inside code or not, and the quotes open on its line before it. */
+type Context = { inCode: boolean; double: boolean; single: boolean; escaped: boolean };
+
+function newContext(): Context {
+  return { inCode: false, double: false, single: false, escaped: false };
+}
+
+/**
+ * `Context::read`: steps over `text[from..to]`. A line end or a code span's end closes every quote; an apostrophe inside
+ * a word (`don't`) is no quote.
+ */
+function readContext(context: Context, text: string, from: number, to: number): void {
+  for (let at = from; at < to; at++) {
+    const c = text[at]!;
+    if (context.escaped) {
+      context.escaped = false;
+      continue;
+    }
+    if (c === CODE_OPEN || c === CODE_CLOSE || c === '\n') {
+      if (c === CODE_OPEN) context.inCode = true;
+      else if (c === CODE_CLOSE) context.inCode = false;
+      context.double = false;
+      context.single = false;
+    } else if (c === '\\') context.escaped = true;
+    else if (c === '"' && !context.single) context.double = !context.double;
+    else if (c === "'" && !context.double) {
+      if (!(isAsciiAlnum(text[at - 1]) && isAsciiAlnum(text[at + 1]))) context.single = !context.single;
+    }
+  }
+}
+
+/** `Context::enclosing`: the quote a value read here sits inside, which ends it. */
+function enclosingQuote(context: Context): string | null {
+  return context.double ? '"' : context.single ? "'" : null;
+}
+
+/**
+ * `detect::Word`: how a value's shell word is read: for a flag, with a shell's rules (`shell`: in code and for flags),
+ * inside an `enclosing` quote that ends it, and across line ends (`multiline`: in code).
+ */
+type Word = { flag: boolean; shell: boolean; enclosing: string | null; multiline: boolean };
 
 const GENERIC_METAVARIABLE_WORDS = new Set([
   'value',
@@ -668,91 +779,44 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
   'arg',
 ]);
 
-const FUNCTION_WORDS = new Set([
-  'instead',
-  'and',
-  'or',
-  'nor',
-  'but',
-  'then',
-  'the',
-  'for',
-  'with',
-  'without',
-  'from',
-  'into',
-  'onto',
-  'not',
-  'also',
-  'only',
-  'too',
-  'here',
-  'there',
-  'which',
-  'that',
-  'this',
-  'these',
-  'those',
-  'when',
-  'while',
-  'where',
-  'before',
-  'after',
-  'first',
-  'again',
-  'flag',
-  'flags',
-  'option',
-  'options',
-  'argument',
-  'arguments',
-  'parameter',
-  'was',
-  'are',
-  'were',
-  'has',
-  'have',
-  'had',
-  'does',
-  'did',
-  'will',
-  'would',
-  'should',
-  'can',
-  'could',
-  'must',
-  'may',
-  'might',
-  'you',
-  'your',
-  'they',
-  'their',
-  'its',
-  'via',
-  'above',
-  'below',
-  'works',
-]);
-
 /**
  * `detect::readable_argument`: a flag's unquoted argument that is not a secret: a help text's metavariable, upper-case
- * words from the flag's own name or a generic one (`--token TOKEN`, `[--api-key API_KEY]`, `--password VALUE`), or, as
- * a separate word (`spaced`), an English function word (`Pass --token instead of --password.`).
+ * words from the flag's own name or a generic one (`--token TOKEN`, `[--api-key API_KEY]`, `--password VALUE`), or, in
+ * prose (`prose`: a separate word outside code), a plain lower-case word that the sentence goes on after (`Pass --token
+ * instead of --password.`, `Use --token unless you are signed in.`). `after` is the text after the value.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: reading every flag's next word as its secret hid `instead` in `Pass --token instead
- * of --password.` and the `TOKEN` of `--token TOKEN  The access token` (desktop reviews). Any upper-case or lower-case
- * word stayed readable at first, which showed `--password SUNSHINE` and `--password swordfish`; a metavariable is named
- * after its flag, and prose after a flag is a function word.
+ * of --password.` and the `TOKEN` of `--token TOKEN  The access token`; a word list of prose let `unless` through, and
+ * keeping every word readable showed `--password swordfish` and `--password SUNSHINE` (desktop reviews). So a
+ * metavariable is named after its flag, and in prose a plain word is a value only where a command line would end it: at
+ * the line's or sentence's end, before another option, or before a shell operator. In code every word after a flag is
+ * its value.
  */
-function readableArgument(name: string, raw: string, spaced: boolean): boolean {
-  const value = trimMatches(raw, '[]<>()');
-  const words = nameParts(value);
+function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
+  const bare = trimMatches(value, '[]<>()');
+  const words = nameParts(bare);
   const flagWords = nameParts(name);
   const metavariable =
     words.length > 0 &&
-    /^[A-Z_-]*$/.test(value) &&
+    /^[A-Z_-]*$/.test(bare) &&
     words.every((word) => flagWords.includes(word) || GENERIC_METAVARIABLE_WORDS.has(word));
-  return metavariable || (spaced && FUNCTION_WORDS.has(value));
+  if (metavariable) return true;
+  if (!prose || !/^[a-z]+$/.test(value)) return false;
+  const lineEnd = after.indexOf('\n');
+  let rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
+  if (rest.startsWith('.')) rest = rest.slice(1);
+  const commandEnds =
+    trimAsciiStart(rest).length === 0 ||
+    rest.startsWith('-') ||
+    (rest.length > 0 && '|&;><"\'\u0003'.includes(rest[0]!));
+  return !commandEnds;
+}
+
+/** `<[u8]>::trim_ascii_start`. */
+function trimAsciiStart(text: string): string {
+  let start = 0;
+  while (start < text.length && ' \t\n\f\r'.includes(text[start]!)) start += 1;
+  return text.slice(start);
 }
 
 /** `str::trim_matches` with a set of single characters. */
@@ -781,11 +845,28 @@ const isAsciiPunctuation = (c: string | undefined) => c !== undefined && /^[!-/:
  * is the inside of a word that is one quoted string, otherwise the whole word, so a word joined from parts never shows
  * one.
  */
-function shellValue(text: string, at: number, flag: boolean, shell: boolean): [number, number, number] {
+function shellValue(text: string, at: number, word: Word): [number, number, number] {
+  const { flag, shell, enclosing, multiline } = word;
+  // Curly quotes around a value in prose.
+  for (const [open, close] of [
+    ['\u201c', '\u201d'],
+    ['\u2018', '\u2019'],
+  ] as const) {
+    if (text.startsWith(open, at)) {
+      const from = at + open.length;
+      let line = from;
+      while (line < text.length && !'\n\u0002\u0003'.includes(text[line]!)) line += 1;
+      const found = text.slice(from, line).indexOf(close);
+      if (found >= 0) return [from, from + found, from + found + close.length];
+      return shellValue(text, from, word);
+    }
+  }
   const plainEnd = (c: string) =>
     isAsciiWhitespace(c) ||
     '|;\u0002\u0003'.includes(c) ||
-    (flag ? '&<>()]'.includes(c) : shell ? ',})]'.includes(c) : ',})]"\'`'.includes(c));
+    (flag ? '&<>()]'.includes(c) : shell ? ',})]'.includes(c) : ',})]"\'`'.includes(c)) ||
+    // The `>` closing `<API_KEY=abc123>`, or a redirect; `<value>` stays whole.
+    (c === '>' && text[at] !== '<');
   const isQuote = (c: string | undefined) => c === '"' || c === "'" || c === '`' || c === CODE_OPEN;
   const opened = isQuote(text[at]);
   let cursor = at;
@@ -796,7 +877,11 @@ function shellValue(text: string, at: number, flag: boolean, shell: boolean): [n
   while (cursor < text.length) {
     const c = text[cursor]!;
     if (isQuote(c) && (cursor === at || (c !== CODE_OPEN && (shell || quoteSeen)))) {
-      const close = quoteEnd(text, cursor + 1, c);
+      // The quote this word sits inside ends it.
+      if (cursor > at && enclosing === c) break;
+      const close = quoteEnd(text, cursor + 1, c, multiline);
+      // A quote after the word's start that never closes is not part of it.
+      if (close === null && cursor > at) break;
       if (close === null) {
         const stop = unclosedEnd(text, cursor + 1);
         return [opened ? at + 1 : at, stop, stop];
@@ -813,7 +898,13 @@ function shellValue(text: string, at: number, flag: boolean, shell: boolean): [n
       cursor += 2;
       // The escaped character may be a surrogate pair.
       if (cursor < text.length && isLowSurrogate(text.charCodeAt(cursor))) cursor += 1;
-    } else if (!plainEnd(c) && !(justClosed && !shell && isAsciiPunctuation(c)) && !(!shell && endsBareLink(c))) {
+    } else if (
+      !plainEnd(c) &&
+      !(justClosed && !shell && isAsciiPunctuation(c)) &&
+      !(!shell && endsBareLink(c)) &&
+      // A curly quote never belongs to a shell word: it closes the prose around it.
+      !(c >= '\u2018' && c <= '\u201f')
+    ) {
       justClosed = false;
       cursor += 1;
     } else break;
@@ -837,7 +928,7 @@ function shellValue(text: string, at: number, flag: boolean, shell: boolean): [n
  * escaped, and a backslash escapes in double quotes. A quote steps over a whole code span inside it. `null` at a line
  * end, a code span's close (the quote started inside it), or the end.
  */
-function quoteEnd(text: string, from: number, quote: string): number | null {
+function quoteEnd(text: string, from: number, quote: string, multiline: boolean): number | null {
   let at = from;
   while (at < text.length) {
     const c = text[at];
@@ -852,9 +943,9 @@ function quoteEnd(text: string, from: number, quote: string): number | null {
       }
       if (close >= text.length || text[close] !== CODE_CLOSE) return null;
       at = close + 1;
-    } else if (c === CODE_CLOSE || c === '\n') return null;
+    } else if (c === CODE_CLOSE || (c === '\n' && !multiline)) return null;
     else if (c === quote) return at;
-    else if (c === '\\' && quote === '"' && !'\n\u0002\u0003'.includes(text[at + 1] ?? 'x')) at += 2;
+    else if (c === '\\' && quote === '"' && !'\u0002\u0003'.includes(text[at + 1] ?? 'x')) at += 2;
     else at += 1;
   }
   return null;
@@ -977,7 +1068,7 @@ const PLACEHOLDER_VALUES = new Set([
  * `detect::secret_value`: whether `raw` reads as a secret rather than code, a variable or a placeholder. A `whole` value
  * (a shell flag's argument or a quoted string) is not read as code: only placeholders and variables stay.
  */
-function secretValue(raw: string, whole: boolean): boolean {
+function secretValue(raw: string, whole: boolean, quote: string | null): boolean {
   const value = trimWhitespace(raw);
   if (codePoints(value) < 3) return false;
   const first = codePointAt(value, 0) ?? ' ';
@@ -985,8 +1076,10 @@ function secretValue(raw: string, whole: boolean): boolean {
   // A placeholder, also inside help's brackets (`[<value>]`): a variable, `<name>`, `{{name}}`, `%NAME%` or `%s`.
   // `%abc123` and `_$abc123` are values. (Chat Markdown's emphasis is taken out first, src/broadcast/markup.ts.)
   const inner = value.replace(/^[[(]+/, '');
+  // In single quotes `$` is a character, not a variable (`'$ecret!23'`).
   const placeholder =
-    (inner.length > 0 && '$<{•'.includes(inner[0]!)) ||
+    (inner.startsWith('$') && quote !== "'") ||
+    (inner.length > 0 && '<{•'.includes(inner[0]!)) ||
     (inner.startsWith('%') && (utf8Length(inner) <= 3 || inner.endsWith('%')));
   if (
     placeholder ||
@@ -1001,7 +1094,8 @@ function secretValue(raw: string, whole: boolean): boolean {
   }
   const lower = asciiLower(value);
   if (PLACEHOLDER_VALUES.has(lower) || lower.startsWith('option<') || lower.startsWith('string,')) return false;
-  return !(/^[0-9]*$/.test(value) && value.length < 6);
+  // A quoted number is a literal string (`'12345'`).
+  return !(quote === null && /^[0-9]*$/.test(value) && value.length < 6);
 }
 
 // ---- secret_like.rs ------------------------------------------------------------------------------------------------
@@ -1109,6 +1203,28 @@ function urlEnd(text: string, i: number): number {
 function urlStopsAt(text: string, at: number): boolean {
   const c = text[at];
   return c === undefined || isWhitespace(c) || endsBareLink(c) || '\u{feff}\u{85}"\'`<>{})]\u0002\u0003'.includes(c);
+}
+
+/** `secret_like::is_url`: a link with a scheme, or a scheme-less one (`is_bare_url`). */
+function isUrl(candidate: string): boolean {
+  const split = candidate.indexOf('://');
+  if (split >= 0) {
+    const scheme = candidate.slice(0, split);
+    if (/^[A-Za-z][A-Za-z0-9+\-.]{1,19}$/.test(scheme) && split + 3 < candidate.length) return true;
+  }
+  let hostEnd = 0;
+  while (hostEnd < candidate.length && !'/?#:'.includes(candidate[hostEnd]!)) hostEnd += 1;
+  const host = candidate.slice(0, hostEnd);
+  let tail = candidate.slice(hostEnd);
+  const www = asciiLower(host.slice(0, 4)) === 'www.';
+  if (!(www ? isDomain(asciiLower(host)) : host === 'localhost' || isDomain(host))) return false;
+  if (tail.startsWith(':')) {
+    let digits = 0;
+    while (isAsciiDigit(tail[1 + digits])) digits += 1;
+    if (digits < 1 || digits > 5) return false;
+    tail = tail.slice(1 + digits);
+  }
+  return tail.startsWith('/') || tail.startsWith('?') || (www && (tail.length === 0 || tail.startsWith('#')));
 }
 
 /** `is_url(&rest[..url_end(rest)])` for the text from `i`, reading only its scheme, host and port. */
