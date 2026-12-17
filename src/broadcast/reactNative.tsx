@@ -13,7 +13,7 @@
  * - `Animated.Text`, `Animated.View` and `Animated.Image` are built on the masked components.
  *
  * An editable field's own text is never masked here, and the chat box's field draws through `RawText`/`RawTextInput`
- * (src/broadcast/rawText.ts), since it masks its own draft. With Broadcast mode off every component renders React
+ * (src/broadcast/rawText.ts), since it draws the draft it edits (masking it is the follow-up chat box PR). With Broadcast mode off every component renders React
  * Native's own with the same props (a `commandLabel` turned into its plain `accessibilityLabel`).
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: masking each drawn string where it is drawn kept missing surfaces: fifteen
