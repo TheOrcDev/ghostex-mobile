@@ -9,6 +9,7 @@
  * a notice over the screen while the computer is locked, and switching between its displays. All of it
  * is drawn here in React Native over the viewer page, so it ships without a new app build.
  */
+import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -54,12 +55,21 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const [displays, setDisplays] = useState<RemoteScreenDisplays>(NO_DISPLAYS);
   const [picking, setPicking] = useState(false);
   const [switchFailed, setSwitchFailed] = useState(false);
+  /** Copy fix steps was pressed (its label says Copied). */
+  const [copied, setCopied] = useState(false);
+  /** The "watch but not control" notice was hidden. */
+  const [problemHidden, setProblemHidden] = useState(false);
+  const copyFixSteps = useCallback((text: string) => {
+    void Clipboard.setStringAsync(text).then(() => setCopied(true));
+  }, []);
   const name = machine === null ? '' : machineDisplayLabel(machine);
 
   useEffect(() => {
     if (machine === null) return;
     let live = true;
     setState({ kind: 'starting' });
+    setCopied(false);
+    setProblemHidden(false);
     setWaiting(false);
     void startRemoteScreen(machine).then((answer) => {
       if (live) setState(answer);
@@ -164,7 +174,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
           scrollEnabled={false}
           setSupportMultipleWindows={false}
           allowsLinkPreview={false}
-          onError={() => setState({ kind: 'failed', code: 'pageFailed', message: '' })}
+          onError={() => setState({ kind: 'failed', code: 'pageFailed', message: '', problem: null })}
           webviewDebuggingEnabled={__DEV__}
         />
       ) : (
@@ -172,6 +182,20 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
           <View style={cardStyle}>
             <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{card.title}</Text>
             {card.body !== '' ? <Text style={[styles.cardBody, { color: appearance.muted }]}>{card.body}</Text> : null}
+            {card.fixSteps !== '' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => copyFixSteps(card.fixSteps)}
+                style={({ pressed }) => [
+                  styles.button,
+                  { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
+                ]}
+              >
+                <Text style={[styles.buttonText, { color: appearance.foreground }]}>
+                  {copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyFixSteps}
+                </Text>
+              </Pressable>
+            ) : null}
             {card.retry ? (
               <Pressable
                 accessibilityRole="button"
@@ -187,6 +211,42 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
           </View>
         </View>
       )}
+      {state.kind === 'ready' && state.problem !== null && !problemHidden && !locked ? (
+        <View style={[styles.problemLayer, { bottom: insets.bottom + 16 }]} pointerEvents="box-none">
+          <View style={cardStyle}>
+            <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{state.problem.title}</Text>
+            {state.problem.steps !== '' ? (
+              <Text style={[styles.cardBody, { color: appearance.muted }]}>{state.problem.steps}</Text>
+            ) : null}
+            <View style={styles.problemButtons}>
+              {state.problem.fixSteps !== '' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => copyFixSteps(state.problem?.fixSteps ?? '')}
+                  style={({ pressed }) => [
+                    styles.button,
+                    { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
+                  ]}
+                >
+                  <Text style={[styles.buttonText, { color: appearance.foreground }]}>
+                    {copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyFixSteps}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setProblemHidden(true)}
+                style={({ pressed }) => [
+                  styles.button,
+                  { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
+                ]}
+              >
+                <Text style={[styles.buttonText, { color: appearance.foreground }]}>{RemoteScreenCopy.hide}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      ) : null}
       {state.kind === 'ready' && locked ? (
         <View style={styles.lockedLayer} pointerEvents="none">
           <View style={cardStyle}>
@@ -263,26 +323,45 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
 }
 
 /** The card shown in place of the screen while it isn't showing. */
-function stateCard(state: State, waiting: boolean, name: string): { title: string; body: string; retry: boolean } {
+function stateCard(
+  state: State,
+  waiting: boolean,
+  name: string,
+): { title: string; body: string; retry: boolean; fixSteps: string } {
   if (state.kind === 'starting') {
     return waiting
-      ? { title: RemoteScreenCopy.waitingTitle, body: RemoteScreenCopy.waitingBody(name), retry: false }
-      : { title: RemoteScreenCopy.starting(name), body: '', retry: false };
+      ? { title: RemoteScreenCopy.waitingTitle, body: RemoteScreenCopy.waitingBody(name), retry: false, fixSteps: '' }
+      : { title: RemoteScreenCopy.starting(name), body: '', retry: false, fixSteps: '' };
   }
   if (state.kind === 'failed' && state.code === 'remoteScreenDeclined') {
-    return { title: RemoteScreenCopy.declinedTitle, body: RemoteScreenCopy.declinedBody(name), retry: false };
+    return {
+      title: RemoteScreenCopy.declinedTitle,
+      body: RemoteScreenCopy.declinedBody(name),
+      retry: false,
+      fixSteps: '',
+    };
   }
   if (state.kind === 'failed' && state.code === 'remoteScreenApprovalTimeout') {
-    return { title: RemoteScreenCopy.timeoutTitle(name), body: RemoteScreenCopy.timeoutBody, retry: true };
+    return {
+      title: RemoteScreenCopy.timeoutTitle(name),
+      body: RemoteScreenCopy.timeoutBody,
+      retry: true,
+      fixSteps: '',
+    };
+  }
+  if (state.kind === 'failed' && state.problem !== null) {
+    // The computer said why, in its own words, with steps for whoever is there.
+    return { title: state.problem.title, body: state.problem.steps, retry: true, fixSteps: state.problem.fixSteps };
   }
   if (state.kind === 'failed') {
     return {
       title: RemoteScreenCopy.failedTitle(name),
       body: RemoteScreenCopy.failedBody(state.code, state.message, name),
       retry: true,
+      fixSteps: '',
     };
   }
-  return { title: '', body: '', retry: false };
+  return { title: '', body: '', retry: false, fixSteps: '' };
 }
 
 const styles = StyleSheet.create({
@@ -309,6 +388,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
+  problemLayer: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 24 },
+  problemButtons: { flexDirection: 'row', gap: 8 },
   topBar: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   pill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)' },
   pillText: { color: '#fff', fontSize: 14, fontWeight: '600' },

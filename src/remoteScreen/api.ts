@@ -13,7 +13,9 @@
  */
 import { useEffect, useState } from 'react';
 
-import { chatMachineLink } from '../chat/rust/machine-link';
+import { logAppEvent } from '../app/appLog';
+import type { ChatRpcProblem } from '../chat/rust/core-types';
+import { chatMachineLink, readRpcProblem } from '../chat/rust/machine-link';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingDeviceName } from '../machines/pairing';
 
@@ -31,7 +33,17 @@ const STATUS_TIMEOUT_MS = 15_000;
 const START_TIMEOUT_MS = 80_000;
 const DISPLAYS_TIMEOUT_MS = 15_000;
 
-export type RemoteScreenStart = { kind: 'ready'; uri: string } | { kind: 'failed'; code: string; message: string };
+/**
+ * CDXC:RemoteScreen 2026-12-17 DECISION: the user asked to always learn why a screen is not
+ * connecting, with steps or a text to give an agent on that computer. The computer works it out
+ * (server/src/remote_screen/diagnose.rs) and answers a `problem` (title, steps, fixSteps): a failed
+ * start shows it in place of the screen, and an open screen that works only in part (watch without
+ * control) shows it over the screen. The desktop viewer shows the same (apps/desktop
+ * src/app/window/remote_screen/window.rs in the main repo).
+ */
+export type RemoteScreenStart =
+  | { kind: 'ready'; uri: string; problem: ChatRpcProblem | null }
+  | { kind: 'failed'; code: string; message: string; problem: ChatRpcProblem | null };
 
 /** What the computer's `/api/remoteScreenStatus` says, as far as the viewer cares. */
 export type RemoteScreenStatus = {
@@ -76,20 +88,26 @@ export function useRemoteScreenEnabled(machine: MachineConnectionTarget | null):
 export async function startRemoteScreen(machine: MachineConnectionTarget): Promise<RemoteScreenStart> {
   const link = chatMachineLink(machine);
   const gxserver = await link.gxserverLink();
-  if (gxserver === null) return { kind: 'failed', code: 'unreachable', message: '' };
+  if (gxserver === null) return { kind: 'failed', code: 'unreachable', message: '', problem: null };
   const answer = await link.rpc(
     'remoteScreenStart',
     { maxPixels: PHONE_MAX_PIXELS, deviceName: pairingDeviceName(), waitForApproval: true },
     START_TIMEOUT_MS,
   );
   if (answer.error !== null) {
-    return { kind: 'failed', code: answer.error.code ?? 'failed', message: answer.error.message };
+    const code = answer.error.code ?? 'failed';
+    logAppEvent(`Remote screen did not open: ${code}: ${answer.error.message}`);
+    return { kind: 'failed', code, message: answer.error.message, problem: answer.error.problem ?? null };
   }
-  const path = (answer.result as { path?: unknown } | null)?.path;
+  const result = (answer.result ?? {}) as { path?: unknown; problems?: unknown };
+  const path = result.path;
   if (typeof path !== 'string' || !path.startsWith('/api/remoteScreen/')) {
-    return { kind: 'failed', code: 'badAnswer', message: '' };
+    return { kind: 'failed', code: 'badAnswer', message: '', problem: null };
   }
-  return { kind: 'ready', uri: `http://127.0.0.1:${gxserver.localPort}${path}` };
+  const first = Array.isArray(result.problems) ? (result.problems[0] as unknown) : null;
+  const problem = typeof first === 'object' && first !== null ? readRpcProblem(first as Record<string, unknown>) : null;
+  if (problem !== null) logAppEvent(`Remote screen opened in part: ${problem.title}`);
+  return { kind: 'ready', uri: `http://127.0.0.1:${gxserver.localPort}${path}`, problem };
 }
 
 /** Ends the computer's screen session; the stream stops for every viewer. */

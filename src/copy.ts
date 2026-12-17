@@ -2762,6 +2762,11 @@ export const RemoteScreenCopy = localized({
     }
   },
   tryAgain: 'Try again',
+  /** Copies the computer's fix steps and details, for an agent on that computer or a bug report. */
+  copyFixSteps: 'Copy fix steps',
+  copied: 'Copied',
+  /** Hides the "watch but not control" notice over an open screen. */
+  hide: 'Hide',
   /** Over the viewer while the computer's lock screen is up; it goes by itself on unlock. */
   lockedTitle: 'This computer is locked',
   lockedBody: 'Unlock it to keep viewing. The screen comes back on its own.',

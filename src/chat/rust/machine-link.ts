@@ -43,6 +43,7 @@ import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
+import type { ChatRpcProblem } from './core-types';
 import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress } from '../../remote/linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { FrameInflater } from '../../remote/inflate';
@@ -1020,6 +1021,7 @@ class ChatMachineLink {
             typeof envelope.approval === 'object' && envelope.approval !== null
               ? (envelope.approval as { id?: string; summary?: string; status?: string })
               : null,
+          problem: readRpcProblem(envelope),
         };
         const startingRetryAfterMs =
           response.status === 503 && envelope.product === 'gxserver' && envelope.error === 'serverStarting'
@@ -1385,6 +1387,14 @@ const links = new Map<string, ChatMachineLink>();
 onPairingChanged((machineId) => links.get(machineId)?.forgetEndpoint());
 
 /** The one chat link for a computer, created on first use and kept for the life of the app. */
+/** A refusal's `title`, `steps` and `fixSteps` (a remote screen that did not start); `null` without a title. */
+export function readRpcProblem(value: Record<string, unknown>): ChatRpcProblem | null {
+  const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string).trim() : '');
+  const title = text('title');
+  if (title === '') return null;
+  return { title, steps: text('steps'), fixSteps: text('fixSteps') };
+}
+
 export function chatMachineLink(machine: MachineConnectionTarget): ChatMachineLink {
   let link = links.get(machine.id);
   if (link === undefined) {
