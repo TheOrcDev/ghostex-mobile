@@ -14,14 +14,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { navigationRef } from '../app/deepLinks';
-import { maskCode } from '../broadcast/mask';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { LockGlyph } from '../components/onboarding/SetupIcons';
 import { GitForkGlyph } from '../components/sessions/icons';
 import { AddProjectCopy } from '../copy';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import {
@@ -315,9 +313,6 @@ function GithubSignInCard({ list, machineLabel }: { list: GithubRepositoryList; 
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const { signIn } = list;
   const [copied, setCopied] = useState(false);
-  // CDXC:ScreenshotMode 2026-12-20 WHY: the GitHub sign-in code showed in full (Astra review). Broadcast mode draws dots;
-  // Copy code still copies the real code for GitHub's page.
-  const broadcastMode = useBroadcastMode();
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2000);
@@ -343,8 +338,14 @@ function GithubSignInCard({ list, machineLabel }: { list: GithubRepositoryList; 
           {signIn.code === null ? null : (
             <>
               <Text style={styles.codeHint}>{AddProjectCopy.githubSignInCodeHint}</Text>
+              {/*
+               * CDXC:ScreenshotMode 2026-12-20 WHY: the GitHub sign-in code stays readable in Broadcast mode, as the
+               * desktop's Add Project decided (apps/desktop/src/app/window/add_project_modal/repo_picker.rs, and
+               * "The code stays readable: the user types it on the service's page" in settings_modal/tabs/connectors/
+               * signin_panel.rs). Repository names, owners and errors here are masked.
+               */}
               <Text selectable style={styles.code} testID="add-project-github-sign-in-code">
-                {broadcastMode ? maskCode(signIn.code) : signIn.code}
+                {signIn.code}
               </Text>
             </>
           )}
