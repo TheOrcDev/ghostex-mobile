@@ -320,9 +320,16 @@ export function settingsGetCommand(key: string): string {
   return `ghostex settings get ${shellQuote(requireId(key, 'setting key'))} --json`;
 }
 
-/** Chief's Change Agent. */
-export function chiefSetAgentCommand(agentId: string): string {
-  return `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))} --json`;
+/** Chief's Change Agent, on the model picked with it (a computer whose Ghostex predates the flags picks its own). */
+export function chiefSetAgentCommand(agentId: string, pick?: { model: string; effort: string }): string {
+  const model = pick?.model.trim() ?? '';
+  const effort = pick?.effort.trim() ?? '';
+  return [
+    `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))}`,
+    ...(model.length > 0 ? [`--model ${shellQuote(model)}`] : []),
+    ...(model.length > 0 && effort.length > 0 ? [`--effort ${shellQuote(effort)}`] : []),
+    '--json',
+  ].join(' ');
 }
 
 /** A GBot's settings: its record and instructions (`soul`), and `soulDriftMessage` when SOUL.md was changed by hand. */

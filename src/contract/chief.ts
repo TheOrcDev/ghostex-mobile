@@ -24,6 +24,10 @@ export const CHIEF_LABEL = 'Ghostex AI';
  */
 export const CHIEF_NAME = 'Ghostex AI';
 
+/** What Change Agent asks first, from its row and from its chat's model picker. */
+export const CHIEF_CHANGE_AGENT_TITLE = `Move ${CHIEF_NAME} to another agent?`;
+export const CHIEF_CHANGE_AGENT_BODY = `A new chat starts on that agent. This chat stays under ${CHIEF_NAME} as an earlier chat, and its goal, memory and threads carry over.`;
+
 /**
  * The home project's name on its header and menu: "Ghostex AI".
  *
@@ -142,8 +146,8 @@ export function parseChiefDefaultAgent(json: unknown): string | null {
   return typeof root.defaultAgentId === 'string' && root.defaultAgentId.length > 0 ? root.defaultAgentId : null;
 }
 
-/** `ghostex chief status --json`: the agents Chief can run on, for the first open. */
-export function parseChiefAgents(json: unknown): { agentId: string; name: string }[] {
+/** `ghostex chief status --json`: the agents Chief can run on, and the model family each belongs to. */
+export function parseChiefAgents(json: unknown): { agentId: string; name: string; family: string | null }[] {
   const root = typeof json === 'object' && json !== null ? (json as Record<string, unknown>) : {};
   const agents = Array.isArray(root.agents) ? root.agents : [];
   return agents.flatMap((agent) => {
@@ -151,7 +155,8 @@ export function parseChiefAgents(json: unknown): { agentId: string; name: string
     const row = agent as Record<string, unknown>;
     const agentId = typeof row.agentId === 'string' ? row.agentId : '';
     const name = typeof row.name === 'string' && row.name.length > 0 ? row.name : agentId;
-    return agentId.length === 0 ? [] : [{ agentId, name }];
+    const family = typeof row.family === 'string' && row.family.length > 0 ? row.family : null;
+    return agentId.length === 0 ? [] : [{ agentId, name, family }];
   });
 }
 

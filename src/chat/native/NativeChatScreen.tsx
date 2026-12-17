@@ -98,6 +98,7 @@ import {
 } from './cards/NativeChatCards';
 import { NativeComposer } from './composer';
 import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
+import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
 import { ModelMenuSheet } from './composer/ModelMenuSheet';
 import type { MenuRow } from './composer/MenuSheet';
 import { attachIntakeImages } from './composer/imageIntake';
@@ -219,6 +220,11 @@ export default function NativeChatScreen({
     if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), HANDOFF_OPEN_DELAY_MS);
     else setHandoff(next);
   }, []);
+  const [chiefPick, setChiefPick] = useState<ChiefAgentPick | null>(null);
+  const openChiefAgentChange = useCallback((next: ChiefAgentPick) => {
+    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), HANDOFF_OPEN_DELAY_MS);
+    else setChiefPick(next);
+  }, []);
   // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
   const [page, setShownPage] = useState<ComputerAddress | null>(null);
   // The pages this chat's page sheet put aside with Hide, as pills in the strip (`cards/hiddenPages.ts`).
@@ -248,6 +254,7 @@ export default function NativeChatScreen({
     onSwitchToTerminal,
     requestSwitchToTerminal,
     openHandoff,
+    openChiefAgentChange,
     setPage,
     setGbotSettings,
   );
@@ -778,6 +785,7 @@ export default function NativeChatScreen({
     setDetailsOpen(false);
     setShownPage(null);
     setHandoff(null);
+    setChiefPick(null);
     setGbotSettings(null);
     setSavedPromptsOpen(false);
     closePillMenu();
@@ -1124,6 +1132,14 @@ export default function NativeChatScreen({
                   onClose={() => setHandoff(null)}
                   onFailure={(failure, message) => show(message, true, failure)}
                 />
+                <ChiefAgentChange
+                  pick={chiefPick}
+                  machine={machine}
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  onClose={() => setChiefPick(null)}
+                  onFailure={(failure, message) => show(message, true, failure)}
+                />
                 <NativeChatOverlays
                   chat={chat}
                   renderTranscriptItem={renderSubagentRow}
@@ -1255,6 +1271,7 @@ function useChatViewRequests(
   /** The core's `switchToTerminal`: the switch, asked first, on a Native chat (`askOrShowTerminal`). */
   onCoreSwitchToTerminal: () => void,
   onHandoff: (request: HandoffRequest) => void,
+  onChangeChiefAgent: (pick: ChiefAgentPick) => void,
   onOpenPage: (page: ComputerAddress) => void,
   onOpenGbotSettings: (settings: { botId: string; tab?: GbotSettingsTab }) => void,
 ): {
@@ -1504,13 +1521,17 @@ function useChatViewRequests(
                   'Could not run the command',
                 ),
               );
-            } else if (request.action === 'handoffToModel') {
+            } else if (request.action === 'handoffToModel' || request.action === 'changeChiefAgent') {
               const params = (
                 typeof request.params === 'object' && request.params !== null ? request.params : {}
               ) as Record<string, unknown>;
               const text = (key: string): string =>
                 typeof params[key] === 'string' ? (params[key] as string).trim() : '';
               if (text('provider').length === 0 || text('model').length === 0) return;
+              if (request.action === 'changeChiefAgent') {
+                onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
+                return;
+              }
               handoffs.current += 1;
               const next: HandoffRequest = {
                 id: handoffs.current,
@@ -1529,6 +1550,7 @@ function useChatViewRequests(
       machine,
       machineId,
       navigation,
+      onChangeChiefAgent,
       onHandoff,
       onOpenGbotSettings,
       onOpenPage,
