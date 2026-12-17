@@ -1,7 +1,7 @@
 /**
  * The desktop's Broadcast mode detector (`screen_mask::screen_spans` with its `secret_like` token rules, maddada/Ghostex
- * `packages/gx-chat-core/src/screen_mask/`), ported rule for rule so the phone's plain text (labels, previews, and the
- * chat box with the follow-up chat box PR) hides exactly what the desktop's hides, synchronously.
+ * `packages/gx-chat-core/src/screen_mask/`), ported rule for rule so the phone's chat box hides exactly what the
+ * desktop's chat box hides, synchronously on every edit.
  * Offsets are UTF-16 indexes; every rule tests ASCII or whole code points, so a span never splits a surrogate pair.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY:

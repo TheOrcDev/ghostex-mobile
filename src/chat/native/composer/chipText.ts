@@ -147,10 +147,10 @@ export type ShownEdit = {
 /**
  * The field's text changed from `text.shown` to `next`: the same edit made to the draft. An edit
  * that deletes any part of a chip deletes its whole reference (desktop's Backspace steps over a pill
- * as one character), and text typed inside a chip lands after it.
+ * as one character), and text typed inside a chip lands after it. `edit` is where the change was
+ * made, when the caller knows better than the shortest diff ({@link editField}).
  */
-export function editShown(text: ChipText, next: string): ShownEdit {
-  const edit = diffEdit(text.shown, next);
+export function editShown(text: ChipText, next: string, edit = diffEdit(text.shown, next)): ShownEdit {
   let start = edit.start;
   let end = edit.removedEnd;
   for (const chip of text.chips) {
@@ -191,6 +191,117 @@ export function editShown(text: ChipText, next: string): ShownEdit {
     draftCaret: draftStart + inserted.length,
     rewritten: shown !== next,
   };
+}
+
+type Edit = { start: number; removedEnd: number; inserted: string };
+
+/**
+ * Broadcast mode: the field reported `next`. It holds `shown`'s text if the last projection given to it took, or
+ * `reported` (the text it reported last; `model` maps it to the draft when it read as a projection) if it did not
+ * yet; either way `next` is one edit of it. That edit, made to the draft, with its whole chips (see
+ * {@link editShown}). What the edit inserted is kept as it is.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY:
+ * Broadcast mode masks values while they are typed, so the field is given new text after many keystrokes and a
+ * keystroke can land before that text does. Diffing against the text the phone gave instead of the text the field
+ * held lost letters (`deploy@a` + `b` + `b` kept one `b`, `b` + Backspace kept it), deleted the wrong one of two
+ * identical chips, left text after Select All, put a chip's remains into the draft, and dropped the second of two
+ * fast Backspaces (Astra eighth to twelfth checks). A change event is always the user's edit, so a text equal to
+ * `next` cannot be the one it was edited from; otherwise the one the edit reads as typed at the reported caret wins,
+ * then the smaller edit, then the reported text. An edit of the reported text goes through `model` when it maps that
+ * text (the edit before it was not rewritten); otherwise it is carried onto `shown` through the one stretch where the
+ * two differ (a chip's remains): an edit covering the stretch covers it in `shown`, a Backspace at its end deletes as
+ * many characters before it and a Forward Delete at its start as many after it, as the keystroke would have.
+ * A change event's caret says where the edit ended, which tells two identical chips apart; the shortest diff cannot.
+ */
+export function editField(
+  shown: ChipText,
+  reported: string,
+  model: ChipText | null,
+  next: string,
+  caret: number | null,
+): ShownEdit {
+  const fromShown = next === shown.shown ? null : fieldEdit(shown.shown, next, caret);
+  const fromReported = reported === shown.shown || reported === next ? null : fieldEdit(reported, next, caret);
+  const cost = (e: Edit) => e.removedEnd - e.start + e.inserted.length;
+  const useReported =
+    fromReported !== null &&
+    (fromShown === null ||
+      (fromReported.placed !== fromShown.placed ? fromReported.placed : cost(fromReported) <= cost(fromShown)));
+  if (useReported && fromReported !== null) {
+    if (model !== null && model.shown === reported && model.draft === shown.draft) {
+      return editShown(model, next, fromReported);
+    }
+    const edit = rebaseEdit(fromReported, reported, shown.shown);
+    return editShown(shown, shown.shown.slice(0, edit.start) + edit.inserted + shown.shown.slice(edit.removedEnd), edit);
+  }
+  const edit = fromShown ?? { start: 0, removedEnd: 0, inserted: '' };
+  return editShown(shown, next, edit);
+}
+
+/** The edit that made `after` from `before`: the common prefix and suffix, never splitting a surrogate pair, placed by the caret where they are ambiguous. */
+function fieldEdit(before: string, after: string, caret: number | null): Edit & { placed: boolean } {
+  let start = 0;
+  const max = Math.min(before.length, after.length);
+  while (start < max && before[start] === after[start]) start += 1;
+  let tail = 0;
+  while (tail < max - start && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail += 1;
+  if (start > 0 && isHighSurrogate(before.charCodeAt(start - 1))) start -= 1;
+  if (tail > 0 && isLowSurrogate(before.charCodeAt(before.length - tail))) tail -= 1;
+  const diff = { start, removedEnd: before.length - tail, inserted: after.slice(start, after.length - tail) };
+  if (caret === null || diff.start + diff.inserted.length === caret) return { ...diff, placed: true };
+  const removedEnd = before.length - (after.length - caret);
+  if (caret >= 0 && caret <= after.length && removedEnd >= 0 && before.slice(removedEnd) === after.slice(caret)) {
+    let placedStart = 0;
+    const limit = Math.min(caret, removedEnd);
+    while (placedStart < limit && before[placedStart] === after[placedStart]) placedStart += 1;
+    if (placedStart > 0 && isHighSurrogate(before.charCodeAt(placedStart - 1))) placedStart -= 1;
+    return { start: placedStart, removedEnd, inserted: after.slice(placedStart, caret), placed: true };
+  }
+  return { ...diff, placed: false };
+}
+
+/** `edit` of `from`, made to `to` instead: the same place outside the one stretch where they differ (see {@link editField}). */
+function rebaseEdit(edit: Edit, from: string, to: string): Edit {
+  const region = fieldEdit(from, to, null);
+  const a = region.start;
+  const fromEnd = region.removedEnd;
+  const toEnd = a + region.inserted.length;
+  const { start, removedEnd, inserted } = edit;
+  const covers = start <= a && removedEnd >= fromEnd;
+  const inside = !covers && start >= a && removedEnd <= fromEnd && removedEnd > a && start < fromEnd;
+  if (inside) {
+    const count = Array.from(from.slice(start, removedEnd)).length;
+    if (inserted.length === 0 && removedEnd === fromEnd) return { start: stepCodePoints(to, toEnd, -count), removedEnd: toEnd, inserted };
+    if (inserted.length === 0 && start === a) return { start: toEnd, removedEnd: stepCodePoints(to, toEnd, count), inserted };
+    return { start: toEnd, removedEnd: toEnd, inserted };
+  }
+  const map = (offset: number, inStretch: number) =>
+    offset <= a ? offset : offset >= fromEnd ? offset + toEnd - fromEnd : inStretch;
+  return { start: map(start, a), removedEnd: map(removedEnd, toEnd), inserted };
+}
+
+/** `count` code points on from `offset` in `text` (back when negative), never splitting a surrogate pair. */
+function stepCodePoints(text: string, offset: number, count: number): number {
+  let at = offset;
+  for (let step = 0; step < Math.abs(count); step++) {
+    if (count < 0) {
+      if (at <= 0) break;
+      at -= at >= 2 && isLowSurrogate(text.charCodeAt(at - 1)) && isHighSurrogate(text.charCodeAt(at - 2)) ? 2 : 1;
+    } else {
+      if (at >= text.length) break;
+      at += isHighSurrogate(text.charCodeAt(at)) && isLowSurrogate(text.charCodeAt(at + 1)) ? 2 : 1;
+    }
+  }
+  return at;
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 /** A selection, and whether its moving end is its start (Shift+Left grew it). */
