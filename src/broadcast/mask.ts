@@ -238,7 +238,8 @@ const isAsciiWordChar = (c: string | undefined) => c !== undefined && /^[A-Za-z0
  * A chat message's Markdown as it is drawn, for its spoken label: `markup::drawn_text` of the desktop's chat core
  * (maddada/Ghostex#1771), ported as it is so both read the same text. Emphasis markers (`*`, `~`, and `_` not inside a
  * word) and an escape's backslash are taken out, a link's `[` is taken out and its `](…)` or `][…]` reads as a word
- * break; backticks and pipes stay, so code spans and table cells still end a value.
+ * break; backticks and pipes stay, so code spans and table cells still end a value. The phone's one difference: a run
+ * of backticks reads as one (Astra nineteenth check).
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: a label read from the Markdown source kept values the markup split
  * (`**Password:** \`abc123\``, Astra seventeenth check), and the first stripper's backtracking regexes took 285 ms on
@@ -284,6 +285,13 @@ export function plainMarkdownForMask(markdown: string): string {
     } else if (c === '\\' && /^[!-/:-@[-`{-~]$/.test(markdown[at + 1] ?? '')) {
       cut(at, at + 1);
       at += 2;
+    } else if (c === '`' && markdown[at + 1] === '`') {
+      // A code span opened by several backticks reads as one opened by one, as the masked `Text` reads every code span
+      // (src/broadcast/drawnRegistry.ts `CODE_SPAN`), so ``` ``xyz789`` ``` is a quoted value as `` `xyz789` `` is.
+      let runEnd = at;
+      while (markdown[runEnd] === '`') runEnd += 1;
+      cut(at, runEnd, '`');
+      at = runEnd;
     } else if (c === '[') {
       cut(at, at + 1);
       at += 1;

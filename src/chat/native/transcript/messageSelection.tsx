@@ -49,28 +49,21 @@ export function messageMenuAccessibility(openMenu: () => void) {
 /** A JS press around message words takes no hold: the hold belongs to the selection (a release after it is no tap). */
 export function ignoreHold(): void {}
 
-/** How many times `part` occurs in `text`, overlaps included (as the core counts a selection's places). */
-function occurrences(text: string, part: string): number {
-  let count = 0;
-  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) count += 1;
-  return count;
-}
-
 /**
- * Whether `selected` may be drawn somewhere the chat core does not see it: in a drawn field of `scope`, the drawn-text
- * mask (src/broadcast/reactNative.tsx) makes it occur a different number of times than in the core's own masked text.
+ * Whether the drawn-text mask (src/broadcast/reactNative.tsx) masks anything in a drawn field of `scope` that the chat
+ * core left as it is: then the core's own masked text is not what is drawn, and its answer can't be trusted.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: the core finds a selection's real words by matching it against its own masked
  * text; where the drawn-text mask had also hidden a value the core had not, the dots matched the core's mask elsewhere
- * and Add to Chat quoted the wrong secret (Astra seventeenth check). The phone's selection reports only the words,
- * never where they sit, so the places are compared by count: equal counts let the core resolve it (a single masked
- * password reply resolves, eighteenth check), different ones quote the selection as drawn, masked. `copyText` and the
- * `real…` twins are never drawn.
+ * and Add to Chat quoted the wrong secret (Astra seventeenth and nineteenth checks: `Password: abc123` and
+ * `Password: ``xyz789``` in one reply). The phone's selection reports only the words, never where they sit, so when the
+ * two masks disagree anywhere in the message the selection is quoted as drawn, masked; when they agree the core
+ * resolves it. `copyText` and the `real…` twins are never drawn, so they don't count (eighteenth check).
  */
-function selectionAmbiguous(scope: unknown, selected: string): boolean {
+function masksDisagree(scope: unknown): boolean {
   const mask = drawnMaskState();
   if (!mask.on) return false;
-  const differs = (text: string) => occurrences(mask.mask(text), selected) !== occurrences(text, selected);
+  const differs = (text: string) => mask.mask(text) !== text;
   const visit = (value: unknown, depth: number): boolean => {
     if (typeof value === 'string') return differs(value) || differs(plainMarkdownForMask(value));
     if (depth > 4 || value === null || typeof value !== 'object') return false;
@@ -99,7 +92,7 @@ export function MessageSelection({
   children: ReactNode;
 }) {
   const resolve = (selected: string): Promise<string> =>
-    scope !== undefined && scope !== null && !selectionAmbiguous(scope, selected)
+    scope !== undefined && scope !== null && !masksDisagree(scope)
       ? realSelectionOf(scope, selected)
       : Promise.resolve(selected);
   return (

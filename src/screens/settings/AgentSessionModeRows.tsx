@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ComputerNameText } from '../../broadcast/ComputerName';
 import ActionSheet from '../../components/common/ActionSheet';
 import { isDemoMachine } from '../../demo/identity';
 import {
@@ -214,7 +215,9 @@ function ComputerRow({
         style={({ pressed }) => [settingsStyles.row, local.computer, pressed && settingsStyles.rowPressed]}
       >
         <View style={settingsStyles.linkText}>
-          <Text style={settingsStyles.linkTitle}>{machineDisplayLabel(machine)}</Text>
+          <ComputerNameText machineId={machine.id} style={settingsStyles.linkTitle}>
+            {machineDisplayLabel(machine)}
+          </ComputerNameText>
           <Text style={settingsStyles.linkDescription}>
             {`The Session mode settings below are saved on ${machineName(machine)}`}
           </Text>
