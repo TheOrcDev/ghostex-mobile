@@ -1075,6 +1075,7 @@ export default function NativeChatScreen({
                                 onShowPage={showHiddenPage}
                                 onClosePage={closeHiddenPage}
                                 onSessionDetailsPress={openDetails}
+                                onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
                                 onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
                                 onCancelSwitchToNative={cancelSwitchToNative}
                                 onDismissNativeSwitch={dismissNativeSwitch}

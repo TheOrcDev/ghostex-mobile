@@ -2734,6 +2734,8 @@ export const AutomationsCopy = localized({
 /** The remote screen viewer (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
 export const RemoteScreenCopy = localized({
   close: 'Close',
+  /** The monitor button in a chat's pill strip, read out (it shows no words). */
+  controlScreen: (computer: string) => `Control ${computer} screen`,
   starting: (computer: string) => (computer === '' ? 'Opening the screen…' : `Opening ${computer}'s screen…`),
   /** While the computer's ask-once prompt holds the start (`/api/remoteScreenStart` waits up to 60 s). */
   waitingTitle: 'Waiting for approval',

@@ -35,6 +35,7 @@ import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
+import { RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { FlowerGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
@@ -155,6 +156,7 @@ export function PillsStrip({
   onStashedPress,
   onSessionDetailsPress,
   onOpenFolder,
+  onRemoteScreen,
   menu,
   onMenuChange,
   hiddenPages = [],
@@ -198,6 +200,12 @@ export function PillsStrip({
   onSessionDetailsPress?: () => void;
   /** Opens the project's Files browser: the where pill's Open folder, left out without it. */
   onOpenFolder?: () => void;
+  /**
+   * Opens the screen of the computer the session runs on: the monitor button right after the where
+   * pill, on a chat that runs on a computer (not a box). The desktop's is `remote_screen_pill.rs`,
+   * where the user's words are (CDXC:RemoteScreen 2026-12-17).
+   */
+  onRemoteScreen?: () => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -364,6 +372,17 @@ export function PillsStrip({
                 branchOpen={branchAskedAt !== null}
                 onBranchPress={openBranches}
               />
+            ) : null}
+            {shown && where?.machine.kind === 'remote' && onRemoteScreen !== undefined ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={RemoteScreenCopy.controlScreen(where.machine.name)}
+                hitSlop={4}
+                onPress={onRemoteScreen}
+                style={({ pressed }) => [styles.screenPill, pressed ? styles.screenPillPressed : null]}
+              >
+                <ComposerGlyph name="device-desktop" size={14} color={P.cardMuted} />
+              </Pressable>
             ) : null}
             {shown && document.nativeSwitch?.showChip === true ? (
               <NativeSwitchPill
@@ -719,6 +738,20 @@ const useStyles = themedStyles((P) => ({
     color: P.foreground,
     fontSize: VISUAL.fontSize,
     lineHeight: VISUAL.fontSize * 1.5,
+  },
+  /** The Remote screen button: a pill's height around its icon alone (desktop `remote_screen_pill.rs`). */
+  screenPill: {
+    height: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: P.ink(0.1),
+  },
+  screenPillPressed: {
+    backgroundColor: P.ink(0.08),
   },
   draftPill: {
     height: 25,
