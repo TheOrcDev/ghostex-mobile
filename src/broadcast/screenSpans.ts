@@ -13,7 +13,7 @@ import { useMemo } from 'react';
 import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
-import { apostrophe, shellBody, shellWords } from './shellWords';
+import { apostrophe, shellBody, shellWords, substitutionEnd } from './shellWords';
 
 /**
  * `reference${group}` is `MaskKind::Reference(group)`: a reference link's label or identifier, or its definition's
@@ -340,13 +340,13 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
   const afterCut = trimEnd(text.slice(end, linkEnd), '.,:;!?*_~');
   if (afterCut.length === 0) return null;
   linkEnd = end + afterCut.length;
-  // Every pair from the chunk's last one (or the link's first after the cut) to the link's end.
+  // Every pair from the chunk's last one (or the link's first after the cut) to the link's end. The chunk's last pair:
+  // after its last `?`, `&` or `#`, also a query nested in a parameter (`?redirect=/login?token=abc123;def456`).
   let offset: number;
   const query = findAny(chunk, '?#', 0);
   if (query !== null) {
-    const afterQuery = chunk.slice(query + 1);
-    const lastPair = Math.max(afterQuery.lastIndexOf('&'), afterQuery.lastIndexOf('#'));
-    offset = start + query + 1 + (lastPair >= 0 ? lastPair + 1 : 0);
+    const lastPair = Math.max(chunk.lastIndexOf('?'), chunk.lastIndexOf('&'), chunk.lastIndexOf('#'));
+    offset = start + lastPair + 1;
   } else {
     const later = findAny(text.slice(end, linkEnd), '?#', 0);
     if (later === null) return linkEnd;
@@ -392,16 +392,9 @@ function embeddedUrlStart(chunk: string): number | null {
 }
 
 function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
-  const scheme = url.indexOf('://');
-  const afterScheme = scheme >= 0 ? scheme + 3 : 0;
-  const authorityEnd = findAny(url, '/?#', afterScheme) ?? url.length;
-  const authority = url.slice(afterScheme, authorityEnd);
-  const at = authority.lastIndexOf('@');
-  let hostStart = afterScheme;
-  if (at >= 0) {
-    spans.push(span(start + afterScheme, start + afterScheme + at, 0, 'value'));
-    hostStart = afterScheme + at + 1;
-  }
+  const authorityEnd = authoritySpans(start, url, spans);
+  // An email, a JWT or a key with a known prefix in the path (`/users/alice@example.com`), also in a link inside a
+  // parameter. Other ids in a path stay, so the link still reads as the link it is.
   const path = url.slice(authorityEnd);
   for (const index of indexesOf(path, '@')) addressSpans(start + authorityEnd, path, index, spans);
   jwtSpans(start + authorityEnd, path, spans);
@@ -414,29 +407,52 @@ function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
     }
     pieceStart += piece.length + 1;
   }
-  ipSpans(start + hostStart, url.slice(hostStart, authorityEnd), spans);
   const query = findAny(url, '?#', 0);
   if (query === null) return;
   // An address in the query (`&ip=10.20.30.40`).
   ipSpans(start + query + 1, url.slice(query + 1), spans);
-  let offset = query + 1;
-  for (const pair of splitAny(url.slice(query + 1), '&#;')) {
-    const eq = pair.indexOf('=');
-    if (eq >= 0) {
-      const name = pair.slice(0, eq);
-      const value = pair.slice(eq + 1);
-      // A link or path with its own query inside a parameter (`?redirect=https://b.org/?token=…`,
-      // `?redirect=/login?token=…`) is read as a link.
-      if ((value.includes('://') || value.includes('?') || value.includes('#')) && !secretParameter(name)) {
-        urlSpans(start + offset + name.length + 1, value, spans);
-      }
-      if (value.length > 0 && secretParameter(name)) {
-        const from = offset + name.length + 1;
-        spans.push(span(start + from, start + from + value.length, 0, 'value'));
-      }
+  // The query's pairs, in one pass: `?`, `&`, `#` and `;` each start one, so a query nested in a parameter is read too
+  // (`?redirect=/login?token=…`, `?redirect=https://b.org/?token=…`), and a link inside a parameter gives its sign-in and
+  // host. A secret value runs to its `&`, `#` or `;`.
+  //
+  // CDXC:ScreenshotMode 2026-12-17 WHY: reading a nested link again for each parameter that held one overflowed the
+  // stack on `?a=` ten thousand times over and took seconds on long chains (desktop twelfth review), so nothing here
+  // recurses or rereads: every character of the query is read once.
+  let at = query + 1;
+  while (at < url.length) {
+    const pairEnd = findAny(url, '?&#;', at) ?? url.length;
+    const eq = url.indexOf('=', at);
+    if (eq < 0 || eq >= pairEnd) {
+      at = pairEnd + 1;
+      continue;
     }
-    offset += pair.length + 1;
+    const name = url.slice(at, eq);
+    const from = eq + 1;
+    if (secretParameter(name)) {
+      const to = findAny(url, '&#;', from) ?? url.length;
+      if (to > from) spans.push(span(start + from, start + to, 0, 'value'));
+      at = to + 1;
+      continue;
+    }
+    if (url.slice(from, pairEnd).includes('://')) authoritySpans(start + from, url.slice(from, pairEnd), spans);
+    at = pairEnd + 1;
   }
+}
+
+/** `detect::authority_spans`: a link's sign-in (`user:password@`, both masked) and IP host; where its authority ends. */
+function authoritySpans(start: number, url: string, spans: ScreenMaskSpan[]): number {
+  const scheme = url.indexOf('://');
+  const afterScheme = scheme >= 0 ? scheme + 3 : 0;
+  const authorityEnd = findAny(url, '/?#', afterScheme) ?? url.length;
+  const authority = url.slice(afterScheme, authorityEnd);
+  const at = authority.lastIndexOf('@');
+  let hostStart = afterScheme;
+  if (at >= 0) {
+    spans.push(span(start + afterScheme, start + afterScheme + at, 0, 'value'));
+    hostStart = afterScheme + at + 1;
+  }
+  ipSpans(start + hostStart, url.slice(hostStart, authorityEnd), spans);
+  return authorityEnd;
 }
 
 const SECRET_PARAMETERS = new Set([
@@ -795,6 +811,12 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
       }
       cursor += 1;
     }
+    // In code a line continuation right after `=` joins the next line's word to the value (`export API_KEY=\↵abc123`);
+    // with a space after it, the assignment is empty.
+    if (!spaced && context.inCode && text.startsWith('\\\n', cursor)) {
+      if (cursor + 2 < text.length && !isAsciiWhitespace(text[cursor + 2]!)) cursor += 2;
+      else continue;
+    }
     // The value after a code span that holds the name: right after it (`` `API_KEY=`abc123 ``) or, after a label's `:`,
     // past a space (`` `Password:` abc123 ``). An assignment's code span followed by a space ends it (`` `export
     // API_KEY=` to clear the key ``).
@@ -806,7 +828,7 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
     while (spaced && text.startsWith('\\\n', cursor)) cursor = afterSpaces(cursor + 2);
     // A flag's value is the argument after it, never the next flag (`--password --token abc123`); `-abc123` is a value.
     if (spaced && text.startsWith('--', cursor)) continue;
-    const quotes = { ...context };
+    const quotes = copyContext(context);
     readContext(quotes, text, nameStart, cursor);
     const inCode = context.inCode;
     // The shell's word rules hold in code; prose quotes and punctuates around a value, also a flag's (`"… --password
@@ -848,7 +870,10 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
     const number = /^[0-9]+$/.test(value);
     if (!readable && !(number && !secretFlag(name)) && secretValue(value, flag || quote !== null, quote)) {
       spans.push(span(valueStart, valueEnd, 0, 'value'));
-      index = end;
+      // CDXC:ScreenshotMode 2026-12-17 WHY: rule 0 cuts every substitution out of a mask, so names inside one are read
+      // on their own; skipping past the value hid nothing of `export TOKEN="$(API_KEY="abc123" ./deploy)"` (desktop
+      // random run).
+      index = inCode && (value.includes('$(') || value.includes('`')) ? valueStart : end;
     }
   }
 }
@@ -859,7 +884,10 @@ const isAsciiWhitespace = (c: string) => c === ' ' || c === '\t' || c === '\n' |
  * `detect::Context`: where a name sits: inside code or not, and the quotes open on its line before it. `comment`: in a
  * `#` comment in code, to its line's end, where quotes open nothing. `body`: the open quote holds a command an inner
  * shell runs (`sh -c '…'`, `shellBody`); `inner`: the inner shell's quote open inside such a body (`sh -c 'bash -c
- * "…"'`).
+ * "…"'`). `mayRun`: the open single quote is a word holding a space, which another program may run (`ssh host '…'`, as
+ * `shellWords` reads it): its substitutions run, though its own text is data. Inside a command substitution: `parens`
+ * open in it, whether a backtick opened it (`tick`), where its `$(` was (`opener`), and the quote state around it
+ * (`levels`, `depth` deep), restored when it ends.
  */
 type Context = {
   inCode: boolean;
@@ -869,10 +897,80 @@ type Context = {
   comment: boolean;
   body: boolean;
   inner: string | null;
+  mayRun: boolean;
+  parens: number;
+  tick: boolean;
+  opener: number;
+  depth: number;
+  levels: Level[];
+};
+
+/** `detect::SUBSTITUTION_LEVELS`: how deep the quote state follows command substitutions inside each other. */
+const SUBSTITUTION_LEVELS = 8;
+
+/** `detect::Level`: the quote state around a command substitution. */
+type Level = {
+  readonly double: boolean;
+  readonly single: boolean;
+  readonly body: boolean;
+  readonly mayRun: boolean;
+  readonly inner: string | null;
+  readonly parens: number;
+  readonly tick: boolean;
 };
 
 function newContext(): Context {
-  return { inCode: false, double: false, single: false, escaped: false, comment: false, body: false, inner: null };
+  return {
+    inCode: false,
+    double: false,
+    single: false,
+    escaped: false,
+    comment: false,
+    body: false,
+    inner: null,
+    mayRun: false,
+    parens: 0,
+    tick: false,
+    opener: 0,
+    depth: 0,
+    levels: [],
+  };
+}
+
+/** A copy of `context` that reads on without changing it (Rust's `Context` is `Copy`). */
+function copyContext(context: Context): Context {
+  return { ...context, levels: context.levels.slice() };
+}
+
+/**
+ * `Context::open_substitution`: a command substitution starts: its command has quotes of its own, and an empty
+ * assignment in it runs the next word (`echo "$(API_KEY= ./deploy)"`, ``echo "`API_KEY= ./deploy`"``).
+ */
+function openSubstitution(context: Context, tick: boolean): void {
+  if (context.depth === SUBSTITUTION_LEVELS) return;
+  const { double, single, body, mayRun, inner, parens } = context;
+  context.levels[context.depth] = { double, single, body, mayRun, inner, parens, tick: context.tick };
+  context.depth += 1;
+  context.double = false;
+  context.single = false;
+  context.inner = null;
+  context.body = true;
+  context.mayRun = false;
+  context.parens = 0;
+  context.tick = tick;
+}
+
+/** `Context::close_substitution`: a command substitution ends: the quote state around it comes back. */
+function closeSubstitution(context: Context): void {
+  context.depth -= 1;
+  const level = context.levels[context.depth]!;
+  context.double = level.double;
+  context.single = level.single;
+  context.body = level.body;
+  context.mayRun = level.mayRun;
+  context.inner = level.inner;
+  context.parens = level.parens;
+  context.tick = level.tick;
 }
 
 /**
@@ -907,10 +1005,30 @@ function readContext(context: Context, text: string, from: number, to: number): 
       context.double = false;
       context.single = false;
       context.inner = null;
+      context.body = false;
+      context.mayRun = false;
+      context.parens = 0;
+      context.tick = false;
+      context.depth = 0;
     } else if (c === '\\') context.escaped = true;
-    // A command substitution in double quotes runs its own command (`echo "$(API_KEY= ./deploy)"`).
-    else if (c === '$' && context.inCode && context.double && text[at + 1] === '(') context.body = true;
-    else if (c === '"' && !context.single) {
+    // A command substitution, unquoted, in double quotes or in a shell body. Also in prose, to its line's end: a command
+    // quoted in a sentence keeps its quotes (`Run echo "$(API_KEY="abc123" ./deploy)" now.`).
+    else if (
+      c === '$' &&
+      (!context.single || (context.inCode && (context.body || context.mayRun))) &&
+      text[at + 1] === '('
+    ) {
+      openSubstitution(context, false);
+      context.opener = at + 1;
+    } else if (c === '(' && context.depth > 0 && !context.double && !context.single) {
+      if (at !== context.opener) context.parens += 1;
+    } else if (c === ')' && context.depth > 0 && !context.double && !context.single) {
+      if (context.parens > 0) context.parens -= 1;
+      else if (!context.tick) closeSubstitution(context);
+    } else if (c === '`' && context.inCode && (!context.single || context.body || context.mayRun)) {
+      if (context.depth > 0 && context.tick && !context.double && !context.single) closeSubstitution(context);
+      else openSubstitution(context, true);
+    } else if (c === '"' && !context.single) {
       context.double = !context.double;
       context.inner = null;
       context.body = context.double && context.inCode && shellBody(text, at);
@@ -919,6 +1037,20 @@ function readContext(context: Context, text: string, from: number, to: number): 
         context.single = !context.single;
         context.inner = null;
         context.body = context.single && context.inCode && shellBody(text, at);
+        let spaced = false;
+        if (context.single && context.inCode) {
+          for (let inside = at + 1; inside < text.length && text[inside] !== "'"; inside++) {
+            if (isAsciiWhitespace(text[inside]!)) {
+              spaced = true;
+              break;
+            }
+          }
+        }
+        context.mayRun =
+          context.single &&
+          context.inCode &&
+          (at === 0 || isAsciiWhitespace(text[at - 1]!) || '\u0002;|&('.includes(text[at - 1]!)) &&
+          spaced;
       }
     }
     // Inside a shell body the other quote is the inner shell's.
@@ -982,7 +1114,10 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
   const metavariable =
     words.length > 0 &&
     /^[A-Z_-]*$/.test(bare) &&
-    words.every((word) => flagWords.includes(word) || GENERIC_METAVARIABLE_WORDS.has(word));
+    words.some(
+      (word) =>
+        flagWords.includes(word) || secretPart(word) || word === 'passwd' || GENERIC_METAVARIABLE_WORDS.has(word),
+    );
   // A help text's lower-case placeholder (`login [--password arg]`): a generic word only, never the flag's own
   // (`--password password` may be the password).
   const placeholder = words.length > 0 && /^[a-z_-]*$/.test(bare) && words.every((word) => PLACEHOLDER_WORDS.has(word));
@@ -1035,6 +1170,27 @@ const CLAUSE_WORDS = new Set([
   'for',
   'from',
   'via',
+  'over',
+  'through',
+  'across',
+  'into',
+  'onto',
+  'than',
+  'per',
+  'under',
+  'inside',
+  'outside',
+  'within',
+  'about',
+  'against',
+  'between',
+  'during',
+  'except',
+  'like',
+  'since',
+  'toward',
+  'towards',
+  'upon',
   'the',
   'unless',
   'if',
@@ -1160,6 +1316,16 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       cursor = close + 1;
       if (c === CODE_OPEN) break;
     } else if (
+      shell &&
+      multiline &&
+      c === '$' &&
+      text[cursor + 1] === '(' &&
+      substitutionEnd(text, cursor, text.length) !== null
+    ) {
+      // In code a command substitution is part of the word (`abc123$(date)xyz456`); rule 0 cuts the mask around it.
+      justClosed = false;
+      cursor = substitutionEnd(text, cursor, text.length) ?? cursor + 2;
+    } else if (
       c === '\\' &&
       shell &&
       multiline &&
@@ -1174,6 +1340,15 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       // (`API_KEY=abc123\↵xyz456`).
       justClosed = false;
       cursor += 2;
+    } else if (
+      c === '\\' &&
+      enclosing === '"' &&
+      text[cursor + 1] === '"' &&
+      /[A-Za-z0-9]/.test(text.slice(at, cursor))
+    ) {
+      // Inside a double quote an escaped `"` is the inner shell's quote, which ends the word (`sh -c "echo
+      // \"--token=abc123\""`).
+      break;
     } else if (c === '\\' && cursor + 1 < text.length && !'\n\u0002\u0003'.includes(text[cursor + 1]!)) {
       // A code span's end is never escaped (`` `abc\` ``).
       justClosed = false;
@@ -1384,16 +1559,32 @@ function secretValue(raw: string, whole: boolean, quote: string | null): boolean
   // `%abc123` and `_$abc123` are values. (Chat Markdown's emphasis is taken out first, src/broadcast/markup.ts.)
   const inner = value.replace(/^[[(]+/, '');
   // In single quotes `$` is a character, not a variable (`'$ecret!23'`). `$` starts a variable only as one (`$TOKEN`,
-  // `${TOKEN}`, `$(cat t)`, `$HOME/t`): `$ecret!23` is a value.
+  // `${TOKEN}`, `$(cat t)`, `$HOME/t`): `$ecret!23` is a value. `$(…)` and `${…}` are a variable only when nothing
+  // literal follows them (`$(cat t)/x` is a path, `$(date)xyz456` a value whose literal part is masked around the
+  // substitution).
   let variable = false;
   if (inner.startsWith('$')) {
     const rest = inner.slice(1);
     let name = 0;
-    while (name < rest.length && (isAsciiAlnum(rest[name]) || rest[name] === '_')) name += 1;
-    variable =
-      rest.startsWith('{') ||
-      rest.startsWith('(') ||
-      (name > 0 && (name === rest.length || '/])'.includes(rest[name]!)));
+    const open = rest[0];
+    if (open === '(' || open === '{') {
+      const close = open === '(' ? ')' : '}';
+      let depth = 0;
+      name = rest.length;
+      for (let at = 0; at < rest.length; at++) {
+        if (rest[at] === open) depth += 1;
+        else if (rest[at] === close) {
+          depth = Math.max(0, depth - 1);
+          if (depth === 0) {
+            name = at + 1;
+            break;
+          }
+        }
+      }
+    } else {
+      while (name < rest.length && (isAsciiAlnum(rest[name]) || rest[name] === '_')) name += 1;
+    }
+    variable = name > 0 && (name === rest.length || '/])"\'`:.,'.includes(rest[name]!));
   }
   const placeholder =
     (variable && quote !== "'") ||

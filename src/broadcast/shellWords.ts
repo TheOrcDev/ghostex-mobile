@@ -25,7 +25,11 @@
  * redirection's file) starts a comment to its line's end, where only a quote closed on that line holds a word. A mask that breaks it is clipped, never extended, until it holds. What a clip cuts off is read again on
  * its own (twice at most), so a value it held is still found (`?code=val123;API_KEY=secret456`), and a value cut at a
  * hard boundary inside its own quote or word keeps every piece masked (`'abc123↵xyz456'` → `'••••••••↵••••••••'`,
- * `abc\;xyz456` → `••••••••\;••••••••`, `"abc123$(date)xyz456"` → `"••••••••$(date)••••••••"`). Exceptions: a mask over a code span's whole content with no shell operator or
+ * `abc\;xyz456` → `••••••••\;••••••••`, `"abc123$(date)xyz456"` → `"••••••••$(date)••••••••"`). In runnable code a last cut does not
+ * read quotes at all (`cutRuns`; desktop twelfth review: `sh -c "API_KEY=\"abc123\$(./deploy --force)\" ./app"` hid
+ * `$(./deploy --force)` one escaped quote level deeper again): every `$(`…`)` and backtick span, escaped or not, is cut
+ * out of a mask before the clip, and each piece left keeps its mask. A mask never ends between the two characters of an
+ * escape pair (`\"`). Exceptions: a mask over a code span's whole content with no shell operator or
  * command substitution in it (the span is the value, `` Password: `correct horse` ``), a reference's label, a private
  * key block, a saved value and a home folder (`C:\Users\Alice Smith`), which match exact text and never run on.
  *
@@ -69,7 +73,21 @@ type Words = {
   readonly subs: Range[];
   /** Each substitution's opening mark (`$(`, a backtick), in order: a mask never moves past one into what runs. */
   readonly opens: number[];
+  /**
+   * In runnable text, every command substitution found without reading quotes, in order of its opening mark (`runs`),
+   * and the indexes of those that close, in order of their closing mark.
+   */
+  runs: Run[];
+  closes: number[];
+  /** Each character a backslash escapes, in order: a mask never ends between the two. */
+  escaped: number[];
 };
+
+/**
+ * `markup::Run`: a command substitution found without reading quotes: its opening mark (`$(`, a backtick, each also
+ * escaped: `\$(`, `` \` ``) and its closing mark (`)`, a backtick on its line), if any.
+ */
+type Run = { readonly open: Range; close: Range | null };
 
 const isAsciiAlnum = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
 const isAsciiWhitespace = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
@@ -93,11 +111,30 @@ export function apostrophe(text: string, at: number, from: number): boolean {
   return true;
 }
 
+/** `markup::SUBSTITUTION_LEN`: how far a command substitution's end is looked for, in UTF-8 bytes as on the desktop. */
+const SUBSTITUTION_LEN = 4096;
+
 /**
  * `markup::substitution_end`: where a command substitution starting at `at` (`` `…` `` or `$(…)`) ends, past its closing
- * backtick (on its line) or matching `)`, before `end`; null when it never closes.
+ * backtick (on its line) or matching `)`, before `end`; null when it never closes. Read at most `SUBSTITUTION_LEN`
+ * bytes: a flood of unclosed `$(` would otherwise be read to the end once each. A longer substitution is read as text
+ * here; rule 0's quote-free cut (`runs`) still keeps every mask off it.
  */
-function substitutionEnd(text: string, at: number, end: number): number | null {
+export function substitutionEnd(text: string, at: number, whole: number): number | null {
+  let end = at;
+  for (let bytes = 0; end < whole && bytes < SUBSTITUTION_LEN; end++) {
+    const unit = text.charCodeAt(end);
+    bytes +=
+      unit < 0x80
+        ? 1
+        : unit < 0x800
+          ? 2
+          : unit >= 0xd800 && unit < 0xdc00
+            ? 4
+            : unit >= 0xdc00 && unit < 0xe000
+              ? 0
+              : 3;
+  }
   if (text[at] === '`') {
     let cursor = at + 1;
     while (cursor < end) {
@@ -140,8 +177,14 @@ function partitionPoint(length: number, before: (at: number) => boolean): number
   return low;
 }
 
+/** Whether sorted `list` holds `value`. */
+function hasSorted(list: readonly number[], value: number): boolean {
+  const at = partitionPoint(list.length, (index) => list[index]! < value);
+  return list[at] === value;
+}
+
 function newWords(): Words {
-  return { words: [], quotes: [], stops: [], subs: [], opens: [] };
+  return { words: [], quotes: [], stops: [], subs: [], opens: [], runs: [], closes: [], escaped: [] };
 }
 
 /** `markup::SUBSTITUTION_DEPTH`: how deep command substitutions are read inside each other; deeper ones are stops whole. */
@@ -192,6 +235,14 @@ function doubleQuoteEnd(text: string, at: number, end: number): number | null {
  */
 function codeWords(text: string, range: Range, runnable: boolean): Words {
   const words = newWords();
+  words.escaped = escapedChars(text, range);
+  if (runnable) {
+    words.runs = runs(text, range);
+    words.closes = [];
+    for (let index = 0; index < words.runs.length; index++)
+      if (words.runs[index]!.close !== null) words.closes.push(index);
+    words.closes.sort((a, b) => words.runs[a]!.close!.start - words.runs[b]!.close!.start);
+  }
   walk(words, text, range, runnable, 0);
   words.words.sort((a, b) => a.start - b.start);
   words.quotes.sort((a, b) => a[0] - b[0]);
@@ -207,7 +258,95 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
     else joined.push(stop);
   }
   words.stops = joined;
+  unescapeSingleQuotes(words, text);
   return words;
+}
+
+/** `Words::unescape_single_quotes`: a single quote has no escapes: its closing `'` is never an escaped character. */
+function unescapeSingleQuotes(words: Words, text: string): void {
+  const closings = new Set(words.quotes.filter((quote) => text[quote[0]] === "'").map((quote) => quote[2]));
+  if (closings.size > 0) words.escaped = words.escaped.filter((at) => !closings.has(at));
+}
+
+/** `markup::escaped_bytes`: the characters of `range` that a backslash escapes (after an odd run of backslashes). */
+function escapedChars(text: string, range: Range): number[] {
+  const escaped: number[] = [];
+  let run = 0;
+  for (let at = range.start; at < range.end; at++) {
+    if (run % 2 === 1) escaped.push(at);
+    run = text[at] === '\\' ? run + 1 : 0;
+  }
+  return escaped;
+}
+
+/**
+ * `markup::runs`: every command substitution in runnable `range`, at any depth and in any quote, read without quotes:
+ * `$(` to its matching `)` by parentheses alone, a backtick to the next on its line, each mark with the backslash
+ * escaping it. One kind of single quote is skipped: a value right after `=` outside every double quote and substitution
+ * (`API_KEY='abc`x`y'`), which is data.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: four desktop review rounds in a row found a substitution hidden one quote level
+ * deeper than the quote reader followed (`?code=$(./deploy)`, `sh -c '… "abc123$(./deploy)"'`, `sh -c
+ * "API_KEY=\"abc123\$(./deploy --force)\" ./app"`), so rule 0 also cuts every mask around substitutions found this
+ * way, which no quote can hide (twelfth review). Counting parentheses without quotes may end a substitution early
+ * (`$(echo ")")`); that only cuts more.
+ */
+function runs(text: string, range: Range): Run[] {
+  const found: Run[] = [];
+  // Open parentheses: a substitution's index, or null for a plain one.
+  const parens: (number | null)[] = [];
+  let openSubs = 0;
+  let tick: number | null = null;
+  let doubles = 0;
+  let at = range.start;
+  while (at < range.end) {
+    const c = text[at]!;
+    const escaped = at > range.start && text[at - 1] === '\\';
+    const mark = escaped ? at - 1 : at;
+    if (c === '"') {
+      if (!escaped) doubles += 1;
+    } else if (
+      c === "'" &&
+      !escaped &&
+      doubles % 2 === 0 &&
+      openSubs === 0 &&
+      tick === null &&
+      at > range.start &&
+      text[at - 1] === '='
+    ) {
+      const closing = text.indexOf("'", at + 1);
+      if (closing !== -1 && closing < range.end) {
+        at = closing + 1;
+        continue;
+      }
+    } else if (c === '$' && at + 1 < range.end && text[at + 1] === '(') {
+      found.push({ open: { start: mark, end: at + 2 }, close: null });
+      parens.push(found.length - 1);
+      openSubs += 1;
+      at += 2;
+      continue;
+    } else if (c === '(') {
+      parens.push(null);
+    } else if (c === ')') {
+      const index = parens.pop();
+      if (index !== undefined && index !== null) {
+        found[index]!.close = { start: at, end: at + 1 };
+        openSubs -= 1;
+      }
+    } else if (c === '`') {
+      if (tick !== null) {
+        found[tick]!.close = { start: mark, end: at + 1 };
+        tick = null;
+      } else {
+        found.push({ open: { start: mark, end: at + 1 }, close: null });
+        tick = found.length - 1;
+      }
+    } else if (c === '\n' || c === '\r') {
+      tick = null;
+    }
+    at += 1;
+  }
+  return found;
 }
 
 /**
@@ -389,6 +528,7 @@ const CURLY: Record<string, string> = { '\u201c': '\u201d', '\u2018': '\u2019' }
  */
 function proseWords(text: string, code: readonly CodeRange[]): Words {
   const words = newWords();
+  words.escaped = escapedChars(text, { start: 0, end: text.length });
   let word: number | null = null;
   const close = (at: number) => {
     if (word !== null) words.words.push({ start: word, end: at });
@@ -461,6 +601,7 @@ function proseWords(text: string, code: readonly CodeRange[]): Words {
     }
   }
   close(text.length);
+  unescapeSingleQuotes(words, text);
   return words;
 }
 
@@ -534,6 +675,52 @@ function quotedParts(words: Words, text: string, piece: Range, kept: Range): Ran
 }
 
 /**
+ * `Words::cut_runs`: `piece` without the command substitutions it meets (`runs`): one whose opening mark it covers is cut
+ * out whole, since it runs, and of one it starts inside only the closing mark. The literal pieces left stay masks
+ * (`abc123$(date)xyz456` → `••••••••$(date)••••••••`), each without the quote marks, backslashes and spaces at its edges
+ * (`\"abc123\$(…)` → `abc123`).
+ */
+function cutRuns(words: Words, text: string, piece: Range): Range[] {
+  const cuts: Range[] = [];
+  const { runs: found, closes } = words;
+  for (
+    let index = partitionPoint(found.length, (at) => found[at]!.open.end <= piece.start);
+    index < found.length;
+    index++
+  ) {
+    const run = found[index]!;
+    if (run.open.start >= piece.end) break;
+    cuts.push({ start: run.open.start, end: run.close?.end ?? run.open.end });
+  }
+  const first = partitionPoint(closes.length, (at) => found[closes[at]!]!.close!.end <= piece.start);
+  for (let index = first; index < closes.length; index++) {
+    const run = found[closes[index]!]!;
+    const close = run.close!;
+    if (close.start >= piece.end) break;
+    if (run.open.start < piece.start) cuts.push(close);
+  }
+  if (cuts.length === 0) return [piece];
+  cuts.sort((a, b) => a.start - b.start);
+  const parts: Range[] = [];
+  let start = piece.start;
+  for (const cut of cuts) {
+    if (cut.start > start) parts.push({ start, end: Math.min(cut.start, piece.end) });
+    start = Math.max(start, cut.end);
+  }
+  if (start < piece.end) parts.push({ start, end: piece.end });
+  const edge = (c: string) => isAsciiWhitespace(c) || c === '"' || c === "'" || c === '\\';
+  const out: Range[] = [];
+  for (const part of parts) {
+    let from = part.start;
+    while (from < part.end && edge(text[from]!)) from += 1;
+    let to = part.end;
+    while (to > from && edge(text[to - 1]!)) to -= 1;
+    if (from < to) out.push({ start: from, end: to });
+  }
+  return out;
+}
+
+/**
  * `Words::clip`: `piece` clipped to the invariant, or `null` when nothing of it is left. Each step only shrinks it, and a
  * cut may expose another quote, so the steps repeat until nothing changes.
  */
@@ -568,6 +755,8 @@ function clip(words: Words, piece: Range): Range | null {
       stop += 1;
     }
     if (stop < words.stops.length) end = Math.min(end, words.stops[stop]!.start);
+    // An escape pair (`\"`) is one character: a mask never ends between its two characters.
+    if (end > start && hasSorted(words.escaped, end)) end -= 1;
     // The word holding the start; a mask starting between words is no word's.
     const word = words.words[partitionPoint(words.words.length, (at) => words.words[at]!.end <= start)];
     if (word === undefined || word.start > start) return null;
@@ -671,7 +860,19 @@ export function shellWordPieces(
       pieces.push([piece, index]);
     }
     if (start < span.end) pieces.push([{ start, end: span.end }, null]);
+    // In runnable code a mask never covers a command substitution, found without reading quotes: it is cut around each
+    // one, and every literal piece stays a mask.
+    const cutPieces: [Range, number | null][] = [];
     for (const [piece, index] of pieces) {
+      const block = index === null ? null : code[index]!;
+      if (block === null || !block.runnable) {
+        cutPieces.push([piece, index]);
+        continue;
+      }
+      const words = (codeWordsAt[index!] ??= codeWords(text, block, true));
+      for (const part of cutRuns(words, text, piece)) cutPieces.push([part, index]);
+    }
+    for (const [piece, index] of cutPieces) {
       // Further pieces of a quoted value the clip cut at a hard boundary inside its quote.
       let rest: Range[] = [];
       let clipped: Range | null;
@@ -694,7 +895,15 @@ export function shellWordPieces(
         } else {
           const words = (codeWordsAt[index] ??= codeWords(text, block, block.runnable));
           clipped = clip(words, piece);
-          if (block.runnable && clipped !== null) rest = quotedParts(words, text, piece, clipped);
+          if (block.runnable && clipped !== null) {
+            rest = [];
+            for (const part of quotedParts(words, text, piece, clipped)) {
+              for (const cut of cutRuns(words, text, part)) {
+                const kept = clip(words, cut);
+                if (kept !== null) rest.push(kept);
+              }
+            }
+          }
         }
       }
       for (const part of rest) out.push({ start: part.start, end: part.end, keep: 0, kind: 'value' });
