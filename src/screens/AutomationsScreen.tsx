@@ -82,6 +82,7 @@ import { type Appearance } from '../theme/useAppearance';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 import { machineTargetFor } from './terminal-screen/session-lookups';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { ComputerNameText } from '../broadcast/ComputerName';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Automations'>;
 
@@ -721,9 +722,9 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           ]}
         >
           <Glyph name="device-desktop" size={14} color={appearance.muted} />
-          <Text style={styles.pickerText} numberOfLines={1}>
+          <ComputerNameText style={styles.pickerText} numberOfLines={1}>
             {computerName}
-          </Text>
+          </ComputerNameText>
           {machines.length > 1 ? <ChevronDownGlyph size={14} color={appearance.mutedGlyph} /> : null}
         </Pressable>
 

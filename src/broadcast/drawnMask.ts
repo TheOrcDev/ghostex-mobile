@@ -29,38 +29,56 @@ type Saved = {
   readonly known: readonly ScreenKnownValue[];
   /** Saved SSH usernames shorter than the detector's three characters (`pi`), lowercased. */
   readonly shortNames: readonly string[];
-  /** The computers' chosen and paired names, lowercased. */
-  readonly computerNames: ReadonlySet<string>;
 };
 
-const isWordChar = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_]/.test(c);
+/** A letter, digit, mark or `_` in any script: what a short name may not touch to count as a whole word. */
+const WORD_CHAR = /^[\p{L}\p{N}\p{M}_]$/u;
+
+function codePointBefore(text: string, at: number): string | undefined {
+  if (at <= 0) return undefined;
+  const low = text.charCodeAt(at - 1);
+  return low >= 0xdc00 && low <= 0xdfff && at >= 2 ? text.slice(at - 2, at) : text[at - 1];
+}
+
+function codePointFrom(text: string, at: number): string | undefined {
+  const point = text.codePointAt(at);
+  return point === undefined ? undefined : String.fromCodePoint(point);
+}
+
+const isWordChar = (c: string | undefined) => c !== undefined && WORD_CHAR.test(c);
+
+/** Spaces the detector should read as a plain space (an inline code span is drawn between no-break spaces). */
+const OTHER_SPACES = /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g;
+
+/** `text` lowercased wherever that keeps its length, so every index stays the text's own. */
+function lowerInPlace(text: string): string {
+  return text.replace(/[\s\S]/gu, (c) => {
+    const lower = c.toLowerCase();
+    return lower.length === c.length ? lower : c;
+  });
+}
 
 /**
  * Every span `text` draws masked: home folders as `~`, the desktop detector's spans, and short saved usernames as
- * whole words; overlapping ones join.
+ * whole words; overlapping ones join. Computer names drawn as labels opt out in src/broadcast/ComputerName.tsx.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: the detector's saved values start at three characters, so a computer saved
  * without a name whose user is `pi` showed and announced "Reconnecting to pi"; saved usernames are masked whatever
- * their length, as whole words (Astra sixteenth check).
- *
- * CDXC:ScreenshotMode 2026-12-17 WHY: computer names stay readable (OrcDev). A computer named `buildbox` whose SSH host
- * is `buildbox` lost its name to the host mask on its tab (Astra sixteenth check), so a saved value is not masked where
- * it is exactly a computer's chosen or paired name; anything around it (`deploy@buildbox`, an IP) still is.
+ * their length, as whole words in any script, so `pi` does not mask `piñata` (Astra sixteenth and seventeenth checks).
  */
 function drawnSpans(text: string, saved: Saved): DrawnSpan[] {
-  const found: DrawnSpan[] = homePathSpans(text).map((home) => ({ ...home, replacement: '~' }));
-  const isComputerName = (start: number, end: number) => saved.computerNames.has(text.slice(start, end).toLowerCase());
-  for (const span of screenSpans(text, saved.known)) {
-    if (span.kind === 'known' && isComputerName(span.start, span.end)) continue;
+  // Same length, so the spans index `text` itself.
+  const read = text.replace(OTHER_SPACES, ' ');
+  const found: DrawnSpan[] = homePathSpans(read).map((home) => ({ ...home, replacement: '~' }));
+  for (const span of screenSpans(read, saved.known)) {
     found.push({ start: span.start, end: span.end, replacement: fixedMask(text.slice(span.start, span.end), span) });
   }
   if (saved.shortNames.length > 0) {
-    // ASCII only, so every index stays the text's own.
-    const lower = text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+    const lower = lowerInPlace(read);
     for (const name of saved.shortNames) {
       for (let at = lower.indexOf(name); at >= 0; at = lower.indexOf(name, at + 1)) {
         const end = at + name.length;
-        if (isWordChar(text[at - 1]) || isWordChar(text[end]) || isComputerName(at, end)) continue;
+        if (isWordChar(codePointBefore(read, at)) || isWordChar(codePointFrom(read, end))) continue;
         found.push({ start: at, end, replacement: MASK_DOTS });
       }
     }
@@ -81,17 +99,12 @@ function drawnSpans(text: string, saved: Saved): DrawnSpan[] {
 }
 
 function savedValues(): Saved {
-  const machines = useMachinesStore.getState().machines;
   const shortNames = new Set<string>();
-  const computerNames = new Set<string>();
-  for (const machine of machines) {
+  for (const machine of useMachinesStore.getState().machines) {
     const user = machine.username.trim();
     if (user.length > 0 && Array.from(user).length < 3) shortNames.add(user.toLowerCase());
-    for (const name of [machine.name, machine.computerName ?? '']) {
-      if (name.trim().length > 0) computerNames.add(name.trim().toLowerCase());
-    }
   }
-  return { known: screenKnownValues(collectPhoneKnownValues()), shortNames: [...shortNames], computerNames };
+  return { known: screenKnownValues(collectPhoneKnownValues()), shortNames: [...shortNames] };
 }
 
 function maskState(): DrawnMaskState {

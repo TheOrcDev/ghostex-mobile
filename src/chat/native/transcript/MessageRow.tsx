@@ -19,6 +19,7 @@ import Animated, {
 
 import type { ProjectedMessage } from '../../rust/document';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+import { plainMarkdownForMask } from '../../../broadcast/mask';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
@@ -298,6 +299,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
 
 function AgentMessage({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
   const { theme, workOpen, mutedThinking, simple } = useTranscriptEnv();
+  const broadcastMode = useBroadcastMode();
   const { disclosures } = useNativeChatUi();
   const flags = useTranscriptFlags();
   const cardGap = useCardStackGap();
@@ -466,7 +468,11 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const lift = quietOrder && body.length > 0 && quietSteps !== true ? quietLineLift(flags.chatLook) : 0;
   const toolLine = quietOrder && hasVisibleTools(message, inWorkFold, flags.workflowCards);
   return (
-    <View style={styles.message} accessibilityLabel={`${message.role} message: ${body.slice(0, 2000)}`}>
+    <View
+      style={styles.message}
+      // The masked `View` masks its label; read without the markup, so a value Markdown splits is still found whole.
+      accessibilityLabel={`${message.role} message: ${(broadcastMode ? plainMarkdownForMask(body) : body).slice(0, 2000)}`}
+    >
       <ImageRow images={message.images} user={false} />
       {lead}
       {quietOrder ? (

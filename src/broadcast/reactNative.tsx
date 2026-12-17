@@ -76,13 +76,15 @@ function joinsParent(node: ReactElement): node is ReactElement<AnyProps> {
   return node.type === BroadcastText && (node.props as AnyProps)[MASKED_ABOVE] !== true;
 }
 
-type Joined = { text: string; starts: number[] };
+type Joined = { parts: string[]; length: number; starts: number[] };
 
 function gather(node: ReactNode, joined: Joined): void {
   if (node === null || node === undefined || typeof node === 'boolean') return;
   if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
-    joined.starts.push(joined.text.length);
-    joined.text += String(node);
+    const piece = String(node);
+    joined.starts.push(joined.length);
+    joined.parts.push(piece);
+    joined.length += piece.length;
     return;
   }
   if (Array.isArray(node)) {
@@ -94,15 +96,20 @@ function gather(node: ReactNode, joined: Joined): void {
     return;
   }
   // Any other element draws its own text (and masks it there): a word break, so no value runs across it.
-  joined.text += ' ';
+  joined.parts.push(' ');
+  joined.length += 1;
 }
 
+/** Where `rebuild` is: the next string piece, and the first span that can still reach it (pieces come in order). */
+type Cursor = { index: number; span: number };
+
 /** The part `[start, end)` of `text` as drawn: a span that starts here draws its whole mask here, the rest nothing. */
-function maskedPiece(text: string, start: number, end: number, spans: readonly DrawnSpan[]): string {
+function maskedPiece(text: string, start: number, end: number, spans: readonly DrawnSpan[], at: Cursor): string {
+  while (at.span < spans.length && spans[at.span]!.end <= start) at.span++;
   let out = '';
   let cursor = start;
-  for (const span of spans) {
-    if (span.end <= start) continue;
+  for (let index = at.span; index < spans.length; index++) {
+    const span = spans[index]!;
     if (span.start >= end) break;
     if (span.start > cursor) out += text.slice(cursor, span.start);
     if (span.start >= start) out += span.replacement;
@@ -111,17 +118,23 @@ function maskedPiece(text: string, start: number, end: number, spans: readonly D
   return out + text.slice(cursor, end);
 }
 
-function rebuild(node: ReactNode, joined: Joined, spans: readonly DrawnSpan[], at: { index: number }): ReactNode {
+function rebuild(
+  node: ReactNode,
+  text: string,
+  starts: readonly number[],
+  spans: readonly DrawnSpan[],
+  at: Cursor,
+): ReactNode {
   if (node === null || node === undefined || typeof node === 'boolean') return node;
   if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
-    const start = joined.starts[at.index++] ?? 0;
+    const start = starts[at.index++] ?? 0;
     const real = String(node);
-    const shown = maskedPiece(joined.text, start, start + real.length, spans);
+    const shown = maskedPiece(text, start, start + real.length, spans, at);
     return shown === real ? node : shown;
   }
-  if (Array.isArray(node)) return node.map((child) => rebuild(child as ReactNode, joined, spans, at));
+  if (Array.isArray(node)) return node.map((child) => rebuild(child as ReactNode, text, starts, spans, at));
   if (isValidElement(node) && joinsParent(node)) {
-    const children = rebuild(node.props.children as ReactNode, joined, spans, at);
+    const children = rebuild(node.props.children as ReactNode, text, starts, spans, at);
     return cloneElement(node, node.type === Fragment ? { children } : { children, [MASKED_ABOVE]: true });
   }
   return node;
@@ -129,12 +142,13 @@ function rebuild(node: ReactNode, joined: Joined, spans: readonly DrawnSpan[], a
 
 /** `children` with every private value masked, read as the one string they draw; the same value when none is. */
 function maskedChildren(children: ReactNode, mask: DrawnMaskState): ReactNode {
-  const joined: Joined = { text: '', starts: [] };
+  const joined: Joined = { parts: [], length: 0, starts: [] };
   gather(children, joined);
   if (joined.starts.length === 0) return children;
-  const spans = mask.spans(joined.text);
+  const text = joined.parts.join('');
+  const spans = mask.spans(text);
   if (spans.length === 0) return children;
-  return rebuild(children, joined, spans, { index: 0 });
+  return rebuild(children, text, joined.starts, spans, { index: 0, span: 0 });
 }
 
 function BroadcastText(props: RN.TextProps): ReactElement {

@@ -223,12 +223,24 @@ export function homePathSpans(text: string): { start: number; end: number }[] {
  * (`http://localhost:3000/?token=••••••••`). For a Web Preview address bar that is not being edited.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: a localhost preview's bar kept `?token=abc123` whole; only non-local addresses
- * were cut to their site (Astra sixteenth check).
+ * were cut to their site (Astra sixteenth check). Each value runs to the next `&` or `#`, since `?token=abc;d123`
+ * showed `;d123` when `;` ended it too (seventeenth check).
  */
 export function maskUrlSecrets(url: string): string {
   return url
     .replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#@\s]+@/i, `$1${MASK_SHORT_DOTS}@`)
-    .replace(/([?&#;][^=&#;\s]*=)([^&#;\s]+)/g, `$1${MASK_DOTS}`);
+    .replace(/([?&#][^=&#]*=)([^&#]+)/g, `$1${MASK_DOTS}`);
+}
+
+/**
+ * A chat message's Markdown as the words it reads as (emphasis, code ticks and strike marks gone, a link as its text),
+ * so a value the markup splits (`**Password:** \`abc123\``) reads whole to the mask. For a spoken label.
+ */
+export function plainMarkdownForMask(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/\*\*|__|~~|`+/g, '')
+    .replace(/(^|[^\p{L}\p{N}])[*_]+|[*_]+(?=$|[^\p{L}\p{N}])/gmu, '$1');
 }
 
 const SECRET_QUERY_PARAMS =

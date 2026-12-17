@@ -18,6 +18,7 @@ import { useSettingsStore } from '../../settings/store';
 import { fetchComputerTheme, type ComputerThemePreview } from '../../theme/computerTheme';
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 type FetchEntry =
   | { readonly status: 'loading' }
@@ -204,9 +205,9 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
                     <Glyph name="device-desktop" size={16} color={appearance.foreground} />
                   </View>
                   <View style={styles.machineInfo}>
-                    <Text style={styles.machineName} numberOfLines={1}>
+                    <ComputerNameText style={styles.machineName} numberOfLines={1}>
                       {label}
-                    </Text>
+                    </ComputerNameText>
                     <View style={styles.metaRow}>
                       <View
                         style={[

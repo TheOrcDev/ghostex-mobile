@@ -5,7 +5,6 @@
  * them out. Links and file references dispatch `openMarkdownLink`, the action desktop sends.
  */
 
-import { Masked } from '../../../../broadcast/Masked';
 import * as Clipboard from 'expo-clipboard';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 // CDXC:ScreenshotMode 2026-12-17 WHY: the transcript draws through the masked `Text` too, although the chat core already
@@ -602,8 +601,9 @@ function renderInlines(
               </Text>
             ) : null}
             {reference !== undefined && reference.label.length > 0 ? (
-              // A reference's label can sit beside keys the chat core keeps real: masked where drawn.
-              <Masked text={reference.label} />
+              // Part of this `Text`'s own string, so the masked `Text` reads it with the words before it
+              // (`**Password:** [abc123](…)`); a separately masked label was read alone and kept the value.
+              reference.label
             ) : (
               renderInlines(inline.c, context, key)
             )}

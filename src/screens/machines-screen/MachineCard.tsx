@@ -18,6 +18,7 @@ import type { AppUpdateView } from '../../machines/appUpdate';
 import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { MACHINE_STATUS_BADGE_LABEL, MACHINE_STATUS_COLOR, type MachineCardStatus } from './machineCardModel';
 import SwipeRevealRow, { SWIPE_REVEAL_WIDTH, type SwipeRevealRowMethods } from './SwipeRevealRow';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 function StatusBadge({ status }: { status: MachineCardStatus }) {
   const appearance = useAppearance();
@@ -104,9 +105,9 @@ export default function MachineCard({
         </View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
-            <Text numberOfLines={1} style={styles.title}>
+            <ComputerNameText numberOfLines={1} style={styles.title}>
               {title}
-            </Text>
+            </ComputerNameText>
             <StatusBadge status={status} />
           </View>
           <Text numberOfLines={1} style={styles.detail}>

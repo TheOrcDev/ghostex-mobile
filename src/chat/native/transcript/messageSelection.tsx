@@ -13,6 +13,8 @@ import type { ReactNode } from 'react';
 import { Platform, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from 'react-native';
 
 import GhostexSelectionMenuView from '../../../../modules/ghostex-native/src/GhostexSelectionMenuView';
+import { drawnMaskState } from '../../../broadcast/drawnRegistry';
+import { plainMarkdownForMask } from '../../../broadcast/mask';
 import { realSelectionOf } from '../../../broadcast/wasmMask';
 import { addSelectionToChat } from './transcriptMenuStore';
 
@@ -47,6 +49,32 @@ export function messageMenuAccessibility(openMenu: () => void) {
 /** A JS press around message words takes no hold: the hold belongs to the selection (a release after it is no tap). */
 export function ignoreHold(): void {}
 
+/**
+ * Whether the drawn-text mask (src/broadcast/reactNative.tsx) hides anything in `scope`'s text that the chat core left
+ * as it is, so the words drawn are not the core's.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the core finds a selection's real words by matching the selection against its own
+ * masked text; where the drawn-text mask had also hidden a value the core had not, the dots matched the core's own
+ * mask somewhere else and Add to Chat quoted the wrong secret (Astra seventeenth check). The phone's selection reports
+ * only the words, never where they sit, so it cannot be mapped by position: a message the drawn mask changed quotes the
+ * selection as drawn, masked.
+ */
+function drawnMaskAddsTo(scope: unknown): boolean {
+  const mask = drawnMaskState();
+  if (!mask.on) return false;
+  const visit = (value: unknown, depth: number): boolean => {
+    if (typeof value === 'string') {
+      const plain = plainMarkdownForMask(value);
+      return mask.mask(plain) !== plain;
+    }
+    if (depth > 4 || value === null || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some((item) => visit(item, depth + 1));
+    // `real…` fields hold the core's real words, which are never drawn.
+    return Object.entries(value).some(([key, item]) => !key.startsWith('real') && visit(item, depth + 1));
+  };
+  return visit(scope, 0);
+}
+
 /** A message's words and what surrounds them; `accessible` is false where an outer press already speaks for the message. */
 export function MessageSelection({
   openMenu,
@@ -64,7 +92,9 @@ export function MessageSelection({
   children: ReactNode;
 }) {
   const resolve = (selected: string): Promise<string> =>
-    scope !== undefined && scope !== null ? realSelectionOf(scope, selected) : Promise.resolve(selected);
+    scope !== undefined && scope !== null && !drawnMaskAddsTo(scope)
+      ? realSelectionOf(scope, selected)
+      : Promise.resolve(selected);
   return (
     <GhostexSelectionMenuView
       style={style}

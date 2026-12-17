@@ -488,14 +488,18 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     }
     const valueStart = cursor;
     let valueEnd = valueStart;
+    /*
+     * CDXC:ScreenshotMode 2026-12-17 WHY: an unquoted value stopped at `,;})]"'|` and a quoted one was dropped for a
+     * `(`, so `--password pa,ss123` showed `,ss123` and `--password "abc(123)"` showed whole (Astra seventeenth check).
+     * A value runs to its closing quote, or to whitespace when unquoted; a quoted value may hold `(`. The desktop's
+     * `detect.rs` stops at the same characters.
+     */
     if (quote !== null) {
       while (valueEnd < text.length && text[valueEnd] !== quote && text[valueEnd] !== '\n') valueEnd += 1;
     } else {
-      while (valueEnd < text.length && !(isWhitespace(text[valueEnd]) || ',;})]"\'`|'.includes(text[valueEnd]))) {
-        valueEnd += 1;
-      }
+      while (valueEnd < text.length && !isWhitespace(text[valueEnd])) valueEnd += 1;
     }
-    if (secretValue(text.slice(valueStart, valueEnd))) {
+    if (secretValue(text.slice(valueStart, valueEnd), quote !== null)) {
       spans.push(span(valueStart, valueEnd, 0, 'value'));
       index = valueEnd;
     }
@@ -591,13 +595,14 @@ const PLACEHOLDER_VALUES = new Set([
   'changeme',
 ]);
 
-function secretValue(raw: string): boolean {
+/** Whether `raw` reads as a secret rather than code or a placeholder; a quoted value may hold `(` (`"abc(123)"`). */
+function secretValue(raw: string, quoted = false): boolean {
   const value = trimWhitespace(raw);
   if (codePoints(value) < 3) return false;
   const first = codePointAt(value, 0) ?? ' ';
   if (
-    '$<{%*•[(&|!'.includes(first) ||
-    value.includes('(') ||
+    (quoted ? '$<{%*•[&|!' : '$<{%*•[(&|!').includes(first) ||
+    (!quoted && value.includes('(')) ||
     value.startsWith('process.env') ||
     value.startsWith('os.environ') ||
     value.startsWith('env.') ||

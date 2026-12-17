@@ -128,7 +128,8 @@ export default function MachinesScreen({ navigation }: Props) {
               const inventory = inventoriesByMachineId[machine.id];
               const status = machineCardStatus(machine, inventory);
               const appUpdate = appUpdates[machine.id];
-              const title = maskTitle(machineCardTitle(machine));
+              // A chosen name stays readable (`ComputerNameText` on the card); `user@host` is masked.
+              const title = machine.name.length > 0 ? machine.name : maskTitle(machineCardTitle(machine));
               const view = appUpdate === undefined ? null : appUpdateView(appUpdate, title);
               const line = view === null ? null : appUpdateCardLine(view);
               const duplicate = duplicateNotices[machine.id];
