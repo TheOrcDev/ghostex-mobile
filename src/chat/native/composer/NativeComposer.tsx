@@ -19,7 +19,16 @@
 
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import {
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ViewInstance,
+} from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { UserAction } from '../../rust/actions';
@@ -510,13 +519,25 @@ export function NativeComposer({
    * `room` minus everything else (`inputMaxHeight` below).
    */
   const [frame, setFrame] = useState({ cardTop: -1, content: -1, field: -1 });
+  const contentRef = useRef<ViewInstance>(null);
+  const fieldRef = useRef<ViewInstance>(null);
   /** The pill strip's height at the box's top, which the field gives up too. */
   const [stripHeight, setStripHeight] = useState(0);
   /** The status line's height under the box, inside its background, which the field gives up too. */
   const [statusLineHeight, setStatusLineHeight] = useState(0);
-  const measureFrame = useCallback((part: 'cardTop' | 'content' | 'field', value: number) => {
-    const next = Math.round(value);
-    setFrame((now) => (now[part] === next ? now : { ...now, [part]: next }));
+  const measureCardTop = useCallback((value: number) => {
+    const cardTop = Math.round(value);
+    setFrame((now) => (now.cardTop === cardTop ? now : { ...now, cardTop }));
+  }, []);
+  // The content and the field in it, always read together: from their own layout events one came before
+  // the other, and their difference sized the field wrong for a render (`../chatColumn.ts`).
+  const measureContent = useCallback(() => {
+    if (contentRef.current === null || fieldRef.current === null) return;
+    const content = contentRef.current.offsetHeight;
+    const fieldHeight = fieldRef.current.offsetHeight;
+    setFrame((now) =>
+      now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight },
+    );
   }, []);
   const requestedCollapsed = document?.composerCollapsed === true;
   // `styles.cardInner` sits inside `styles.card`'s border, so the animated container has no border.
@@ -1538,7 +1559,7 @@ export function NativeComposer({
               focused ? styles.dockFocused : null,
               { paddingBottom: bottom, backgroundColor: glassFills.composerBackground },
             ]}
-            onLayout={(event: LayoutChangeEvent) => measureFrame('cardTop', event.nativeEvent.layout.y)}
+            onLayout={(event: LayoutChangeEvent) => measureCardTop(event.nativeEvent.layout.y)}
           >
             <View style={styles.card}>
               {/* The chat's pills ride in a strip along the box's top edge, inside its border (`PillsStrip.tsx`); what the box holds under it is unchanged. */}
@@ -1551,6 +1572,7 @@ export function NativeComposer({
               ) : null}
               <Animated.View style={[styles.cardInner, motion.cardStyle]}>
                 <Pressable
+                  ref={contentRef}
                   accessible={false}
                   onPress={() => {
                     if (requestedCollapsed) dispatch({ type: 'composerExpand', editor: true });
@@ -1558,7 +1580,7 @@ export function NativeComposer({
                   }}
                   onLayout={(event: LayoutChangeEvent) => {
                     motion.onContentLayout(event);
-                    if (!collapsed) measureFrame('content', event.nativeEvent.layout.height);
+                    if (!collapsed) measureContent();
                   }}
                   style={[styles.cardBody, collapsed ? styles.cardCollapsed : null]}
                 >
@@ -1617,9 +1639,10 @@ export function NativeComposer({
                         }
                       >
                         <View
+                          ref={fieldRef}
                           style={collapsed || boostHint !== null ? styles.grow : null}
-                          onLayout={(event: LayoutChangeEvent) => {
-                            if (!collapsed) measureFrame('field', event.nativeEvent.layout.height);
+                          onLayout={() => {
+                            if (!collapsed) measureContent();
                           }}
                         >
                           <ComposerInput

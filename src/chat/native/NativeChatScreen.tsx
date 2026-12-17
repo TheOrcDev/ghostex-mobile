@@ -73,6 +73,7 @@ import { NativeChatCards, NativeChatOverlays, PageSheet, ResourceSheet, question
 import { ErrorLine } from './cards/ErrorLine';
 import { WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
+import { useChatColumn } from './chatColumn';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
@@ -837,30 +838,22 @@ export default function NativeChatScreen({
   );
 
   /**
-   * Where the transcript and the composer sit in the chat column, for the composer's `room`: the
-   * column's height less what sits above the transcript, a strip of transcript kept in view and the
-   * rows between the transcript and the composer (the working card, the cards, the pills). None of
-   * these move while the composer's card tweens its height, so the room does not chase it.
+   * The composer's `room`: the column's height less what sits above the transcript, a strip of
+   * transcript kept in view and the rows between the transcript and the composer (the working card,
+   * the cards, the pills). None of these move while the composer's card tweens its height, so the room
+   * does not chase it (`chatColumn.ts`).
    */
-  const [composerFrame, setComposerFrame] = useState({
-    height: -1,
-    transcriptTop: -1,
-    transcriptBottom: -1,
-    composerTop: -1,
-    composerHeight: -1,
-  });
+  const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn();
   // In a pane, the chat's own size stands for the window's (`chatPlacement`).
   const [paneSize, setPaneSize] = useState<{ width: number; height: number } | null>(null);
   const placement = useMemo<ChatPlacement>(() => ({ inPane, size: inPane ? paneSize : null }), [inPane, paneSize]);
   const composerRoom =
-    composerFrame.height < 0 || composerFrame.transcriptTop < 0 || composerFrame.composerTop < 0
+    columnFrame.composerHeight < 0
       ? undefined
-      : Math.round(
-          composerFrame.height -
-            composerFrame.transcriptTop -
-            (composerExpanded ? 0 : TRANSCRIPT_KEPT_IN_VIEW) -
-            (composerFrame.composerTop - composerFrame.transcriptBottom),
-        );
+      : columnFrame.height -
+        columnFrame.transcriptTop -
+        (composerExpanded ? 0 : TRANSCRIPT_KEPT_IN_VIEW) -
+        columnFrame.between;
 
   // The dock's height cap: a share of the space between what sits above the transcript and the
   // chat box (`dockHeightCap`), and whether the chat box has the caret with the keyboard up, which
@@ -870,10 +863,10 @@ export default function NativeChatScreen({
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
   const dockCap =
-    composerFrame.height < 0 || composerFrame.transcriptTop < 0
+    columnFrame.height < 0
       ? undefined
       : dockHeightCap(
-          composerFrame.height - composerFrame.transcriptTop - Math.max(0, composerFrame.composerHeight),
+          columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight),
           keyboardUp,
         );
   // The working status rides on the dock's bar while the dock shows (desktop `composer.rs`: with a
@@ -928,11 +921,12 @@ export default function NativeChatScreen({
               onDropActive={(event) => setDropActive(event.nativeEvent.active)}
             >
               <View
+                ref={column}
                 style={[styles.root, { backgroundColor: theme.background, overflow: 'hidden' }]}
                 pointerEvents={visible ? 'auto' : 'none'}
                 onLayout={(event) => {
                   const { width, height } = event.nativeEvent.layout;
-                  setComposerFrame((now) => ({ ...now, height }));
+                  measureColumn();
                   if (inPane)
                     setPaneSize((now) => (now?.width === width && now.height === height ? now : { width, height }));
                 }}
@@ -942,13 +936,7 @@ export default function NativeChatScreen({
                 {document ? <GbotDeskBar chat={chat} document={document} /> : null}
                 {document ? <SideChatBar chat={chat} document={document} /> : null}
                 <TranscriptSearchBar chat={chat} />
-                <View
-                  style={styles.transcript}
-                  onLayout={(event) => {
-                    const { y, height } = event.nativeEvent.layout;
-                    setComposerFrame((now) => ({ ...now, transcriptTop: y, transcriptBottom: y + height }));
-                  }}
-                >
+                <View ref={transcript} style={styles.transcript} onLayout={measureColumn}>
                   <TabSwipeView swipe={tabSwipe} shown={!parked}>
                     <NativeTranscript chat={chat} active={visible} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
@@ -1034,12 +1022,7 @@ export default function NativeChatScreen({
                   <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
                 ) : null}
                 {!composerShown ? null : (
-                  <View
-                    onLayout={(event) => {
-                      const { y: composerTop, height: composerHeight } = event.nativeEvent.layout;
-                      setComposerFrame((now) => ({ ...now, composerTop, composerHeight }));
-                    }}
-                  >
+                  <View ref={composer} onLayout={measureColumn}>
                     <NativeComposer
                       projectId={projectId}
                       sessionId={sessionId}
