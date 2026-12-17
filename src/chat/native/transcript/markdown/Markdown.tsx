@@ -12,6 +12,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 // and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
 import { Pressable, Text, View, type TextStyle } from 'react-native';
 
+import { CODE_SPAN } from '../../../../broadcast/drawnRegistry';
+
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 
 import { openChatTablePreview, tableChatText, tableCsv } from '../../cards';
@@ -470,7 +472,7 @@ function renderInlines(
             ]}
           >
             {'\u00a0'}
-            {highlightText(inline.v, context.find, `${key}.code`)}
+            <Text {...CODE_SPAN}>{highlightText(inline.v, context.find, `${key}.code`)}</Text>
             {'\u00a0'}
           </Text>
         );

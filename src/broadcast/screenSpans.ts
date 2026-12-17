@@ -52,7 +52,11 @@ export function screenSpans(text: string, known: readonly ScreenKnownValue[]): S
   knownValues(text, known, spans);
   bearerTokens(text, spans);
   secretAssignments(text, spans);
-  for (const [start, chunk] of chunks(text)) chunkSpans(start, chunk, spans);
+  let covered = 0;
+  for (const [start, chunk] of chunks(text)) {
+    chunkSpans(start, chunk, spans);
+    if (start >= covered) covered = queryValueTail(text, start, chunk, spans) ?? covered;
+  }
   return merge(spans);
 }
 
@@ -174,6 +178,39 @@ function chunks(text: string): [number, string][] {
   return out
     .map(([begin, chunk]): [number, string] => [begin, trimEnd(chunk, '.:!?*_')])
     .filter(([, chunk]) => chunk.length > 0);
+}
+
+/**
+ * `detect::query_value_tail`: the rest of a link's last secret query value where a chunk separator (`;`, `,`, `(`) cut
+ * the chunk inside it, on to the next `&` or `#` or where the link ends. Returns where the mask ends, so a chunk it
+ * covered is not scanned again.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: chunks end at `;` and `,`, so `?token=abc;d123` and `?token=abc,d123` drew `d123`
+ * (phone review). The desktop's rule (maddada/Ghostex#1771), ported as it is so the two detectors agree.
+ */
+function queryValueTail(text: string, start: number, chunk: string, spans: ScreenMaskSpan[]): number | null {
+  if (urlPrefixLenAt(chunk, 0) !== chunk.length) return null;
+  const query = findAny(chunk, '?#', 0);
+  if (query === null) return null;
+  const lastPair = Math.max(chunk.lastIndexOf('&'), chunk.lastIndexOf('#'));
+  const pairStart = lastPair > query ? lastPair + 1 : query + 1;
+  const eq = chunk.indexOf('=', pairStart);
+  if (eq < 0) return null;
+  const end = start + chunk.length;
+  if (!secretParameter(chunk.slice(pairStart, eq)) || !(text[end] === ';' || text[end] === ',' || text[end] === '(')) {
+    return null;
+  }
+  let depth = 0;
+  let stop = end;
+  for (; stop < text.length; stop++) {
+    const c = text[stop];
+    // An unmatched `)` or `]` ends the link, as `urlPrefixLenAt` reads it.
+    if (isWhitespace(c) || '&#"\'`<>{}|'.includes(c) || ((c === ')' || c === ']') && depth === 0)) break;
+    if (c === '(' || c === '[') depth += 1;
+    else if (c === ')' || c === ']') depth = Math.max(0, depth - 1);
+  }
+  spans.push(span(start + eq + 1, stop, 0, 'value'));
+  return stop;
 }
 
 function chunkSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
@@ -473,33 +510,49 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
     const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
     const at = text[cursor];
-    if (at === '=' && text[cursor + 1] !== '=') cursor += 1;
-    else if (at === ':' && text[cursor + 1] !== ':') cursor += 1;
-    else if ((at === ' ' || at === '\t') && flag) {
-      // `--token value`
-    } else if (flag && cursor > index) {
-      // `--token"value`
-    } else continue;
+    let spaced: boolean;
+    if (at === '=' && text[cursor + 1] !== '=') spaced = false;
+    else if (at === ':' && text[cursor + 1] !== ':') spaced = false;
+    else if ((at === ' ' || at === '\t') && flag)
+      spaced = true; // `--token value`
+    else if (flag && cursor > index)
+      spaced = true; // `--token"value`
+    else continue;
+    if (!spaced) cursor += 1;
     while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
     let quote: string | null = null;
     if (text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`') {
       quote = text[cursor];
       cursor += 1;
     }
+    // A flag's value is the argument after it, never the next flag (`--password-stdin --token abc123`).
+    if (spaced && quote === null && text[cursor] === '-') continue;
     const valueStart = cursor;
     let valueEnd = valueStart;
     /*
-     * CDXC:ScreenshotMode 2026-12-17 WHY: an unquoted value stopped at `,;})]"'|` and a quoted one was dropped for a
-     * `(`, so `--password pa,ss123` showed `,ss123` and `--password "abc(123)"` showed whole (Astra seventeenth check).
-     * A value runs to its closing quote, or to whitespace when unquoted; a quoted value may hold `(`. The desktop's
-     * `detect.rs` stops at the same characters.
+     * CDXC:ScreenshotMode 2026-12-17 WHY: the desktop's rule (maddada/Ghostex#1771), ported as it is so the two
+     * detectors agree. A quoted value runs to its closing quote over backslash escapes (none in a code span), so
+     * `--password "abc\"123xyz"` and a multi-word quoted value are masked whole. An unquoted value ends at whitespace, a
+     * backtick or a pipe, and outside a flag also at `,;})]"'`, so `password=abc123;token="another secret"` masks both.
      */
     if (quote !== null) {
-      while (valueEnd < text.length && text[valueEnd] !== quote && text[valueEnd] !== '\n') valueEnd += 1;
+      while (valueEnd < text.length && text[valueEnd] !== quote && text[valueEnd] !== '\n') {
+        valueEnd += text[valueEnd] === '\\' && quote !== '`' ? 2 : 1;
+      }
+      valueEnd = Math.min(valueEnd, text.length);
     } else {
-      while (valueEnd < text.length && !isWhitespace(text[valueEnd])) valueEnd += 1;
+      while (
+        valueEnd < text.length &&
+        !(
+          isWhitespace(text[valueEnd]) ||
+          '`|'.includes(text[valueEnd]) ||
+          (!flag && ',;})]"\''.includes(text[valueEnd]))
+        )
+      ) {
+        valueEnd += 1;
+      }
     }
-    if (secretValue(text.slice(valueStart, valueEnd), quote !== null)) {
+    if (secretValue(text.slice(valueStart, valueEnd), flag || quote !== null)) {
       spans.push(span(valueStart, valueEnd, 0, 'value'));
       index = valueEnd;
     }
@@ -595,14 +648,18 @@ const PLACEHOLDER_VALUES = new Set([
   'changeme',
 ]);
 
-/** Whether `raw` reads as a secret rather than code or a placeholder; a quoted value may hold `(` (`"abc(123)"`). */
-function secretValue(raw: string, quoted = false): boolean {
+/**
+ * `detect::secret_value`: whether `raw` reads as a secret rather than code, a variable or a placeholder. A `whole` value
+ * (a shell flag's argument or a quoted string) is not read as code: only placeholders and variables stay.
+ */
+function secretValue(raw: string, whole: boolean): boolean {
   const value = trimWhitespace(raw);
   if (codePoints(value) < 3) return false;
   const first = codePointAt(value, 0) ?? ' ';
+  const code = !whole && ('*[(&|!'.includes(first) || value.includes('('));
   if (
-    (quoted ? '$<{%*•[&|!' : '$<{%*•[(&|!').includes(first) ||
-    (!quoted && value.includes('(')) ||
+    '$<{%•'.includes(first) ||
+    code ||
     value.startsWith('process.env') ||
     value.startsWith('os.environ') ||
     value.startsWith('env.') ||

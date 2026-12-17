@@ -35,7 +35,13 @@ import {
 } from 'react';
 import * as RN from 'react-native';
 
-import { drawnMaskState, subscribeDrawnMask, type DrawnMaskState, type DrawnSpan } from './drawnRegistry';
+import {
+  CODE_SPAN_PROP,
+  drawnMaskState,
+  subscribeDrawnMask,
+  type DrawnMaskState,
+  type DrawnSpan,
+} from './drawnRegistry';
 
 export * from 'react-native';
 
@@ -92,7 +98,13 @@ function gather(node: ReactNode, joined: Joined): void {
     return;
   }
   if (isValidElement(node) && joinsParent(node)) {
+    // A code span's backticks are read, not drawn: no string piece starts there.
+    const code = node.props[CODE_SPAN_PROP] === true;
+    if (code) joined.parts.push('`');
+    if (code) joined.length += 1;
     gather(node.props.children as ReactNode, joined);
+    if (code) joined.parts.push('`');
+    if (code) joined.length += 1;
     return;
   }
   // Any other element draws its own text (and masks it there): a word break, so no value runs across it.
@@ -153,8 +165,12 @@ function maskedChildren(children: ReactNode, mask: DrawnMaskState): ReactNode {
 
 function BroadcastText(props: RN.TextProps): ReactElement {
   const mask = useDrawnMask();
-  if (!mask.on) return createElement(RN.Text, props);
-  const { [MASKED_ABOVE]: maskedAbove, ...rest } = props as RN.TextProps & AnyProps;
+  if (!mask.on) {
+    if ((props as AnyProps)[CODE_SPAN_PROP] === undefined) return createElement(RN.Text, props);
+    const { [CODE_SPAN_PROP]: _code, ...plain } = props as RN.TextProps & AnyProps;
+    return createElement(RN.Text, plain);
+  }
+  const { [MASKED_ABOVE]: maskedAbove, [CODE_SPAN_PROP]: _code, ...rest } = props as RN.TextProps & AnyProps;
   const labelled = maskedLabels(rest, mask);
   if (maskedAbove === true) return createElement(RN.Text, labelled);
   const children = maskedChildren(rest.children as ReactNode, mask);

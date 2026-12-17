@@ -232,68 +232,77 @@ export function maskUrlSecrets(url: string): string {
     .replace(/([?&#][^=&#]*=)([^&#]+)/g, `$1${MASK_DOTS}`);
 }
 
-/** For each index of `text`, the first index at or after it holding `char` (`text.length` when none). */
-function nextIndexOf(text: string, char: string): Int32Array {
-  const next = new Int32Array(text.length + 2).fill(text.length);
-  for (let at = text.length - 1; at >= 0; at--) next[at] = text[at] === char ? at : next[at + 1]!;
-  return next;
-}
-
-const LETTER_OR_DIGIT = /^[\p{L}\p{N}]$/u;
-
-/** The code point that ends just before `at`, or `undefined` at the start. */
-function pointBefore(text: string, at: number): string | undefined {
-  if (at <= 0) return undefined;
-  const low = text.charCodeAt(at - 1);
-  return low >= 0xdc00 && low <= 0xdfff && at >= 2 ? text.slice(at - 2, at) : text[at - 1];
-}
+const isAsciiWordChar = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
 
 /**
- * A chat message's Markdown as the words it reads as (emphasis, code ticks and strike marks gone, a link as its text),
- * so a value the markup splits (`**Password:** \`abc123\``) reads whole to the mask. For a spoken label.
+ * A chat message's Markdown as it is drawn, for its spoken label: `markup::drawn_text` of the desktop's chat core
+ * (maddada/Ghostex#1771), ported as it is so both read the same text. Emphasis markers (`*`, `~`, and `_` not inside a
+ * word) and an escape's backslash are taken out, a link's `[` is taken out and its `](…)` or `][…]` reads as a word
+ * break; backticks and pipes stay, so code spans and table cells still end a value.
  *
- * CDXC:ScreenshotMode 2026-12-17 WHY: the first version used backtracking regexes, and 32,000 `[` in a code block took
- * 285 ms before the label was even cut (Astra eighteenth check). Every step is one pass: a `[` finds its `]`, `(` and
- * `)` through precomputed next-index tables.
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a label read from the Markdown source kept values the markup split
+ * (`**Password:** \`abc123\``, Astra seventeenth check), and the first stripper's backtracking regexes took 285 ms on
+ * 32,000 `[` (eighteenth check). One pass; a bracket whose search hit the end of its line is not searched again.
  */
 export function plainMarkdownForMask(markdown: string): string {
-  const nextClose = nextIndexOf(markdown, ']');
-  const nextParen = nextIndexOf(markdown, ')');
-  const nextLine = nextIndexOf(markdown, '\n');
-  const linked: string[] = [];
-  let from = 0;
-  for (let at = 0; at < markdown.length; at++) {
-    if (markdown[at] !== '[') continue;
-    const close = nextClose[at + 1]!;
-    if (close >= nextLine[at]! || markdown[close + 1] !== '(') continue;
-    const end = nextParen[close + 2]!;
-    if (end >= nextLine[close]!) continue;
-    // An image (`![alt](src)`) reads as its alt text too.
-    const start = at - 1 >= from && markdown[at - 1] === '!' ? at - 1 : at;
-    linked.push(markdown.slice(from, start), markdown.slice(at + 1, close));
-    from = end + 1;
-    at = end;
-  }
-  linked.push(markdown.slice(from));
-  const unmarked = linked.join('').replace(/\*\*|__|~~|`+/g, '');
-  // A run of `*`/`_` is emphasis unless letters or digits stand on both sides of it (`snake_case`).
-  const words: string[] = [];
+  const unclosed = [0, 0];
+  const closing = (open: number): number | null => {
+    const opener = markdown[open];
+    const [close, slot] = opener === '(' ? [')', 0] : [']', 1];
+    if (open < unclosed[slot]!) return null;
+    let depth = 0;
+    for (let at = open; at < markdown.length; at++) {
+      const c = markdown[at];
+      if (c === '\n') {
+        unclosed[slot] = at;
+        return null;
+      }
+      if (c === opener) depth += 1;
+      else if (c === close) {
+        depth -= 1;
+        if (depth === 0) return at + 1;
+      }
+    }
+    unclosed[slot] = markdown.length;
+    return null;
+  };
+  const drawn: string[] = [];
   let kept = 0;
-  for (const run of unmarked.matchAll(/[*_]+/g)) {
-    const end = run.index + run[0].length;
-    const before = pointBefore(unmarked, run.index);
-    const after = unmarked.codePointAt(end);
-    const inWord =
-      before !== undefined &&
-      LETTER_OR_DIGIT.test(before) &&
-      after !== undefined &&
-      LETTER_OR_DIGIT.test(String.fromCodePoint(after));
-    if (inWord) continue;
-    words.push(unmarked.slice(kept, run.index));
-    kept = end;
+  const cut = (from: number, to: number, put = '') => {
+    drawn.push(markdown.slice(kept, from), put);
+    kept = to;
+  };
+  let at = 0;
+  while (at < markdown.length) {
+    const c = markdown[at]!;
+    if (c === '*' || c === '~' || c === '_') {
+      let runEnd = at;
+      while (markdown[runEnd] === c) runEnd += 1;
+      // `snake_case` keeps its underscores: inside a word `_` is not emphasis.
+      if (!(c === '_' && isAsciiWordChar(markdown[at - 1]) && isAsciiWordChar(markdown[runEnd]))) cut(at, runEnd);
+      at = runEnd;
+    } else if (c === '\\' && /^[!-/:-@[-`{-~]$/.test(markdown[at + 1] ?? '')) {
+      cut(at, at + 1);
+      at += 2;
+    } else if (c === '[') {
+      cut(at, at + 1);
+      at += 1;
+    } else if (c === ']') {
+      const next = markdown[at + 1];
+      const end = next === '(' || next === '[' ? closing(at + 1) : null;
+      if (end !== null) {
+        cut(at, end, ' ');
+        at = end;
+      } else {
+        cut(at, at + 1);
+        at += 1;
+      }
+    } else {
+      at += 1;
+    }
   }
-  words.push(unmarked.slice(kept));
-  return words.join('');
+  drawn.push(markdown.slice(kept));
+  return drawn.join('');
 }
 
 /** A message's text as its spoken label reads: in Broadcast mode without its markup, so the masked label finds values. */

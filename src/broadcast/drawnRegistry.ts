@@ -49,3 +49,11 @@ export function applyDrawnSpans(text: string, spans: readonly DrawnSpan[]): stri
   }
   return out + text.slice(cursor);
 }
+
+/**
+ * Spread on the nested `Text` that draws an inline code span's code (`<Text {...CODE_SPAN}>`): the masked `Text` reads
+ * it between backticks, as the desktop's chat core reads drawn Markdown, so a code span ends a value and a value
+ * quoted in one (`**Password:** \`abc(123)\``) is found whole. Nothing extra is drawn.
+ */
+export const CODE_SPAN_PROP = 'gxCodeSpan';
+export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;
