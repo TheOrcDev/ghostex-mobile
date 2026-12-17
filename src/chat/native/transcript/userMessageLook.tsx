@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { spokenMessageText } from '../../../broadcast/mask';
+import { spokenMessageText } from '../../../broadcast/markup';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 
 import { GhostexUiScale, mixHexColors } from '../../../theme/palette';

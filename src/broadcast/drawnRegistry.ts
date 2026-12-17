@@ -12,11 +12,18 @@ export type DrawnMaskState = {
   spans(text: string): readonly DrawnSpan[];
   /** `text` as Broadcast mode draws it. */
   mask(text: string): string;
+  /** Chat Markdown `text` with its private values masked in the source, read as the desktop reads chat Markdown. */
+  markdown(text: string): string;
 };
 
 const NO_SPANS: readonly DrawnSpan[] = [];
 
-export const DRAWN_MASK_OFF: DrawnMaskState = { on: false, spans: () => NO_SPANS, mask: (text) => text };
+export const DRAWN_MASK_OFF: DrawnMaskState = {
+  on: false,
+  spans: () => NO_SPANS,
+  mask: (text) => text,
+  markdown: (text) => text,
+};
 
 let state: DrawnMaskState = DRAWN_MASK_OFF;
 const listeners = new Set<() => void>();
@@ -52,8 +59,9 @@ export function applyDrawnSpans(text: string, spans: readonly DrawnSpan[]): stri
 
 /**
  * Spread on the nested `Text` that draws an inline code span's code (`<Text {...CODE_SPAN}>`): the masked `Text` reads
- * it between backticks, as the desktop's chat core reads drawn Markdown, so a code span ends a value and a value
- * quoted in one (`**Password:** \`abc(123)\``) is found whole. Nothing extra is drawn.
+ * the line twice, as the desktop's chat core reads drawn Markdown: with the code span between backticks (a value quoted
+ * in one, `**Password:** \`abc(123)\``, is found whole) and without them (a code span joins the text around it,
+ * `` `API_KEY` = `abc123` ``). Nothing extra is drawn.
  */
 export const CODE_SPAN_PROP = 'gxCodeSpan';
 export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;

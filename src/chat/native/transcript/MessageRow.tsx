@@ -19,7 +19,7 @@ import Animated, {
 
 import type { ProjectedMessage } from '../../rust/document';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
-import { spokenMessageText } from '../../../broadcast/mask';
+import { spokenMessageText } from '../../../broadcast/markup';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';

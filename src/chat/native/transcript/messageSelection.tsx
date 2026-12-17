@@ -14,7 +14,7 @@ import { Platform, type AccessibilityActionEvent, type StyleProp, type ViewStyle
 
 import GhostexSelectionMenuView from '../../../../modules/ghostex-native/src/GhostexSelectionMenuView';
 import { drawnMaskState } from '../../../broadcast/drawnRegistry';
-import { plainMarkdownForMask } from '../../../broadcast/mask';
+import { drawnMarkdown } from '../../../broadcast/markup';
 import { realSelectionOf } from '../../../broadcast/wasmMask';
 import { addSelectionToChat } from './transcriptMenuStore';
 
@@ -56,16 +56,21 @@ export function ignoreHold(): void {}
  * CDXC:ScreenshotMode 2026-12-17 WHY: the core finds a selection's real words by matching it against its own masked
  * text; where the drawn-text mask had also hidden a value the core had not, the dots matched the core's mask elsewhere
  * and Add to Chat quoted the wrong secret (Astra seventeenth and nineteenth checks: `Password: abc123` and
- * `Password: ``xyz789``` in one reply). The phone's selection reports only the words, never where they sit, so when the
+ * `Password: ``xyz789``` in one reply). Until the phone's chat core is rebuilt from the desktop's, its older rules
+ * disagree more often, and the selection is quoted masked. The phone's selection reports only the words, never where they sit, so when the
  * two masks disagree anywhere in the message the selection is quoted as drawn, masked; when they agree the core
  * resolves it. `copyText` and the `real…` twins are never drawn, so they don't count (eighteenth check).
  */
 function masksDisagree(scope: unknown): boolean {
   const mask = drawnMaskState();
   if (!mask.on) return false;
-  const differs = (text: string) => mask.mask(text) !== text;
   const visit = (value: unknown, depth: number): boolean => {
-    if (typeof value === 'string') return differs(value) || differs(plainMarkdownForMask(value));
+    if (typeof value === 'string') {
+      // The desktop's Markdown rules (src/broadcast/markup.ts), then the drawn-text extras on the text as drawn.
+      if (mask.markdown(value) !== value) return true;
+      const drawn = drawnMarkdown(value);
+      return mask.mask(drawn) !== drawn;
+    }
     if (depth > 4 || value === null || typeof value !== 'object') return false;
     if (Array.isArray(value)) return value.some((item) => visit(item, depth + 1));
     return Object.entries(value).some(

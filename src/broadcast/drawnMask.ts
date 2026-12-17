@@ -17,7 +17,8 @@ import {
   type DrawnSpan,
 } from './drawnRegistry';
 import { homePathSpans, MASK_DOTS } from './mask';
-import { fixedMask, screenKnownValues, screenSpans, type ScreenKnownValue } from './screenSpans';
+import { markdownSpans } from './markup';
+import { applyScreenSpans, fixedMask, screenKnownValues, screenSpans, type ScreenKnownValue } from './screenSpans';
 import { collectPhoneKnownValues } from './wasmMask';
 
 /** Answers kept per mask state; a string longer than `CACHED_CHARS` is worked out each time instead. */
@@ -125,7 +126,13 @@ function maskState(): DrawnMaskState {
     if (cache.size > CACHED_TEXTS) cache.delete(cache.keys().next().value as string);
     return fresh;
   };
-  return { on: true, spans, mask: (text) => applyDrawnSpans(text, spans(text)) };
+  const detect = (text: string) => screenSpans(text.replace(OTHER_SPACES, ' '), saved.known);
+  return {
+    on: true,
+    spans,
+    mask: (text) => applyDrawnSpans(text, spans(text)),
+    markdown: (text) => applyScreenSpans(text, markdownSpans(text, detect)),
+  };
 }
 
 let installed = false;
