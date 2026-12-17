@@ -118,6 +118,9 @@ export function toneColor(tone: string): string | null {
 
 /** The leading icon on a thread-wait Needs you card (desktop `work_cards.rs` `row_mark`). */
 function ThreadWaitMark({ waitKind, needsApproval }: { waitKind: string; needsApproval: boolean }) {
+  if (waitKind === 'secret') {
+    return <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />;
+  }
   if (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && needsApproval)) {
     return <Glyph name="shield-alert" size={14} color={SidebarPalette.ROW_APPROVAL} />;
   }
@@ -1006,9 +1009,11 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                   str(threadWaitButton, 'label') ||
                   str(dock, 'openLabel') ||
                   str(row, 'openLabel') ||
-                  (waitKind === 'approval' || isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')
-                    ? 'Open approval'
-                    : 'Open thread');
+                  (waitKind === 'secret'
+                    ? 'Open secret card'
+                    : waitKind === 'approval' || isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')
+                      ? 'Open approval'
+                      : 'Open thread');
                 const expanded = !isThreadWait && isTrue(row, 'expanded');
                 const description = str(row, 'body');
                 const answerRecords = answers

@@ -1685,12 +1685,15 @@ function DockRow({
   // pink color)"); a page its page, everything else its status's mark.
   const questionForm = !page && kind === 'form' && str(row, 'status') === 'needs';
   const markStatus = page && str(row, 'status') === 'needs' ? 'page' : questionForm ? 'form' : str(row, 'status');
+  const threadWaitSecret = isThreadWait && waitKind === 'secret';
   const threadWaitApproval =
     isThreadWait &&
-    (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
+    (waitKind === 'approval' ||
+      (waitKind !== 'secret' && waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
-    str(row, 'openLabel') || (threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
+    str(row, 'openLabel') ||
+    (threadWaitSecret ? 'Open secret card' : threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
   // CDXC:Coordinators 2026-12-05 DECISION:
   // User (Q479): a thread-wait row answers in the coordinator's chat instead of opening the thread:
   // while the thread's relayed card waits, its own buttons take "Open approval"'s place, as on the
@@ -1780,7 +1783,9 @@ function DockRow({
       >
         <View style={styles.dockRow}>
           <View style={styles.dockIcon}>
-            {kind === 'approval' || threadWaitApproval ? (
+            {threadWaitSecret ? (
+              <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />
+            ) : kind === 'approval' || threadWaitApproval ? (
               <Glyph name="shield-alert" size={14} color={SidebarPalette.ROW_APPROVAL} />
             ) : kind === 'approvalSettled' ? (
               str(row, 'status') === 'denied' || str(row, 'status') === 'dropped' ? (
