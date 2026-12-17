@@ -66,7 +66,9 @@ export type PanelBlockBody =
 
 export type PanelBlock = { id: string; tab?: string; title?: string; body: PanelBlockBody };
 export type PanelTab = { id: string; title: string; icon?: string };
-export type PanelDocument = { title?: string; tabs: PanelTab[]; blocks: PanelBlock[] };
+/** What the mode button shows: a count (`99+` past 99) or, when `count` is null, a dot. */
+export type PanelBadge = { count: string | null; urgent: boolean };
+export type PanelDocument = { title?: string; tabs: PanelTab[]; badge: PanelBadge | null; blocks: PanelBlock[] };
 
 export type ExtensionSidebarPanel = {
   mode: { title: string; icon?: string } | null;
@@ -268,6 +270,16 @@ function parseBlock(value: unknown): PanelBlock | null {
   }
 }
 
+/** gx-protocol `PanelBadge::mark`: a count of 0, or a badge this phone cannot read, draws nothing. */
+function parseBadge(value: unknown): PanelBadge | null {
+  if (!isObject(value)) return null;
+  const urgent = value.tone === 'urgent';
+  if (value.count === undefined || value.count === null) return { count: null, urgent };
+  const count = finite(value.count);
+  if (count === undefined || !Number.isInteger(count) || count < 1) return null;
+  return { count: count > 99 ? '99+' : String(count), urgent };
+}
+
 function parseDocument(value: unknown): PanelDocument | null {
   if (!isObject(value) || !Array.isArray(value.blocks)) return null;
   return {
@@ -278,6 +290,7 @@ function parseDocument(value: unknown): PanelDocument | null {
       const title = text(entry.title);
       return id === undefined || title === undefined ? null : { id, title, icon: text(entry.icon) };
     }),
+    badge: parseBadge(value.badge),
     blocks: list(value.blocks, parseBlock),
   };
 }

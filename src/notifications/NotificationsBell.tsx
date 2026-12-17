@@ -6,7 +6,7 @@
  */
 
 import { useMemo } from 'react';
-import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useAppearance } from '../theme/useAppearance';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { NotificationsCopy } from '../copy';
@@ -28,10 +28,20 @@ export function bellLabel({ count, lastKnown }: BellCount): string {
   return lastKnown ? NotificationsCopy.bellLastKnown(count) : NotificationsCopy.feed.unreadBell(count);
 }
 
+/** The count bubble over a header icon's top right: the bell's, and a sidebar extension's mode button's. */
+export function HeaderCountBubble({ label, fill, ink }: { label: string; fill: string; ink: string }) {
+  return (
+    <View style={[styles.badge, { backgroundColor: fill }]}>
+      <Text style={[styles.badgeText, { color: ink }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 /** The bell glyph with its count badge; the label is the caller's (`bellLabel`). */
 export function BellWithCount({ size, color, count }: { size: number; color: string; count: BellCount }) {
   const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
   return (
     <View
       style={{ width: size, height: size }}
@@ -40,17 +50,17 @@ export function BellWithCount({ size, color, count }: { size: number; color: str
     >
       <BellGlyph size={size} color={color} />
       {count.count > 0 ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText} numberOfLines={1}>
-            {`${count.count > 99 ? '99+' : String(count.count)}${count.lastKnown ? '?' : ''}`}
-          </Text>
-        </View>
+        <HeaderCountBubble
+          label={`${count.count > 99 ? '99+' : String(count.count)}${count.lastKnown ? '?' : ''}`}
+          fill={appearance.danger}
+          ink={appearance.accentForeground}
+        />
       ) : null}
     </View>
   );
 }
 
-const createStyles = (appearance: Appearance) => StyleSheet.create({
+const styles = StyleSheet.create({
   badge: {
     position: 'absolute',
     top: -7,
@@ -59,9 +69,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     height: 18,
     paddingHorizontal: 5,
     borderRadius: 9,
-    backgroundColor: appearance.danger,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: appearance.accentForeground, fontSize: GhostexUiScale.textBellCount, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  badgeText: { fontSize: GhostexUiScale.textBellCount, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

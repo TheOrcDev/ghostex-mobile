@@ -37,6 +37,7 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../component
 import PromptDialog from '../components/common/PromptDialog';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 import { ArrowGlyph, PencilGlyph, TrashGlyph } from '../components/sessions/icons';
+import { CornerDot } from '../components/sessions/StatusDotStack';
 import { ds, useSidebarInk } from '../components/sessions/rows';
 import { rowActivityIndicator } from '../components/sessions/sessionStatus';
 import { projectHeaderOf, type ProjectHeaderItem, type SessionItem } from '../contract/grouping';
@@ -52,6 +53,7 @@ import {
   type ChecklistItem,
   type ExtensionPanelEntry,
   type PanelAction,
+  type PanelBadge,
   type PanelMenuItem,
   type PanelRow,
 } from '../contract/extensionPanels';
@@ -66,7 +68,9 @@ import { ProgressCopy } from '../copy';
 import type { MachineInventory } from '../inventory/store';
 import { machineName, type MachineRecord } from '../machines/store';
 import { sessionItemOf } from '../screens/sessions-screen/use-unified-list';
+import { HeaderCountBubble } from '../notifications/NotificationsBell';
 import { SidebarPalette } from '../theme/palette';
+import { useAppearance } from '../theme/useAppearance';
 import PanelBlockView, { type PanelHandlers, type PanelPlace, type PanelRefFacts } from './PanelBlockView';
 import { PanelIcon, hasPanelIcon } from './panelIcons';
 
@@ -152,6 +156,24 @@ function ModeIcon({
   ) : (
     <PanelIcon name="puzzle" size={size} color={color} />
   );
+}
+
+/** The mode button's badge, as the desktop's: a count in the bell's bubble, or the Space tiles' corner dot. */
+function ModeBadge({ badge }: { badge: PanelBadge }): ReactElement {
+  const appearance = useAppearance();
+  const fill = badge.urgent ? appearance.danger : appearance.attention;
+  return badge.count === null ? (
+    <View pointerEvents="none" style={styles.modeDot}>
+      <CornerDot color={fill} ringColor={appearance.background} border={0} unit={(value) => value} />
+    </View>
+  ) : (
+    <HeaderCountBubble label={badge.count} fill={fill} ink={appearance.background} />
+  );
+}
+
+function modeButtonLabel(title: string, badge: PanelBadge | null): string {
+  if (badge === null) return `Show ${title}`;
+  return `Show ${title}, ${badge.count ?? 'needs attention'}`;
 }
 
 export function useExtensionPanels(deps: ExtensionPanelsDeps) {
@@ -476,11 +498,12 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
       : modes.map((entry) => {
           const selected = active?.extensionId === entry.extensionId;
           const title = entry.sidebar!.mode!.title;
+          const badge = entry.sidebar!.document.badge;
           return (
             <Pressable
               key={entry.extensionId}
               accessibilityRole="button"
-              accessibilityLabel={selected ? 'Show projects' : `Show ${title}`}
+              accessibilityLabel={selected ? 'Show projects' : modeButtonLabel(title, badge)}
               accessibilityState={{ selected }}
               style={style}
               onPress={() => setMode(selected ? null : { machineId: machine.id, extensionId: entry.extensionId })}
@@ -488,7 +511,10 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
               {selected ? (
                 <ArrowGlyph size={22} color={color} direction="left" />
               ) : (
-                <ModeIcon machineId={machine.id} entry={entry} size={22} color={color} />
+                <View>
+                  <ModeIcon machineId={machine.id} entry={entry} size={22} color={color} />
+                  {badge === null ? null : <ModeBadge badge={badge} />}
+                </View>
               )}
             </Pressable>
           );
@@ -589,6 +615,14 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
 }
 
 const styles = StyleSheet.create({
+  // The room the desktop's button leaves round its icon, so the dot sits beside the icon, not on it.
+  modeDot: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    bottom: 0,
+    left: 0,
+  },
   mode: {
     flex: 1,
   },
