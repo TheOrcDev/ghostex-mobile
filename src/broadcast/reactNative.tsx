@@ -38,6 +38,7 @@ import * as RN from 'react-native';
 import {
   CODE_SPAN_PROP,
   drawnMaskState,
+  LITERAL_BACKTICK,
   subscribeDrawnMask,
   type DrawnMaskState,
   type DrawnSpan,
@@ -118,23 +119,28 @@ function tick(joined: Joined): void {
 }
 
 /**
- * The spans of `text` read twice, as the desktop reads drawn chat Markdown (`markup.rs`): with code spans' backticks (a
- * code span is one value: `` Password: `pa,ss123` ``) and without them (a code span joins the text around it:
- * `` `API_KEY` = `abc123` ``, ``10.20.`30`.40``). Overlapping spans join, the first one's mask drawn.
+ * The spans of a chat line that draws code spans, read as the desktop reads drawn chat Markdown (`markup.rs`,
+ * src/broadcast/markup.ts): first with each code span between backticks, one quoted value whose ends cannot be escaped,
+ * and a backtick inside code read as text; then with the code spans joined to the text around them, for tokens only
+ * (``10.20.`30`.40``), never `name=value`. Overlapping spans join, the first one's mask drawn.
  */
 function spansOfBothReads(text: string, ticks: readonly number[], mask: DrawnMaskState): readonly DrawnSpan[] {
-  const kept = mask.spans(text);
-  // The joined index of each character of the read without backticks.
+  const withEnds: string[] = [];
+  const joinedParts: string[] = [];
+  // The index in `text` of each character of the joined read.
   const from: number[] = [];
-  const parts: string[] = [];
   let last = 0;
   for (const at of [...ticks, text.length]) {
-    parts.push(text.slice(last, at));
+    const run = text.slice(last, at).split('`').join(LITERAL_BACKTICK);
+    withEnds.push(run);
+    joinedParts.push(run);
     for (let index = last; index < at; index++) from.push(index);
+    if (at < text.length) withEnds.push('`');
     last = at + 1;
   }
+  const kept = mask.spans(withEnds.join(''));
   const joinedRead = mask
-    .spans(parts.join(''))
+    .tokenSpans(joinedParts.join(''))
     .map((span) => ({ start: from[span.start]!, end: from[span.end - 1]! + 1, replacement: span.replacement }));
   if (joinedRead.length === 0) return kept;
   const all = [...kept, ...joinedRead].sort((a, b) => a.start - b.start || b.end - a.end);

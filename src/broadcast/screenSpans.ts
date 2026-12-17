@@ -47,11 +47,27 @@ export function useScreenKnownValues(): ScreenKnownValue[] {
 /** `detect::screen_spans_with`. */
 export function screenSpans(text: string, known: readonly ScreenKnownValue[]): ScreenMaskSpan[] {
   if (text.length === 0) return [];
+  return spansWith(text, known, true);
+}
+
+/**
+ * `detect::token_spans`: what to mask in `text` that is a token on its own (keys, emails, IPs, links' secrets, known
+ * values), without reading any `name=value`: for text whose runs were joined across Markdown structure, where a value
+ * must not be read over a code span's end (src/broadcast/markup.ts).
+ */
+export function tokenSpans(text: string, known: readonly ScreenKnownValue[]): ScreenMaskSpan[] {
+  if (text.length === 0) return [];
+  return spansWith(text, known, false);
+}
+
+function spansWith(text: string, known: readonly ScreenKnownValue[], values: boolean): ScreenMaskSpan[] {
   const spans: ScreenMaskSpan[] = [];
   privateKeyBlocks(text, spans);
   knownValues(text, known, spans);
-  bearerTokens(text, spans);
-  secretAssignments(text, spans);
+  if (values) {
+    bearerTokens(text, spans);
+    secretAssignments(text, spans);
+  }
   let covered = 0;
   for (const [start, chunk] of chunks(text)) {
     chunkSpans(start, chunk, spans);
@@ -203,8 +219,6 @@ function chunks(text: string): [number, string][] {
  */
 function queryValueTail(text: string, start: number, chunk: string, spans: ScreenMaskSpan[]): number | null {
   if (urlPrefixLenAt(chunk, 0) !== chunk.length) return null;
-  const query = findAny(chunk, '?#', 0);
-  if (query === null) return null;
   // The chunk dropped its trailing sentence punctuation: the cut comes after it.
   let end = start + chunk.length;
   while (end < text.length && '.:!?*_'.includes(text[end]!)) end += 1;
@@ -218,10 +232,20 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
     if (c === '(' || c === '[') depth += 1;
     else if (c === ')' || c === ']') depth = Math.max(0, depth - 1);
   }
-  // Every pair from the chunk's last one to the link's end, each value to its `&` or `#`.
-  const afterQuery = chunk.slice(query + 1);
-  const lastPair = Math.max(afterQuery.lastIndexOf('&'), afterQuery.lastIndexOf('#'));
-  let offset = start + query + 1 + (lastPair >= 0 ? lastPair + 1 : 0);
+  // The link ends before trailing sentence punctuation.
+  linkEnd = start + trimEnd(text.slice(start, linkEnd), '.,:;!?').length;
+  // Every pair from the chunk's last one (or the link's first after the cut) to the link's end.
+  let offset: number;
+  const query = findAny(chunk, '?#', 0);
+  if (query !== null) {
+    const afterQuery = chunk.slice(query + 1);
+    const lastPair = Math.max(afterQuery.lastIndexOf('&'), afterQuery.lastIndexOf('#'));
+    offset = start + query + 1 + (lastPair >= 0 ? lastPair + 1 : 0);
+  } else {
+    const later = findAny(text.slice(end, Math.max(end, linkEnd)), '?#', 0);
+    if (later === null) return linkEnd;
+    offset = end + later + 1;
+  }
   for (const pair of text.slice(offset, linkEnd).split(/[&#]/)) {
     const eq = pair.indexOf('=');
     if (eq >= 0 && eq + 1 < pair.length && secretParameter(pair.slice(0, eq))) {
@@ -526,7 +550,9 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
     if (name.length > 64 || !(flag ? secretFlag(name) : secretName(name))) continue;
     let cursor = index;
-    if (text[cursor] === '"' || text[cursor] === "'") cursor += 1;
+    // The quote closing a quoted name (`"password":`, `` `API_KEY` = ``). A flag's value is in its own code span or run
+    // (`` `--token` instead `` is prose).
+    if (!flag && (text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`')) cursor += 1;
     while (text[cursor] === ' ' || text[cursor] === '\t') cursor += 1;
     const at = text[cursor];
     let spaced: boolean;
@@ -571,9 +597,10 @@ function shellValue(text: string, at: number, flag: boolean): [number, number, n
   let cursor = at;
   // Where the last closed quote's closing quote sits, when the word ends right after it.
   let closedAt: number | null = null;
-  // A quote or an escape may continue the word; for a value that is not a flag, plain characters may follow only while
-  // no quote has closed.
+  // A quote or an escape may continue the word; for a value that is not a flag, plain characters may follow a closed
+  // quote only once an escape showed the word is a shell's (`"abc"\ xyz`).
   let quoteSeen = false;
+  let escapeSeen = false;
   while (cursor < text.length) {
     const c = text[cursor]!;
     if (isQuote(c) && (cursor === at || (c !== '`' && (flag || quoteSeen)))) {
@@ -586,12 +613,14 @@ function shellValue(text: string, at: number, flag: boolean): [number, number, n
       quoteSeen = true;
       cursor = close + 1;
       if (c === '`') break;
-    } else if (c === '\\' && cursor + 1 < text.length && text[cursor + 1] !== '\n') {
+    } else if (c === '\\' && cursor + 1 < text.length && text[cursor + 1] !== '\n' && text[cursor + 1] !== '`') {
+      // A backtick is a code span's end and is never escaped (`` `abc\` ``).
       closedAt = null;
+      escapeSeen = true;
       cursor += 2;
       // The escaped character may be a surrogate pair.
       if (cursor < text.length && isLowSurrogate(text.charCodeAt(cursor))) cursor += 1;
-    } else if (!plainEnd(c) && (flag || !quoteSeen)) {
+    } else if (!plainEnd(c) && (flag || !quoteSeen || escapeSeen)) {
       closedAt = null;
       cursor += 1;
     } else break;
@@ -613,7 +642,7 @@ function quoteEnd(text: string, from: number, quote: string): number | null {
     if (c === quote) return at;
     if (c === '\n' && quote === '`' && text[at + 1] !== '\n') at += 1;
     else if (c === '\n' || c === '`') return null;
-    else if (c === '\\' && quote === '"') at += 2;
+    else if (c === '\\' && quote === '"' && text[at + 1] !== '`') at += 2;
     else at += 1;
   }
   return null;
@@ -741,9 +770,9 @@ function secretValue(raw: string, whole: boolean): boolean {
   if (codePoints(value) < 3) return false;
   const first = codePointAt(value, 0) ?? ' ';
   const code = !whole && ('*[(&|!'.includes(first) || value.includes('('));
-  // A placeholder, also inside help's brackets or emphasis (`[<value>]`, `**<value>**`): a variable, `<name>`,
-  // `{{name}}`, `%NAME%` or `%s`. `%abc123` is a value.
-  const inner = value.replace(/^[[(*_~]+/, '');
+  // A placeholder, also inside help's brackets (`[<value>]`): a variable, `<name>`, `{{name}}`, `%NAME%` or `%s`.
+  // `%abc123` and `_$abc123` are values. (Chat Markdown's emphasis is taken out first, src/broadcast/markup.ts.)
+  const inner = value.replace(/^[[(]+/, '');
   const placeholder =
     (inner.length > 0 && '$<{•'.includes(inner[0]!)) ||
     (inner.startsWith('%') && (utf8Length(inner) <= 3 || inner.endsWith('%')));
@@ -1024,7 +1053,7 @@ function entropy(token: string): number {
 /** Rust `char::is_whitespace`: the Unicode White_Space property (JS `\s` adds U+FEFF and drops U+0085). */
 const WHITESPACE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]$/;
 
-function isWhitespace(c: string | undefined): boolean {
+export function isWhitespace(c: string | undefined): boolean {
   return c !== undefined && WHITESPACE.test(c);
 }
 

@@ -18,7 +18,14 @@ import {
 } from './drawnRegistry';
 import { homePathSpans, MASK_DOTS } from './mask';
 import { markdownSpans } from './markup';
-import { applyScreenSpans, fixedMask, screenKnownValues, screenSpans, type ScreenKnownValue } from './screenSpans';
+import {
+  applyScreenSpans,
+  fixedMask,
+  screenKnownValues,
+  screenSpans,
+  tokenSpans,
+  type ScreenKnownValue,
+} from './screenSpans';
 import { collectPhoneKnownValues } from './wasmMask';
 
 /** Answers kept per mask state; a string longer than `CACHED_CHARS` is worked out each time instead. */
@@ -67,11 +74,11 @@ function lowerInPlace(text: string): string {
  * without a name whose user is `pi` showed and announced "Reconnecting to pi"; saved usernames are masked whatever
  * their length, as whole words in any script, so `pi` does not mask `piñata` (Astra sixteenth and seventeenth checks).
  */
-function drawnSpans(text: string, saved: Saved): DrawnSpan[] {
+function drawnSpans(text: string, saved: Saved, values = true): DrawnSpan[] {
   // Same length, so the spans index `text` itself.
   const read = text.replace(OTHER_SPACES, ' ');
   const found: DrawnSpan[] = homePathSpans(read).map((home) => ({ ...home, replacement: '~' }));
-  for (const span of screenSpans(read, saved.known)) {
+  for (const span of (values ? screenSpans : tokenSpans)(read, saved.known)) {
     found.push({ start: span.start, end: span.end, replacement: fixedMask(text.slice(span.start, span.end), span) });
   }
   if (saved.shortNames.length > 0) {
@@ -126,11 +133,15 @@ function maskState(): DrawnMaskState {
     if (cache.size > CACHED_TEXTS) cache.delete(cache.keys().next().value as string);
     return fresh;
   };
-  const detect = (text: string) => screenSpans(text.replace(OTHER_SPACES, ' '), saved.known);
+  const detect = {
+    full: (text: string) => screenSpans(text.replace(OTHER_SPACES, ' '), saved.known),
+    tokens: (text: string) => tokenSpans(text.replace(OTHER_SPACES, ' '), saved.known),
+  };
   return {
     on: true,
     spans,
     mask: (text) => applyDrawnSpans(text, spans(text)),
+    tokenSpans: (text) => drawnSpans(text, saved, false),
     markdown: (text) => applyScreenSpans(text, markdownSpans(text, detect)),
   };
 }
