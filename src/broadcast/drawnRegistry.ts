@@ -4,17 +4,36 @@
  * `react-native` would be a cycle. src/broadcast/drawnMask.ts fills it in.
  */
 
-export type DrawnSpan = { readonly start: number; readonly end: number; readonly replacement: string };
+import type { ScreenMaskKind } from './screenSpans';
+import type { CodeRange } from './shellWords';
+
+/**
+ * A masked stretch and what is drawn there instead. `kind` and `keep` are the detector's (`ScreenMaskSpan`); a span
+ * without them matches exact text (a home folder, a saved username) and is never clipped to a shell word.
+ */
+export type DrawnSpan = {
+  readonly start: number;
+  readonly end: number;
+  readonly replacement: string;
+  readonly kind?: ScreenMaskKind;
+  readonly keep?: number;
+};
 
 export type DrawnMaskState = {
   readonly on: boolean;
-  /** Where `text` is private and what is drawn there instead: in order, never overlapping. */
+  /**
+   * Where `text`, drawn as plain text, is private and what is drawn there instead: in order, never overlapping, each
+   * clipped to one shell word (src/broadcast/shellWords.ts).
+   */
   spans(text: string): readonly DrawnSpan[];
   /**
-   * Like `spans`, but only tokens (keys, emails, IPs, home folders, saved names), never `name=value`: for a line read with
-   * its code spans joined to the text around them.
+   * What a reading of a line finds, before any clipping or joining (they may overlap): everything (`values`), or only
+   * tokens (keys, emails, IPs, home folders, saved names), never `name=value`, for a line read with its code joined to
+   * the text around it.
    */
-  tokenSpans(text: string): readonly DrawnSpan[];
+  found(text: string, values: boolean): readonly DrawnSpan[];
+  /** `spans`, found on readings of `text`, each clipped to one shell word of `text` (with `code` its code), joined. */
+  clip(text: string, code: readonly CodeRange[], spans: readonly DrawnSpan[]): readonly DrawnSpan[];
   /** `text` as Broadcast mode draws it. */
   mask(text: string): string;
   /** Chat Markdown `text` with its private values masked in the source, read as the desktop reads chat Markdown. */
@@ -26,7 +45,8 @@ const NO_SPANS: readonly DrawnSpan[] = [];
 export const DRAWN_MASK_OFF: DrawnMaskState = {
   on: false,
   spans: () => NO_SPANS,
-  tokenSpans: () => NO_SPANS,
+  found: () => NO_SPANS,
+  clip: () => NO_SPANS,
   mask: (text) => text,
   markdown: (text) => text,
 };
@@ -71,6 +91,11 @@ export function applyDrawnSpans(text: string, spans: readonly DrawnSpan[]): stri
  */
 export const CODE_SPAN_PROP = 'gxCodeSpan';
 export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;
+/**
+ * Spread on the `Text` that draws a fenced code block's code (`<Text {...CODE_BLOCK}>`): its whole text is read as code,
+ * as the desktop reads a code block, so a mask in it ends where a shell word does (src/broadcast/shellWords.ts).
+ */
+export const CODE_BLOCK = { [CODE_SPAN_PROP]: 'block' } as const;
 
 /** Where a code span or block opens and closes in the text the detector reads (`detect::CODE_OPEN`, `CODE_CLOSE`). */
 export const CODE_OPEN = '\u0002';

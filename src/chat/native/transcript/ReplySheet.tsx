@@ -33,7 +33,13 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
-import { fixedMaskWithin, useScreenKnownValues } from '../../../broadcast/screenSpans';
+import {
+  fixedMaskWithin,
+  screenSpans,
+  useScreenKnownValues,
+  type ScreenKnownValue,
+} from '../../../broadcast/screenSpans';
+import { shellWords } from '../../../broadcast/shellWords';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
@@ -371,7 +377,7 @@ export function ReplySheet({
     ? preview
     : masksHeld
       ? ''
-      : fixedMaskWithin(quoteSource ?? preview, preview, known);
+      : maskedQuote(quoteSource ?? preview, preview, known);
   const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
   // Masked whole, then cut (`cutReplyName`), so a cut never splits a value before the mask sees it.
   const shownQuestion =
@@ -777,3 +783,8 @@ const useStyles = themedStyles((P) => ({
   mentionLabel: { color: P.foreground, fontSize: 13, fontWeight: '500' as const, flexShrink: 0, maxWidth: '58%' },
   mentionDetail: { color: P.muted, fontSize: 12, flex: 1 },
 }));
+
+/** The quoted words as they read in their message, each mask clipped to one shell word (src/broadcast/shellWords.ts). */
+function maskedQuote(source: string, words: string, known: readonly ScreenKnownValue[]): string {
+  return fixedMaskWithin(source, words, shellWords(source, [], screenSpans(source, known)));
+}

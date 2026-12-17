@@ -15,7 +15,9 @@
  * its whole reference, also one that draws two characters, `&fjlig;`, a line ending its `\r\n` or `\r`; an indented
  * block has no fence). Every source character no drawn character comes from (a fence's info line, a link's address, a
  * reference's identifier, a definition, an image, a footnote's label) is read on its own; an explicit `<…>` link's
- * address is read whole; and every label of a reference identifier is masked alike, each identifier differently. Each mask covers only the source characters it spans, never markup.
+ * address is read whole; and every label of a reference identifier is masked alike, each identifier differently. Each
+ * mask covers only the source characters it spans, never markup, and a value never crosses a code span's, block's or
+ * link's end. Last, every mask is clipped to one shell word (src/broadcast/shellWords.ts).
  *
  * CDXC:ScreenshotMode 2026-12-17 DECISION: the phone's own chat parser (`chat/native/transcript/markdown/parse.ts`) is not
  * CommonMark, so where it draws differently the result must over-hide, never show (coordinator, 2026-12-17): on screen,
@@ -32,6 +34,7 @@ import { gfm } from 'micromark-extension-gfm';
 
 import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
 import { isWhitespace, linkSpans, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import { shellWords, type CodeRange } from './shellWords';
 
 /** The two detector reads (`detect::screen_spans` and `detect::token_spans`). */
 export type MarkdownDetector = {
@@ -55,16 +58,17 @@ const NO_SOURCE = -1;
 export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMaskSpan[] {
   if (text.length === 0) return [];
   const drawn = drawnOf(text);
+  const boundaries = drawn.boundaries();
   const values = drawn.reading('values');
   let spans: ScreenMaskSpan[] = [];
   if (values.text === text) {
     spans = detect.full(text);
   } else {
-    for (const span of detect.full(values.text)) layOver(values, span, spans);
+    for (const span of detect.full(values.text)) layOver(values, span, spans, boundaries);
     if (drawn.inlineStructure) {
       for (const reading of ['joined', 'apart'] as const) {
         const tokens = drawn.reading(reading);
-        for (const span of detect.tokens(tokens.text)) layOver(tokens, span, spans);
+        for (const span of detect.tokens(tokens.text)) layOver(tokens, span, spans, boundaries);
       }
     }
   }
@@ -95,7 +99,7 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
       spans.push({ ...inner, start: inner.start + address.start, end: inner.end + address.start });
     }
   }
-  return referenceGroups(text, drawn.labels, mergeScreenSpans(spans));
+  return referenceGroups(text, drawn.labels, shellWords(text, drawn.code, mergeScreenSpans(spans)));
 }
 
 /**
@@ -225,7 +229,11 @@ type Drawn = {
   readonly labels: readonly Label[];
   /** Each explicit link's address (`<https://…>`), inside its brackets. */
   readonly autolinks: readonly Range[];
+  /** Each code span's or block's content in the source, and whether it is a code span. */
+  readonly code: readonly CodeRange[];
   reading(reading: Reading): Read;
+  /** Where code spans and blocks and links start and end, in order. */
+  boundaries(): number[];
 };
 
 /** `markup::Drawn`: the text the chat draws from a Markdown source, in pieces with the structure between them. */
@@ -236,6 +244,9 @@ function drawnOf(source: string): Drawn {
   const items: Item[] = [];
   const labels: Label[] = [];
   const autolinks: Range[] = [];
+  const code: CodeRange[] = [];
+  /** Each link's source. */
+  const links: Range[] = [];
   /** Where the last drawn piece's source ends. */
   let lastEnd = 0;
   /** A block ended since the last drawn piece. */
@@ -281,12 +292,13 @@ function drawnOf(source: string): Drawn {
   };
 
   /** A code span or block: its text between `CODE_OPEN` and `CODE_CLOSE`, without its `opening` and `closing`. */
-  const drawCode = (value: string, range: Range, opening: number, closing: number) => {
+  const drawCode = (value: string, range: Range, opening: number, closing: number, inline: boolean) => {
     gapTo(range.start);
     items.push('codeOpen');
     inlineStructure = true;
     const contentStart = Math.min(range.start + opening, range.end);
     const content = { start: contentStart, end: Math.max(Math.max(range.end - closing, 0), contentStart) };
+    code.push({ ...content, inline });
     pushText(align(source, content, value, false));
     items.push('codeClose');
     lastEnd = range.end;
@@ -315,7 +327,7 @@ function drawnOf(source: string): Drawn {
       case 'inlineCode': {
         let run = 0;
         while (range.start + run < range.end && source[range.start + run] === '`') run += 1;
-        drawCode(node.value, range, run, run);
+        drawCode(node.value, range, run, run, true);
         return;
       }
       case 'code': {
@@ -335,7 +347,7 @@ function drawnOf(source: string): Drawn {
           const at = indent + line.length;
           opening = at + (code.startsWith('\r\n', at) ? 2 : at < code.length ? 1 : 0);
         }
-        drawCode(node.value, range, opening, 0);
+        drawCode(node.value, range, opening, 0, false);
         block = true;
         return;
       }
@@ -345,6 +357,7 @@ function drawnOf(source: string): Drawn {
         lastEnd = range.end;
         return;
       case 'linkReference': {
+        links.push(range);
         const end = Math.max(labelEnd(node.children, range.start), range.start + 1);
         let label: Range | null = { start: range.start + 1, end };
         if (node.referenceType === 'full') {
@@ -375,11 +388,25 @@ function drawnOf(source: string): Drawn {
         return;
       }
       // Not drawn as text: read on their own source (`markdownSpans`).
+      case 'imageReference': {
+        // `![alt][identifier]`, `![alt][]`, `![alt]`: the label its definition matches.
+        let label: Range | null = null;
+        if (node.referenceType === 'full') {
+          const open = source.slice(range.start, range.end).lastIndexOf('[');
+          if (open >= 0) label = { start: range.start + open + 1, end: range.end - 1 };
+        } else if (node.referenceType === 'collapsed') {
+          label = { start: range.start + 2, end: Math.max(range.end - 3, 0) };
+        } else {
+          label = { start: range.start + 2, end: range.end - 1 };
+        }
+        if (label !== null && label.start <= label.end) labels.push({ identifier: node.identifier, range: label });
+        return;
+      }
       case 'image':
-      case 'imageReference':
       case 'footnoteReference':
         return;
       case 'link':
+        links.push(range);
         if (source[range.start] === '<' && range.end - range.start >= 2) {
           autolinks.push({ start: range.start + 1, end: range.end - 1 });
         }
@@ -411,6 +438,13 @@ function drawnOf(source: string): Drawn {
     atEnd,
     labels,
     autolinks,
+    code,
+    boundaries() {
+      const at: number[] = [];
+      for (const range of [...code, ...links]) at.push(range.start, range.end);
+      at.sort((a, b) => a - b);
+      return at.filter((value, index) => index === 0 || value !== at[index - 1]);
+    },
     reading(reading) {
       const out: string[] = [];
       const start: number[] = [];
@@ -558,7 +592,7 @@ function entityLength(source: string, at: number, end: number): number | null {
 }
 
 /** `markup::lay_over`: a mask found on a reading, laid over the source characters its drawn characters come from. */
-function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[]): void {
+function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[], boundaries: readonly number[]): void {
   // Each piece: its source range and where its drawn characters start.
   const pieces: [number, number, number][] = [];
   for (let index = span.start; index < span.end; index++) {
@@ -567,6 +601,27 @@ function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[]): voi
     const last = pieces[pieces.length - 1];
     if (last !== undefined && last[1] === start) last[1] = Math.max(last[1], read.atEnd[index]!);
     else pieces.push([start, read.atEnd[index]!, index]);
+  }
+  // A value never crosses the boundary of a code span or block or of a link: read with code and links joined, a link's
+  // query value ran on past a code span's or link's end (`` `https://a.org/?token=abc123`;next ``,
+  // `<https://a.org/?token=abc123>;next`). Tokens split by markup (`` 10.20.`30`.40 ``) are masked whole.
+  if (span.kind === 'value') {
+    const crosses = (from: number, to: number) => {
+      let low = 0;
+      let high = boundaries.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (boundaries[middle]! < from) low = middle + 1;
+        else high = middle;
+      }
+      return low < boundaries.length && boundaries[low]! <= to;
+    };
+    for (let index = 0; index + 1 < pieces.length; index++) {
+      if (crosses(pieces[index]![1], pieces[index + 1]![0])) {
+        pieces.length = index + 1;
+        break;
+      }
+    }
   }
   if (pieces.length === 1) {
     const [start, end] = pieces[0]!;
@@ -590,5 +645,8 @@ function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[]): voi
     }
     if (punctuation) pieces.pop();
   }
-  for (const [start, end] of pieces) spans.push({ start, end, keep: 0, kind: 'value' });
+  // A private key or a saved value keeps its kind: it matches exact text, and the word rule (`shellWords`) does not cut
+  // it.
+  const kind = span.kind === 'privateKey' || span.kind === 'known' ? span.kind : 'value';
+  for (const [start, end] of pieces) spans.push({ start, end, keep: 0, kind });
 }

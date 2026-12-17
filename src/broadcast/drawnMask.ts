@@ -25,8 +25,12 @@ import {
   screenSpans,
   tokenSpans,
   type ScreenKnownValue,
+  type ScreenMaskSpan,
 } from './screenSpans';
+import { shellWordPieces, type CodeRange } from './shellWords';
 import { collectPhoneKnownValues } from './wasmMask';
+
+const NO_CODE: readonly CodeRange[] = [];
 
 /** Answers kept per mask state; a string longer than `CACHED_CHARS` is worked out each time instead. */
 const CACHED_TEXTS = 4_000;
@@ -68,18 +72,18 @@ function lowerInPlace(text: string): string {
 
 /**
  * Every span `text` draws masked: home folders as `~`, the desktop detector's spans, and short saved usernames as
- * whole words; overlapping ones join. Computer names drawn as labels opt out in src/broadcast/ComputerName.tsx.
+ * whole words; they may overlap. Computer names drawn as labels opt out in src/broadcast/ComputerName.tsx.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: the detector's saved values start at three characters, so a computer saved
  * without a name whose user is `pi` showed and announced "Reconnecting to pi"; saved usernames are masked whatever
  * their length, as whole words in any script, so `pi` does not mask `piñata` (Astra sixteenth and seventeenth checks).
  */
-function drawnSpans(text: string, saved: Saved, values = true): DrawnSpan[] {
+function foundSpans(text: string, saved: Saved, values: boolean): DrawnSpan[] {
   // Same length, so the spans index `text` itself.
   const read = text.replace(OTHER_SPACES, ' ');
   const found: DrawnSpan[] = homePathSpans(read).map((home) => ({ ...home, replacement: '~' }));
   for (const span of (values ? screenSpans : tokenSpans)(read, saved.known)) {
-    found.push({ start: span.start, end: span.end, replacement: fixedMask(text.slice(span.start, span.end), span) });
+    found.push({ ...span, replacement: fixedMask(text.slice(span.start, span.end), span) });
   }
   if (saved.shortNames.length > 0) {
     const lower = lowerInPlace(read);
@@ -91,10 +95,32 @@ function drawnSpans(text: string, saved: Saved, values = true): DrawnSpan[] {
       }
     }
   }
-  if (found.length < 2) return found;
-  found.sort((a, b) => a.start - b.start || b.end - a.end);
-  const spans: DrawnSpan[] = [];
+  return found;
+}
+
+/**
+ * `found` (from readings of `text`) with every detector span clipped to one shell word of `text`, whose code is `code`,
+ * and drawn again for what is left; then joined, overlapping ones drawn as the first one's mask.
+ */
+function clipSpans(text: string, code: readonly CodeRange[], found: readonly DrawnSpan[]): DrawnSpan[] {
+  const kept: DrawnSpan[] = [];
+  const detected: ScreenMaskSpan[] = [];
   for (const span of found) {
+    if (span.kind === undefined) kept.push(span);
+    else detected.push({ start: span.start, end: span.end, keep: span.keep ?? 0, kind: span.kind });
+  }
+  for (const pieces of shellWordPieces(text, code, detected)) {
+    for (const piece of pieces) {
+      // A value cut in pieces (`10.20.`30`.40`, a code span's ends kept) is drawn as plain masks, as the desktop draws a
+      // value cut by markup, so no piece reads as its kind.
+      const span: ScreenMaskSpan = pieces.length > 1 ? { ...piece, keep: 0, kind: 'value' } : piece;
+      kept.push({ ...span, replacement: fixedMask(text.slice(span.start, span.end), span) });
+    }
+  }
+  if (kept.length < 2) return kept;
+  kept.sort((a, b) => a.start - b.start || b.end - a.end);
+  const spans: DrawnSpan[] = [];
+  for (const span of kept) {
     const last = spans[spans.length - 1];
     if (last !== undefined && span.start < last.end) {
       // Two rules overlap: the first one's mask covers both, so no end of either shows.
@@ -121,14 +147,14 @@ function maskState(): DrawnMaskState {
   const cache = new Map<string, DrawnSpan[]>();
   const spans = (text: string): readonly DrawnSpan[] => {
     if (text.length === 0) return [];
-    if (text.length > CACHED_CHARS) return drawnSpans(text, saved);
+    if (text.length > CACHED_CHARS) return clipSpans(text, NO_CODE, foundSpans(text, saved, true));
     const hit = cache.get(text);
     if (hit !== undefined) {
       cache.delete(text);
       cache.set(text, hit);
       return hit;
     }
-    const fresh = drawnSpans(text, saved);
+    const fresh = clipSpans(text, NO_CODE, foundSpans(text, saved, true));
     cache.set(text, fresh);
     if (cache.size > CACHED_TEXTS) cache.delete(cache.keys().next().value as string);
     return fresh;
@@ -141,7 +167,8 @@ function maskState(): DrawnMaskState {
     on: true,
     spans,
     mask: (text) => applyDrawnSpans(text, spans(text)),
-    tokenSpans: (text) => drawnSpans(text, saved, false),
+    found: (text, values) => foundSpans(text, saved, values),
+    clip: clipSpans,
     markdown: (text) => applyScreenSpans(text, markdownSpans(text, detect)),
   };
 }

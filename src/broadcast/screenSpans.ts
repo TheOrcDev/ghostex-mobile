@@ -158,16 +158,17 @@ export function fixedMaskLabel(label: string, known: readonly ScreenKnownValue[]
 }
 
 /**
- * `words`, selected from `source`, masked as they read in `source`: a value only recognisable with its context (the
- * `abc123` of `password: abc123`) is masked too. '' when `words` is not found exactly once in `source`.
+ * `words`, selected from `source`, masked as they read in `source` (`spans`, found on all of `source`): a value only
+ * recognisable with its context (the `abc123` of `password: abc123`) is masked too. '' when `words` is not found exactly
+ * once in `source`.
  */
-export function fixedMaskWithin(source: string, words: string, known: readonly ScreenKnownValue[]): string {
+export function fixedMaskWithin(source: string, words: string, spans: readonly ScreenMaskSpan[]): string {
   const at = source.indexOf(words);
   if (words.length === 0 || at < 0 || source.indexOf(words, at + 1) >= 0) return '';
   const end = at + words.length;
   let out = '';
   let cursor = at;
-  for (const span of screenSpans(source, known)) {
+  for (const span of spans) {
     if (span.end <= at || span.start >= end) continue;
     const inside = span.start >= at && span.end <= end;
     out +=
@@ -502,6 +503,8 @@ function jwtSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
     while (begin + len < chunk.length && (isAsciiAlnum(chunk[begin + len]) || '-_.'.includes(chunk[begin + len]))) {
       len += 1;
     }
+    // A sentence's full stop after the signature is not part of it.
+    while (len > 0 && chunk[begin + len - 1] === '.') len -= 1;
     const parts = chunk.slice(begin, begin + len).split('.');
     if (parts.length === 3 && parts[0].length >= 10 && parts[1].length >= 4) {
       spans.push(span(start + begin, start + begin + len, 3, 'jwt'));
@@ -585,9 +588,11 @@ function knownValues(text: string, known: readonly ScreenKnownValue[], spans: Sc
 
 /**
  * CDXC:ScreenshotMode 2026-12-17 WHY: a token needed a digit, and only one space could follow the scheme, so
- * `Authorization: Bearer abcdefghijklmnop` and `Bearer  abc123456789xyz` showed (desktop review). On an `Authorization`
- * header line any long token is the credential; elsewhere `Bearer`/`Basic`/`token` still need a digit, so prose
- * (`Bearer authentication`) stays readable.
+ * `Authorization: Bearer abcdefghijklmnop`, `Bearer  abc123456789xyz`, `Bearer abc123456789~xyz` and short tokens showed
+ * (desktop and phone reviews): a token needed twelve characters and a digit, one space, no `~`, and a sentence's full stop
+ * joined it. On an `Authorization` header line any token of three characters is the credential; elsewhere
+ * `Bearer`/`Basic` need a digit and six characters and `token` twelve, so prose (`Bearer authentication`, `token 5`)
+ * stays readable.
  */
 function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
   const lower = asciiLower(text);
@@ -621,10 +626,16 @@ function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
       ) {
         len += 1;
       }
+      // A sentence's full stop is not part of it (`Bearer abcdefghijklmnop. Then retry.`).
+      while (len > 0 && '.,:!?'.includes(text[from + len - 1]!)) len -= 1;
       const token = text.slice(from, from + len);
       const lineStart = lastBelow(lines, index) + 1;
       const header = scheme !== 'token ' && lastBelow(headers, index) >= lineStart;
-      const tokenish = token.length >= 12 && /^[A-Za-z0-9\-_./+=]*$/.test(token) && (header || /[0-9]/.test(token));
+      // On an `Authorization` line any token after the scheme is the credential; elsewhere it needs a digit, and after
+      // `token` twelve characters (`token 5` is prose).
+      const long = scheme === 'token ' ? 12 : 6;
+      const tokenish =
+        token.length >= (header ? 3 : long) && /^[A-Za-z0-9\-_.~/+=]*$/.test(token) && (header || /[0-9]/.test(token));
       if (tokenish) spans.push(span(from, from + len, 0, 'value'));
     }
   }
@@ -667,16 +678,11 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
       while (text[at] === ' ' || text[at] === '\t') at += 1;
       return at;
     };
-    // The quote or code span closing a quoted name (`"password":`, `` `API_KEY` = ``). A flag's value is in its own code
-    // span or run (`` `--token` instead `` is prose), unless `=` or the next code span follows (`` `--token` = `abc123` ``,
-    // `` `--password` `x` ``).
+    // The quote or code span closing a quoted name (`"password":`, `` `API_KEY` = ``). A flag's value never comes from
+    // another code span (`` `--password` `echo ok` `` are two commands, `` `--token` instead `` is prose), unless `=` joins
+    // them into one word as drawn (`` `--token`=`abc123` ``).
     const closer = text[cursor] === '"' || text[cursor] === "'" || text[cursor] === '`' || text[cursor] === CODE_CLOSE;
-    if (
-      closer &&
-      (!flag ||
-        (text[cursor] === CODE_CLOSE &&
-          (text[afterSpaces(cursor + 1)] === '=' || text[afterSpaces(cursor + 1)] === CODE_OPEN)))
-    ) {
+    if (closer && (!flag || (text[cursor] === CODE_CLOSE && text[cursor + 1] === '='))) {
       cursor += 1;
     }
     cursor = afterSpaces(cursor);
@@ -690,7 +696,19 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     else if (flag && cursor > index)
       spaced = true; // `--token"value`
     else continue;
-    if (!spaced) cursor += 1;
+    if (!spaced) {
+      // An empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end) has no value: the next word is the command it
+      // runs.
+      if (
+        text[cursor] === '=' &&
+        text[cursor - 1] !== ' ' &&
+        text[cursor - 1] !== '\t' &&
+        (cursor + 1 >= text.length || isAsciiWhitespace(text[cursor + 1]!))
+      ) {
+        continue;
+      }
+      cursor += 1;
+    }
     // The value after a code span that holds the name: right after it (`` `API_KEY=`abc123 ``) or, after a label's `:`,
     // past a space (`` `Password:` abc123 ``). An assignment's code span followed by a space ends it (`` `export
     // API_KEY=` to clear the key ``).
@@ -698,20 +716,42 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
       cursor += 1;
     }
     cursor = afterSpaces(cursor);
+    // A flag's value continued on the next line (`--password \↵  abc123`).
+    while (spaced && text.startsWith('\\\n', cursor)) cursor = afterSpaces(cursor + 2);
     // A flag's value is the argument after it, never the next flag (`--password --token abc123`); `-abc123` is a value.
     if (spaced && text.startsWith('--', cursor)) continue;
     const quotes = { ...context };
     readContext(quotes, text, nameStart, cursor);
     const inCode = context.inCode;
-    // The shell's word rules hold in code; prose quotes and punctuates around a value.
-    const shell = flag || text[cursor] === CODE_OPEN || inCode;
+    // The shell's word rules hold in code; prose quotes and punctuates around a value, also a flag's (`"… --password
+    // abc123","next":…` on a quote's second line).
+    const shell = text[cursor] === CODE_OPEN || inCode;
     const c = text[cursor];
     const quote = c === '"' || c === "'" || c === '`' || c === CODE_OPEN ? c : null;
     const word: Word = { flag, shell, enclosing: enclosingQuote(quotes), multiline: inCode };
+    // The quote the name sits inside, closing right after the separator, ends an empty assignment (`sh -c "export
+    // API_KEY=" && pwd`, `title="API_KEY="`).
+    if (word.enclosing !== null && c === word.enclosing) continue;
+    // A backtick starting a value in code is a command substitution (`API_KEY=`cat key``).
+    if (inCode && c === '`') continue;
+    // An empty value (`API_KEY=""`), a quote that closes something before the name (`…API_KEY=","next":…`), or a code
+    // span holding a command rather than a value (`` API_KEY=` && pwd` ``): no value, and nothing after it is masked.
+    if (cursor + 1 < text.length) {
+      const second = text[cursor + 1]!;
+      if (
+        ((c === '"' || c === "'") && (second === c || ',;})]'.includes(second))) ||
+        (c === CODE_OPEN && (isAsciiWhitespace(second) || ';|&,)]}'.includes(second)))
+      ) {
+        continue;
+      }
+    }
     const [valueStart, valueEnd, end] = shellValue(text, cursor, word);
     const value = text.slice(valueStart, valueEnd);
     const readable = flag && quote === null && readableArgument(name, value, spaced && !inCode, text.slice(end));
-    if (!readable && secretValue(value, flag || quote !== null, quote)) {
+    // A number is a secret after a name that ends in a secret word (`PIN`-like `password: 12345`), not after one that
+    // only holds one (`token_count: 500`).
+    const number = /^[0-9]+$/.test(value);
+    if (!readable && !(number && !secretFlag(name)) && secretValue(value, flag || quote !== null, quote)) {
       spans.push(span(valueStart, valueEnd, 0, 'value'));
       index = end;
     }
@@ -728,8 +768,8 @@ function newContext(): Context {
 }
 
 /**
- * `Context::read`: steps over `text[from..to]`. A line end or a code span's end closes every quote; an apostrophe inside
- * a word (`don't`) is no quote.
+ * `Context::read`: steps over `text[from..to]`. A code span's end, or a line end outside code, closes every quote (in
+ * code a shell quote crosses lines); an apostrophe inside a word (`don't`) is no quote.
  */
 function readContext(context: Context, text: string, from: number, to: number): void {
   for (let at = from; at < to; at++) {
@@ -738,6 +778,7 @@ function readContext(context: Context, text: string, from: number, to: number): 
       context.escaped = false;
       continue;
     }
+    if (c === '\n' && context.inCode) continue;
     if (c === CODE_OPEN || c === CODE_CLOSE || c === '\n') {
       if (c === CODE_OPEN) context.inCode = true;
       else if (c === CODE_CLOSE) context.inCode = false;
@@ -782,15 +823,18 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
 /**
  * `detect::readable_argument`: a flag's unquoted argument that is not a secret: a help text's metavariable, upper-case
  * words from the flag's own name or a generic one (`--token TOKEN`, `[--api-key API_KEY]`, `--password VALUE`), or, in
- * prose (`prose`: a separate word outside code), a plain lower-case word that the sentence goes on after (`Pass --token
- * instead of --password.`, `Use --token unless you are signed in.`). `after` is the text after the value.
+ * prose (`prose`: a separate word outside code), a plain lower-case word the sentence goes on after (`Pass --token
+ * instead of --password.`, `Use --token unless you are signed in.`) or that joins two options (`Use --token with
+ * --user.`). `after` is the text after the value.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: reading every flag's next word as its secret hid `instead` in `Pass --token instead
- * of --password.` and the `TOKEN` of `--token TOKEN  The access token`; a word list of prose let `unless` through, and
- * keeping every word readable showed `--password swordfish` and `--password SUNSHINE` (desktop reviews). So a
- * metavariable is named after its flag, and in prose a plain word is a value only where a command line would end it: at
- * the line's or sentence's end, before another option, or before a shell operator. In code every word after a flag is
- * its value.
+ * of --password.` and the `TOKEN` of `--token TOKEN  The access token`; a long word list of prose let `unless` through,
+ * keeping every word readable showed `--password swordfish`, and treating a word before another option as a value hid
+ * `with` in `Use --token with --user.` while one before a host showed `--password swordfish registry.example.com`
+ * (desktop reviews). So a metavariable is named after its flag, and in prose a plain word is read as prose only when the
+ * next word is a plain lower-case word too (the sentence goes on), or when it is a word that joins two options (`and`,
+ * `or`, `with`, `instead` …) at a line's end, before another option or before a shell operator. Before an argument
+ * (`registry.example.com`, a quote, a path) or at the end it is the value. In code every word after a flag is its value.
  */
 function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
   const bare = trimMatches(value, '[]<>()');
@@ -804,13 +848,32 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
   if (!prose || !/^[a-z]+$/.test(value)) return false;
   const lineEnd = after.indexOf('\n');
   let rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
+  let next = rest.split(/[ \t\n\f\r]/)[0] ?? '';
+  while (next.length > 0 && '.,;:!?'.includes(next[next.length - 1]!)) next = next.slice(0, -1);
+  // A word the sentence goes on after: the next word is plain prose too.
+  if (isAsciiLower(rest[0]) && /^[a-z]+$/.test(next)) return true;
   if (rest.startsWith('.')) rest = rest.slice(1);
   const commandEnds =
-    trimAsciiStart(rest).length === 0 ||
-    rest.startsWith('-') ||
-    (rest.length > 0 && '|&;><"\'\u0003'.includes(rest[0]!));
-  return !commandEnds;
+    trimAsciiStart(rest).length === 0 || rest.startsWith('-') || (rest.length > 0 && '|&;><\u0003'.includes(rest[0]!));
+  return commandEnds && JOINING_WORDS.has(value);
 }
+
+/** Words that join two options in prose (`Use --token with --user.`). */
+const JOINING_WORDS = new Set([
+  'and',
+  'or',
+  'nor',
+  'with',
+  'without',
+  'plus',
+  'not',
+  'but',
+  'then',
+  'vs',
+  'instead',
+  'too',
+  'also',
+]);
 
 /** `<[u8]>::trim_ascii_start`. */
 function trimAsciiStart(text: string): string {
@@ -864,9 +927,36 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
   const plainEnd = (c: string) =>
     isAsciiWhitespace(c) ||
     '|;\u0002\u0003'.includes(c) ||
-    (flag ? '&<>()]'.includes(c) : shell ? ',})]'.includes(c) : ',})]"\'`'.includes(c)) ||
+    (flag
+      ? '&<>()]'.includes(c) || (!shell && '"\'`'.includes(c))
+      : shell
+        ? ',})]&'.includes(c)
+        : ',})]"\'`'.includes(c)) ||
     // The `>` closing `<API_KEY=abc123>`, or a redirect; `<value>` stays whole.
     (c === '>' && text[at] !== '<');
+  // The next parameter of a query (`?token=abc123&mode=delete`): `&` and a name and `=`.
+  const parameterAt = (from: number) => {
+    if (text[from] !== '&') return false;
+    let name = 0;
+    while (
+      from + 1 + name < text.length &&
+      (isAsciiAlnum(text[from + 1 + name]) || '_-.'.includes(text[from + 1 + name]!))
+    )
+      name += 1;
+    return name > 0 && text[from + 1 + name] === '=';
+  };
+  // Escaped quotes, inside the quote the word sits in (`sh -c "… --password \"red blue\""`, also on that quote's second
+  // line in prose, where the enclosing quote is not known).
+  if (text.startsWith('\\"', at)) {
+    let cursor = at + 2;
+    while (cursor + 1 < text.length && !'"\u0002\u0003'.includes(text[cursor]!)) {
+      if (text[cursor] === '\\') {
+        if (text[cursor + 1] === '"') return [at + 2, cursor, cursor + 2];
+        cursor += 1;
+      }
+      cursor += 1;
+    }
+  }
   const isQuote = (c: string | undefined) => c === '"' || c === "'" || c === '`' || c === CODE_OPEN;
   const opened = isQuote(text[at]);
   let cursor = at;
@@ -874,11 +964,14 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
   let lastClose: number | null = null;
   let quoteSeen = false;
   let justClosed = false;
+  let lastQuote: string | null = null;
   while (cursor < text.length) {
     const c = text[cursor]!;
     if (isQuote(c) && (cursor === at || (c !== CODE_OPEN && (shell || quoteSeen)))) {
-      // The quote this word sits inside ends it.
-      if (cursor > at && enclosing === c) break;
+      // The quote this word sits inside ends it; in prose only a part in the same quote joins a quoted part
+      // (`'abc'\''xyz'`, not `'abc 123'","next"`).
+      if (cursor > at && (enclosing === c || (!shell && lastQuote !== null && lastQuote !== c))) break;
+      lastQuote = c;
       const close = quoteEnd(text, cursor + 1, c, multiline);
       // A quote after the word's start that never closes is not part of it.
       if (close === null && cursor > at) break;
@@ -900,6 +993,7 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       if (cursor < text.length && isLowSurrogate(text.charCodeAt(cursor))) cursor += 1;
     } else if (
       !plainEnd(c) &&
+      !parameterAt(cursor) &&
       !(justClosed && !shell && isAsciiPunctuation(c)) &&
       !(!shell && endsBareLink(c)) &&
       // A curly quote never belongs to a shell word: it closes the prose around it.
@@ -951,10 +1045,14 @@ function quoteEnd(text: string, from: number, quote: string, multiline: boolean)
   return null;
 }
 
-/** `detect::unclosed_end`: where an unclosed quoted value stops: its line end, a code span's end, or the end. */
+/**
+ * `detect::unclosed_end`: where an unclosed quoted value stops: at whitespace, a code span's end, a shell operator,
+ * closing punctuation or another quote, or the end.
+ */
 function unclosedEnd(text: string, from: number): number {
   for (let at = Math.min(from, text.length); at < text.length; at++) {
-    if ('\n\u0002\u0003'.includes(text[at]!)) return at;
+    const c = text[at]!;
+    if (isAsciiWhitespace(c) || '\u0002\u0003;|&,)]}"\'`'.includes(c)) return at;
   }
   return text.length;
 }
@@ -982,16 +1080,18 @@ function keyPair(before: string, last: string): boolean {
  * `--github-token`). `--password-stdin` and `--token-file` leave the next word alone.
  */
 function secretFlag(name: string): boolean {
+  const upper = !/[a-z]/.test(name);
   const parts = nameParts(name);
   const last = parts[parts.length - 1];
   if (last === undefined) return false;
   const before = parts[parts.length - 2];
-  return (before !== undefined && keyPair(before, last)) || secretPart(last);
+  return (before !== undefined && keyPair(before, last)) || secretPart(last) || secretSuffix(last, upper);
 }
 
 function secretName(name: string): boolean {
+  const upper = !/[a-z]/.test(name);
   const parts = nameParts(name);
-  if (parts.some(secretPart)) return true;
+  if (parts.some((part) => secretPart(part) || secretSuffix(part, upper))) return true;
   for (let i = 1; i < parts.length; i++) {
     if (keyPair(parts[i - 1]!, parts[i]!)) return true;
   }
@@ -1015,6 +1115,22 @@ const SECRET_PARTS = new Set([
   'accesstoken',
   'refreshtoken',
 ]);
+
+/**
+ * `detect::secret_suffix`: a name part ending in a secret word (`PGPASSWORD`, `GHTOKEN`, `clientsecret`), and, in an
+ * upper-case name, in `KEY` (`APIKEY`, `MYKEY`; `monkey` and `hotkey` stay names).
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: only whole parts counted, so none of 312 `PGPASSWORD=` inputs in the phone's sweep
+ * were masked; an environment name often glues its prefix to the secret word.
+ */
+function secretSuffix(part: string, upper: boolean): boolean {
+  return (
+    ['password', 'passwd', 'passphrase', 'secret', 'token'].some(
+      (word) => part.length > word.length && part.endsWith(word),
+    ) ||
+    (upper && part.length > 3 && part.endsWith('key'))
+  );
+}
 
 function secretPart(part: string): boolean {
   return SECRET_PARTS.has(part);
@@ -1065,7 +1181,7 @@ const PLACEHOLDER_VALUES = new Set([
 ]);
 
 /**
- * `detect::secret_value`: whether `raw` reads as a secret rather than code, a variable or a placeholder. A `whole` value
+ * `detect::secret_value`: whether `raw` reads as a secret rather than code, a variable, a placeholder or a boolean. A `whole` value
  * (a shell flag's argument or a quoted string) is not read as code: only placeholders and variables stay.
  */
 function secretValue(raw: string, whole: boolean, quote: string | null): boolean {
@@ -1076,9 +1192,20 @@ function secretValue(raw: string, whole: boolean, quote: string | null): boolean
   // A placeholder, also inside help's brackets (`[<value>]`): a variable, `<name>`, `{{name}}`, `%NAME%` or `%s`.
   // `%abc123` and `_$abc123` are values. (Chat Markdown's emphasis is taken out first, src/broadcast/markup.ts.)
   const inner = value.replace(/^[[(]+/, '');
-  // In single quotes `$` is a character, not a variable (`'$ecret!23'`).
+  // In single quotes `$` is a character, not a variable (`'$ecret!23'`). `$` starts a variable only as one (`$TOKEN`,
+  // `${TOKEN}`, `$(cat t)`, `$HOME/t`): `$ecret!23` is a value.
+  let variable = false;
+  if (inner.startsWith('$')) {
+    const rest = inner.slice(1);
+    let name = 0;
+    while (name < rest.length && (isAsciiAlnum(rest[name]) || rest[name] === '_')) name += 1;
+    variable =
+      rest.startsWith('{') ||
+      rest.startsWith('(') ||
+      (name > 0 && (name === rest.length || '/])'.includes(rest[name]!)));
+  }
   const placeholder =
-    (inner.startsWith('$') && quote !== "'") ||
+    (variable && quote !== "'") ||
     (inner.length > 0 && '<{•'.includes(inner[0]!)) ||
     (inner.startsWith('%') && (utf8Length(inner) <= 3 || inner.endsWith('%')));
   if (
@@ -1093,9 +1220,7 @@ function secretValue(raw: string, whole: boolean, quote: string | null): boolean
     return false;
   }
   const lower = asciiLower(value);
-  if (PLACEHOLDER_VALUES.has(lower) || lower.startsWith('option<') || lower.startsWith('string,')) return false;
-  // A quoted number is a literal string (`'12345'`).
-  return !(quote === null && /^[0-9]*$/.test(value) && value.length < 6);
+  return !(PLACEHOLDER_VALUES.has(lower) || lower.startsWith('option<') || lower.startsWith('string,'));
 }
 
 // ---- secret_like.rs ------------------------------------------------------------------------------------------------

@@ -44,6 +44,7 @@ import {
   type DrawnMaskState,
   type DrawnSpan,
 } from './drawnRegistry';
+import type { CodeRange } from './shellWords';
 
 export * from 'react-native';
 
@@ -89,7 +90,7 @@ function joinsParent(node: ReactElement): node is ReactElement<AnyProps> {
  * span's ends and every other nested element's ends, each at its index in the joined text.
  */
 type Joined = { parts: string[]; length: number; starts: number[]; marks: Mark[] };
-type Mark = { readonly at: number; readonly kind: 'codeOpen' | 'codeClose' | 'inline' };
+type Mark = { readonly at: number; readonly kind: 'codeOpen' | 'codeClose' | 'inline'; readonly block?: boolean };
 
 function gather(node: ReactNode, joined: Joined): void {
   if (node === null || node === undefined || typeof node === 'boolean') return;
@@ -105,8 +106,12 @@ function gather(node: ReactNode, joined: Joined): void {
     return;
   }
   if (isValidElement(node) && joinsParent(node)) {
-    const code = node.props[CODE_SPAN_PROP] === true;
-    joined.marks.push({ at: joined.length, kind: code ? 'codeOpen' : 'inline' });
+    const code = node.props[CODE_SPAN_PROP] === true || node.props[CODE_SPAN_PROP] === 'block';
+    joined.marks.push({
+      at: joined.length,
+      kind: code ? 'codeOpen' : 'inline',
+      block: node.props[CODE_SPAN_PROP] === 'block',
+    });
     gather(node.props.children as ReactNode, joined);
     joined.marks.push({ at: joined.length, kind: code ? 'codeClose' : 'inline' });
     return;
@@ -120,7 +125,8 @@ function gather(node: ReactNode, joined: Joined): void {
  * The spans of a line whose children nest elements (code spans, links, emphasis), read as the desktop reads drawn
  * chat Markdown (`markup.rs`, src/broadcast/markup.ts): with each code span between `CODE_OPEN` and `CODE_CLOSE` and the
  * rest joined, for everything; with everything joined, for tokens only (``10.20.`30`.40``); and with every nested
- * element apart, for tokens only (`prod-db[1](…)`). Never `name=value` on the token reads. Overlapping spans join, the
+ * element apart, for tokens only (`prod-db[1](…)`). Never `name=value` on the token reads. Every span is then clipped to
+ * one shell word of the line, its code spans read as code (src/broadcast/shellWords.ts), and overlapping ones join, the
  * first one's mask drawn.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: this is the plain detector on what the phone's own parser draws. Chat Markdown is
@@ -154,27 +160,28 @@ function spansOfThreeReads(text: string, marks: readonly Mark[], mask: DrawnMask
         if (start < 0) start = from[index]!;
         end = from[index]! + 1;
       }
-      if (start >= 0) out.push({ start, end, replacement: span.replacement });
+      // The kept prefix (`sk-ant-`) holds only when nothing was inserted in the span.
+      const keep = end - start === span.end - span.start ? span.keep : 0;
+      if (start >= 0) out.push({ ...span, start, end, keep });
     }
     return out;
   };
   const values = read((kind) => (kind === 'codeOpen' ? CODE_OPEN : kind === 'codeClose' ? CODE_CLOSE : ''));
   const apart = read(() => ' ');
-  const all = [
-    ...back(mask.spans(values.read), values.from),
-    ...mask.tokenSpans(text),
-    ...back(mask.tokenSpans(apart.read), apart.from),
-  ].sort((a, b) => a.start - b.start || b.end - a.end);
-  const spans: DrawnSpan[] = [];
-  for (const span of all) {
-    const previous = spans[spans.length - 1];
-    if (previous !== undefined && span.start < previous.end) {
-      if (span.end > previous.end) spans[spans.length - 1] = { ...previous, end: span.end };
-      continue;
+  const code: CodeRange[] = [];
+  let open: Mark | null = null;
+  for (const mark of marks) {
+    if (mark.kind === 'codeOpen') open = mark;
+    else if (mark.kind === 'codeClose' && open !== null) {
+      code.push({ start: open.at, end: mark.at, inline: open.block !== true });
+      open = null;
     }
-    spans.push(span);
   }
-  return spans;
+  return mask.clip(text, code, [
+    ...back(mask.found(values.read, true), values.from),
+    ...mask.found(text, false),
+    ...back(mask.found(apart.read, false), apart.from),
+  ]);
 }
 
 /** Where `rebuild` is: the next string piece, and the first span that can still reach it (pieces come in order). */
@@ -217,12 +224,19 @@ function rebuild(
   return node;
 }
 
-/** `children` with every private value masked, read as the one string they draw; the same value when none is. */
-function maskedChildren(children: ReactNode, mask: DrawnMaskState): ReactNode {
+/**
+ * `children` with every private value masked, read as the one string they draw; the same value when none is. A code
+ * block's text (`block`) is read as code.
+ */
+function maskedChildren(children: ReactNode, mask: DrawnMaskState, block: boolean): ReactNode {
   const joined: Joined = { parts: [], length: 0, starts: [], marks: [] };
   gather(children, joined);
   if (joined.starts.length === 0) return children;
   const text = joined.parts.join('');
+  if (block) {
+    joined.marks.unshift({ at: 0, kind: 'codeOpen', block: true });
+    joined.marks.push({ at: text.length, kind: 'codeClose' });
+  }
   const spans = joined.marks.length === 0 ? mask.spans(text) : spansOfThreeReads(text, joined.marks, mask);
   if (spans.length === 0) return children;
   return rebuild(children, text, joined.starts, spans, { index: 0, span: 0 });
@@ -235,10 +249,10 @@ function BroadcastText(props: RN.TextProps): ReactElement {
     const { [CODE_SPAN_PROP]: _code, ...plain } = props as RN.TextProps & AnyProps;
     return createElement(RN.Text, plain);
   }
-  const { [MASKED_ABOVE]: maskedAbove, [CODE_SPAN_PROP]: _code, ...rest } = props as RN.TextProps & AnyProps;
+  const { [MASKED_ABOVE]: maskedAbove, [CODE_SPAN_PROP]: code, ...rest } = props as RN.TextProps & AnyProps;
   const labelled = maskedLabels(rest, mask);
   if (maskedAbove === true) return createElement(RN.Text, labelled);
-  const children = maskedChildren(rest.children as ReactNode, mask);
+  const children = maskedChildren(rest.children as ReactNode, mask, code === 'block');
   return createElement(RN.Text, children === rest.children ? labelled : { ...labelled, children });
 }
 
