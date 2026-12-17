@@ -110,7 +110,7 @@ import {
 } from './feedStore';
 import { feedKindGlyph, PanelGlyph, type PanelGlyphName } from './icons';
 import { useFeedPanel } from './useFeedPanel';
-import { startComputerLoadFix } from '../machines/computerLoadFix';
+import { activateComputerLoad } from '../machines/computerLoadFix';
 
 /** What opening a row's session asks for. */
 export type OpenSessionTarget = { machineId: string; sessionId: string; question: boolean };
@@ -717,7 +717,7 @@ export default function AttentionList({
       }
       if (feedRowOpensNothing(row)) return;
       if (feedRowStartsFix(row)) {
-        void startComputerLoadFix(row.machineId);
+        void activateComputerLoad(row.machineId);
         return;
       }
       const ended = closed[row.machineId]?.find((session) => session.sessionId === row.sessionId);

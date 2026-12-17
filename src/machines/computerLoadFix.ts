@@ -32,6 +32,7 @@ import {
   useComputerLoadStore,
   type ComputerLoad,
 } from './computerLoad';
+import { openComputerResourcesSheet } from './computerResources';
 import type { MachineConnectionTarget } from './credentials';
 
 /** The computers whose fix chat is being started now (the notice's button shows a spinner). */
@@ -62,6 +63,23 @@ async function openFixSession(target: MachineConnectionTarget, sessionId: string
   // Required here: the link module requires this one.
   const { openDeepLink } = require('../app/deepLinks') as typeof DeepLinksModule;
   openDeepLink(sessionDeepLink({ machineId: target.id, sessionId }));
+}
+
+/**
+ * Tap handler for a low-room notice, notification row, or push (`ghostex://computer-load`):
+ * - Memory-only low on a computer supporting `/api/readResources` -> opens the live Resources sheet (`Q1778`).
+ * - Disk low, combined disk+memory, or older computers -> starts/opens the No project fix chat.
+ */
+export async function activateComputerLoad(machineId: string): Promise<void> {
+  const record = machineRecordFor(machineId);
+  if (record === null) return;
+  const name = machineShortName(record);
+  const load = await loadForFix(machineId);
+  if (load?.lowMemory === true && load.lowDisk === false && load.memoryAction === 'resources') {
+    openComputerResourcesSheet(machineId, name || load.computerName || 'Resources');
+    return;
+  }
+  await startComputerLoadFix(machineId);
 }
 
 /**
