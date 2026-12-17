@@ -284,6 +284,27 @@ export function onChatLinkCutOff(listener: (machineId: string) => void): () => v
   return () => cutOffListeners.delete(listener);
 }
 
+const stuckListeners = new Set<(machineId: string) => void>();
+
+/**
+ * How long after an open chat went silent it is called stuck, a step at a time while it stays silent: the
+ * "Reconnecting to …" card shows at 5 s (`ConnectionLostNotice.tsx`), so the first step is 10 s of it.
+ */
+export const STUCK_AFTER_MS = [15_000, 45_000, 105_000] as const;
+
+/**
+ * Hears a computer whose open chat is still silent `STUCK_AFTER_MS` after it went silent, in front.
+ *
+ * CDXC:RemoteMachines 2026-12-17 WHY: issue #1163 (reopened): "Reconnecting…" spun for minutes after a return to the
+ * front and only a force-quit dialled again. A chat that is still reconnecting after 10 s gives up on its connection
+ * and dials again from nothing (`redialFresh` in src/app/autoReconnect.ts), twice more on later steps, and the card
+ * shows Retry for the person to do the same.
+ */
+export function onChatLinkStuck(listener: (machineId: string) => void): () => void {
+  stuckListeners.add(listener);
+  return () => stuckListeners.delete(listener);
+}
+
 /**
  * Hooks for pairing over SSH (`machines/sshPairing.ts`, GitHub #495), which registers them when the
  * app loads it, so this module stays free of it: a finished handshake (with the computer's
@@ -338,6 +359,11 @@ class ChatMachineLink {
   private silence: number | null = null;
   private readonly silenceListeners = new Set<() => void>();
   private quietTimer: ReturnType<typeof setInterval> | null = null;
+  /** The next `STUCK_AFTER_MS` step of this silence, and which step it is. */
+  private stuckTimer: ReturnType<typeof setTimeout> | null = null;
+  private stuckStep = 0;
+  /** When the app last came to the front: a silence counts toward `STUCK_AFTER_MS` only from then. */
+  private frontSince = Date.now();
   private probing = false;
   /** Ends the heavy transfer of a snapshot the socket asked for, once its first frame arrives. */
   private owedSnapshot: ((delivered: boolean) => void) | null = null;
@@ -345,6 +371,8 @@ class ChatMachineLink {
   constructor(private machine: MachineConnectionTarget) {
     AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next === 'background') this.wasBackgrounded = true;
+      if (next === 'active' && this.wasBackgrounded) this.frontSince = Date.now();
+      this.armStuck();
       if (next !== 'active') return;
       const resumed = this.wasBackgrounded;
       this.wasBackgrounded = false;
@@ -496,8 +524,10 @@ class ChatMachineLink {
   watchSilence(listener: () => void): () => void {
     this.silenceListeners.add(listener);
     this.quietTimer ??= setInterval(() => this.checkQuiet(), QUIET_CHECK_MS);
+    this.armStuck();
     return () => {
       this.silenceListeners.delete(listener);
+      this.armStuck();
       if (this.silenceListeners.size > 0 || this.quietTimer === null) return;
       clearInterval(this.quietTimer);
       this.quietTimer = null;
@@ -507,7 +537,33 @@ class ChatMachineLink {
   private setSilence(since: number | null): void {
     if (this.silence === since) return;
     this.silence = since;
+    if (since === null) this.stuckStep = 0;
+    this.armStuck();
     for (const listener of this.silenceListeners) listener();
+  }
+
+  /** Times this silence's next `STUCK_AFTER_MS` step while a chat on this computer is on screen, in front. */
+  private armStuck(): void {
+    if (this.stuckTimer !== null) clearTimeout(this.stuckTimer);
+    this.stuckTimer = null;
+    const since = this.silence;
+    const step = STUCK_AFTER_MS[this.stuckStep];
+    if (since === null || step === undefined || this.silenceListeners.size === 0 || !foreground()) return;
+    // Time in the background does not count: the return to the front checks or dials first (`recoverConnections`).
+    const from = Math.max(since, this.frontSince);
+    this.stuckTimer = setTimeout(
+      () => {
+        this.stuckTimer = null;
+        if (this.silence !== since || this.silenceListeners.size === 0 || !foreground()) return;
+        this.stuckStep += 1;
+        logAppEvent(
+          `Chat link: ${this.machine.id} still reconnecting after ${Math.round((Date.now() - from) / 1000)} s in front`,
+        );
+        for (const listener of stuckListeners) listener(this.machine.id);
+        this.armStuck();
+      },
+      Math.max(0, from + step - Date.now()),
+    );
   }
 
   /** gxserver answered something. Until the socket is open the chat is not live, so it stays silent. */
