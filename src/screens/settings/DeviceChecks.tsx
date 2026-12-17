@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState, useRef } from 'react';
 import Svg, { G, Path } from 'react-native-svg';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
 import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
@@ -15,7 +15,6 @@ import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useSettingsStore } from '../../settings/store';
-import { SwitchRow } from '../../components/common/SwitchRow';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
 import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
@@ -53,27 +52,26 @@ function deviceName(row: Device) {
 }
 
 function status(d: Device, stale: boolean) {
-  if (stale) return 'Stale';
+  if (stale) return 'Needs refresh';
   switch (d.state) {
     case 'live':
-      return 'Channel live';
+      return 'Connected';
     case 'recent':
-      return 'Recent contact';
+      return 'Connected recently';
     case 'legacy':
       return 'Pair again';
     case 'stale':
-      return 'Stale';
+      return 'Needs refresh';
     case 'failed':
-    case 'partial':
-    case 'waiting':
+      return field(d, 'agents') === 'Access denied' ? 'Access blocked' : "Can't reach";
     case 'off':
-      return field(d, 'agents');
+      return 'Paused';
+    case 'waiting':
+      return 'Waiting for approval';
+    case 'partial':
+      return 'Needs setup';
     default:
-      return d.agents === 'Check unavailable'
-        ? 'Update needed'
-        : d.routeOnly === true && d.routeResult === 'Ghostex answered'
-          ? 'Access untested'
-          : 'Untested';
+      return d.agents === 'Check unavailable' ? 'Update needed' : 'Not checked yet';
   }
 }
 
@@ -849,8 +847,16 @@ function meshPairs(entries: ConnectionEntry[], reports: Map<string, Report>, sta
   return pairs;
 }
 function pairLabel(p: Pair) {
+  const label =
+    p.state === 'Both ways'
+      ? 'Connected both ways'
+      : p.state === 'One-way'
+        ? 'One-way'
+        : p.state === 'Missing'
+          ? 'Not connected'
+          : 'Not checked yet';
   return (
-    p.state +
+    label +
     ' · ' +
     p.first.name +
     (p.state === 'Both ways' ? ' ↔ ' : p.state === 'One-way' ? ' → ' : ' · ') +
@@ -858,19 +864,12 @@ function pairLabel(p: Pair) {
   );
 }
 function directionStatus(row: Device | undefined, known: boolean) {
-  if (!row) return known ? 'Not set up' : 'Unverified';
-  return (
-    'Saved · ' +
-    (row.state === 'live'
-      ? 'Channel live'
-      : row.state === 'failed'
-        ? 'Check failed'
-        : row.state === 'off'
-          ? 'Agent access off'
-          : row.state === 'waiting'
-            ? 'Approval pending'
-            : 'Reachability unverified')
-  );
+  if (!row) return known ? 'Not connected' : 'Not checked yet';
+  if (row.state === 'live') return 'Connected';
+  if (row.state === 'failed') return "Can't reach";
+  if (row.state === 'off') return 'Paused';
+  if (row.state === 'waiting') return 'Waiting for approval';
+  return 'Saved · not checked yet';
 }
 export function DeviceChecks({
   entries,
@@ -922,8 +921,6 @@ export function DeviceChecks({
   const computers = entries
     .filter(({ machine }) => !isDemoMachine(machine))
     .map((entry) => ({ ...entry, name: label(entry.machine, false, undefined, true) }));
-  const [showHints, setShowHints] = useState(true);
-  const [options, setOptions] = useState(false);
   const [legend, setLegend] = useState(false);
   const [hoverKey, setHoverKey] = useState(false);
   const [focusKey, setFocusKey] = useState(false);
@@ -951,9 +948,9 @@ export function DeviceChecks({
     void checkRef.current?.();
   }, [identities, computers.length]);
   useEffect(() => {
-    // A finished check that found a failure opens its evidence.
-    if (trouble && !busy) setDetails(true);
-  }, [trouble, busy]);
+    // Keep technical diagnostics folded behind Connection details on failure (matches desktop W593).
+    if (!trouble) setDetails(false);
+  }, [trouble]);
   useEffect(() => {
     // While nothing has failed the section never asks for a recheck: it checks again by itself.
     if (stale && !trouble && visible.current) void checkRef.current?.();
@@ -1177,11 +1174,11 @@ export function DeviceChecks({
         render: (first) => (
           <ListRow
             first={first}
-            title={review ? 'Back to all connections' : 'Review missing connections'}
+            title={review ? 'Back to all connections' : 'Connect missing directions'}
             description={
-              !review && showHints
-                ? (missing.length === 1 ? '1 pair has' : missing.length + ' pairs have') +
-                  ' a missing direction. Nothing connects until you review it.'
+              !review
+                ? (missing.length === 1 ? '1 pair can' : missing.length + ' pairs can') +
+                  ' be connected both ways.'
                 : undefined
             }
             badge={review ? undefined : missing.length}
@@ -1200,48 +1197,6 @@ export function DeviceChecks({
         <ListRow first={first} title="Connection details" expanded={details} onPress={() => setDetails(!details)} />
       ),
     });
-  rows.push({
-    key: 'options',
-    render: (first) => (
-      <ListRow first={first} title="Display options" expanded={options} onPress={() => setOptions(!options)} />
-    ),
-  });
-  if (options)
-    rows.push({
-      key: 'hints',
-      render: () => (
-        <SwitchRow
-          value={showHints}
-          onValueChange={setShowHints}
-          label="Show suggestions"
-          pressedStyle={styles.rowPressed}
-          style={{
-            minHeight: 48,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            borderTopWidth: StyleSheet.hairlineWidth,
-            borderColor: appearance.border,
-          }}
-        >
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.linkTitle}>Show suggestions</Text>
-            <Text style={styles.linkDescription}>
-              Only the hint changes. Review stays available. Nothing connects automatically.
-            </Text>
-          </View>
-          <Switch
-            value={showHints}
-            onValueChange={setShowHints}
-            trackColor={{ false: appearance.control, true: appearance.accent }}
-            thumbColor={showHints ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb}
-            ios_backgroundColor={appearance.control}
-          />
-        </SwitchRow>
-      ),
-    });
   return (
     <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
       <ScreenArtBackdrop baseColor={appearance.background} area="chat" lightOverride={appearance.light} />
@@ -1251,8 +1206,8 @@ export function DeviceChecks({
         notice={
           keyOpen ? (
             <Caption>
-              Arrows show direction. Solid means checked, red means failed and dashed means unverified. One-way and Both
-              ways describe saved links. A missing report means unknown.
+              Arrows show which computer can open which. Green means connected, red means can’t reach, and dashed means
+              not checked yet.
             </Caption>
           ) : null
         }
@@ -1274,9 +1229,9 @@ export function DeviceChecks({
       />
       <View style={{ gap: 9, marginTop: 8 }}>
         {trouble && !busy && !stale ? (
-          <Caption>Connection problem: {failing.join(', ')}. The details are below. Fix it, then recheck.</Caption>
+          <Caption>Can’t reach {failing.join(', ')}. Open Connection details below to troubleshoot.</Caption>
         ) : null}
-        {stale && trouble ? <Caption>Stale checks. Recheck before changing a connection.</Caption> : null}
+        {stale && trouble ? <Caption>Connection status needs a refresh.</Caption> : null}
         {progress ? (
           <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
             {progress}
@@ -1362,7 +1317,7 @@ export function DeviceChecks({
               </View>
             ) : null}
             {review && !missing.length ? (
-              <Caption>No gaps confirmed. Incomplete reports never prove that a link is missing.</Caption>
+              <Caption>All checked computers are connected. Tap Check now if a computer was recently offline.</Caption>
             ) : null}
           </>
         ) : null}

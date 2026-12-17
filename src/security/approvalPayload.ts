@@ -20,6 +20,8 @@ export type ApprovalRequest = {
   /** One line written by the computer, never by the asking agent. */
   summary: string;
   detail?: string;
+  /** 4-character verification PIN when present (replaces word codes; not part of the signed payload). */
+  pin?: string;
   paramsDigest: string;
   nonce: string;
   requestedBy: ApprovalRequester;

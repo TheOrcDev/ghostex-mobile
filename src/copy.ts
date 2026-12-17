@@ -154,6 +154,7 @@ export const ScanCopy = localized({
  */
 export const PairingCopy = localized({
   checkTitle: 'Check your computer',
+  checkPinLede: (computer: string) => `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
   checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
@@ -163,13 +164,13 @@ export const PairingCopy = localized({
     title: 'The computer shows nothing?',
     steps: [
       {
-        title: 'Look for the words on the computer',
+        title: 'Look for the PIN on the computer',
         detail:
-          'They show in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
+          'It shows in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
       },
       {
         title: 'Open Settings > Devices there',
-        detail: 'A phone that waits for approval is listed there, with its words and Approve.',
+        detail: 'A phone that waits for approval is listed there, with its PIN and Approve.',
       },
       {
         title: 'Still nothing? Start again',
@@ -195,7 +196,7 @@ export const PairingCopy = localized({
     },
     expired: {
       title: 'That code is used up',
-      body: 'A code works once, for 5 minutes. On the computer, click Connect a Phone again, then scan the new code.',
+      body: 'A code works once, for 3 minutes. On the computer, click Connect a Phone again, then scan the new code.',
     },
     denied: {
       title: 'The computer said no',
@@ -207,7 +208,7 @@ export const PairingCopy = localized({
       body: 'It was copied while the Connect a device window was closed. Open that window on the computer and scan the code it shows.',
     },
     wordsMismatch: {
-      title: 'The words did not match',
+      title: 'The PIN did not match',
       body: 'So pairing stopped, to keep this phone safe. On the computer, click Connect a Phone again, then scan the new code.',
     },
     needsUpdate: { title: 'Update Ghostex on this phone' },
@@ -2527,11 +2528,11 @@ export const SshPairingCopy = localized({
   approveTitle: (computer: string) => `Approve this phone on ${computer}`,
   approveTitleMany: (count: number) => `Approve this phone on ${plural(count, 'computer', 'computers')}`,
   pendingSteps: (computer: string) =>
-    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there.`,
+    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there.`,
   pendingStepsEasyConnect: (computer: string) =>
-    `Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
+    `Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
   pendingStepsMany:
-    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the words next to its name. If they match, choose Approve there.",
+    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the PIN next to its name. If it matches, choose Approve there.",
   lapsedSteps: (computer: string) =>
     `This phone isn't approved on ${computer} yet, and nobody approved its last request in time. Tap Ask again, then approve it in Ghostex on ${computer}.`,
   lapsedRow: 'Not approved in time',
@@ -2547,7 +2548,7 @@ export const SshPairingCopy = localized({
   failedTitle: "Couldn't ask to pair this phone",
   askAgain: 'Ask again',
   hide: 'Hide',
-  mismatch: 'The computer named different words from this phone, so pairing stopped. Try again.',
+  mismatch: 'The computer showed a different PIN from this phone, so pairing stopped. Try again.',
   actionDenied: (computer: string) => `You denied this on ${computer}.`,
   actionLapsed: (computer: string) =>
     `This wasn't approved on ${computer} in time. Approve this phone on ${computer} once and it won't have to be.`,
