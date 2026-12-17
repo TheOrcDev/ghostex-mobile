@@ -23,7 +23,7 @@
  */
 
 import type { UsageBar } from '../usage/usageMeters';
-import { genericRowNames, type ActivitySource } from './contentState';
+import { cutRowNames, genericRowNames, type ActivitySource } from './contentState';
 import { buildSnapshot, type WidgetAgent } from './widgetSnapshot';
 
 export const USAGE_READ_EVERY_MS = 120_000;
@@ -153,7 +153,10 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
         label: broadcastMode ? (broadcastLabel ?? label) : label,
       }),
     );
-    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames);
+    const maskNames = deps.maskNames;
+    // Broadcast mode: full names, masked and then cut (`cutRowNames`).
+    const masking = broadcastMode && maskNames !== undefined;
+    const snapshot = buildSnapshot(inputs.sources, now, bars, inputs.showSessionNames, !masking);
     // `broadcastMode` stays last: a snapshot written masked is told by how this ends (`writtenMasked`).
     const shown = JSON.stringify({
       ...snapshot,
@@ -162,14 +165,15 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
       broadcastMode,
     });
     if (shown === lastShown) return queue;
-    const maskNames = deps.maskNames;
-    if (!broadcastMode || maskNames === undefined) {
+    if (!masking) {
       const json = JSON.stringify(snapshot);
       return run(shown, inputs.showSessionNames, () => deps.host.write(json));
     }
     return run(shown, inputs.showSessionNames, async () => {
       const agents = await maskNames(snapshot.agents);
-      await deps.host.write(JSON.stringify({ ...snapshot, agents: agents ?? genericRowNames(snapshot.agents) }));
+      await deps.host.write(
+        JSON.stringify({ ...snapshot, agents: cutRowNames(agents ?? genericRowNames(snapshot.agents)) }),
+      );
     });
   };
 

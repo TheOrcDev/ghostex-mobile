@@ -4,8 +4,9 @@
  *
  * - `Text` masks the strings it draws, and its nested `Text` children's, as one string, so a value split over styled
  *   runs (a highlighted search match, a bold name) is still found whole and its mask drawn where it starts.
- * - `Text`, `TextInput`, `Pressable`, `Switch` and the `Touchable*` components mask `accessibilityLabel`,
- *   `accessibilityHint`, `aria-label` and `placeholder`; a read-only `TextInput` also masks its value.
+ * - `Text`, `TextInput`, `View`, `Image`, `Pressable`, `Switch` and the `Touchable*` components mask
+ *   `accessibilityLabel`, `accessibilityHint`, `aria-label` and `placeholder` (an `Image` also `alt`); a read-only
+ *   `TextInput` also masks its value.
  * - `Alert.alert` and `Alert.prompt` mask their title, message and button words.
  * - `Animated.Text` is built on the masked `Text`.
  *
@@ -162,14 +163,30 @@ Object.assign(BroadcastTextInput, { State: RN.TextInput.State });
 
 export const TextInput = BroadcastTextInput as unknown as typeof RN.TextInput;
 
-function labelled<C>(Component: C, name: string): C {
+/** What React keeps on a component itself; everything else on it is the component's own API (`Image.getSize`). */
+const REACT_OWN_KEYS = new Set(['$$typeof', 'render', 'compare', 'type', 'displayName', 'propTypes', 'defaultProps']);
+
+function labelled<C>(Component: C, name: string, extra: readonly string[] = NO_PROPS): C {
   function Labelled(props: AnyProps): ReactElement {
     const mask = useDrawnMask();
-    return createElement(Component as ComponentType<AnyProps>, mask.on ? maskedLabels(props, mask) : props);
+    return createElement(Component as ComponentType<AnyProps>, mask.on ? maskedLabels(props, mask, extra) : props);
   }
   Labelled.displayName = name;
+  // The component's own statics (`Image.getSize`, `Image.prefetch`) are read through the masked component too.
+  for (const key of Object.getOwnPropertyNames(Component)) {
+    if (REACT_OWN_KEYS.has(key) || key in Labelled) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(Component, key);
+    if (descriptor !== undefined) Object.defineProperty(Labelled, key, descriptor);
+  }
   return Labelled as unknown as C;
 }
+
+/*
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a screen reader speaks a `View`'s or an `Image`'s label aloud, so a stream with
+ * VoiceOver or TalkBack on would carry them; they are masked as the controls' are (Orc, after the fifteenth check).
+ */
+export const View = labelled(RN.View, 'View');
+export const Image = labelled(RN.Image, 'Image', ['alt']);
 
 export const Pressable = labelled(RN.Pressable, 'Pressable');
 export const Switch = labelled(RN.Switch, 'Switch');

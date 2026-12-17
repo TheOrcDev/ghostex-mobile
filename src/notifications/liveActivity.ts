@@ -37,6 +37,7 @@ import {
 import { LOCKED_STALE_AFTER_MS, lockedPushesOn } from './liveActivityPushState';
 import {
   buildContentState,
+  cutRowNames,
   genericRowNames,
   computersNeedingUpdate,
   workingStints,
@@ -187,7 +188,15 @@ function syncLiveActivity(): void {
   lastInputs = { sources, enabled, showSessionNames, hideProjectNames, broadcastMode, maskGeneration, inFront };
   const now = Date.now();
   const sequence = ++syncSequence;
-  const content = buildContentState(sources, now, finishedMemory, showSessionNames, computerName, hideProjectNames);
+  const content = buildContentState(
+    sources,
+    now,
+    finishedMemory,
+    showSessionNames,
+    computerName,
+    hideProjectNames,
+    !broadcastMode,
+  );
   const stints = workingStints(sources, now);
   const current = computersNeedingUpdate(sources).length === 0;
   const send = (state: typeof content): void => {
@@ -200,7 +209,7 @@ function syncLiveActivity(): void {
   }
   // Broadcast mode: the rows' names are masked first (broadcastRows.ts); not masked in time, they carry generic names.
   latestSync = maskRowNames(content.agents).then((agents) => {
-    send({ ...content, agents: agents ?? genericRowNames(content.agents) });
+    send({ ...content, agents: cutRowNames(agents ?? genericRowNames(content.agents)) });
   });
 }
 
