@@ -14,6 +14,7 @@
  */
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import type { FailureReasonCode } from '../../inventory/client';
 import { useInventoryStore } from '../../inventory/store';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
 import { sessionChatRpc, type RpcAnswer } from './transport';
@@ -23,6 +24,9 @@ export type ChatSessionComputer = {
   name: string;
   remote: boolean;
   offline: boolean;
+  /** The link failed on sign-in, a changed host key or a missing Ghostex, not the network: the
+   * card leaves out its "check Tailscale or your VPN" hint (gx-chat-core `setup_problem`). */
+  setupProblem?: boolean;
   lastSeenMs?: number;
   serverId?: string;
   answeredAtMs?: number;
@@ -33,6 +37,18 @@ export const HELD_SEND_METHODS: ReadonlySet<string> = new Set([
   'holdSessionChatSend',
   'listHeldSessionChatSends',
   'cancelHeldSessionChatSend',
+]);
+
+/**
+ * Poll failures that are not the network, so the chat's card does not tell the user to check
+ * Tailscale or a VPN for them.
+ *
+ * CDXC:RemoteMachines 2026-12-17 DECISION: user, on "m7-arch is offline" shown while only this side's Tailscale was off: "it's wrong ... pls fix this". The card now says "Can't reach <computer>" with what to check (gx-chat-core `session/computer.rs`); a refused sign-in or changed host key keeps its own reason and gets no network hint.
+ */
+const SETUP_FAILURES: ReadonlySet<FailureReasonCode> = new Set<FailureReasonCode>([
+  'authFailed',
+  'hostKeyChanged',
+  'ghostexMissing',
 ]);
 
 /** How long the check a chat asks for waits for the computer to answer. */
@@ -64,8 +80,11 @@ export function sessionComputer(machineId: string, projectId: string, sessionId:
   const check = checks.get(machineId);
   const pollFailed = inventory !== undefined && inventory.hasLoaded && inventory.lastError !== null;
   const offline = pollFailed || check?.silent === true;
+  const setupProblem =
+    pollFailed && check?.silent !== true && SETUP_FAILURES.has(inventory?.lastErrorCode ?? 'unknown');
   const lastSeen = machine?.lastConnectedAt != null ? Date.parse(machine.lastConnectedAt) : NaN;
   const computer: ChatSessionComputer = { name: machineName(machine), remote: true, offline };
+  if (setupProblem) computer.setupProblem = true;
   if (offline && Number.isFinite(lastSeen)) computer.lastSeenMs = lastSeen;
   const serverId = serverIdOf(machineId, projectId, sessionId);
   if (serverId !== undefined) computer.serverId = serverId;
