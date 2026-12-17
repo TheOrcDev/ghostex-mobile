@@ -58,10 +58,24 @@ export function PermissionDetails({
         <View style={styles.well}>
           {showFull ? (
             <ScrollView style={styles.codeScroll} nestedScrollEnabled>
-              <ApprovalSpansText display={codeDisplay} fallback={code} expanded style={styles.mono} selectable />
+              <ApprovalSpansText
+                display={codeDisplay}
+                fallback={code}
+                expanded
+                command
+                style={styles.mono}
+                selectable
+              />
             </ScrollView>
           ) : (
-            <ApprovalSpansText display={codeDisplay} fallback={code} expanded={false} style={styles.mono} selectable />
+            <ApprovalSpansText
+              display={codeDisplay}
+              fallback={code}
+              expanded={false}
+              command
+              style={styles.mono}
+              selectable
+            />
           )}
           {shortened ? (
             <Pressable

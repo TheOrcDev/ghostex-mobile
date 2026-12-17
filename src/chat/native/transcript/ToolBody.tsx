@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { RUNNABLE_CODE } from '../../../broadcast/drawnRegistry';
+import { commandText } from '../../../broadcast/drawnRegistry';
 import { NestedVerticalScroll } from '../../../components/common/HorizontalSwipe';
 
 import { useTranscriptEnv } from './context';
@@ -48,7 +48,7 @@ export function ToolBody({
         contentContainerStyle={styles.bodyContent}
       >
         <Text
-          {...(command ? RUNNABLE_CODE : {})}
+          {...commandText(command)}
           selectable
           style={[styles.bodyText, { color: failed ? theme.error : theme.muted }]}
         >

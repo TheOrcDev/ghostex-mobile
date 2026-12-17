@@ -12,7 +12,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 // and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
 import { Pressable, Text, View, type TextStyle } from 'react-native';
 
-import { CODE_BLOCK, CODE_SPAN, RUNNABLE_CODE } from '../../../../broadcast/drawnRegistry';
+import { CODE_BLOCK, CODE_SPAN, commandText, RUNNABLE_CODE } from '../../../../broadcast/drawnRegistry';
 import { runnableLanguage } from '../../../../broadcast/markup';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
@@ -102,6 +102,16 @@ type RealPairs = {
   codeHrefs: WeakMap<Block, string>;
   links: WeakMap<Inline, string>;
 };
+
+/** Whether `inlines` hold a code span, at any depth. */
+function holdsCode(inlines: readonly Inline[]): boolean {
+  const stack = [...inlines];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (next.t === 'code') return true;
+    if ('c' in next) stack.push(...next.c);
+  }
+  return false;
+}
 
 function collectLinks(inlines: readonly Inline[], out: Extract<Inline, { t: 'link' }>[]): void {
   for (const inline of inlines) {
@@ -540,9 +550,10 @@ function renderInlines(
         }
         // An inline command stays the code it was written as; the phone runs it from the message's
         // long-press menu (`runCommands.ts`), never from a button on the message.
+        // Its plain label is the command Run executes, masked as one (a label holding a code span is read through it).
         if (isRunCommandHref(inline.href)) {
           return (
-            <Text key={key} style={style}>
+            <Text key={key} style={style} {...commandText(!holdsCode(inline.c))}>
               {renderInlines(inline.c, context, key)}
             </Text>
           );

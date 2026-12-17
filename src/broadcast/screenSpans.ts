@@ -13,7 +13,7 @@ import { useMemo } from 'react';
 import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
-import { shellWords } from './shellWords';
+import { apostrophe, shellWords } from './shellWords';
 
 /**
  * `reference${group}` is `MaskKind::Reference(group)`: a reference link's label or identifier, or its definition's
@@ -300,7 +300,7 @@ function chunks(text: string): [number, string][] {
   }
   if (start !== null) out.push([start, text.slice(start)]);
   return out
-    .map(([begin, chunk]): [number, string] => [begin, trimEnd(chunk, '.:!?*_')])
+    .map(([begin, chunk]): [number, string] => [begin, trimEnd(chunk, '.:!?*_~')])
     .filter(([, chunk]) => chunk.length > 0);
 }
 
@@ -367,10 +367,28 @@ function chunkSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void
     urlSpans(start, chunk, spans);
     return;
   }
+  // A link given to a name or option (`URL=https://…`, `--url=https://…`) is read as a link from its scheme: its query
+  // is the link's, not a `name=value` of the text around it.
+  const scheme = embeddedUrlStart(chunk);
+  if (scheme !== null && urlPrefixLenAt(chunk, scheme) === chunk.length - scheme) {
+    urlSpans(start + scheme, chunk.slice(scheme), spans);
+    return;
+  }
   for (const at of indexesOf(chunk, '@')) addressSpans(start, chunk, at, spans);
   ipSpans(start, chunk, spans);
   jwtSpans(start, chunk, spans);
   keySpans(start, chunk, spans);
+}
+
+const isSchemeChar = (c: string | undefined) => isAsciiAlnum(c) || c === '+' || c === '-' || c === '.';
+
+/** `detect::embedded_url_start`: where a link starts after `=` or `:` inside a chunk (`URL=https://…`), or null. */
+function embeddedUrlStart(chunk: string): number | null {
+  const marker = chunk.indexOf('://');
+  if (marker < 0) return null;
+  let scheme = marker;
+  while (scheme > 0 && isSchemeChar(chunk[scheme - 1])) scheme -= 1;
+  return scheme > 0 && scheme < marker && (chunk[scheme - 1] === '=' || chunk[scheme - 1] === ':') ? scheme : null;
 }
 
 function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
@@ -405,6 +423,11 @@ function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
     if (eq >= 0) {
       const name = pair.slice(0, eq);
       const value = pair.slice(eq + 1);
+      // A link inside a parameter (`?redirect=https://b.org/?token=…`) is read as a link.
+      const marker = value.indexOf('://');
+      if (marker > 0 && !secretParameter(name) && [...value.slice(0, marker)].every(isSchemeChar)) {
+        urlSpans(start + offset + name.length + 1, value, spans);
+      }
       if (value.length > 0 && secretParameter(name)) {
         const from = offset + name.length + 1;
         spans.push(span(start + from, start + from + value.length, 0, 'value'));
@@ -710,8 +733,12 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
     const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
     if (name.length > 64 || !(flag ? secretFlag(name) : secretName(name))) continue;
     // A link's query parameter is read by the link's rules (`urlSpans`: each value to its `&` or `#`), so
-    // `?token=abc123&force#confirm` keeps `&force#confirm`.
-    if (nameStart > 0 && (text[nameStart - 1] === '?' || text[nameStart - 1] === '&')) {
+    // `?token=abc123&force#confirm` keeps `&force#confirm`. Only after a query's `?` or `&` (never `&&`, which starts the
+    // next command: `https://a.org/&&API_KEY=abc123`).
+    const queryMark =
+      nameStart > 0 &&
+      (text[nameStart - 1] === '?' || (text[nameStart - 1] === '&' && (nameStart < 2 || text[nameStart - 2] !== '&')));
+    if (queryMark) {
       let wordStart = nameStart;
       while (
         wordStart > 0 &&
@@ -719,7 +746,9 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
       ) {
         wordStart -= 1;
       }
-      if (text.slice(wordStart, nameStart).includes('://')) continue;
+      const word = text.slice(wordStart, nameStart);
+      const scheme = word.indexOf('://');
+      if (scheme >= 0 && /[?#]/.test(word.slice(scheme))) continue;
     }
     let first = 0;
     while (first < runnable.length && runnable[first]!.end <= nameStart) first += 1;
@@ -750,9 +779,11 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
     else continue;
     if (!spaced) {
       // In text a shell runs, an empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end) has no value: the next
-      // word is the command it runs. Elsewhere (`password= secret123` in a config file or a sentence) the value follows.
+      // word is the command it runs. Elsewhere (`password= secret123` in a config file or a sentence, or quoted data:
+      // `echo 'password= secret123' > .env`) the value follows.
       if (
         runnableHere &&
+        enclosingQuote(context) === null &&
         text[cursor] === '=' &&
         text[cursor - 1] !== ' ' &&
         text[cursor - 1] !== '\t' &&
@@ -850,7 +881,7 @@ function readContext(context: Context, text: string, from: number, to: number): 
       context.inCode &&
       !context.double &&
       !context.single &&
-      (at === 0 || isAsciiWhitespace(text[at - 1]!) || text[at - 1] === CODE_OPEN)
+      (at === 0 || isAsciiWhitespace(text[at - 1]!) || '\u0002;|&'.includes(text[at - 1]!))
     ) {
       context.comment = true;
       continue;
@@ -864,7 +895,7 @@ function readContext(context: Context, text: string, from: number, to: number): 
     } else if (c === '\\') context.escaped = true;
     else if (c === '"' && !context.single) context.double = !context.double;
     else if (c === "'" && !context.double) {
-      if (!(isAsciiAlnum(text[at - 1]) && isAsciiAlnum(text[at + 1]))) context.single = !context.single;
+      if (context.single || !apostrophe(text, at, 0)) context.single = !context.single;
     }
   }
 }
@@ -911,8 +942,8 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
  * (desktop reviews). So a metavariable is named after its flag, and in prose a plain word is read as prose only when the
  * next word is a plain lower-case word too (the sentence goes on), or when it is a word that joins two options or a
  * condition (`and`, `or`, `with`, `instead`, `unless`, `if`, `when` …: `Use --token unless --password is set.`) at a
- * line's end, before another option or before a shell operator. Before an argument
- * (`registry.example.com`, a quote, a path) or at the end it is the value. In code every word after a flag is its value.
+ * line's end, before another option or before a shell operator; a condition word (`unless`, `if`, `when` …) also
+ * before any word (`Use --token unless API_KEY is set.`). Before an argument (`registry.example.com`, a quote, a path) or at the end it is the value. In code every word after a flag is its value.
  */
 function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
   const bare = trimMatches(value, '[]<>()');
@@ -930,11 +961,28 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
   while (next.length > 0 && '.,;:!?'.includes(next[next.length - 1]!)) next = next.slice(0, -1);
   // A word the sentence goes on after: the next word is plain prose too.
   if (isAsciiLower(rest[0]) && /^[a-z]+$/.test(next)) return true;
+  // A condition opens a clause whatever word follows (`Use --token unless API_KEY is set.`).
+  if (rest.length > 0 && CONDITION_WORDS.has(value)) return true;
   if (rest.startsWith('.')) rest = rest.slice(1);
   const commandEnds =
     trimAsciiStart(rest).length === 0 || rest.startsWith('-') || (rest.length > 0 && '|&;><\u0003'.includes(rest[0]!));
   return commandEnds && JOINING_WORDS.has(value);
 }
+
+/** Words that open a condition in prose, whatever word follows (`Use --token unless API_KEY is set.`). */
+const CONDITION_WORDS = new Set([
+  'unless',
+  'if',
+  'when',
+  'whenever',
+  'where',
+  'while',
+  'until',
+  'once',
+  'before',
+  'after',
+  'because',
+]);
 
 /** Words that join two options or start a condition in prose (`Use --token with --user.`, `Use --token unless …`). */
 const JOINING_WORDS = new Set([

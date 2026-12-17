@@ -20,7 +20,7 @@ import {
 import { DisclosureBody, DisclosureHeading, useFoldPlace } from './Disclosure';
 import { Glyph, toolGlyph } from './icons';
 import { ToolBody, ToolDescription } from './ToolBody';
-import { RUNNABLE_CODE } from '../../../broadcast/drawnRegistry';
+import { commandText } from '../../../broadcast/drawnRegistry';
 import { SearchResults } from './SearchResults';
 import { BoxedToolCards, LINE_OUTPUT_LINES, Shimmer, ShowAllLines, ToolCard } from './ToolCard';
 import {
@@ -424,7 +424,7 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
               <Glyph name={toolGlyph('terminal')} size={14} color={theme.muted} />
             </View>
             <Text
-              {...RUNNABLE_CODE}
+              {...commandText()}
               numberOfLines={1}
               style={[styles.shellCommand, { color: failed ? theme.error : theme.primary }]}
             >
@@ -653,7 +653,7 @@ function ToolDetail({
         <ToolBody
           key="input"
           label={command ? 'Command' : output.length > 0 ? 'Input' : null}
-          command={command}
+          command={command || detail.inputIsCommand === true}
           content={input}
           failed={false}
           copyText={copyText}

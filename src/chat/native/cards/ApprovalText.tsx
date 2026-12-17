@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
-import { RUNNABLE_CODE } from '../../../broadcast/drawnRegistry';
+import { commandText } from '../../../broadcast/drawnRegistry';
 import { arr, obj, str } from './json';
 import { toneLook } from './ToneCard';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -97,7 +97,7 @@ export function ApprovalSpansText({
   };
 
   return (
-    <Text {...(command ? RUNNABLE_CODE : {})} style={style} numberOfLines={numberOfLines} selectable={selectable}>
+    <Text {...commandText(command)} style={style} numberOfLines={numberOfLines} selectable={selectable}>
       {prefix ? <Text style={prefixStyle}>{prefix}</Text> : null}
       {spans.length === 0
         ? fallback

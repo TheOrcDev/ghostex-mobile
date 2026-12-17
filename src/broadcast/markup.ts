@@ -140,7 +140,10 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
       spans.push({ ...inner, start: inner.start + address.start, end: inner.end + address.start });
     }
   }
-  return referenceGroups(text, drawn.labels, shellWords(text, drawn.code, spans, detect.reading));
+  // A run link's plain label is runnable code too (never overlapping a code span: a label holding one is read through
+  // it).
+  const code = [...drawn.code, ...drawn.runLabels].sort((a, b) => a.start - b.start);
+  return referenceGroups(text, drawn.labels, shellWords(text, code, spans, detect.reading));
 }
 
 /**
@@ -280,6 +283,11 @@ type Drawn = {
   readonly autolinks: readonly Range[];
   /** Each code span's or block's content in the source, whether it is a code span, and whether a shell may run it. */
   readonly code: readonly CodeRange[];
+  /**
+   * The label of each run-command link written as plain text (`[curl …](ghostex-run:…)`): what Run in terminal executes,
+   * read as runnable code like a code span.
+   */
+  readonly runLabels: readonly CodeRange[];
   reading(reading: Reading): Read;
   /** Where code spans and blocks and links start and end, in order. */
   boundaries(): number[];
@@ -294,6 +302,7 @@ function drawnOf(source: string): Drawn {
   const labels: Label[] = [];
   const autolinks: Range[] = [];
   const code: CodeRange[] = [];
+  const runLabels: CodeRange[] = [];
   /** Each link's source. */
   const links: Range[] = [];
   /** Where the last drawn piece's source ends. */
@@ -462,13 +471,25 @@ function drawnOf(source: string): Drawn {
       case 'image':
       case 'footnoteReference':
         return;
-      case 'link':
+      case 'link': {
         links.push(range);
+        const first = node.children[0]?.position?.start.offset;
+        const last = node.children[node.children.length - 1]?.position?.end.offset;
+        if (
+          first !== undefined &&
+          last !== undefined &&
+          first < last &&
+          (node.url.startsWith(RUN_COMMAND_HREF_PREFIX) || node.url.startsWith(SHAPE_COMMAND_HREF_PREFIX)) &&
+          !node.children.some(holdsInlineCode)
+        ) {
+          runLabels.push({ start: first, end: last, inline: false, runnable: true });
+        }
         if (source[range.start] === '<' && range.end - range.start >= 2) {
           autolinks.push({ start: range.start + 1, end: range.end - 1 });
         }
         children(node);
         return;
+      }
       case 'emphasis':
       case 'strong':
       case 'delete':
@@ -496,6 +517,7 @@ function drawnOf(source: string): Drawn {
     labels,
     autolinks,
     code,
+    runLabels,
     boundaries() {
       const at: number[] = [];
       for (const range of [...code, ...links]) at.push(range.start, range.end);
@@ -538,6 +560,21 @@ function drawnOf(source: string): Drawn {
       return { text: out.join(''), atStart: Int32Array.from(start), atEnd: Int32Array.from(end), runnable };
     },
   };
+}
+
+/** The href prefixes of a run-command link (gx-chat-core `transcript::run_command`). */
+const RUN_COMMAND_HREF_PREFIX = 'ghostex-run:';
+const SHAPE_COMMAND_HREF_PREFIX = 'ghostex-run-shape:';
+
+/** `markup::holds_inline_code`: whether `node` is or holds a code span. */
+function holdsInlineCode(node: Nodes): boolean {
+  // Walked with its own stack, as the reading's walk is: emphasis can nest deeply.
+  const stack: Nodes[] = [node];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (next.type === 'inlineCode') return true;
+    if ('children' in next) stack.push(...(next.children as Nodes[]));
+  }
+  return false;
 }
 
 /** `markup::label_end`: where a link's label ends in the source: after its last child, or right after its `[`. */
@@ -727,8 +764,8 @@ function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[], boun
     }
     if (punctuation) pieces.pop();
   }
-  // A private key or a saved value keeps its kind: it matches exact text, and the word rule (`shellWords`) does not cut
+  // A private key, a saved value or a home folder keeps its kind: it matches exact text, and the word rule (`shellWords`) does not cut
   // it.
-  const kind = span.kind === 'privateKey' || span.kind === 'known' ? span.kind : 'value';
+  const kind = span.kind === 'privateKey' || span.kind === 'known' || span.kind === 'homeFolder' ? span.kind : 'value';
   for (const [start, end] of pieces) spans.push({ start, end, keep: 0, kind });
 }

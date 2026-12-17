@@ -100,11 +100,30 @@ export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;
  */
 export const CODE_BLOCK = { [CODE_SPAN_PROP]: 'block' } as const;
 /**
- * Spread on the `Text` that draws text a shell runs (`<Text {...RUNNABLE_CODE}>`): a shell, untagged or plain-text fenced
- * block, a shell card's or a tool's command. Read as `CODE_BLOCK`, and as runnable: `;`, `&`, `|`, `<`, `>` and a line
- * end are never masked, even inside quotes (src/broadcast/shellWords.ts).
+ * Spread on the `Text` that draws a shell, untagged or plain-text fenced block (`<Text {...RUNNABLE_CODE}>`): read as
+ * `CODE_BLOCK`, and as text a shell runs: `;`, `&`, `|`, `<`, `>`, a line end and a command substitution are never
+ * masked, even inside quotes (src/broadcast/shellWords.ts). A command a card draws goes through `commandText`.
  */
 export const RUNNABLE_CODE = { [CODE_SPAN_PROP]: 'runnable' } as const;
+const NOT_A_COMMAND = {} as const;
+
+/**
+ * The one entry point for a command a surface draws (`transcript::screen_mask::command_field` on the desktop): spread on
+ * the `Text` that draws it (`<Text {...commandText()}>`, or `commandText(isCommand)` for a field that holds a command
+ * only sometimes), so Broadcast mode masks it as text a shell runs (`RUNNABLE_CODE`). It also works on a `Text` nested in
+ * a line, whose words are then read as runnable code inside that line.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a command read as chat prose, where `;` and quotes do not end a word, hid
+ * `;./deploy` from `curl …?code=val123;./deploy` in a shell card, then (desktop tenth review) in an approval about to be
+ * accepted, a permission card and a Bash tool row, while Run, Copy and Accept act on the whole command; fixing each
+ * surface in turn kept missing one. Every phone surface that draws a command uses this: a `!` shell card's header and
+ * body, an open tool row's `Command` (the core's `inputIsCommand`), an approval card's, a relayed or permission
+ * approval's and the Needs you strip's command box (`ApprovalCommandBox`), a permission card's `code`, a work card's
+ * approval command and a run link's plain label.
+ */
+export function commandText(command = true): typeof RUNNABLE_CODE | typeof NOT_A_COMMAND {
+  return command ? RUNNABLE_CODE : NOT_A_COMMAND;
+}
 
 /** Where a code span or block opens and closes in the text the detector reads (`detect::CODE_OPEN`, `CODE_CLOSE`). */
 export const CODE_OPEN = '\u0002';

@@ -537,7 +537,7 @@ function CardToolDetail({
       <ToolBody
         key="input"
         label={command ? 'Command' : output.length > 0 ? 'Input' : null}
-        command={command}
+        command={command || detail.inputIsCommand === true}
         content={input}
         failed={false}
         copyText={copyText}

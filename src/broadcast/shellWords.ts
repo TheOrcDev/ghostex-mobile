@@ -13,14 +13,17 @@
  * ends at any unquoted whitespace, line end, `;`, `|`, `&` or line continuation, and quotes cross lines. In prose a word
  * ends at whitespace, at `;`, `|` and `&` before whitespace or doubled (`&&`, `||`), so a link's `?token=abc;d123&code=…`
  * stays one value, and quotes (also curly ones) close on their line. In runnable code (a shell, untagged or plain-text
- * fence, a code span, a shell card's or tool's command) `;`, `&`, `|`, `<`, `>` and a line end are never covered even
- * inside quotes, because an inner shell (`sh -c '…'`) reads the text again, and every `'` quotes; a `#` starting a word
- * starts a comment to its line's end, where quotes open nothing. A mask that breaks it is clipped, never extended, until
- * it holds. What a clip cuts off is read again on its own (twice at most), so a value it held is still found
- * (`?code=val123;API_KEY=secret456`), and a quoted value cut at a hard boundary inside its quote keeps every piece masked
- * (`'abc123↵xyz456'` → `'••••••••↵••••••••'`). Exceptions: a mask over a code span's whole content with no shell operator
- * in it (the span is the value, `` Password: `correct horse` ``), a reference's label, and a private key block or a saved
- * value, which match exact text and never run on.
+ * fence, a code span, a run link's plain label, and every command a card draws through `commandText`: shell cards,
+ * approvals, permission cards, tool rows) `;`, `&`, `|`, `<`, `>` and a line end are never covered, also inside quotes
+ * and when escaped, because an inner shell (`sh -c '…'`) reads the text again, and every `'` quotes; a whole command
+ * substitution (`$(…)`, a backtick pair on its line) is never covered either, since it runs (`?code=$(./deploy)`); a `#`
+ * starting a word (not a redirection's file) starts a comment to its line's end, where only a quote closed on that line
+ * holds a word. A mask that breaks it is clipped, never extended, until it holds. What a clip cuts off is read again on
+ * its own (twice at most), so a value it held is still found (`?code=val123;API_KEY=secret456`), and a value cut at a
+ * hard boundary inside its own quote or word keeps every piece masked (`'abc123↵xyz456'` → `'••••••••↵••••••••'`,
+ * `abc\;xyz456` → `••••••••\;••••••••`). Exceptions: a mask over a code span's whole content with no shell operator or
+ * command substitution in it (the span is the value, `` Password: `correct horse` ``), a reference's label, a private
+ * key block, a saved value and a home folder (`C:\Users\Alice Smith`), which match exact text and never run on.
  *
  * CDXC:ScreenshotMode 2026-12-17 DECISION: the over-hide pass on what the phone draws respects the same rule, so it can
  * never swallow text after a value either; the plain detector gets the clip too, which covers the chat box's draft
@@ -67,9 +70,54 @@ const isAsciiWhitespace = (c: string | undefined) => c === ' ' || c === '\t' || 
 const isOperator = (c: string | undefined) =>
   c === ';' || c === '&' || c === '|' || c === '<' || c === '>' || c === '\n' || c === '\r';
 
-/** An apostrophe inside a word (`don't`, in a comment or a sentence) opens no quote. */
-function apostrophe(text: string, at: number, from: number): boolean {
-  return text[at] === "'" && at > from && isAsciiAlnum(text[at - 1]) && isAsciiAlnum(text[at + 1]);
+/**
+ * `markup::apostrophe`: an apostrophe inside a word (`don't`, `Here's`, in a comment or a sentence) opens no quote: a `'`
+ * between letters or digits with no other `'` after it in its word. One that another `'` closes in the same word is a
+ * quote (`echo abc'def'`).
+ */
+export function apostrophe(text: string, at: number, from: number): boolean {
+  if (!(text[at] === "'" && at > from && isAsciiAlnum(text[at - 1]) && isAsciiAlnum(text[at + 1]))) return false;
+  for (let cursor = at + 1; cursor < text.length; cursor++) {
+    const c = text[cursor]!;
+    if (isAsciiWhitespace(c) || c === CODE_OPEN || c === CODE_CLOSE) break;
+    if (c === "'") return false;
+  }
+  return true;
+}
+
+/**
+ * `markup::substitution_end`: where a command substitution starting at `at` (`` `…` `` or `$(…)`) ends, past its closing
+ * backtick (on its line) or matching `)`, before `end`; null when it never closes.
+ */
+function substitutionEnd(text: string, at: number, end: number): number | null {
+  if (text[at] === '`') {
+    let cursor = at + 1;
+    while (cursor < end) {
+      const c = text[cursor];
+      if (c === '\\') cursor += 2;
+      else if (c === '`') return cursor + 1;
+      // Kept to its line: a fence line of backticks is no substitution.
+      else if (c === '\n' || c === '\r') return null;
+      else cursor += 1;
+    }
+    return null;
+  }
+  let depth = 0;
+  let cursor = at + 1;
+  while (cursor < end) {
+    const c = text[cursor];
+    if (c === '\\') cursor += 1;
+    else if (c === '(') depth += 1;
+    else if (c === ')') {
+      depth -= 1;
+      if (depth === 0) return cursor + 1;
+    } else if (c === "'" || c === '"') {
+      cursor += 1;
+      while (cursor < end && text[cursor] !== c) cursor += c === '"' && text[cursor] === '\\' ? 2 : 1;
+    }
+    cursor += 1;
+  }
+  return null;
 }
 
 /** The first index in `0..length` where `before` turns false. */
@@ -93,8 +141,9 @@ function newWords(): Words {
  * continuation and a backtick (a command substitution), and in `runnable` text also at `<` and `>`. `'` quotes to the
  * next `'`; `"` to the next unescaped one, across lines. In runnable text `;`, `&`, `|`, `<`, `>` and a line end inside
  * quotes are never covered either, since an inner shell (`sh -c '…'`) reads them again; there an apostrophe always
- * quotes, as in a shell, while elsewhere one inside a word (`don't`) does not. A `#` starting a word starts a comment to
- * its line's end, where quotes open nothing.
+ * quotes, as in a shell, while elsewhere one inside a word (`don't`) does not. A command substitution (`$(…)`, a
+ * backtick pair on its line) is never covered, whole, also inside double quotes. A `#` starting a word (not a
+ * redirection's file) starts a comment to its line's end, where only a quote closed on that line holds a word.
  */
 function codeWords(text: string, range: Range, runnable: boolean): Words {
   const end = range.end;
@@ -109,6 +158,24 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
   while (at < end) {
     const c = text[at]!;
     if (comment) {
+      // A comment runs nothing: a quote closed on its line holds one word of it (`# API_KEY="alpha beta"`).
+      if ((c === '"' || c === "'") && !apostrophe(text, at, range.start)) {
+        let lineEnd = at + 1;
+        while (lineEnd < end && text[lineEnd] !== '\n' && text[lineEnd] !== '\r') lineEnd += 1;
+        let closing = at + 1;
+        while (closing < lineEnd && text[closing] !== c) closing += 1;
+        if (closing < lineEnd) {
+          if (runnable) {
+            for (let inside = at + 1; inside < closing; inside++) {
+              if (isOperator(text[inside])) words.stops.push({ start: inside, end: inside + 1 });
+            }
+          }
+          word ??= at;
+          words.quotes.push([at, at + 1, closing]);
+          at = closing + 1;
+          continue;
+        }
+      }
       if (c === '\n' || c === '\r') comment = false;
       else if (!isAsciiWhitespace(c) && !';|&'.includes(c) && !(runnable && (c === '<' || c === '>'))) {
         word ??= at;
@@ -116,7 +183,8 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
         continue;
       }
     }
-    if (c === '#' && word === null) {
+    // Not right after `<` or `>`: that word names a file.
+    if (c === '#' && word === null && (at === range.start || (text[at - 1] !== '<' && text[at - 1] !== '>'))) {
       comment = true;
       word = at;
       at += 1;
@@ -127,21 +195,29 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
       close(at);
       at += 1;
     } else if (c === '`') {
+      // A command substitution runs: never masked, to its closing backtick.
       close(at);
-      words.stops.push({ start: at, end: at + 1 });
-      at += 1;
+      const closing = substitutionEnd(text, at, end) ?? at + 1;
+      words.stops.push({ start: at, end: closing });
+      at = closing;
     } else if (c === '\\' && at + 1 < end && (text[at + 1] === '\n' || text[at + 1] === '\r')) {
       close(at);
       at += 2;
     } else if (c === '\\') {
       word ??= at;
-      // Escaped, an operator is still one to a shell that reads the word again.
-      if (runnable && at + 1 < end && isOperator(text[at + 1])) words.stops.push({ start: at + 1, end: at + 2 });
+      // Escaped, an operator is still one to a shell that reads the word again; its backslash stays drawn with it.
+      if (runnable && at + 1 < end && isOperator(text[at + 1])) words.stops.push({ start: at, end: at + 2 });
       at = Math.min(at + 2, end);
     } else if (c === '$' && text[at + 1] === '(') {
       word ??= at;
-      words.stops.push({ start: at, end: at + 2 });
-      at += 1;
+      const closing = substitutionEnd(text, at, end);
+      if (closing !== null) {
+        words.stops.push({ start: at, end: closing });
+        at = closing;
+      } else {
+        words.stops.push({ start: at, end: at + 2 });
+        at += 1;
+      }
     } else if ((c === "'" || c === '"') && (runnable || !apostrophe(text, at, range.start))) {
       word ??= at;
       let cursor = at + 1;
@@ -153,12 +229,19 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
           break;
         }
         if (c === '"' && (inner === '`' || (inner === '$' && text[cursor + 1] === '('))) {
+          // A command substitution inside double quotes runs too, whole.
+          const closing = substitutionEnd(text, cursor, end);
+          if (closing !== null) {
+            words.stops.push({ start: cursor, end: closing });
+            cursor = closing;
+            continue;
+          }
           words.stops.push({ start: cursor, end: cursor + 1 + (inner === '$' ? 1 : 0) });
         }
         if (runnable && isOperator(inner)) words.stops.push({ start: cursor, end: cursor + 1 });
         if (c === '"' && inner === '\\') {
           if (runnable && cursor + 1 < end && isOperator(text[cursor + 1])) {
-            words.stops.push({ start: cursor + 1, end: cursor + 2 });
+            words.stops.push({ start: cursor, end: cursor + 2 });
           }
           cursor += 2;
         } else {
@@ -179,7 +262,16 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
   }
   close(end);
   words.stops.sort((a, b) => a.start - b.start);
-  return words;
+  // A substitution holds the operators inside it: join overlapping stops, so they stay in order by both ends (`clip`
+  // searches them).
+  const joined: Range[] = [];
+  for (const stop of words.stops) {
+    const last = joined[joined.length - 1];
+    if (last !== undefined && stop.start < last.end)
+      joined[joined.length - 1] = { start: last.start, end: Math.max(last.end, stop.end) };
+    else joined.push(stop);
+  }
+  return { ...words, stops: joined };
 }
 
 const CURLY: Record<string, string> = { '\u201c': '\u201d', '\u2018': '\u2019' };
@@ -266,24 +358,50 @@ function proseWords(text: string, code: readonly CodeRange[]): Words {
 }
 
 /**
- * `Words::quoted_parts`: the other pieces of a quoted value whose mask `piece` was clipped to `kept` at a hard boundary
- * inside its quote, when `piece` covers the quote's whole inside: the rest of it, split at every `;`, `&`, `|`, `<`, `>`
- * and line end, each piece clipped. So `'abc123↵xyz456'` draws `'••••••••↵••••••••'` and `"a;b c"` draws
- * `"••••••••;••••••••"`.
+ * `Words::quoted_parts`: the other pieces of a value whose mask `piece` was clipped to `kept` at a hard boundary inside its
+ * own shell word, when `piece` covers that whole value: a quote's inside (also a quote the detector read inside another,
+ * `sh -c 'API_KEY="abc123;secret456" ./deploy'`) or a whole word. The value is split at every `;`, `&`, `|`, `<`, `>` and
+ * line end (with the backslash escaping one) and at its own quote marks, and each piece is clipped. So `'abc123↵xyz456'`
+ * draws `'••••••••↵••••••••'`, `"a;b c"` draws `"••••••••;••••••••"`, `abc\;xyz456` draws `••••••••\;••••••••` and
+ * `abc123'xyz;secret456'` draws `••••••••'••••••••;••••••••'`. A value that starts partway into a word (a link's query in
+ * `sh -c 'curl …?code=val123;./deploy'`) ends at the boundary.
  */
 function quotedParts(words: Words, text: string, piece: Range, kept: Range): Range[] {
+  const quoted =
+    piece.start > 0 &&
+    (text[piece.start - 1] === '"' || text[piece.start - 1] === "'") &&
+    text[piece.end] === text[piece.start - 1];
   const around = partitionPoint(words.quotes.length, (at) => words.quotes[at]![0] < kept.start);
-  if (around === 0) return [];
-  const [, inside, closing] = words.quotes[around - 1]!;
-  // Only a value that is the whole quote: a value that starts inside a quote (a link's query in `sh -c 'curl
-  // …?code=val123;./deploy'`) ends at the boundary.
-  if (inside > kept.start || kept.end > closing || piece.start > inside || piece.end < closing) return [];
-  const from = Math.max(piece.start, inside);
-  const to = Math.min(piece.end, closing);
+  const near = around > 0 ? words.quotes[around - 1]! : undefined;
+  const quote =
+    near !== undefined && near[1] <= kept.start && kept.end <= near[2] ? { start: near[1], end: near[2] } : null;
+  const holding = words.words[partitionPoint(words.words.length, (at) => words.words[at]!.end <= kept.start)];
+  const word = holding !== undefined && holding.start <= kept.start ? holding : null;
+  let region: Range;
+  if (quoted) {
+    region = piece;
+  } else if (quote !== null) {
+    // Only a value that is the whole quote.
+    if (piece.start > quote.start || piece.end < quote.end) return [];
+    region = quote;
+  } else if (word !== null) {
+    // An unquoted value, in its word (`API_KEY=abc123'xyz;secret456'`, `abc\;xyz456`).
+    region = { start: Math.max(piece.start, word.start), end: Math.min(piece.end, word.end) };
+  } else {
+    return [];
+  }
+  if (region.start > kept.start || kept.end > region.end) return [];
+  const marks = new Set<number>();
+  for (const [open, , closing] of words.quotes) {
+    if (open >= region.start && open < region.end) marks.add(open);
+    if (closing >= region.start && closing < region.end) marks.add(closing);
+  }
+  const boundary = (at: number) =>
+    isOperator(text[at]) || (text[at] === '\\' && isOperator(text[at + 1])) || marks.has(at);
   const parts: Range[] = [];
-  let start = from;
-  for (let at = from; at <= to; at++) {
-    if (at === to || isOperator(text[at])) {
+  let start = region.start;
+  for (let at = region.start; at <= region.end; at++) {
+    if (at === region.end || boundary(at)) {
       if (start < at && !(start < kept.end && kept.start < at)) {
         const part = clip(words, { start, end: at });
         if (part !== null && (part.end <= kept.start || part.start >= kept.end)) parts.push(part);
@@ -343,9 +461,14 @@ function trimRange(text: string, range: Range): Range {
   return { start, end };
 }
 
-/** Kinds that match exact text and never run on: they are never clipped. */
+/** Kinds that match exact text and never run on (a home folder too: `C:\\Users\\Alice Smith`): they are never clipped. */
 function exact(span: ScreenMaskSpan): boolean {
-  return span.kind === 'privateKey' || span.kind === 'known' || span.kind.startsWith('reference');
+  return (
+    span.kind === 'privateKey' ||
+    span.kind === 'known' ||
+    span.kind === 'homeFolder' ||
+    span.kind.startsWith('reference')
+  );
 }
 
 /**
@@ -432,13 +555,15 @@ export function shellWordPieces(
       } else {
         const block = code[index]!;
         const content = trimRange(text, block);
-        // A code span that is the whole value (`` Password: `correct horse` ``), with no shell operator a mask over it
-        // would hide.
+        // A code span that is the whole value (`` Password: `correct horse` ``), with no shell operator or command
+        // substitution a mask over it would hide.
+        const inside = text.slice(piece.start, piece.end);
         if (
           block.inline &&
           piece.start <= content.start &&
           piece.end >= content.end &&
-          !/[;&|<>]/.test(text.slice(piece.start, piece.end))
+          !/[;&|<>`]/.test(inside) &&
+          !inside.includes('$(')
         ) {
           clipped = piece;
         } else {
