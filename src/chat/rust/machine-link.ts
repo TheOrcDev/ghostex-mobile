@@ -682,6 +682,32 @@ class ChatMachineLink {
     return { localPort, authToken: state.endpoint.authToken, capabilities: state.endpoint.capabilities };
   }
 
+  /**
+   * Loopback port to this computer's gxserver for passive round-trip checks when the socket route and
+   * SSH connection are already up, or null otherwise. Never dials SSH or runs the handshake, so a
+   * disconnected or reconnecting computer cannot stall passive health checks.
+   */
+  async healthLocalPort(timeoutMs: number): Promise<number | null> {
+    const state = this.state;
+    if (state.kind !== 'socket' || state.endpoint.box !== undefined) return null;
+    if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const forward = GhostexNative.startPortForward(this.machine.id, state.endpoint.port, GXSERVER_FORWARD_HOST)
+      .then(({ localPort }) => {
+        if (this.state === state) state.endpoint.localPort = localPort;
+        return localPort;
+      })
+      .catch(() => null);
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, timeoutMs));
+    });
+    try {
+      return await Promise.race([forward, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // ---- the handshake -----------------------------------------------------------------------------
 
   private async handshake(): Promise<
