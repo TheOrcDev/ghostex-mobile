@@ -36,9 +36,10 @@ import {
 import * as RN from 'react-native';
 
 import {
+  CODE_CLOSE,
+  CODE_OPEN,
   CODE_SPAN_PROP,
   drawnMaskState,
-  LITERAL_BACKTICK,
   subscribeDrawnMask,
   type DrawnMaskState,
   type DrawnSpan,
@@ -83,8 +84,12 @@ function joinsParent(node: ReactElement): node is ReactElement<AnyProps> {
   return node.type === BroadcastText && (node.props as AnyProps)[MASKED_ABOVE] !== true;
 }
 
-/** The strings children draw, joined; `ticks` are where a code span's backticks are read (never drawn). */
-type Joined = { parts: string[]; length: number; starts: number[]; ticks: number[] };
+/**
+ * The strings children draw, joined. `marks` are where the structure of the nested elements sits (never drawn): a code
+ * span's ends and every other nested element's ends, each at its index in the joined text.
+ */
+type Joined = { parts: string[]; length: number; starts: number[]; marks: Mark[] };
+type Mark = { readonly at: number; readonly kind: 'codeOpen' | 'codeClose' | 'inline' };
 
 function gather(node: ReactNode, joined: Joined): void {
   if (node === null || node === undefined || typeof node === 'boolean') return;
@@ -100,11 +105,10 @@ function gather(node: ReactNode, joined: Joined): void {
     return;
   }
   if (isValidElement(node) && joinsParent(node)) {
-    // A code span's backticks are read, not drawn: no string piece starts there.
     const code = node.props[CODE_SPAN_PROP] === true;
-    if (code) tick(joined);
+    joined.marks.push({ at: joined.length, kind: code ? 'codeOpen' : 'inline' });
     gather(node.props.children as ReactNode, joined);
-    if (code) tick(joined);
+    joined.marks.push({ at: joined.length, kind: code ? 'codeClose' : 'inline' });
     return;
   }
   // Any other element draws its own text (and masks it there): a word break, so no value runs across it.
@@ -112,38 +116,55 @@ function gather(node: ReactNode, joined: Joined): void {
   joined.length += 1;
 }
 
-function tick(joined: Joined): void {
-  joined.ticks.push(joined.length);
-  joined.parts.push('`');
-  joined.length += 1;
-}
-
 /**
- * The spans of a chat line that draws code spans, read as the desktop reads drawn chat Markdown (`markup.rs`,
- * src/broadcast/markup.ts): first with each code span between backticks, one quoted value whose ends cannot be escaped,
- * and a backtick inside code read as text; then with the code spans joined to the text around them, for tokens only
- * (``10.20.`30`.40``), never `name=value`. Overlapping spans join, the first one's mask drawn.
+ * The spans of a line whose children nest elements (code spans, links, emphasis), read as the desktop reads drawn
+ * chat Markdown (`markup.rs`, src/broadcast/markup.ts): with each code span between `CODE_OPEN` and `CODE_CLOSE` and the
+ * rest joined, for everything; with everything joined, for tokens only (``10.20.`30`.40``); and with every nested
+ * element apart, for tokens only (`prod-db[1](…)`). Never `name=value` on the token reads. Overlapping spans join, the
+ * first one's mask drawn.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: this is the plain detector on what the phone's own parser draws. Chat Markdown is
+ * masked on its source with a CommonMark reading first; this pass adds the masks of the phone's drawing, so where the two
+ * parsers differ the line can only gain dots (coordinator, 2026-12-17).
  */
-function spansOfBothReads(text: string, ticks: readonly number[], mask: DrawnMaskState): readonly DrawnSpan[] {
-  const withEnds: string[] = [];
-  const joinedParts: string[] = [];
-  // The index in `text` of each character of the joined read.
-  const from: number[] = [];
-  let last = 0;
-  for (const at of [...ticks, text.length]) {
-    const run = text.slice(last, at).split('`').join(LITERAL_BACKTICK);
-    withEnds.push(run);
-    joinedParts.push(run);
-    for (let index = last; index < at; index++) from.push(index);
-    if (at < text.length) withEnds.push('`');
-    last = at + 1;
-  }
-  const kept = mask.spans(withEnds.join(''));
-  const joinedRead = mask
-    .tokenSpans(joinedParts.join(''))
-    .map((span) => ({ start: from[span.start]!, end: from[span.end - 1]! + 1, replacement: span.replacement }));
-  if (joinedRead.length === 0) return kept;
-  const all = [...kept, ...joinedRead].sort((a, b) => a.start - b.start || b.end - a.end);
+function spansOfThreeReads(text: string, marks: readonly Mark[], mask: DrawnMaskState): readonly DrawnSpan[] {
+  const read = (insert: (kind: Mark['kind']) => string) => {
+    const parts: string[] = [];
+    // The index in `text` of each character of the read, -1 for an inserted one.
+    const from: number[] = [];
+    let last = 0;
+    for (const mark of [...marks, { at: text.length, kind: null }]) {
+      parts.push(text.slice(last, mark.at));
+      for (let index = last; index < mark.at; index++) from.push(index);
+      last = mark.at;
+      if (mark.kind === null) break;
+      const added = insert(mark.kind);
+      parts.push(added);
+      for (let index = 0; index < added.length; index++) from.push(-1);
+    }
+    return { read: parts.join(''), from };
+  };
+  const back = (spans: readonly DrawnSpan[], from: readonly number[]): DrawnSpan[] => {
+    const out: DrawnSpan[] = [];
+    for (const span of spans) {
+      let start = -1;
+      let end = -1;
+      for (let index = span.start; index < span.end; index++) {
+        if (from[index]! < 0) continue;
+        if (start < 0) start = from[index]!;
+        end = from[index]! + 1;
+      }
+      if (start >= 0) out.push({ start, end, replacement: span.replacement });
+    }
+    return out;
+  };
+  const values = read((kind) => (kind === 'codeOpen' ? CODE_OPEN : kind === 'codeClose' ? CODE_CLOSE : ''));
+  const apart = read(() => ' ');
+  const all = [
+    ...back(mask.spans(values.read), values.from),
+    ...mask.tokenSpans(text),
+    ...back(mask.tokenSpans(apart.read), apart.from),
+  ].sort((a, b) => a.start - b.start || b.end - a.end);
   const spans: DrawnSpan[] = [];
   for (const span of all) {
     const previous = spans[spans.length - 1];
@@ -198,11 +219,11 @@ function rebuild(
 
 /** `children` with every private value masked, read as the one string they draw; the same value when none is. */
 function maskedChildren(children: ReactNode, mask: DrawnMaskState): ReactNode {
-  const joined: Joined = { parts: [], length: 0, starts: [], ticks: [] };
+  const joined: Joined = { parts: [], length: 0, starts: [], marks: [] };
   gather(children, joined);
   if (joined.starts.length === 0) return children;
   const text = joined.parts.join('');
-  const spans = joined.ticks.length === 0 ? mask.spans(text) : spansOfBothReads(text, joined.ticks, mask);
+  const spans = joined.marks.length === 0 ? mask.spans(text) : spansOfThreeReads(text, joined.marks, mask);
   if (spans.length === 0) return children;
   return rebuild(children, text, joined.starts, spans, { index: 0, span: 0 });
 }

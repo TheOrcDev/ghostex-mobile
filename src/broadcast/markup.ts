@@ -1,23 +1,34 @@
 /**
- * Finding what to mask in Markdown: its structure first, then the detector on the text as drawn. The desktop's
- * `screen_mask/markup.rs` (maddada/Ghostex#1771), ported rule for rule so the phone and the desktop read chat Markdown
- * the same way. Offsets are UTF-16 indexes; only ASCII characters are taken out or changed, so a span never splits a
- * surrogate pair.
+ * Finding what to mask in Markdown: its structure first, by a CommonMark/GFM parser, then the detector on the text as
+ * drawn, each mask mapped back to the source characters it was drawn from. The desktop's `screen_mask/markup.rs`
+ * (maddada/Ghostex#1771), ported rule for rule so the phone and the desktop read chat Markdown the same way. Offsets are
+ * UTF-16 indexes.
  *
- * CDXC:ScreenshotMode 2026-12-17 WHY: a value reader on the Markdown source ran over Markdown's own structure: through a
- * code span's closing backtick (`` `abc123\` ``), into a link's `](ghostex-run:…)`, into brackets inside code
- * (`'abc][x]y'`), and from a flag in one code span into the next word (`` `--token` instead ``) (desktop and phone
- * reviews). So fenced blocks, code spans (matched as CommonMark matches them, within a paragraph) and link syntax are
- * resolved first; the detector reads the drawn text with each code span as one quoted value whose ends cannot be
- * escaped, then again with code spans joined to the text around them for tokens only (keys, emails, IPs), never
- * `name=value`; a link's address is read on its own. Each mask covers only the drawn characters it spans in the source.
- * Keep it in step with `markup.rs`.
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a hand-written Markdown reader took drawn text for markup (`[bash]`,
+ * `[INFO][alice@example.com]`, `[2001:db8::1]:54321` and `_alice` lost their brackets or underscore and were not found),
+ * so the structure comes from micromark (`mdast-util-from-markdown` with GFM), whose Rust port markdown-rs the desktop
+ * reads chat with: a reference link only where its definition exists, emphasis only where CommonMark sees it, escapes
+ * and entities resolved. The text is read three ways: with each code span or block marked at its ends (`CODE_OPEN`,
+ * `CODE_CLOSE`) and links and emphasis joined, for everything; with code joined too, for tokens only, so
+ * `` 10.20.`30`.40 `` is found; and with every inline structure apart, for tokens only, so `prod-db[1](…)` is found
+ * before its link's label. A link's address, a full reference's identifier, a definition, an image and a footnote
+ * reference are read on their own source. Each mask covers only the source characters it spans, never markup.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 DECISION: the phone's own chat parser (`chat/native/transcript/markdown/parse.ts`) is not
+ * CommonMark, so where it draws differently the result must over-hide, never show (coordinator, 2026-12-17): on screen,
+ * every string it draws also goes through the plain detector (src/broadcast/reactNative.tsx), so a mismatch can only add
+ * dots.
  * SEE-ALSO: src/broadcast/screenSpans.ts (`detect.rs`), src/broadcast/drawnMask.ts and src/broadcast/reactNative.tsx
  * (the on-screen, label and Add to Chat paths use these rules).
  */
 
-import { drawnMaskState, LITERAL_BACKTICK } from './drawnRegistry';
-import { isWhitespace, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import type { Nodes, PhrasingContent } from 'mdast';
+import { fromMarkdown, type Extension } from 'mdast-util-from-markdown';
+import { gfmFromMarkdown } from 'mdast-util-gfm';
+import { gfm } from 'micromark-extension-gfm';
+
+import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
+import { mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
 
 /** The two detector reads (`detect::screen_spans` and `detect::token_spans`). */
 export type MarkdownDetector = {
@@ -25,321 +36,54 @@ export type MarkdownDetector = {
   readonly tokens: (text: string) => ScreenMaskSpan[];
 };
 
-type Range = { readonly start: number; readonly end: number };
+const MICROMARK_EXTENSIONS = [gfm()];
+/**
+ * CDXC:ScreenshotMode 2026-12-17 WHY: `mdast-util-gfm`'s autolink transform re-finds bare links in text after the parse
+ * and builds their nodes, and the text around them, without source positions, so `[https://a.org/?token=…` was drawn as
+ * nothing and its value shown (TS-vs-Rust agreement check). A bare link draws exactly its own text, so reading it as text
+ * draws the same; links micromark itself tokenizes keep their positions.
+ */
+const MDAST_EXTENSIONS: Extension[] = gfmFromMarkdown().map(({ transforms: _transforms, ...extension }) => extension);
 
-/** A code span: its opening and closing backtick runs. */
-type CodeSpan = { readonly open: Range; readonly close: Range };
-
-/** The Markdown structure the detector must not read across, each list in order. */
-type Structure = {
-  /** Fenced code blocks, fence lines included. */
-  readonly fences: Range[];
-  readonly code: CodeSpan[];
-  /** Each link's `](address)` or `][reference]`, from its `]` to its closing bracket. */
-  readonly links: Range[];
-};
+/** The source of a drawn character that has none (a break or a code span's end the reading adds). */
+const NO_SOURCE = -1;
 
 /** `markup::markdown_spans`: what to mask in `text` read as Markdown. */
 export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMaskSpan[] {
   if (text.length === 0) return [];
-  const structure = parseStructure(text);
+  const drawn = drawnOf(text);
+  const values = drawn.reading('values');
   let spans: ScreenMaskSpan[] = [];
-  const drawn = drawnText(text, structure, true);
-  if (drawn.drawn === text) {
+  if (values.text === text) {
     spans = detect.full(text);
   } else {
-    for (const span of detect.full(drawn.drawn)) layOver(drawn.drawn, drawn.sourceAt, span, spans);
+    for (const span of detect.full(values.text)) layOver(values, span, spans);
+    if (drawn.inlineStructure) {
+      for (const reading of ['joined', 'apart'] as const) {
+        const tokens = drawn.reading(reading);
+        for (const span of detect.tokens(tokens.text)) layOver(tokens, span, spans);
+      }
+    }
   }
-  if (structure.code.length > 0) {
-    const joined = drawnText(text, structure, false);
-    for (const span of detect.tokens(joined.drawn)) layOver(joined.drawn, joined.sourceAt, span, spans);
-  }
-  for (const tail of structure.links) {
-    if (text[tail.start + 1] !== '(') continue;
-    const addressStart = tail.start + 2;
-    for (const inner of detect.full(text.slice(addressStart, tail.end - 1))) {
-      spans.push({ ...inner, start: inner.start + addressStart, end: inner.end + addressStart });
+  for (const own of drawn.readAlone) {
+    for (const inner of detect.full(text.slice(own.start, own.end))) {
+      spans.push({ ...inner, start: inner.start + own.start, end: inner.end + own.start });
     }
   }
   return mergeScreenSpans(spans);
 }
 
-/** `markup::lay_over`: a mask found on the drawn text, laid over the source runs its drawn characters come from. */
-function layOver(drawn: string, sourceAt: readonly number[], span: ScreenMaskSpan, spans: ScreenMaskSpan[]): void {
-  const pieces: [number, number, number][] = [];
-  for (let index = span.start; index < span.end; index++) {
-    const at = sourceAt[index]!;
-    const last = pieces[pieces.length - 1];
-    if (last !== undefined && last[1] === at) last[1] = at + 1;
-    else pieces.push([at, at + 1, index]);
-  }
-  if (pieces.length === 1) {
-    // One run: the kept prefix (`sk-ant-`) is the same characters in the source.
-    spans.push({ ...span, start: pieces[0]![0], end: pieces[0]![1] });
-    return;
-  }
-  // A value cut by markup is drawn as plain masks, so no piece reads as its kind. The sentence punctuation after a link
-  // or a code span is not part of it.
-  const last = pieces[pieces.length - 1];
-  if (last !== undefined && /^[.,:;!?]+$/.test(drawn.slice(last[2], last[2] + (last[1] - last[0])))) pieces.pop();
-  for (const [start, end] of pieces) spans.push({ start, end, keep: 0, kind: 'value' });
-}
-
-function parseStructure(text: string): Structure {
-  const { fences, breaks } = fencesAndBreaks(text);
-  const code = codeSpans(text, fences, breaks);
-  const literal: Range[] = [...fences, ...code.map((span) => ({ start: span.open.start, end: span.close.end }))].sort(
-    (a, b) => a.start - b.start,
-  );
-  return { fences, code, links: linkTails(text, literal) };
-}
-
-const isBlank = (text: string) => {
-  for (const c of text) if (!isWhitespace(c)) return false;
-  return true;
-};
-
-/**
- * `markup::fences_and_breaks`: fenced code blocks (a line of three or more backticks or tildes, to a line of at least
- * as many of the same, or the end), and where paragraphs break (blank lines and fences), in order.
- */
-function fencesAndBreaks(text: string): { fences: Range[]; breaks: number[] } {
-  const fences: Range[] = [];
-  const breaks: number[] = [];
-  let open: { from: number; c: string; len: number } | null = null;
-  let lineStart = 0;
-  while (lineStart < text.length) {
-    const newline = text.indexOf('\n', lineStart);
-    const lineEnd = newline < 0 ? text.length : newline + 1;
-    const line = text.slice(lineStart, lineEnd);
-    const start = lineStart;
-    lineStart = lineEnd;
-    let indent = 0;
-    while (line[indent] === ' ') indent += 1;
-    const body = line.slice(indent);
-    const fenceChar = body[0];
-    let run = 0;
-    if ((fenceChar === '`' || fenceChar === '~') && indent <= 3) while (body[run] === fenceChar) run += 1;
-    if (open !== null) {
-      if (fenceChar === open.c && run >= open.len && isBlank(body.slice(run))) {
-        fences.push({ start: open.from, end: lineStart });
-        open = null;
-      }
-    } else {
-      const info = body.slice(Math.min(run, body.length));
-      if (run >= 3 && !(fenceChar === '`' && info.includes('`'))) {
-        open = { from: start, c: fenceChar ?? '`', len: run };
-        breaks.push(start);
-      } else if (isBlank(body)) {
-        breaks.push(start);
-      }
-    }
-  }
-  if (open !== null) fences.push({ start: open.from, end: text.length });
-  return { fences, breaks };
-}
-
-/** Whether an odd number of backslashes sits right before `at`. */
-function escapedAt(text: string, at: number): boolean {
-  let count = 0;
-  while (at - count - 1 >= 0 && text[at - count - 1] === '\\') count += 1;
-  return count % 2 === 1;
-}
-
-/**
- * `markup::code_spans`: code spans outside the fences: a run of backticks to the next run of as many, within one
- * paragraph. A backtick run after a backslash does not open one, but closes one (a backslash is text inside a code
- * span: `` `abc\` ``).
- */
-function codeSpans(text: string, fences: readonly Range[], breaks: readonly number[]): CodeSpan[] {
-  const runs: Range[] = [];
-  const escapedRuns: boolean[] = [];
-  let fence = 0;
-  let at = 0;
-  while (at < text.length) {
-    const next = fences[fence];
-    if (next !== undefined && next.start <= at) {
-      at = Math.max(at, next.end);
-      fence += 1;
-      continue;
-    }
-    if (text[at] !== '`') {
-      at += 1;
-      continue;
-    }
-    let end = at;
-    while (text[end] === '`') end += 1;
-    escapedRuns.push(escapedAt(text, at));
-    runs.push({ start: at, end });
-    at = end;
-  }
-  // The runs of each length, in order, for finding an opening run's closing run.
-  const byLength = new Map<number, { list: number[]; head: number }>();
-  runs.forEach((run, index) => {
-    const length = run.end - run.start;
-    let queue = byLength.get(length);
-    if (queue === undefined) byLength.set(length, (queue = { list: [], head: 0 }));
-    queue.list.push(index);
-  });
-  const spans: CodeSpan[] = [];
-  let index = 0;
-  while (index < runs.length) {
-    if (escapedRuns[index]) {
-      index += 1;
-      continue;
-    }
-    const open = runs[index]!;
-    const queue = byLength.get(open.end - open.start)!;
-    while (queue.head < queue.list.length && queue.list[queue.head]! <= index) queue.head += 1;
-    // The paragraph break (a blank line or a fence) after the opening run, if any.
-    let low = 0;
-    let high = breaks.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (breaks[middle]! <= open.start) low = middle + 1;
-      else high = middle;
-    }
-    const nextBreak = breaks[low] ?? Number.MAX_SAFE_INTEGER;
-    const close = queue.head < queue.list.length ? queue.list[queue.head]! : null;
-    if (close !== null && runs[close]!.start < nextBreak) {
-      spans.push({ open, close: runs[close]! });
-      queue.head += 1;
-      index = close + 1;
-    } else {
-      index += 1;
-    }
-  }
-  return spans;
-}
-
-/**
- * `markup::link_tails`: each link's `](…)` or `][…]` outside `literal` (fences and code spans), on one line with nesting
- * counted. Linear: an opening bracket left before a search gave up is not searched again.
- */
-function linkTails(text: string, literal: readonly Range[]): Range[] {
-  const tails: Range[] = [];
-  const unclosed = [0, 0];
-  let inside = 0;
-  let at = 0;
-  for (;;) {
-    const closeAt = text.indexOf(']', at);
-    if (closeAt < 0) break;
-    at = closeAt + 1;
-    while (inside < literal.length && literal[inside]!.end <= closeAt) inside += 1;
-    if (escapedAt(text, closeAt) || (inside < literal.length && literal[inside]!.start <= closeAt)) continue;
-    const open = closeAt + 1;
-    const opener = text[open];
-    if (opener !== '(' && opener !== '[') continue;
-    const [close, slot] = opener === '(' ? [')', 0] : [']', 1];
-    if (open < unclosed[slot]!) continue;
-    let depth = 0;
-    let end: number | null = null;
-    for (let index = open; index < text.length; index++) {
-      const c = text[index];
-      if (c === '\n') break;
-      if (c === opener) depth += 1;
-      else if (c === close) {
-        depth -= 1;
-        if (depth === 0) {
-          end = index + 1;
-          break;
-        }
-      }
-    }
-    if (end !== null) {
-      tails.push({ start: closeAt, end });
-      at = end;
-    } else {
-      const line = text.indexOf('\n', open);
-      unclosed[slot] = line < 0 ? text.length : line;
-    }
-  }
-  return tails;
-}
-
-const isAsciiAlnum = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
-const isAsciiPunctuation = (c: string | undefined) => c !== undefined && /^[!-/:-@[-`{-~]$/.test(c);
-
-/**
- * `markup::drawn_text`: `text` as drawn, and the source index of each drawn character. With `codeEnds`, each code span
- * keeps one backtick at each end (a quoted value to the reader); without, its text joins the text around it. A
- * backtick that is text is drawn as `LITERAL_BACKTICK`.
- */
-function drawnText(text: string, structure: Structure, codeEnds: boolean): { drawn: string; sourceAt: number[] } {
-  const drawn: string[] = [];
-  const sourceAt: number[] = [];
-  const literal = (from: number, to: number) => {
-    for (let at = from; at < to; at++) {
-      drawn.push(text[at] === '`' ? LITERAL_BACKTICK : text[at]!);
-      sourceAt.push(at);
-    }
-  };
-  let fence = 0;
-  let code = 0;
-  let link = 0;
-  const { fences, code: spans, links } = structure;
-  let at = 0;
-  while (at < text.length) {
-    // An escape can step over where a structure would start; such a structure is not one.
-    while (fence < fences.length && fences[fence]!.start < at) fence += 1;
-    while (code < spans.length && spans[code]!.open.start < at) code += 1;
-    while (link < links.length && links[link]!.start < at) link += 1;
-    if (fence < fences.length && fences[fence]!.start === at) {
-      literal(at, fences[fence]!.end);
-      at = fences[fence]!.end;
-      fence += 1;
-      continue;
-    }
-    if (code < spans.length && spans[code]!.open.start === at) {
-      const span = spans[code]!;
-      if (codeEnds) {
-        drawn.push('`');
-        sourceAt.push(span.open.start);
-      }
-      literal(span.open.end, span.close.start);
-      if (codeEnds) {
-        drawn.push('`');
-        sourceAt.push(span.close.start);
-      }
-      at = span.close.end;
-      code += 1;
-      continue;
-    }
-    if (link < links.length && links[link]!.start === at) {
-      at = links[link]!.end;
-      link += 1;
-      continue;
-    }
-    const c = text[at]!;
-    if (c === '*' || c === '~' || c === '_') {
-      let runEnd = at;
-      while (text[runEnd] === c) runEnd += 1;
-      // `snake_case` keeps its underscores: inside a word `_` is not emphasis.
-      if (c === '_' && isAsciiAlnum(text[at - 1]) && isAsciiAlnum(text[runEnd])) literal(at, runEnd);
-      at = runEnd;
-    } else if (c === '\\' && (text[at + 1] === '"' || text[at + 1] === "'")) {
-      // A backslash before a quote stays: in a value it is the shell's escape (`--password "abc\"123"`).
-      literal(at, at + 2);
-      at += 2;
-    } else if (c === '\\' && isAsciiPunctuation(text[at + 1])) {
-      literal(at + 1, at + 2);
-      at += 2;
-    } else if (c === '[' || c === ']') {
-      at += 1;
-    } else {
-      // A backtick no code span claimed is text.
-      literal(at, at + 1);
-      at += 1;
-    }
-  }
-  return { drawn: drawn.join(''), sourceAt };
-}
-
-/** Chat Markdown as a reader sees it, for a spoken label: the drawn text with code spans joined to the text around them. */
+/** Chat Markdown as a reader sees it, for a spoken label: the drawn text with code joined to the text around it. */
 export function drawnMarkdown(text: string): string {
   if (text.length === 0) return text;
-  return drawnText(text, parseStructure(text), false).drawn.split(LITERAL_BACKTICK).join('`');
+  return drawnOf(text).reading('joined').text;
 }
+
+/** How much of a message its spoken label reads: twice what it keeps, so a value at the cut is read with what follows. */
+const LABEL_KEEPS = 2000;
+const LABEL_READS = 4000;
+const LABELS_KEPT = 500;
+const labels = new WeakMap<object, Map<string, string>>();
 
 /**
  * A chat message's text as its spoken label reads (cut to 2,000 characters): in Broadcast mode masked as Markdown
@@ -347,9 +91,351 @@ export function drawnMarkdown(text: string): string {
  * rules (home folders, short usernames).
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: labels read from the raw Markdown kept values the markup split (Astra seventeenth
- * and eighteenth checks), and the first stripper's backtracking regexes took 285 ms on 32,000 `[`. Both passes are the
- * desktop's linear `markup.rs` rules.
+ * and eighteenth checks). Every row draws its label on each render, and micromark takes time that grows faster than the
+ * text on some input (5.6 s for 98,000 characters of `](`), so a label reads only the first 4,000 characters and is
+ * kept per mask state.
  */
 export function spokenMessageText(markdown: string, broadcastMode: boolean): string {
-  return (broadcastMode ? drawnMarkdown(drawnMaskState().markdown(markdown)) : markdown).slice(0, 2000);
+  if (!broadcastMode) return markdown.slice(0, LABEL_KEEPS);
+  const mask = drawnMaskState();
+  let kept = labels.get(mask);
+  if (kept === undefined) labels.set(mask, (kept = new Map()));
+  const read = markdown.slice(0, LABEL_READS);
+  const hit = kept.get(read);
+  if (hit !== undefined) return hit;
+  const spoken = drawnMarkdown(mask.markdown(read)).slice(0, LABEL_KEEPS);
+  kept.set(read, spoken);
+  if (kept.size > LABELS_KEPT) kept.delete(kept.keys().next().value as string);
+  return spoken;
+}
+
+type Range = { readonly start: number; readonly end: number };
+
+/** How the structure between two pieces of drawn text is read. */
+type Reading = 'values' | 'joined' | 'apart';
+
+/** Inline markup, a code span's or block's ends, or a block ending and another starting. */
+type Gap = 'inline' | 'codeOpen' | 'codeClose' | 'block';
+
+/** Drawn characters (a range of `Drawn.chars`) or the structure between them. */
+type Item = Range | Gap;
+
+/** One reading: its text, and the source range of each of its characters (`NO_SOURCE` for none). */
+type Read = { readonly text: string; readonly atStart: Int32Array; readonly atEnd: Int32Array };
+
+type Drawn = {
+  readonly inlineStructure: boolean;
+  /** Source the chat does not draw as text but may still show or hold a secret. */
+  readonly readAlone: readonly Range[];
+  reading(reading: Reading): Read;
+};
+
+/** `markup::Drawn`: the text the chat draws from a Markdown source, in pieces with the structure between them. */
+function drawnOf(source: string): Drawn {
+  const chars: string[] = [];
+  const atStart: number[] = [];
+  const atEnd: number[] = [];
+  const items: Item[] = [];
+  const readAlone: Range[] = [];
+  /** Where the last drawn piece's source ends. */
+  let lastEnd = 0;
+  /** A block ended since the last drawn piece. */
+  let block = false;
+  let inlineStructure = false;
+
+  const pushText = (piece: Aligned) => {
+    const from = chars.length;
+    for (let index = 0; index < piece.chars.length; index++) {
+      chars.push(piece.chars[index]!);
+      atStart.push(piece.atStart[index]!);
+      atEnd.push(piece.atEnd[index]!);
+    }
+    items.push({ start: from, end: chars.length });
+  };
+
+  /** The structure between the last drawn piece and source index `start`: kept whitespace, or markup. */
+  const gapTo = (start: number) => {
+    const gap = source.slice(lastEnd, start);
+    if (gap.length > 0 && /^[ \t\n\f\r]*$/.test(gap)) {
+      const piece: Aligned = { chars: [], atStart: [], atEnd: [] };
+      for (let at = lastEnd; at < start; at++) {
+        piece.chars.push(source[at]!);
+        piece.atStart.push(at);
+        piece.atEnd.push(at + 1);
+      }
+      pushText(piece);
+    } else if (block && items.length > 0) {
+      items.push('block');
+    } else if (gap.length > 0) {
+      items.push('inline');
+      inlineStructure = true;
+    }
+    block = false;
+  };
+
+  const drawText = (value: string, range: Range, escapes: boolean) => {
+    const piece = align(source, range, value, escapes);
+    const first = piece.atStart.find((at) => at !== NO_SOURCE) ?? range.start;
+    gapTo(first);
+    pushText(piece);
+    lastEnd = range.end;
+  };
+
+  /** A code span or block: its text between `CODE_OPEN` and `CODE_CLOSE`, without its `opening` and `closing`. */
+  const drawCode = (value: string, range: Range, opening: number, closing: number) => {
+    gapTo(range.start);
+    items.push('codeOpen');
+    inlineStructure = true;
+    const contentStart = Math.min(range.start + opening, range.end);
+    const content = { start: contentStart, end: Math.max(Math.max(range.end - closing, 0), contentStart) };
+    pushText(align(source, content, value, false));
+    items.push('codeClose');
+    lastEnd = range.end;
+  };
+
+  /** A link's `](address)` or a reference's `][identifier]` after its label, read alone. */
+  const tail = (labelEnd: number, end: number, open: string) => {
+    const found = source.slice(Math.min(labelEnd, end), end).indexOf(']');
+    if (found < 0) return;
+    const close = labelEnd + found;
+    if (source[close + 1] === open && close + 2 < end) readAlone.push({ start: close + 2, end: end - 1 });
+  };
+
+  /** Work left: a node to enter, or what to do once a node's children are walked. */
+  const stack: (Nodes | (() => void))[] = [];
+  const children = (node: Nodes) => {
+    if (!('children' in node)) return;
+    for (let index = node.children.length - 1; index >= 0; index--) stack.push(node.children[index]!);
+  };
+
+  // CDXC:ScreenshotMode 2026-12-17 WHY: a recursive walk overflowed the stack on deeply nested Markdown (49,000 `> `),
+  // which micromark parses; the walk keeps its own stack, in the order `markup.rs` walks.
+  const enter = (node: Nodes) => {
+    const position = node.position;
+    if (position?.start.offset === undefined || position.end.offset === undefined) return;
+    const range = { start: position.start.offset, end: position.end.offset };
+    switch (node.type) {
+      case 'text':
+        drawText(node.value, range, true);
+        return;
+      case 'html':
+        drawText(node.value, range, false);
+        return;
+      case 'inlineCode': {
+        let run = 0;
+        while (range.start + run < range.end && source[range.start + run] === '`') run += 1;
+        drawCode(node.value, range, run, run);
+        return;
+      }
+      case 'code': {
+        block = true;
+        // A fenced block's content starts after its opening line.
+        const body = source.slice(range.start, range.end).replace(/^ +/, '');
+        let opening = 0;
+        if (body.startsWith('```') || body.startsWith('~~~')) {
+          const newline = source.slice(range.start, range.end).indexOf('\n');
+          opening = newline < 0 ? range.end - range.start : newline + 1;
+        }
+        drawCode(node.value, range, opening, 0);
+        block = true;
+        return;
+      }
+      case 'break':
+        gapTo(range.start);
+        pushText({ chars: ['\n'], atStart: [range.start], atEnd: [range.end] });
+        lastEnd = range.end;
+        return;
+      case 'link':
+        if (source[range.start] === '[') {
+          const labelEndAt = labelEnd(node.children, range.start);
+          stack.push(() => tail(labelEndAt, range.end, '('));
+        }
+        children(node);
+        return;
+      case 'linkReference':
+        if (node.referenceType === 'full') {
+          const labelEndAt = labelEnd(node.children, range.start);
+          stack.push(() => tail(labelEndAt, range.end, '['));
+        }
+        children(node);
+        return;
+      case 'definition':
+        block = true;
+        readAlone.push(range);
+        return;
+      case 'image':
+      case 'imageReference':
+      case 'footnoteReference':
+        readAlone.push(range);
+        return;
+      case 'emphasis':
+      case 'strong':
+      case 'delete':
+        children(node);
+        return;
+      default:
+        block = true;
+        stack.push(() => {
+          block = true;
+        });
+        children(node);
+    }
+  };
+
+  stack.push(fromMarkdown(source, { extensions: MICROMARK_EXTENSIONS, mdastExtensions: MDAST_EXTENSIONS }));
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (typeof next === 'function') next();
+    else enter(next);
+  }
+
+  return {
+    inlineStructure,
+    readAlone,
+    reading(reading) {
+      const out: string[] = [];
+      const start: number[] = [];
+      const end: number[] = [];
+      for (const item of items) {
+        let gap: string;
+        if (typeof item !== 'string') {
+          for (let index = item.start; index < item.end; index++) {
+            out.push(chars[index]!);
+            start.push(atStart[index]!);
+            end.push(atEnd[index]!);
+          }
+          continue;
+        } else if (item === 'block') gap = '\n';
+        else if (item === 'codeOpen' && reading === 'values') gap = CODE_OPEN;
+        else if (item === 'codeClose' && reading === 'values') gap = CODE_CLOSE;
+        else if (reading === 'apart') gap = ' ';
+        else continue;
+        out.push(gap);
+        start.push(NO_SOURCE);
+        end.push(NO_SOURCE);
+      }
+      return { text: out.join(''), atStart: Int32Array.from(start), atEnd: Int32Array.from(end) };
+    },
+  };
+}
+
+/** `markup::label_end`: where a link's label ends in the source: after its last child, or right after its `[`. */
+function labelEnd(children: readonly PhrasingContent[], start: number): number {
+  return children[children.length - 1]?.position?.end.offset ?? start + 1;
+}
+
+/** Drawn characters (UTF-16 units) with the source range of each. */
+type Aligned = { chars: string[]; atStart: number[]; atEnd: number[] };
+
+/**
+ * `markup::align`: `value`, the text the parser drew from `range` of `source`, with the source range of each of its
+ * characters. Characters the drawn text leaves out (a container's `>` or indentation, a code span's stripped space) are
+ * stepped over; with `escapes`, a backslash escape is drawn from its two characters (keeping the backslash before a
+ * quote, the shell's escape in a value) and an entity from its whole reference. A character not found in its range has
+ * no source and is never masked.
+ */
+function align(source: string, range: Range, value: string, escapes: boolean): Aligned {
+  const out: Aligned = { chars: [], atStart: [], atEnd: [] };
+  const push = (unit: string, start: number, end: number) => {
+    out.chars.push(unit);
+    out.atStart.push(start);
+    out.atEnd.push(end);
+  };
+  const end = Math.min(range.end, source.length);
+  let cursor = range.start;
+  let index = 0;
+  while (index < value.length) {
+    const point = value.codePointAt(index)!;
+    const encoded = String.fromCodePoint(point);
+    for (;;) {
+      if (cursor >= end) {
+        for (let i = 0; i < encoded.length; i++) push(encoded[i]!, NO_SOURCE, NO_SOURCE);
+        break;
+      }
+      // `&amp;` draws `&`, which also starts the reference itself.
+      if (escapes && source[cursor] === '&') {
+        const len = entityLength(source, cursor, end);
+        if (len !== null && !value.startsWith(source.slice(cursor, cursor + len), index)) {
+          push(encoded[0]!, cursor, cursor + len);
+          for (let i = 1; i < encoded.length; i++) push(encoded[i]!, cursor + len, cursor + len);
+          cursor += len;
+          break;
+        }
+      }
+      if (cursor + encoded.length <= end && source.startsWith(encoded, cursor)) {
+        for (let i = 0; i < encoded.length; i++) push(encoded[i]!, cursor + i, cursor + i + 1);
+        cursor += encoded.length;
+        break;
+      }
+      // A code span draws a line ending as a space.
+      if (encoded === ' ' && (source[cursor] === '\n' || source[cursor] === '\r')) {
+        const len = cursor + 1 < end && source[cursor] === '\r' && source[cursor + 1] === '\n' ? 2 : 1;
+        push(' ', cursor, cursor + len);
+        cursor += len;
+        break;
+      }
+      // Only ASCII punctuation is escaped.
+      if (escapes && point < 0x80 && source[cursor] === '\\' && cursor + 1 < end && source[cursor + 1] === encoded) {
+        if (encoded === '"' || encoded === "'") {
+          push('\\', cursor, cursor + 1);
+          push(encoded, cursor + 1, cursor + 2);
+        } else {
+          push(encoded, cursor, cursor + 2);
+        }
+        cursor += 2;
+        break;
+      }
+      cursor += 1;
+    }
+    index += encoded.length;
+  }
+  return out;
+}
+
+const isAsciiAlnum = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
+
+/** `markup::entity_len`: the length of the character reference at `at` (`&amp;`, `&#38;`, `&#x26;`). */
+function entityLength(source: string, at: number, end: number): number | null {
+  let skip = 0;
+  if (at + 1 < end && source[at + 1] === '#')
+    skip = at + 2 < end && (source[at + 2] === 'x' || source[at + 2] === 'X') ? 2 : 1;
+  const digits = at + 1 + skip;
+  let len = 0;
+  while (len < 32 && digits + len < end && isAsciiAlnum(source[digits + len])) len += 1;
+  return len > 0 && digits + len < end && source[digits + len] === ';' ? 1 + skip + len + 1 : null;
+}
+
+/** `markup::lay_over`: a mask found on a reading, laid over the source characters its drawn characters come from. */
+function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[]): void {
+  // Each piece: its source range and where its drawn characters start.
+  const pieces: [number, number, number][] = [];
+  for (let index = span.start; index < span.end; index++) {
+    const start = read.atStart[index]!;
+    if (start === NO_SOURCE) continue;
+    const last = pieces[pieces.length - 1];
+    if (last !== undefined && last[1] === start) last[1] = Math.max(last[1], read.atEnd[index]!);
+    else pieces.push([start, read.atEnd[index]!, index]);
+  }
+  if (pieces.length === 1) {
+    const [start, end] = pieces[0]!;
+    // One run: the kept prefix (`sk-ant-`) is the same characters in the source when nothing in it was an escape or an
+    // entity.
+    const keep = end - start === span.end - span.start ? span.keep : 0;
+    spans.push({ ...span, start, end, keep });
+    return;
+  }
+  // A value cut by markup is drawn as plain masks, so no piece reads as its kind. The sentence punctuation after a link
+  // or a code span is not part of it.
+  const last = pieces[pieces.length - 1];
+  if (last !== undefined) {
+    let punctuation = true;
+    for (let index = last[2]; index < span.end; index++) {
+      if (read.atStart[index] === NO_SOURCE) continue;
+      if (!'.,:;!?'.includes(read.text[index]!)) {
+        punctuation = false;
+        break;
+      }
+    }
+    if (punctuation) pieces.pop();
+  }
+  for (const [start, end] of pieces) spans.push({ start, end, keep: 0, kind: 'value' });
 }

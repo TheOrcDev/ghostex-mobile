@@ -65,13 +65,13 @@ export function applyDrawnSpans(text: string, spans: readonly DrawnSpan[]): stri
 
 /**
  * Spread on the nested `Text` that draws an inline code span's code (`<Text {...CODE_SPAN}>`): the masked `Text` reads
- * the line twice, as the desktop's chat core reads drawn Markdown (src/broadcast/markup.ts): with the code span between
- * backticks, one quoted value whose ends cannot be escaped (`**Password:** \`abc(123)\``, `` `API_KEY` = `abc123` ``),
- * and with code spans joined to the text around them for tokens only (``10.20.`30`.40``). A backtick inside code is read
- * as text, never as a quote. Nothing extra is drawn.
+ * the line as the desktop's chat core reads drawn Markdown (src/broadcast/markup.ts), with the code span between
+ * `CODE_OPEN` and `CODE_CLOSE`, one value whose ends cannot be escaped or crossed (`**Password:** \`abc(123)\``,
+ * `` `API_KEY` = `abc123` ``). Nothing extra is drawn.
  */
 export const CODE_SPAN_PROP = 'gxCodeSpan';
 export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;
 
-/** Stands in the text the detector reads for a backtick that is text, not a code span's end (`markup.rs`). */
-export const LITERAL_BACKTICK = '\u0001';
+/** Where a code span or block opens and closes in the text the detector reads (`detect::CODE_OPEN`, `CODE_CLOSE`). */
+export const CODE_OPEN = '\u0002';
+export const CODE_CLOSE = '\u0003';
