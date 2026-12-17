@@ -11,14 +11,15 @@
  *   `AccessibilityInfo.announceForAccessibility` what it says.
  * - `Animated.Text`, `Animated.View` and `Animated.Image` are built on the masked components.
  *
- * An editable field's own text is never masked here: the chat box and the transcript (already masked by the chat
- * core) draw through `RawText`/`RawTextInput` (src/broadcast/rawText.ts). With Broadcast mode off every component
- * renders React Native's own with the same props.
+ * An editable field's own text is never masked here, and the chat box's field draws through `RawText`/`RawTextInput`
+ * (src/broadcast/rawText.ts), since it masks its own draft. With Broadcast mode off every component renders React
+ * Native's own with the same props.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: masking each drawn string where it is drawn kept missing surfaces: fifteen
  * review rounds each found new unmasked strings (titles, labels, captions, button words, alerts). Every drawn string
- * now goes through the mask by default, and only the chat box, editable fields and the core-masked transcript opt
- * out. A module that imports `react-native` cannot reach the raw components except through rawText.ts.
+ * now goes through the mask by default, and only the chat box and editable fields opt out (the transcript did too
+ * until the sixteenth check found values split by Markdown markup). A module that imports `react-native` cannot reach
+ * the raw components except through rawText.ts.
  * SEE-ALSO: metro.config.js, src/broadcast/drawnMask.ts, src/broadcast/rawText.ts.
  */
 
