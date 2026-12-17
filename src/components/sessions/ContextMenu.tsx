@@ -44,6 +44,7 @@ import {
   useVerticalBarSpace,
 } from '../common/verticalBar/VerticalBarArea';
 import { InfoGlyph } from './icons';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 /** Window-coordinate frame of the pressed button (measureInWindow). */
 export type MenuAnchor = { x: number; y: number; width: number; height: number };
@@ -52,6 +53,8 @@ type ContextMenuAction = {
   kind: 'item';
   key: string;
   label: string;
+  /** The saved computer a row names: its label is drawn by `ComputerNameText`, which keeps that computer's own name. */
+  machineId?: string;
   /** Trailing IconCheck on the currently-selected row. */
   selected?: boolean;
   /** Selected agent rows use brighter, bolder text instead of a check. */
@@ -505,17 +508,32 @@ export default function ContextMenu({
                 ) : item.icon !== undefined ? (
                   <View style={styles.itemIcon}>{item.icon}</View>
                 ) : null}
-                <Text
-                  style={[
-                    styles.itemLabel,
-                    item.selected === true && item.selectedPresentation === 'emphasis'
-                      ? styles.itemLabelSelected
-                      : null,
-                    item.destructive === true ? styles.itemLabelDanger : null,
-                  ]}
-                >
-                  {confirm.label(item.key, shownLabel)}
-                </Text>
+                {item.machineId !== undefined ? (
+                  <ComputerNameText
+                    machineId={item.machineId}
+                    style={[
+                      styles.itemLabel,
+                      item.selected === true && item.selectedPresentation === 'emphasis'
+                        ? styles.itemLabelSelected
+                        : null,
+                      item.destructive === true ? styles.itemLabelDanger : null,
+                    ]}
+                  >
+                    {confirm.label(item.key, item.label)}
+                  </ComputerNameText>
+                ) : (
+                  <Text
+                    style={[
+                      styles.itemLabel,
+                      item.selected === true && item.selectedPresentation === 'emphasis'
+                        ? styles.itemLabelSelected
+                        : null,
+                      item.destructive === true ? styles.itemLabelDanger : null,
+                    ]}
+                  >
+                    {confirm.label(item.key, shownLabel)}
+                  </Text>
+                )}
                 {item.currentValue !== undefined ? (
                   <Text style={[styles.itemLabel, styles.itemValue]}>{maskText(item.currentValue)}</Text>
                 ) : null}

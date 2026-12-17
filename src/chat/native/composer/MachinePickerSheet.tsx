@@ -40,7 +40,7 @@ export function MachinePickerSheet({
               onPress={() => onPick(item)}
               style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, item.connected ? null : styles.away]}
             >
-              <ComputerNameText numberOfLines={1} style={[styles.label, on ? styles.labelOn : null]}>
+              <ComputerNameText machineId={item.machineId} numberOfLines={1} style={[styles.label, on ? styles.labelOn : null]}>
                 {item.label}
               </ComputerNameText>
               {item.connected ? null : <Text style={styles.note}>Not connected</Text>}

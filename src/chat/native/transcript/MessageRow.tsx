@@ -19,7 +19,7 @@ import Animated, {
 
 import type { ProjectedMessage } from '../../rust/document';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
-import { plainMarkdownForMask } from '../../../broadcast/mask';
+import { spokenMessageText } from '../../../broadcast/mask';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
@@ -266,7 +266,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     );
   }
   return (
-    <View style={styles.message} accessibilityLabel={`user message: ${body.slice(0, 2000)}`}>
+    <View style={styles.message} accessibilityLabel={`user message: ${spokenMessageText(body, broadcastMode)}`}>
       <ImageRow images={message.images} user />
       <View style={styles.userColumn}>
         {you ? <YouSenderLine right theme={theme} /> : null}
@@ -471,7 +471,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
     <View
       style={styles.message}
       // The masked `View` masks its label; read without the markup, so a value Markdown splits is still found whole.
-      accessibilityLabel={`${message.role} message: ${(broadcastMode ? plainMarkdownForMask(body) : body).slice(0, 2000)}`}
+      accessibilityLabel={`${message.role} message: ${spokenMessageText(body, broadcastMode)}`}
     >
       <ImageRow images={message.images} user={false} />
       {lead}

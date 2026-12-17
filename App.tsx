@@ -9,7 +9,7 @@ import { useEffect, useMemo, type ReactNode } from 'react';
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -29,7 +29,6 @@ import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
 import { useBroadcastMode } from './src/settingsSync/broadcastMode';
-import { ComputerNameText } from './src/broadcast/ComputerName';
 import { initBroadcastScreenCapture } from './src/settingsSync/broadcastMode';
 import { initBroadcastWasmKnownValues } from './src/broadcast/wasmMask';
 import { useSyncedEntriesStore } from './src/settingsSync/syncedEntries';
@@ -141,15 +140,12 @@ import { useTerminalColours } from './src/theme/useTerminalColours';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-/** A screen's title, drawn through the masked `Text` (src/broadcast/reactNative.tsx); a computer's own name stays. */
+/** A screen's title, drawn through the masked `Text` (src/broadcast/reactNative.tsx). */
 function BroadcastHeaderTitle({ children, tintColor }: { children: string; tintColor?: string }) {
   return (
-    <ComputerNameText
-      numberOfLines={1}
-      style={[styles.headerTitle, tintColor !== undefined ? { color: tintColor } : null]}
-    >
+    <Text numberOfLines={1} style={[styles.headerTitle, tintColor !== undefined ? { color: tintColor } : null]}>
       {children}
-    </ComputerNameText>
+    </Text>
   );
 }
 

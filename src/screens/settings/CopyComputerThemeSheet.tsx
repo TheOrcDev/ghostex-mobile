@@ -205,7 +205,7 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
                     <Glyph name="device-desktop" size={16} color={appearance.foreground} />
                   </View>
                   <View style={styles.machineInfo}>
-                    <ComputerNameText style={styles.machineName} numberOfLines={1}>
+                    <ComputerNameText machineId={machine.id} style={styles.machineName} numberOfLines={1}>
                       {label}
                     </ComputerNameText>
                     <View style={styles.metaRow}>

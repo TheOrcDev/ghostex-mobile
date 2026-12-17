@@ -50,6 +50,7 @@ export type MachineCardUpdate = {
 };
 
 export default function MachineCard({
+  machineId,
   title,
   detail,
   status,
@@ -58,6 +59,8 @@ export default function MachineCard({
   onPress,
   onRemove,
 }: {
+  /** The saved computer the card is for, so its own name stays readable (src/broadcast/ComputerName.tsx). */
+  machineId: string;
   title: string;
   detail: string;
   status: MachineCardStatus;
@@ -105,7 +108,7 @@ export default function MachineCard({
         </View>
         <View style={styles.text}>
           <View style={styles.titleRow}>
-            <ComputerNameText numberOfLines={1} style={styles.title}>
+            <ComputerNameText machineId={machineId} numberOfLines={1} style={styles.title}>
               {title}
             </ComputerNameText>
             <StatusBadge status={status} />

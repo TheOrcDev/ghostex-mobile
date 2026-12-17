@@ -228,6 +228,7 @@ function ComputerRow({
         items={machines.map((entry) => ({
           key: entry.id,
           label: machineDisplayLabel(entry),
+          machineId: entry.id,
           selected: entry.id === machine.id,
           onPress: () => {
             setOpen(false);

@@ -13,6 +13,8 @@ import { DialogMessage, DialogRow, DialogRows, DialogTitle } from './dialog/Dial
 export type ActionSheetItem = {
   key: string;
   label: string;
+  /** The saved computer a row names: its label is drawn by `ComputerNameText`, which keeps that computer's own name. */
+  machineId?: string;
   /** Muted description line under the label. */
   detail?: string;
   /** Keeps `detail` on one line, cut with an ellipsis. */
@@ -55,7 +57,8 @@ export default function ActionSheet({ visible, title, subtitle, items, onClose }
         {items.map((item) => (
           <DialogRow
             key={item.key}
-            label={confirm.label(item.key, masked(item.label))}
+            label={confirm.label(item.key, item.machineId !== undefined ? item.label : masked(item.label))}
+            {...(item.machineId !== undefined ? { machineId: item.machineId } : {})}
             {...(item.detail !== undefined ? { detail: masked(item.detail) } : {})}
             destructive={item.destructive === true}
             disabled={item.disabled === true}

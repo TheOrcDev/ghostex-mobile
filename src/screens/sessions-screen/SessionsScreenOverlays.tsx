@@ -658,6 +658,7 @@ export function SessionsScreenOverlays({
               kind: 'item',
               key: entry.id,
               label: machineDisplayLabel(entry),
+              machineId: entry.id,
               suffix: machineConnectionLine(entry.id),
               selected: overlay.purpose === 'select' && machine?.id === entry.id,
               disabled: overlay.purpose === 'addProject' && inventoriesByMachineId[entry.id]?.summary == null,

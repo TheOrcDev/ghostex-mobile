@@ -14,6 +14,9 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { spokenMessageText } from '../../../broadcast/mask';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+
 import { GhostexUiScale, mixHexColors } from '../../../theme/palette';
 import { stepTowardHex } from '../../../theme/sidebarAppearance';
 import type { ChatLook, ProjectedMessage } from '../../rust/document';
@@ -62,6 +65,7 @@ export function LeftUserMessage({
 }) {
   const { theme } = useTranscriptEnv();
   const fills = useChatGlassFills(theme);
+  const broadcastMode = useBroadcastMode();
   const band = look.userStyle === 'band';
   const frameStyle = band
     ? [styles.line, styles.band, { backgroundColor: userBandFill(theme) }]
@@ -107,7 +111,7 @@ export function LeftUserMessage({
       <UserActions message={message} start />
     </View>
   );
-  const spoken = `user message: ${(typeof message.text === 'string' ? message.text : '').slice(0, 2000)}`;
+  const spoken = `user message: ${spokenMessageText(typeof message.text === 'string' ? message.text : '', broadcastMode)}`;
   return (
     <View style={styles.message} accessibilityLabel={spoken}>
       <ImageRow images={message.images} user end={false} />

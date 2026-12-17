@@ -722,7 +722,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           ]}
         >
           <Glyph name="device-desktop" size={14} color={appearance.muted} />
-          <ComputerNameText style={styles.pickerText} numberOfLines={1}>
+          <ComputerNameText machineId={machineRecord?.id} style={styles.pickerText} numberOfLines={1}>
             {computerName}
           </ComputerNameText>
           {machines.length > 1 ? <ChevronDownGlyph size={14} color={appearance.mutedGlyph} /> : null}
@@ -942,6 +942,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         items={machines.map((machine) => ({
           key: machine.id,
           label: machineDisplayLabel(machine),
+          machineId: machine.id,
           selected: machine.id === machineId,
           onPress: () => {
             setPicking(null);

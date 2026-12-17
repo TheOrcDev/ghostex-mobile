@@ -232,15 +232,73 @@ export function maskUrlSecrets(url: string): string {
     .replace(/([?&#][^=&#]*=)([^&#]+)/g, `$1${MASK_DOTS}`);
 }
 
+/** For each index of `text`, the first index at or after it holding `char` (`text.length` when none). */
+function nextIndexOf(text: string, char: string): Int32Array {
+  const next = new Int32Array(text.length + 2).fill(text.length);
+  for (let at = text.length - 1; at >= 0; at--) next[at] = text[at] === char ? at : next[at + 1]!;
+  return next;
+}
+
+const LETTER_OR_DIGIT = /^[\p{L}\p{N}]$/u;
+
+/** The code point that ends just before `at`, or `undefined` at the start. */
+function pointBefore(text: string, at: number): string | undefined {
+  if (at <= 0) return undefined;
+  const low = text.charCodeAt(at - 1);
+  return low >= 0xdc00 && low <= 0xdfff && at >= 2 ? text.slice(at - 2, at) : text[at - 1];
+}
+
 /**
  * A chat message's Markdown as the words it reads as (emphasis, code ticks and strike marks gone, a link as its text),
  * so a value the markup splits (`**Password:** \`abc123\``) reads whole to the mask. For a spoken label.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the first version used backtracking regexes, and 32,000 `[` in a code block took
+ * 285 ms before the label was even cut (Astra eighteenth check). Every step is one pass: a `[` finds its `]`, `(` and
+ * `)` through precomputed next-index tables.
  */
 export function plainMarkdownForMask(markdown: string): string {
-  return markdown
-    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
-    .replace(/\*\*|__|~~|`+/g, '')
-    .replace(/(^|[^\p{L}\p{N}])[*_]+|[*_]+(?=$|[^\p{L}\p{N}])/gmu, '$1');
+  const nextClose = nextIndexOf(markdown, ']');
+  const nextParen = nextIndexOf(markdown, ')');
+  const nextLine = nextIndexOf(markdown, '\n');
+  const linked: string[] = [];
+  let from = 0;
+  for (let at = 0; at < markdown.length; at++) {
+    if (markdown[at] !== '[') continue;
+    const close = nextClose[at + 1]!;
+    if (close >= nextLine[at]! || markdown[close + 1] !== '(') continue;
+    const end = nextParen[close + 2]!;
+    if (end >= nextLine[close]!) continue;
+    // An image (`![alt](src)`) reads as its alt text too.
+    const start = at - 1 >= from && markdown[at - 1] === '!' ? at - 1 : at;
+    linked.push(markdown.slice(from, start), markdown.slice(at + 1, close));
+    from = end + 1;
+    at = end;
+  }
+  linked.push(markdown.slice(from));
+  const unmarked = linked.join('').replace(/\*\*|__|~~|`+/g, '');
+  // A run of `*`/`_` is emphasis unless letters or digits stand on both sides of it (`snake_case`).
+  const words: string[] = [];
+  let kept = 0;
+  for (const run of unmarked.matchAll(/[*_]+/g)) {
+    const end = run.index + run[0].length;
+    const before = pointBefore(unmarked, run.index);
+    const after = unmarked.codePointAt(end);
+    const inWord =
+      before !== undefined &&
+      LETTER_OR_DIGIT.test(before) &&
+      after !== undefined &&
+      LETTER_OR_DIGIT.test(String.fromCodePoint(after));
+    if (inWord) continue;
+    words.push(unmarked.slice(kept, run.index));
+    kept = end;
+  }
+  words.push(unmarked.slice(kept));
+  return words.join('');
+}
+
+/** A message's text as its spoken label reads: in Broadcast mode without its markup, so the masked label finds values. */
+export function spokenMessageText(markdown: string, broadcastMode: boolean): string {
+  return (broadcastMode ? plainMarkdownForMask(markdown) : markdown).slice(0, 2000);
 }
 
 const SECRET_QUERY_PARAMS =

@@ -136,6 +136,7 @@ export default function MachinesScreen({ navigation }: Props) {
               return (
                 <MachineCard
                   key={machine.id}
+                  machineId={machine.id}
                   title={title}
                   detail={machineCardDetail(machine, status, inventory, now, broadcastMode, maskCardError)}
                   status={status}

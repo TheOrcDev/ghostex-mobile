@@ -220,6 +220,7 @@ function MachineTab({
     >
       <ConnectionGlyph item={item} />
       <ComputerNameText
+        machineId={item.id}
         ellipsizeMode="tail"
         numberOfLines={1}
         style={[styles.label, selected ? styles.labelSelected : null]}
