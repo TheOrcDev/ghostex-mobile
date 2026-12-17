@@ -11,8 +11,11 @@
  * and entities resolved. The text is read three ways: with each code span or block marked at its ends (`CODE_OPEN`,
  * `CODE_CLOSE`) and links and emphasis joined, for everything; with code joined too, for tokens only, so
  * `` 10.20.`30`.40 `` is found; and with every inline structure apart, for tokens only, so `prod-db[1](…)` is found
- * before its link's label. A link's address, a full reference's identifier, a definition, an image and a footnote
- * reference are read on their own source. Each mask covers only the source characters it spans, never markup.
+ * before its link's label. Every drawn character keeps the source it came from (an escape its two characters, an entity
+ * its whole reference, also one that draws two characters, `&fjlig;`, a line ending its `\r\n` or `\r`; an indented
+ * block has no fence). Every source character no drawn character comes from (a fence's info line, a link's address, a
+ * reference's identifier, a definition, an image, a footnote's label) is read on its own, and a definition's label takes
+ * its references' masks so they still match. Each mask covers only the source characters it spans, never markup.
  *
  * CDXC:ScreenshotMode 2026-12-17 DECISION: the phone's own chat parser (`chat/native/transcript/markdown/parse.ts`) is not
  * CommonMark, so where it draws differently the result must over-hide, never show (coordinator, 2026-12-17): on screen,
@@ -28,7 +31,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 
 import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
-import { mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import { isWhitespace, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
 
 /** The two detector reads (`detect::screen_spans` and `detect::token_spans`). */
 export type MarkdownDetector = {
@@ -65,12 +68,61 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
       }
     }
   }
-  for (const own of drawn.readAlone) {
-    for (const inner of detect.full(text.slice(own.start, own.end))) {
-      spans.push({ ...inner, start: inner.start + own.start, end: inner.end + own.start });
-    }
+  // Every source character no drawn character comes from, read on its own: a fence's info line, a link's address, a
+  // reference's identifier, a definition, an image, a footnote's label.
+  const covered = new Uint8Array(text.length);
+  for (let index = 0; index < drawn.atStart.length; index++) {
+    const start = drawn.atStart[index]!;
+    if (start !== NO_SOURCE) covered.fill(1, start, drawn.atEnd[index]!);
   }
-  return mergeScreenSpans(spans);
+  let at = 0;
+  while (at < text.length) {
+    if (covered[at] === 1) {
+      at += 1;
+      continue;
+    }
+    let end = at;
+    while (end < text.length && covered[end] === 0) end += 1;
+    const run = text.slice(at, end);
+    if (!isBlank(run)) {
+      for (const inner of detect.full(run)) spans.push({ ...inner, start: inner.start + at, end: inner.end + at });
+    }
+    at = end;
+  }
+  spans = mergeScreenSpans(spans);
+  // A definition's label masked as its references' labels are, so they still match.
+  if (drawn.references.length > 0 && drawn.definitions.length > 0) {
+    const copied: ScreenMaskSpan[] = [];
+    for (const reference of drawn.references) {
+      const label = text.slice(reference.start, reference.end);
+      let first = 0;
+      while (first < spans.length && spans[first]!.end <= reference.start) first += 1;
+      const inside: ScreenMaskSpan[] = [];
+      for (let index = first; index < spans.length && spans[index]!.start < reference.end; index++) {
+        const span = spans[index]!;
+        if (span.start >= reference.start && span.end <= reference.end) inside.push(span);
+      }
+      if (inside.length === 0) continue;
+      for (const definition of drawn.definitions) {
+        if (text.slice(definition.start, definition.end) !== label) continue;
+        for (const span of inside) {
+          copied.push({
+            ...span,
+            start: span.start - reference.start + definition.start,
+            end: span.end - reference.start + definition.start,
+          });
+        }
+      }
+    }
+    if (copied.length > 0) spans = mergeScreenSpans([...spans, ...copied]);
+  }
+  return spans;
+}
+
+/** Whether `text` is empty or only whitespace (`str::trim().is_empty()`). */
+function isBlank(text: string): boolean {
+  for (const c of text) if (!isWhitespace(c)) return false;
+  return true;
 }
 
 /** Chat Markdown as a reader sees it, for a spoken label: the drawn text with code joined to the text around it. */
@@ -125,8 +177,13 @@ type Read = { readonly text: string; readonly atStart: Int32Array; readonly atEn
 
 type Drawn = {
   readonly inlineStructure: boolean;
-  /** Source the chat does not draw as text but may still show or hold a secret. */
-  readonly readAlone: readonly Range[];
+  /** The source range of every drawn character, `NO_SOURCE` for none (`Drawn::at`). */
+  readonly atStart: readonly number[];
+  readonly atEnd: readonly number[];
+  /** The labels of shortcut and collapsed references (`[abc123]`, `[abc123][]`), each inside its brackets. */
+  readonly references: readonly Range[];
+  /** The labels of definitions (`[abc123]: …`), each inside its brackets. */
+  readonly definitions: readonly Range[];
   reading(reading: Reading): Read;
 };
 
@@ -136,7 +193,8 @@ function drawnOf(source: string): Drawn {
   const atStart: number[] = [];
   const atEnd: number[] = [];
   const items: Item[] = [];
-  const readAlone: Range[] = [];
+  const references: Range[] = [];
+  const definitions: Range[] = [];
   /** Where the last drawn piece's source ends. */
   let lastEnd = 0;
   /** A block ended since the last drawn piece. */
@@ -193,14 +251,6 @@ function drawnOf(source: string): Drawn {
     lastEnd = range.end;
   };
 
-  /** A link's `](address)` or a reference's `][identifier]` after its label, read alone. */
-  const tail = (labelEnd: number, end: number, open: string) => {
-    const found = source.slice(Math.min(labelEnd, end), end).indexOf(']');
-    if (found < 0) return;
-    const close = labelEnd + found;
-    if (source[close + 1] === open && close + 2 < end) readAlone.push({ start: close + 2, end: end - 1 });
-  };
-
   /** Work left: a node to enter, or what to do once a node's children are walked. */
   const stack: (Nodes | (() => void))[] = [];
   const children = (node: Nodes) => {
@@ -229,12 +279,20 @@ function drawnOf(source: string): Drawn {
       }
       case 'code': {
         block = true;
-        // A fenced block's content starts after its opening line.
-        const body = source.slice(range.start, range.end).replace(/^ +/, '');
+        // A fenced block's content starts after its opening line (which ends in `\n`, `\r\n` or `\r`). An indented
+        // block (`    ```sh`) has no fence: its content starts with what looks like one.
+        const code = source.slice(range.start, range.end);
+        let indent = 0;
+        while (code[indent] === ' ') indent += 1;
+        const body = code.slice(indent);
+        const lineEnd = body.search(/[\n\r]/);
+        const line = lineEnd < 0 ? body : body.slice(0, lineEnd);
+        const fenced =
+          indent <= 3 && (body.startsWith('```') || body.startsWith('~~~')) && !node.value.startsWith(line);
         let opening = 0;
-        if (body.startsWith('```') || body.startsWith('~~~')) {
-          const newline = source.slice(range.start, range.end).indexOf('\n');
-          opening = newline < 0 ? range.end - range.start : newline + 1;
+        if (fenced) {
+          const at = indent + line.length;
+          opening = at + (code.startsWith('\r\n', at) ? 2 : at < code.length ? 1 : 0);
         }
         drawCode(node.value, range, opening, 0);
         block = true;
@@ -245,29 +303,30 @@ function drawnOf(source: string): Drawn {
         pushText({ chars: ['\n'], atStart: [range.start], atEnd: [range.end] });
         lastEnd = range.end;
         return;
-      case 'link':
-        if (source[range.start] === '[') {
-          const labelEndAt = labelEnd(node.children, range.start);
-          stack.push(() => tail(labelEndAt, range.end, '('));
-        }
-        children(node);
-        return;
       case 'linkReference':
-        if (node.referenceType === 'full') {
-          const labelEndAt = labelEnd(node.children, range.start);
-          stack.push(() => tail(labelEndAt, range.end, '['));
+        if (node.referenceType !== 'full') {
+          const end = labelEnd(node.children, range.start);
+          references.push({ start: range.start + 1, end: Math.max(end, range.start + 1) });
         }
         children(node);
         return;
-      case 'definition':
+      case 'definition': {
         block = true;
-        readAlone.push(range);
+        // The label: from the first `[` to the `]:` that ends it.
+        const definition = source.slice(range.start, range.end);
+        const open = definition.indexOf('[');
+        const close = definition.indexOf(']:');
+        if (open >= 0 && close >= 0 && open < close) {
+          definitions.push({ start: range.start + open + 1, end: range.start + close });
+        }
         return;
+      }
+      // Not drawn as text: read on their own source (`markdownSpans`).
       case 'image':
       case 'imageReference':
       case 'footnoteReference':
-        readAlone.push(range);
         return;
+      case 'link':
       case 'emphasis':
       case 'strong':
       case 'delete':
@@ -290,7 +349,10 @@ function drawnOf(source: string): Drawn {
 
   return {
     inlineStructure,
-    readAlone,
+    atStart,
+    atEnd,
+    references,
+    definitions,
     reading(reading) {
       const out: string[] = [];
       const start: number[] = [];
@@ -343,23 +405,41 @@ function align(source: string, range: Range, value: string, escapes: boolean): A
   const end = Math.min(range.end, source.length);
   let cursor = range.start;
   let index = 0;
+  // Units of `value` already drawn by an entity that decoded to more than one character.
+  let skip = 0;
   while (index < value.length) {
     const point = value.codePointAt(index)!;
     const encoded = String.fromCodePoint(point);
+    if (skip > 0) {
+      skip -= encoded.length;
+      index += encoded.length;
+      continue;
+    }
     for (;;) {
       if (cursor >= end) {
         for (let i = 0; i < encoded.length; i++) push(encoded[i]!, NO_SOURCE, NO_SOURCE);
         break;
       }
-      // `&amp;` draws `&`, which also starts the reference itself.
+      // An entity draws what it decodes to, one character or two (`&fjlig;` draws `fj`); `&amp;` draws `&`, which also
+      // starts the reference itself.
       if (escapes && source[cursor] === '&') {
         const len = entityLength(source, cursor, end);
-        if (len !== null && !value.startsWith(source.slice(cursor, cursor + len), index)) {
-          push(encoded[0]!, cursor, cursor + len);
-          for (let i = 1; i < encoded.length; i++) push(encoded[i]!, cursor + len, cursor + len);
+        const reference = len === null ? '' : source.slice(cursor, cursor + len);
+        const decoded = len === null || value.startsWith(reference, index) ? null : decodeEntity(reference);
+        if (len !== null && decoded !== null && value.startsWith(decoded, index)) {
+          push(decoded[0]!, cursor, cursor + len);
+          for (let i = 1; i < decoded.length; i++) push(decoded[i]!, cursor + len, cursor + len);
           cursor += len;
+          skip = decoded.length - encoded.length;
           break;
         }
+      }
+      // A line ending is drawn as `\n` whatever the source wrote (`\r\n`, `\r`).
+      if (encoded === '\n' && source[cursor] === '\r') {
+        const len = cursor + 1 < end && source[cursor + 1] === '\n' ? 2 : 1;
+        push('\n', cursor, cursor + len);
+        cursor += len;
+        break;
       }
       if (cursor + encoded.length <= end && source.startsWith(encoded, cursor)) {
         for (let i = 0; i < encoded.length; i++) push(encoded[i]!, cursor + i, cursor + i + 1);
@@ -392,6 +472,21 @@ function align(source: string, range: Range, value: string, escapes: boolean): A
 }
 
 const isAsciiAlnum = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
+
+/** Decoded references, kept: a reply full of `&amp;` would parse each one again. */
+const decodedEntities = new Map<string, string | null>();
+
+/** `markup::decode_entity`: what the character reference `reference` draws, read by the same parser; `null` for none. */
+function decodeEntity(reference: string): string | null {
+  const kept = decodedEntities.get(reference);
+  if (kept !== undefined) return kept;
+  const paragraph = fromMarkdown(reference).children[0];
+  const text = paragraph?.type === 'paragraph' && paragraph.children.length === 1 ? paragraph.children[0]! : null;
+  const decoded = text?.type === 'text' && text.value !== reference ? text.value : null;
+  if (decodedEntities.size >= 512) decodedEntities.clear();
+  decodedEntities.set(reference, decoded);
+  return decoded;
+}
 
 /** `markup::entity_len`: the length of the character reference at `at` (`&amp;`, `&#38;`, `&#x26;`). */
 function entityLength(source: string, at: number, end: number): number | null {
