@@ -111,7 +111,14 @@ export default function DocViewerScreen({ navigation, route }: Props) {
    */
   const broadcastMode = useBroadcastMode();
   const [shownInBroadcast, setShownInBroadcast] = useState(false);
-  const docCovered = broadcastMode && !shownInBroadcast;
+  // Show this file lasts one broadcast: it is forgotten as Broadcast mode turns on or off, in the same render, so a
+  // restarted broadcast covers the file again before it is drawn (Astra sixteenth check).
+  const [shownBroadcastMode, setShownBroadcastMode] = useState(broadcastMode);
+  if (shownBroadcastMode !== broadcastMode) {
+    setShownBroadcastMode(broadcastMode);
+    setShownInBroadcast(false);
+  }
+  const docCovered = broadcastMode && (!shownInBroadcast || shownBroadcastMode !== broadcastMode);
   const [annotate, setAnnotate] = useState(annotationsEnabled);
   const [notice, setNotice] = useState<Notice | null>(null);
   // Laptop pose: the content area's bottom edge in the window (a stack screen stands below its header, so it is

@@ -448,9 +448,19 @@ function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
 
 function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
   const ident = (c: string | undefined) => c !== undefined && (isAsciiAlnum(c) || '_-.'.includes(c));
+  /*
+   * CDXC:ScreenshotMode 2026-12-17 WHY: a name had to start after a non-name character, and `-` is one, so the `--flag`
+   * branches below never ran and `--password=abc123` / `--password abc123` stayed readable (Astra sixteenth check). A
+   * name may also start right after a `--` that itself starts a word. The desktop's `detect.rs` has the same gap.
+   */
+  const flagStart = (at: number) =>
+    at >= 2 && text[at - 1] === '-' && text[at - 2] === '-' && (at === 2 || !ident(text[at - 3]));
   let index = 0;
   while (index < text.length) {
-    if (!(isAsciiAlpha(text[index]) || text[index] === '_') || (index > 0 && ident(text[index - 1]))) {
+    if (
+      !(isAsciiAlpha(text[index]) || text[index] === '_') ||
+      (index > 0 && ident(text[index - 1]) && !flagStart(index))
+    ) {
       index += 1;
       continue;
     }

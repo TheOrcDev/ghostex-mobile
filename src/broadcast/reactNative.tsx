@@ -7,7 +7,8 @@
  * - `Text`, `TextInput`, `View`, `Image`, `Pressable`, `Switch` and the `Touchable*` components mask
  *   `accessibilityLabel`, `accessibilityHint`, `aria-label` and `placeholder` (an `Image` also `alt`); a read-only
  *   `TextInput` also masks its value.
- * - `Alert.alert` and `Alert.prompt` mask their title, message and button words.
+ * - `Alert.alert` and `Alert.prompt` mask their title, message and button words; so does
+ *   `AccessibilityInfo.announceForAccessibility` what it says.
  * - `Animated.Text`, `Animated.View` and `Animated.Image` are built on the masked components.
  *
  * An editable field's own text is never masked here: the chat box and the transcript (already masked by the chat
@@ -230,6 +231,27 @@ export const Alert = {
     RN.Alert.prompt(...args);
   },
 } as unknown as typeof RN.Alert;
+
+// ---- AccessibilityInfo -------------------------------------------------------------------------------------------
+
+/** What a screen reader is told to say aloud is masked as a label is. */
+export const AccessibilityInfo = Object.defineProperties(
+  {},
+  {
+    ...Object.getOwnPropertyDescriptors(RN.AccessibilityInfo),
+    announceForAccessibility: {
+      value: (announcement: string) =>
+        RN.AccessibilityInfo.announceForAccessibility(drawnMaskState().mask(announcement)),
+      enumerable: true,
+    },
+    announceForAccessibilityWithOptions: {
+      value: (
+        ...[announcement, options]: Parameters<typeof RN.AccessibilityInfo.announceForAccessibilityWithOptions>
+      ) => RN.AccessibilityInfo.announceForAccessibilityWithOptions(drawnMaskState().mask(announcement), options),
+      enumerable: true,
+    },
+  },
+) as typeof RN.AccessibilityInfo;
 
 // ---- Animated ------------------------------------------------------------------------------------------------------
 

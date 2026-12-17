@@ -8,10 +8,10 @@
 import { Masked } from '../../../../broadcast/Masked';
 import * as Clipboard from 'expo-clipboard';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Pressable, View, type TextStyle } from 'react-native';
-// The chat core masks the whole chat document in Broadcast mode (with the real text beside it for Copy), so the
-// transcript's words draw as given instead of through the drawn-text mask a second time (src/broadcast/rawText.ts).
-import { RawText as Text } from '../../../../broadcast/rawText';
+// CDXC:ScreenshotMode 2026-12-17 WHY: the transcript draws through the masked `Text` too, although the chat core already
+// masked its Markdown: the core masks the source, where `**` splits a value (`**Password:** abc123`, `10.20.**30**.40`),
+// and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
+import { Pressable, Text, View, type TextStyle } from 'react-native';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 

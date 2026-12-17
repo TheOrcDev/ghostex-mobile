@@ -181,19 +181,22 @@ export function maskHomePath(path: string, knownUsernames?: readonly string[]): 
 
 /*
  * A home folder (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`), after the start or a space, quote, `(`, `=` or
- * `:`. A Windows name may hold spaces (`C:\Users\Alice Smith`): it runs to the next `\`, else to the end of the text
- * or a closing quote or bracket, else to the first space. Unix home folder names have no spaces.
+ * `:`. The name runs to the next path separator over any character a name may hold, apostrophes included
+ * (`O'Connor`); a Windows name also over spaces (`C:\Users\Alice Smith\repo`). With no separator after it, a Windows
+ * name runs to the end of the text or a closing quote or bracket, else to the first space; a Unix name to the first
+ * space. A name never ends in an apostrophe, so a closing quote stays.
  *
- * CDXC:ScreenshotMode 2026-12-17 WHY: the name stopped at the first space, so `C:\Users\Alice Smith\repo` showed as
- * `~ Smith\repo` (Astra fifteenth check).
+ * CDXC:ScreenshotMode 2026-12-17 WHY: the name stopped at a space, then at an apostrophe, so
+ * `C:\Users\Alice Smith\repo` showed as `~ Smith\repo` and `C:\Users\O'Connor\repo` as `~'Connor\repo` (Astra
+ * fifteenth and sixteenth checks).
  */
-const HOME_STOP = String.raw`\s"'\x60)}\]>`;
+const HOME_AFTER = String.raw`(?=$|[\s"'\x60)}\]>])`;
 const UNIX_HOME = new RegExp(
-  String.raw`(^|[\s"'\x60(=:])((?:\/Users|\/home)\/[^/${HOME_STOP}]+(?=\/|$|[${HOME_STOP}]))`,
+  String.raw`(^|[\s"'\x60(=:])((?:\/Users|\/home)\/[^/\s"\x60<>|)}\]]*[^/\s"'\x60<>|)}\]](?=\/|$|[\s"'\x60)}\]>]))`,
   'g',
 );
 const WINDOWS_HOME = new RegExp(
-  String.raw`(^|[\s"'\x60(=:])([A-Za-z]:\\Users\\(?:[^\\${HOME_STOP}]+(?: [^\\${HOME_STOP}]+)*(?=\\|$|["'\x60)}\]>])|[^\\${HOME_STOP}]+(?=$|[${HOME_STOP}])))`,
+  String.raw`(^|[\s"'\x60(=:])([A-Za-z]:\\Users\\(?:[^\\/:*?"<>|\r\n]+(?=\\)|[^\\/:*?"<>|\r\n]*[^\\/:*?"'<>|\s](?=$|["'\x60)}\]>])|[^\\\s"\x60)}\]>]*[^\\\s"'\x60)}\]>]${HOME_AFTER}))`,
   'gi',
 );
 
@@ -213,6 +216,19 @@ export function homePathSpans(text: string): { start: number; end: number }[] {
     if (last === undefined || span.start >= last.end) spans.push(span);
   }
   return spans;
+}
+
+/**
+ * An address with every query and fragment value, and its user and password, as dots: the site and path stay
+ * (`http://localhost:3000/?token=••••••••`). For a Web Preview address bar that is not being edited.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a localhost preview's bar kept `?token=abc123` whole; only non-local addresses
+ * were cut to their site (Astra sixteenth check).
+ */
+export function maskUrlSecrets(url: string): string {
+  return url
+    .replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)[^/?#@\s]+@/i, `$1${MASK_SHORT_DOTS}@`)
+    .replace(/([?&#;][^=&#;\s]*=)([^&#;\s]+)/g, `$1${MASK_DOTS}`);
 }
 
 const SECRET_QUERY_PARAMS =

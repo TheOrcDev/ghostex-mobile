@@ -63,7 +63,7 @@ import {
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
 import { useBroadcastAllowStore } from '../broadcast/allowList';
-import { maskUrlForDisplay } from '../broadcast/mask';
+import { maskUrlForDisplay, maskUrlSecrets } from '../broadcast/mask';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import ContextMenu, { type MenuAnchor } from '../components/sessions/ContextMenu';
@@ -976,11 +976,14 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const webAllowKey = siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web');
   const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
   const maskAddressField = broadcastMode && !isLocalPreview;
+  // A local preview's bar is the real address while it is edited; otherwise Broadcast mode shows its values as dots.
   const shownAddressValue = maskAddressField
     ? editingAddress
       ? broadcastAddressInput
       : maskUrlForDisplay(addressDraft, { siteOnly: true })
-    : addressDraft;
+    : broadcastMode && !editingAddress
+      ? maskUrlSecrets(addressDraft)
+      : addressDraft;
 
   const addressBar = (
     <View style={[styles.addressBar, inPane && styles.paneAddressBar]}>
