@@ -20,7 +20,7 @@ import {
 import { DisclosureBody, DisclosureHeading, useFoldPlace } from './Disclosure';
 import { Glyph, toolGlyph } from './icons';
 import { ToolBody, ToolDescription } from './ToolBody';
-import { commandText } from '../../../broadcast/drawnRegistry';
+import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
 import { SearchResults } from './SearchResults';
 import { BoxedToolCards, LINE_OUTPUT_LINES, Shimmer, ShowAllLines, ToolCard } from './ToolCard';
 import {
@@ -411,7 +411,7 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
               ? { onLongPress: () => openTranscriptMenu({ selection: copyCommand, drawnSelection: fullCommand }) }
               : {})}
             accessibilityRole="button"
-            accessibilityLabel={`Shell command: ${fullCommand}`}
+            {...commandLabel('Shell command: ', fullCommand)}
             accessibilityHint="Long press for Copy"
             accessibilityState={{ expanded: open, disabled: !hasBody }}
             style={({ pressed }) => [

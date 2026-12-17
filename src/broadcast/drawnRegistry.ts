@@ -125,6 +125,25 @@ export function commandText(command = true): typeof RUNNABLE_CODE | typeof NOT_A
   return command ? RUNNABLE_CODE : NOT_A_COMMAND;
 }
 
+/** Set by `commandLabel`: the masked components build their `accessibilityLabel` from it (src/broadcast/reactNative.tsx). */
+export const COMMAND_LABEL_PROP = 'gxCommandLabel';
+export type CommandLabel = { readonly lead: string; readonly command: string; readonly runnable: boolean };
+
+/**
+ * `commandText` for a screen reader's label that holds a command (`Copy command …`, `Shell command: …`): spread on the
+ * control in place of `accessibilityLabel` (`<Pressable {...commandLabel('Copy command ', command)}>`, or
+ * `commandLabel(lead, text, isCommand)` for a field that holds a command only sometimes). The label is `lead` and the
+ * command; in Broadcast mode `lead` is masked as prose and the command as text a shell runs, as the drawn command is.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a label is one string, so a command in it was read as chat prose, where `;` and
+ * quotes do not end a word, and VoiceOver or TalkBack on a stream spoke a different mask than the card drew (`…?code=
+ * ••••••••` for `…?code=val123;./deploy`). Every label that holds a command uses this: a work card's Copy and Run
+ * buttons and copy chips, and a `!` shell card's header.
+ */
+export function commandLabel(lead: string, command: string, isCommand = true): { [COMMAND_LABEL_PROP]: CommandLabel } {
+  return { [COMMAND_LABEL_PROP]: { lead, command, runnable: isCommand } };
+}
+
 /** Where a code span or block opens and closes in the text the detector reads (`detect::CODE_OPEN`, `CODE_CLOSE`). */
 export const CODE_OPEN = '\u0002';
 export const CODE_CLOSE = '\u0003';

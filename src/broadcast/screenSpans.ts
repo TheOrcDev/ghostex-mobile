@@ -13,7 +13,7 @@ import { useMemo } from 'react';
 import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
-import { apostrophe, shellWords } from './shellWords';
+import { apostrophe, shellBody, shellWords } from './shellWords';
 
 /**
  * `reference${group}` is `MaskKind::Reference(group)`: a reference link's label or identifier, or its definition's
@@ -337,7 +337,7 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
   }
   // Only what follows the cut is trimmed: when that is all sentence punctuation (`https://a.org/x.; next`), the separator
   // ended the sentence, not a link, so nothing was cut.
-  const afterCut = trimEnd(text.slice(end, linkEnd), '.,:;!?');
+  const afterCut = trimEnd(text.slice(end, linkEnd), '.,:;!?*_~');
   if (afterCut.length === 0) return null;
   linkEnd = end + afterCut.length;
   // Every pair from the chunk's last one (or the link's first after the cut) to the link's end.
@@ -417,15 +417,17 @@ function urlSpans(start: number, url: string, spans: ScreenMaskSpan[]): void {
   ipSpans(start + hostStart, url.slice(hostStart, authorityEnd), spans);
   const query = findAny(url, '?#', 0);
   if (query === null) return;
+  // An address in the query (`&ip=10.20.30.40`).
+  ipSpans(start + query + 1, url.slice(query + 1), spans);
   let offset = query + 1;
   for (const pair of splitAny(url.slice(query + 1), '&#;')) {
     const eq = pair.indexOf('=');
     if (eq >= 0) {
       const name = pair.slice(0, eq);
       const value = pair.slice(eq + 1);
-      // A link inside a parameter (`?redirect=https://b.org/?token=…`) is read as a link.
-      const marker = value.indexOf('://');
-      if (marker > 0 && !secretParameter(name) && [...value.slice(0, marker)].every(isSchemeChar)) {
+      // A link or path with its own query inside a parameter (`?redirect=https://b.org/?token=…`,
+      // `?redirect=/login?token=…`) is read as a link.
+      if ((value.includes('://') || value.includes('?') || value.includes('#')) && !secretParameter(name)) {
         urlSpans(start + offset + name.length + 1, value, spans);
       }
       if (value.length > 0 && secretParameter(name)) {
@@ -778,12 +780,12 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
       spaced = true; // `--token"value`
     else continue;
     if (!spaced) {
-      // In text a shell runs, an empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end) has no value: the next
-      // word is the command it runs. Elsewhere (`password= secret123` in a config file or a sentence, or quoted data:
-      // `echo 'password= secret123' > .env`) the value follows.
+      // In text a shell runs, an empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end, also in a shell body:
+      // `sh -c 'API_KEY= ./deploy'`) has no value: the next word is the command it runs. Elsewhere (`password= secret123`
+      // in a config file or a sentence, or quoted data: `echo 'password= secret123' > .env`) the value follows.
       if (
         runnableHere &&
-        enclosingQuote(context) === null &&
+        (enclosingQuote(context) === null || context.body) &&
         text[cursor] === '=' &&
         text[cursor - 1] !== ' ' &&
         text[cursor - 1] !== '\t' &&
@@ -853,12 +855,24 @@ function secretAssignments(text: string, runnable: readonly Range[], spans: Scre
 
 const isAsciiWhitespace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 
-/** `detect::Context`: where a name sits: inside code or not, and the quotes open on its line before it. */
-/** `comment`: in a `#` comment in code, to its line's end, where quotes open nothing. */
-type Context = { inCode: boolean; double: boolean; single: boolean; escaped: boolean; comment: boolean };
+/**
+ * `detect::Context`: where a name sits: inside code or not, and the quotes open on its line before it. `comment`: in a
+ * `#` comment in code, to its line's end, where quotes open nothing. `body`: the open quote holds a command an inner
+ * shell runs (`sh -c '…'`, `shellBody`); `inner`: the inner shell's quote open inside such a body (`sh -c 'bash -c
+ * "…"'`).
+ */
+type Context = {
+  inCode: boolean;
+  double: boolean;
+  single: boolean;
+  escaped: boolean;
+  comment: boolean;
+  body: boolean;
+  inner: string | null;
+};
 
 function newContext(): Context {
-  return { inCode: false, double: false, single: false, escaped: false, comment: false };
+  return { inCode: false, double: false, single: false, escaped: false, comment: false, body: false, inner: null };
 }
 
 /**
@@ -892,17 +906,32 @@ function readContext(context: Context, text: string, from: number, to: number): 
       else if (c === CODE_CLOSE) context.inCode = false;
       context.double = false;
       context.single = false;
+      context.inner = null;
     } else if (c === '\\') context.escaped = true;
-    else if (c === '"' && !context.single) context.double = !context.double;
-    else if (c === "'" && !context.double) {
-      if (context.single || !apostrophe(text, at, 0)) context.single = !context.single;
+    // A command substitution in double quotes runs its own command (`echo "$(API_KEY= ./deploy)"`).
+    else if (c === '$' && context.inCode && context.double && text[at + 1] === '(') context.body = true;
+    else if (c === '"' && !context.single) {
+      context.double = !context.double;
+      context.inner = null;
+      context.body = context.double && context.inCode && shellBody(text, at);
+    } else if (c === "'" && !context.double) {
+      if (context.single || !apostrophe(text, at, 0)) {
+        context.single = !context.single;
+        context.inner = null;
+        context.body = context.single && context.inCode && shellBody(text, at);
+      }
+    }
+    // Inside a shell body the other quote is the inner shell's.
+    else if ((c === '"' || c === "'") && context.body) {
+      if (context.inner === c) context.inner = null;
+      else if (context.inner === null) context.inner = c;
     }
   }
 }
 
 /** `Context::enclosing`: the quote a value read here sits inside, which ends it. */
 function enclosingQuote(context: Context): string | null {
-  return context.double ? '"' : context.single ? "'" : null;
+  return context.inner ?? (context.double ? '"' : context.single ? "'" : null);
 }
 
 /**
@@ -936,14 +965,15 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
  * --user.`). `after` is the text after the value.
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: reading every flag's next word as its secret hid `instead` in `Pass --token instead
- * of --password.` and the `TOKEN` of `--token TOKEN  The access token`; a long word list of prose let `unless` through,
- * keeping every word readable showed `--password swordfish`, and treating a word before another option as a value hid
- * `with` in `Use --token with --user.` while one before a host showed `--password swordfish registry.example.com`
- * (desktop reviews). So a metavariable is named after its flag, and in prose a plain word is read as prose only when the
- * next word is a plain lower-case word too (the sentence goes on), or when it is a word that joins two options or a
- * condition (`and`, `or`, `with`, `instead`, `unless`, `if`, `when` …: `Use --token unless --password is set.`) at a
- * line's end, before another option or before a shell operator; a condition word (`unless`, `if`, `when` …) also
- * before any word (`Use --token unless API_KEY is set.`). Before an argument (`registry.example.com`, a quote, a path) or at the end it is the value. In code every word after a flag is its value.
+ * of --password.`, the `TOKEN` of `--token TOKEN  The access token` and `usage: tool [--token TOKEN] [--password
+ * PASSWORD]`; a long word list of prose let `unless` through, keeping every word readable showed `--password swordfish`,
+ * and treating a word before another option as a value hid `with` in `Use --token with --user.` while one before a host
+ * showed `--password swordfish registry.example.com` (desktop reviews). So a metavariable is named after its flag (or, in
+ * lower case, is a generic word: `[--password arg]`), and in prose a plain word is read as prose only when the next word
+ * is a plain lower-case word too (the sentence goes on), or when it is a word that joins or conditions a clause (`and`,
+ * `with`, `without`, `for`, `instead`, `unless`, `if`, `when` …), whatever follows (`Use --token with SSO.`, `Use --token
+ * unless API_KEY is set.`). Before an argument (`registry.example.com`, a quote, a path) or at the end it is the value. In
+ * code every word after a flag is its value.
  */
 function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
   const bare = trimMatches(value, '[]<>()');
@@ -953,39 +983,41 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
     words.length > 0 &&
     /^[A-Z_-]*$/.test(bare) &&
     words.every((word) => flagWords.includes(word) || GENERIC_METAVARIABLE_WORDS.has(word));
-  if (metavariable) return true;
+  // A help text's lower-case placeholder (`login [--password arg]`): a generic word only, never the flag's own
+  // (`--password password` may be the password).
+  const placeholder = words.length > 0 && /^[a-z_-]*$/.test(bare) && words.every((word) => PLACEHOLDER_WORDS.has(word));
+  if (metavariable || placeholder) return true;
   if (!prose || !/^[a-z]+$/.test(value)) return false;
+  // A word that joins or conditions the sentence opens a clause whatever follows (`Use --token unless API_KEY is set.`,
+  // `Use --token with SSO.`, `Use --token for CI.`).
+  if (CLAUSE_WORDS.has(value)) return true;
   const lineEnd = after.indexOf('\n');
-  let rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
+  const rest = trimAsciiStart(lineEnd < 0 ? after : after.slice(0, lineEnd));
   let next = rest.split(/[ \t\n\f\r]/)[0] ?? '';
   while (next.length > 0 && '.,;:!?'.includes(next[next.length - 1]!)) next = next.slice(0, -1);
   // A word the sentence goes on after: the next word is plain prose too.
-  if (isAsciiLower(rest[0]) && /^[a-z]+$/.test(next)) return true;
-  // A condition opens a clause whatever word follows (`Use --token unless API_KEY is set.`).
-  if (rest.length > 0 && CONDITION_WORDS.has(value)) return true;
-  if (rest.startsWith('.')) rest = rest.slice(1);
-  const commandEnds =
-    trimAsciiStart(rest).length === 0 || rest.startsWith('-') || (rest.length > 0 && '|&;><\u0003'.includes(rest[0]!));
-  return commandEnds && JOINING_WORDS.has(value);
+  return isAsciiLower(rest[0]) && /^[a-z]+$/.test(next);
 }
 
-/** Words that open a condition in prose, whatever word follows (`Use --token unless API_KEY is set.`). */
-const CONDITION_WORDS = new Set([
-  'unless',
-  'if',
-  'when',
-  'whenever',
-  'where',
-  'while',
-  'until',
-  'once',
-  'before',
-  'after',
-  'because',
+/** A help text's generic lower-case placeholders (`[--password arg]`). */
+const PLACEHOLDER_WORDS = new Set([
+  'arg',
+  'args',
+  'argument',
+  'value',
+  'val',
+  'string',
+  'str',
+  'text',
+  'file',
+  'path',
+  'name',
+  'id',
+  'data',
 ]);
 
-/** Words that join two options or start a condition in prose (`Use --token with --user.`, `Use --token unless …`). */
-const JOINING_WORDS = new Set([
+/** Words that join or condition a clause in prose, whatever follows (`Use --token with SSO.`, `Use --token unless …`). */
+const CLAUSE_WORDS = new Set([
   'and',
   'or',
   'nor',
@@ -999,6 +1031,11 @@ const JOINING_WORDS = new Set([
   'instead',
   'too',
   'also',
+  'so',
+  'for',
+  'from',
+  'via',
+  'the',
   'unless',
   'if',
   'when',
@@ -1010,7 +1047,6 @@ const JOINING_WORDS = new Set([
   'before',
   'after',
   'because',
-  'so',
 ]);
 
 /** `<[u8]>::trim_ascii_start`. */
@@ -1123,6 +1159,21 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       justClosed = true;
       cursor = close + 1;
       if (c === CODE_OPEN) break;
+    } else if (
+      c === '\\' &&
+      shell &&
+      multiline &&
+      cursor > at &&
+      text[cursor + 1] === '\n' &&
+      cursor + 2 < text.length &&
+      !isAsciiWhitespace(text[cursor + 2]!) &&
+      text[cursor + 2] !== CODE_OPEN &&
+      text[cursor + 2] !== CODE_CLOSE
+    ) {
+      // In code a line continuation inside a word joins the next line's text to it, as a shell does
+      // (`API_KEY=abc123\↵xyz456`).
+      justClosed = false;
+      cursor += 2;
     } else if (c === '\\' && cursor + 1 < text.length && !'\n\u0002\u0003'.includes(text[cursor + 1]!)) {
       // A code span's end is never escaped (`` `abc\` ``).
       justClosed = false;
@@ -1326,7 +1377,9 @@ function secretValue(raw: string, whole: boolean, quote: string | null): boolean
   const value = trimWhitespace(raw);
   if (codePoints(value) < 3) return false;
   const first = codePointAt(value, 0) ?? ' ';
-  const code = !whole && ('*[(&|!'.includes(first) || value.includes('('));
+  // A `(` that opens a command substitution inside the value (`abc123"$(cat suffix)"`) does not make it code: the literal
+  // around it is the value, and the substitution stays drawn.
+  const code = !whole && ('*[(&|!'.includes(first) || /(^|[^$])\(/.test(value));
   // A placeholder, also inside help's brackets (`[<value>]`): a variable, `<name>`, `{{name}}`, `%NAME%` or `%s`.
   // `%abc123` and `_$abc123` are values. (Chat Markdown's emphasis is taken out first, src/broadcast/markup.ts.)
   const inner = value.replace(/^[[(]+/, '');

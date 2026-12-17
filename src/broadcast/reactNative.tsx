@@ -6,14 +6,15 @@
  *   runs (a highlighted search match, a bold name) is still found whole and its mask drawn where it starts.
  * - `Text`, `TextInput`, `View`, `Image`, `Pressable`, `Switch` and the `Touchable*` components mask
  *   `accessibilityLabel`, `accessibilityHint`, `aria-label` and `placeholder` (an `Image` also `alt`); a read-only
- *   `TextInput` also masks its value.
+ *   `TextInput` also masks its value. A label that holds a command (`commandLabel`) masks the command as the drawn
+ *   command is, as text a shell runs.
  * - `Alert.alert` and `Alert.prompt` mask their title, message and button words; so does
  *   `AccessibilityInfo.announceForAccessibility` what it says.
  * - `Animated.Text`, `Animated.View` and `Animated.Image` are built on the masked components.
  *
  * An editable field's own text is never masked here, and the chat box's field draws through `RawText`/`RawTextInput`
  * (src/broadcast/rawText.ts), since it masks its own draft. With Broadcast mode off every component renders React
- * Native's own with the same props.
+ * Native's own with the same props (a `commandLabel` turned into its plain `accessibilityLabel`).
  *
  * CDXC:ScreenshotMode 2026-12-17 WHY: masking each drawn string where it is drawn kept missing surfaces: fifteen
  * review rounds each found new unmasked strings (titles, labels, captions, button words, alerts). Every drawn string
@@ -39,8 +40,11 @@ import {
   CODE_CLOSE,
   CODE_OPEN,
   CODE_SPAN_PROP,
+  COMMAND_LABEL_PROP,
+  applyDrawnSpans,
   drawnMaskState,
   subscribeDrawnMask,
+  type CommandLabel,
   type DrawnMaskState,
   type DrawnSpan,
 } from './drawnRegistry';
@@ -61,8 +65,12 @@ function useDrawnMask(): DrawnMaskState {
   return useSyncExternalStore(subscribeDrawnMask, drawnMaskState);
 }
 
-/** `props` with its label props (and `extra`) masked; the same object when nothing changes. */
+/**
+ * `props` with its label props (and `extra`) masked; the same object when nothing changes. A label that holds a command
+ * (`commandLabel`) becomes the `accessibilityLabel`, its command masked as text a shell runs.
+ */
 function maskedLabels<P extends AnyProps>(props: P, mask: DrawnMaskState, extra: readonly string[] = NO_PROPS): P {
+  const command = props[COMMAND_LABEL_PROP] as CommandLabel | undefined;
   let out: AnyProps | null = null;
   const visit = (key: string) => {
     const value = props[key];
@@ -72,9 +80,32 @@ function maskedLabels<P extends AnyProps>(props: P, mask: DrawnMaskState, extra:
     out ??= { ...props };
     out[key] = shown;
   };
-  for (const key of LABEL_PROPS) visit(key);
+  for (const key of LABEL_PROPS) if (command === undefined || key !== 'accessibilityLabel') visit(key);
   for (const key of extra) visit(key);
+  if (command !== undefined) {
+    out ??= { ...props };
+    delete out[COMMAND_LABEL_PROP];
+    out.accessibilityLabel =
+      mask.mask(command.lead) + (command.runnable ? maskedCommand(command.command, mask) : mask.mask(command.command));
+  }
   return (out ?? props) as P;
+}
+
+/** `props` with Broadcast mode off: a label that holds a command (`commandLabel`) becomes the `accessibilityLabel`. */
+function plainLabels<P extends AnyProps>(props: P): P {
+  const command = props[COMMAND_LABEL_PROP] as CommandLabel | undefined;
+  if (command === undefined) return props;
+  const { [COMMAND_LABEL_PROP]: _command, ...rest } = props;
+  return { ...rest, accessibilityLabel: command.lead + command.command } as unknown as P;
+}
+
+/** `command` as Broadcast mode draws it in a `commandText` field: read as text a shell runs. */
+function maskedCommand(command: string, mask: DrawnMaskState): string {
+  const marks: Mark[] = [
+    { at: 0, kind: 'codeOpen', block: true, runnable: true },
+    { at: command.length, kind: 'codeClose' },
+  ];
+  return applyDrawnSpans(command, spansOfThreeReads(command, marks, mask));
 }
 
 // ---- Text ----------------------------------------------------------------------------------------------------------
@@ -264,8 +295,9 @@ function maskedChildren(children: ReactNode, mask: DrawnMaskState, block: 'block
 function BroadcastText(props: RN.TextProps): ReactElement {
   const mask = useDrawnMask();
   if (!mask.on) {
-    if ((props as AnyProps)[CODE_SPAN_PROP] === undefined) return createElement(RN.Text, props);
-    const { [CODE_SPAN_PROP]: _code, ...plain } = props as RN.TextProps & AnyProps;
+    const labelled = plainLabels(props as RN.TextProps & AnyProps);
+    if (labelled[CODE_SPAN_PROP] === undefined) return createElement(RN.Text, labelled);
+    const { [CODE_SPAN_PROP]: _code, ...plain } = labelled;
     return createElement(RN.Text, plain);
   }
   const { [MASKED_ABOVE]: maskedAbove, [CODE_SPAN_PROP]: code, ...rest } = props as RN.TextProps & AnyProps;
@@ -285,7 +317,7 @@ export const Text = BroadcastText as unknown as typeof RN.Text;
 
 function BroadcastTextInput(props: RN.TextInputProps): ReactElement {
   const mask = useDrawnMask();
-  if (!mask.on) return createElement(RN.TextInput, props);
+  if (!mask.on) return createElement(RN.TextInput, plainLabels(props as AnyProps));
   const readOnly = props.editable === false || props.readOnly === true;
   return createElement(
     RN.TextInput,
@@ -303,7 +335,10 @@ const REACT_OWN_KEYS = new Set(['$$typeof', 'render', 'compare', 'type', 'displa
 function labelled<C>(Component: C, name: string, extra: readonly string[] = NO_PROPS): C {
   function Labelled(props: AnyProps): ReactElement {
     const mask = useDrawnMask();
-    return createElement(Component as ComponentType<AnyProps>, mask.on ? maskedLabels(props, mask, extra) : props);
+    return createElement(
+      Component as ComponentType<AnyProps>,
+      mask.on ? maskedLabels(props, mask, extra) : plainLabels(props),
+    );
   }
   Labelled.displayName = name;
   // The component's own statics (`Image.getSize`, `Image.prefetch`) are read through the masked component too.

@@ -10,7 +10,7 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
-import { commandText } from '../../../broadcast/drawnRegistry';
+import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
   Children,
@@ -2124,7 +2124,7 @@ function CommandStrip({
         <View style={styles.cmdStripActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Copy command ${cleanCmd}`}
+            {...commandLabel('Copy command ', cleanCmd)}
             hitSlop={WORK_BUTTON_SLOP}
             onPress={copyNow}
             style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
@@ -2134,7 +2134,7 @@ function CommandStrip({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${runLabel}: ${cleanCmd}`}
+            {...commandLabel(`${runLabel}: `, cleanCmd)}
             hitSlop={WORK_BUTTON_SLOP}
             onPress={() => dispatch(runAction as never)}
             style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
@@ -2284,7 +2284,7 @@ function CommandChip({ command, copy, inline = false }: { command: string; copy?
   const chip = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Copy command ${command}`}
+      {...commandLabel('Copy command ', command)}
       hitSlop={WORK_BUTTON_SLOP}
       onPress={() => {
         void Clipboard.setStringAsync(copy ?? command);
@@ -2348,7 +2348,7 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
       {hasCommand ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${plain ? 'Copy message' : 'Copy command'} ${command}`}
+          {...commandLabel(plain ? 'Copy message ' : 'Copy command ', command, !plain)}
           onPress={() => {
             void Clipboard.setStringAsync(copyCommand || command);
             setCopied(true);

@@ -15,13 +15,17 @@
  * stays one value, and quotes (also curly ones) close on their line. In runnable code (a shell, untagged or plain-text
  * fence, a code span, a run link's plain label, and every command a card draws through `commandText`: shell cards,
  * approvals, permission cards, tool rows) `;`, `&`, `|`, `<`, `>` and a line end are never covered, also inside quotes
- * and when escaped, because an inner shell (`sh -c '…'`) reads the text again, and every `'` quotes; a whole command
- * substitution (`$(…)`, a backtick pair on its line) is never covered either, since it runs (`?code=$(./deploy)`); a `#`
- * starting a word (not a redirection's file) starts a comment to its line's end, where only a quote closed on that line
- * holds a word. A mask that breaks it is clipped, never extended, until it holds. What a clip cuts off is read again on
+ * and when escaped, because an inner shell (`sh -c '…'`) reads the text again, and every `'` quotes; a command
+ * substitution's marks (`$(` and its `)`, a backtick pair on its line) are never covered and a mask starting at one is
+ * dropped, since what it holds runs (`?code=$(./deploy)`), while its inside is read as code of its own, so a token there
+ * is still found (`echo $(curl …?token=abc123)`); a single-quoted shell body (`sh -c '…'`, `eval '…'`) is read as code of
+ * its own too, with its quote marks never covered (`sh -c 'docker login --password "abc123$(./deploy)"'`), substitutions
+ * also run in a single-quoted word holding a space (`ssh host '…'`) but not in a quoted value (`API_KEY='abc`x`y'`), and
+ * a line continuation inside a word joins it but is never covered (`abc123\↵xyz456`); a `#` starting a word (not a
+ * redirection's file) starts a comment to its line's end, where only a quote closed on that line holds a word. A mask that breaks it is clipped, never extended, until it holds. What a clip cuts off is read again on
  * its own (twice at most), so a value it held is still found (`?code=val123;API_KEY=secret456`), and a value cut at a
  * hard boundary inside its own quote or word keeps every piece masked (`'abc123↵xyz456'` → `'••••••••↵••••••••'`,
- * `abc\;xyz456` → `••••••••\;••••••••`). Exceptions: a mask over a code span's whole content with no shell operator or
+ * `abc\;xyz456` → `••••••••\;••••••••`, `"abc123$(date)xyz456"` → `"••••••••$(date)••••••••"`). Exceptions: a mask over a code span's whole content with no shell operator or
  * command substitution in it (the span is the value, `` Password: `correct horse` ``), a reference's label, a private
  * key block, a saved value and a home folder (`C:\Users\Alice Smith`), which match exact text and never run on.
  *
@@ -59,8 +63,12 @@ type Words = {
   readonly words: Range[];
   /** Each quote: its opening character, where its inside starts and its closing character, in order. */
   readonly quotes: [number, number, number][];
-  /** What a mask never covers, in order: unclosed quotes, command substitutions, operators in runnable code. */
-  readonly stops: Range[];
+  /** What a mask never covers, in order: unclosed quotes, a command substitution's marks, operators in runnable code. */
+  stops: Range[];
+  /** Each command substitution, marks included, in order of its start (they may nest). */
+  readonly subs: Range[];
+  /** Each substitution's opening mark (`$(`, a backtick), in order: a mask never moves past one into what runs. */
+  readonly opens: number[];
 };
 
 const isAsciiAlnum = (c: string | undefined) => c !== undefined && /^[A-Za-z0-9]$/.test(c);
@@ -133,26 +141,109 @@ function partitionPoint(length: number, before: (at: number) => boolean): number
 }
 
 function newWords(): Words {
-  return { words: [], quotes: [], stops: [] };
+  return { words: [], quotes: [], stops: [], subs: [], opens: [] };
+}
+
+/** `markup::SUBSTITUTION_DEPTH`: how deep command substitutions are read inside each other; deeper ones are stops whole. */
+const SUBSTITUTION_DEPTH = 16;
+
+/**
+ * `markup::shell_body`: whether the quote at `at` holds a command an inner shell runs: it follows `eval` or a shell's
+ * command option (`sh -c '…'`, `bash -lc "…"`), so its quotes and substitutions are the inner shell's and run.
+ */
+export function shellBody(text: string, at: number): boolean {
+  let end = at;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+  if (end === at) return false;
+  let start = end;
+  while (start > 0) {
+    const c = text[start - 1]!;
+    if (isAsciiWhitespace(c) || c === CODE_OPEN || ';|&("\''.includes(c)) break;
+    start -= 1;
+  }
+  const word = text.slice(start, end);
+  return word === 'eval' || /^-[a-z]{0,4}c$/.test(word);
+}
+
+/** `markup::double_quote_end`: the `"` closing the double quote at `at` before `end`, past escapes and substitutions. */
+function doubleQuoteEnd(text: string, at: number, end: number): number | null {
+  let cursor = at + 1;
+  while (cursor < end) {
+    const c = text[cursor];
+    if (c === '"') return cursor;
+    if (c === '\\') cursor += 2;
+    else if (c === '`') cursor = substitutionEnd(text, cursor, end) ?? cursor + 1;
+    else if (c === '$' && text[cursor + 1] === '(') cursor = substitutionEnd(text, cursor, end) ?? cursor + 2;
+    else cursor += 1;
+  }
+  return null;
 }
 
 /**
- * `Words::code`: the words of a code span's or block's content: they end at unquoted whitespace, `;`, `|`, `&`, a line
- * continuation and a backtick (a command substitution), and in `runnable` text also at `<` and `>`. `'` quotes to the
- * next `'`; `"` to the next unescaped one, across lines. In runnable text `;`, `&`, `|`, `<`, `>` and a line end inside
- * quotes are never covered either, since an inner shell (`sh -c '…'`) reads them again; there an apostrophe always
- * quotes, as in a shell, while elsewhere one inside a word (`don't`) does not. A command substitution (`$(…)`, a
- * backtick pair on its line) is never covered, whole, also inside double quotes. A `#` starting a word (not a
- * redirection's file) starts a comment to its line's end, where only a quote closed on that line holds a word.
+ * `Words::code`: the words of a code span's or block's content: they end at unquoted whitespace, `;`, `|`, `&`, and in
+ * `runnable` text also at `<` and `>`. `'` quotes to the next `'`; `"` to the next unescaped one, across lines. In
+ * runnable text `;`, `&`, `|`, `<`, `>` and a line end inside quotes are never covered either, since an inner shell
+ * (`sh -c '…'`) reads them again; there an apostrophe always quotes, as in a shell, while elsewhere one inside a word
+ * (`don't`) does not. A command substitution (`$(…)`, a backtick pair on its line, unquoted, in double quotes, or
+ * anywhere in a shell body `sh -c '…'`) ends the words around it at its marks, and its inside is read as code of its
+ * own. A `#` starting a word (not a redirection's file) starts a comment to its line's end, where only a quote closed on
+ * that line holds a word. A line continuation inside a word (`abc123\↵xyz456`) keeps the word, as a shell joins it, and
+ * is never covered.
  */
 function codeWords(text: string, range: Range, runnable: boolean): Words {
-  const end = range.end;
   const words = newWords();
+  walk(words, text, range, runnable, 0);
+  words.words.sort((a, b) => a.start - b.start);
+  words.quotes.sort((a, b) => a[0] - b[0]);
+  words.subs.sort((a, b) => a.start - b.start);
+  words.opens.sort((a, b) => a - b);
+  words.stops.sort((a, b) => a.start - b.start);
+  // Join overlapping stops, so they stay in order by both ends (`clip` searches them).
+  const joined: Range[] = [];
+  for (const stop of words.stops) {
+    const last = joined[joined.length - 1];
+    if (last !== undefined && stop.start < last.end)
+      joined[joined.length - 1] = { start: last.start, end: Math.max(last.end, stop.end) };
+    else joined.push(stop);
+  }
+  words.stops = joined;
+  return words;
+}
+
+/**
+ * `Words::substitution`: the command substitution starting at `at` (`$(` or a backtick) inside `end`: its marks are
+ * stops and its inside is read as code. Returns where reading goes on.
+ */
+function substitution(words: Words, text: string, at: number, end: number, runnable: boolean, depth: number): number {
+  const open = text[at] === '`' ? 1 : 2;
+  const closing = substitutionEnd(text, at, end);
+  if (closing === null) {
+    words.stops.push({ start: at, end: at + open });
+    return at + open;
+  }
+  if (depth < SUBSTITUTION_DEPTH) {
+    words.stops.push({ start: at, end: at + open });
+    words.opens.push(at);
+    walk(words, text, { start: at + open, end: closing - 1 }, runnable, depth + 1);
+    words.stops.push({ start: closing - 1, end: closing });
+  } else {
+    words.stops.push({ start: at, end: closing });
+    words.opens.push(at);
+  }
+  words.subs.push({ start: at, end: closing });
+  return closing;
+}
+
+/** `Words::walk`: `range` of `text` read as code into `words`, `depth` substitutions and shell bodies deep. */
+function walk(words: Words, text: string, range: Range, runnable: boolean, depth: number): void {
+  const end = range.end;
   let word: number | null = null;
   const close = (at: number) => {
-    if (word !== null) words.words.push({ start: word, end: at });
+    if (word !== null && word < at) words.words.push({ start: word, end: at });
     word = null;
   };
+  // Whether the substitution at `mark` closed (it was read as one).
+  const closedAt = (mark: number) => words.subs[words.subs.length - 1]?.start === mark;
   let at = range.start;
   let comment = false;
   while (at < end) {
@@ -195,52 +286,84 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
       close(at);
       at += 1;
     } else if (c === '`') {
-      // A command substitution runs: never masked, to its closing backtick.
-      close(at);
-      const closing = substitutionEnd(text, at, end) ?? at + 1;
-      words.stops.push({ start: at, end: closing });
-      at = closing;
+      const mark = at;
+      close(mark);
+      at = substitution(words, text, mark, end, runnable, depth);
+      // What follows a closed substitution is the same shell word (`` `id`#x `` starts no comment).
+      if (closedAt(mark)) word = at;
     } else if (c === '\\' && at + 1 < end && (text[at + 1] === '\n' || text[at + 1] === '\r')) {
-      close(at);
-      at += 2;
+      const after = at + (text[at + 1] === '\r' && text[at + 2] === '\n' ? 3 : 2);
+      // Inside a word the shell joins the next line's text to it (`abc123\↵xyz456`).
+      if (word !== null && after < end && !isAsciiWhitespace(text[after])) words.stops.push({ start: at, end: after });
+      else close(at);
+      at = after;
     } else if (c === '\\') {
       word ??= at;
       // Escaped, an operator is still one to a shell that reads the word again; its backslash stays drawn with it.
       if (runnable && at + 1 < end && isOperator(text[at + 1])) words.stops.push({ start: at, end: at + 2 });
       at = Math.min(at + 2, end);
-    } else if (c === '$' && text[at + 1] === '(') {
-      word ??= at;
-      const closing = substitutionEnd(text, at, end);
-      if (closing !== null) {
-        words.stops.push({ start: at, end: closing });
-        at = closing;
+    } else if (c === '$' && text[at + 1] === '(' && at + 1 < end) {
+      const mark = at;
+      at = substitution(words, text, mark, end, runnable, depth);
+      // A closed substitution ends the word before it, and what follows it is the same shell word (`$(id)#x` starts no
+      // comment); an unclosed `$(` is text.
+      if (closedAt(mark)) {
+        close(mark);
+        word = at;
       } else {
-        words.stops.push({ start: at, end: at + 2 });
-        at += 1;
+        word ??= mark;
       }
     } else if ((c === "'" || c === '"') && (runnable || !apostrophe(text, at, range.start))) {
-      word ??= at;
-      let cursor = at + 1;
-      let closed: number | null = null;
-      while (cursor < end) {
-        const inner = text[cursor]!;
-        if (inner === c) {
-          closed = cursor;
-          break;
+      // A single-quoted shell body (`sh -c '…'`, `eval '…'`) is a command of its own: its quotes, words and
+      // substitutions are read as the inner shell reads them (`sh -c 'bash -c "… --password abc123"'` ends the value at
+      // its `"`). A double-quoted one is read as a quote: its `\"` are the inner shell's quotes, and its substitutions
+      // already run.
+      if (runnable && c === "'" && depth < SUBSTITUTION_DEPTH && shellBody(text, at)) {
+        const closing = text.indexOf("'", at + 1);
+        if (closing !== -1 && closing < end) {
+          // Its quote marks are never covered, like a substitution's.
+          close(at);
+          words.stops.push({ start: at, end: at + 1 });
+          walk(words, text, { start: at + 1, end: closing }, runnable, depth + 1);
+          words.stops.push({ start: closing, end: closing + 1 });
+          at = closing + 1;
+          continue;
         }
-        if (c === '"' && (inner === '`' || (inner === '$' && text[cursor + 1] === '('))) {
-          // A command substitution inside double quotes runs too, whole.
-          const closing = substitutionEnd(text, cursor, end);
-          if (closing !== null) {
-            words.stops.push({ start: cursor, end: closing });
-            cursor = closing;
-            continue;
+      }
+      const opensWord = word === null;
+      word ??= at;
+      // Where it closes, found first: an unclosed quote is text, and nothing inside it is read as quoted.
+      let closing: number | null;
+      if (c === "'") {
+        const found = text.indexOf("'", at + 1);
+        closing = found !== -1 && found < end ? found : null;
+      } else {
+        closing = doubleQuoteEnd(text, at, end);
+      }
+      if (closing === null) {
+        words.stops.push({ start: at, end: at + 1 });
+        at += 1;
+        continue;
+      }
+      // A single-quoted word holding a space may be a command another program runs (`ssh host '…'`): its substitutions
+      // run. A quoted value (`API_KEY='…'`) is data.
+      const body = runnable && c === "'" && opensWord && /[ \t\n\f\r]/.test(text.slice(at + 1, closing));
+      let cursor = at + 1;
+      while (cursor < closing) {
+        const inner = text[cursor]!;
+        if ((c === '"' || body) && (inner === '`' || (inner === '$' && text[cursor + 1] === '('))) {
+          // A command substitution inside double quotes or a shell body runs: the words around it end at its marks.
+          const mark = cursor;
+          cursor = substitution(words, text, mark, closing, runnable, depth);
+          if (closedAt(mark)) {
+            close(mark);
+            word = cursor;
           }
-          words.stops.push({ start: cursor, end: cursor + 1 + (inner === '$' ? 1 : 0) });
+          continue;
         }
         if (runnable && isOperator(inner)) words.stops.push({ start: cursor, end: cursor + 1 });
         if (c === '"' && inner === '\\') {
-          if (runnable && cursor + 1 < end && isOperator(text[cursor + 1])) {
+          if (runnable && cursor + 1 < closing && isOperator(text[cursor + 1])) {
             words.stops.push({ start: cursor, end: cursor + 2 });
           }
           cursor += 2;
@@ -248,30 +371,14 @@ function codeWords(text: string, range: Range, runnable: boolean): Words {
           cursor += 1;
         }
       }
-      if (closed !== null) {
-        words.quotes.push([at, at + 1, closed]);
-        at = closed + 1;
-      } else {
-        words.stops.push({ start: at, end: at + 1 });
-        at += 1;
-      }
+      words.quotes.push([at, at + 1, closing]);
+      at = closing + 1;
     } else {
       word ??= at;
       at += 1;
     }
   }
   close(end);
-  words.stops.sort((a, b) => a.start - b.start);
-  // A substitution holds the operators inside it: join overlapping stops, so they stay in order by both ends (`clip`
-  // searches them).
-  const joined: Range[] = [];
-  for (const stop of words.stops) {
-    const last = joined[joined.length - 1];
-    if (last !== undefined && stop.start < last.end)
-      joined[joined.length - 1] = { start: last.start, end: Math.max(last.end, stop.end) };
-    else joined.push(stop);
-  }
-  return { ...words, stops: joined };
 }
 
 const CURLY: Record<string, string> = { '\u201c': '\u201d', '\u2018': '\u2019' };
@@ -399,16 +506,30 @@ function quotedParts(words: Words, text: string, piece: Range, kept: Range): Ran
   const boundary = (at: number) =>
     isOperator(text[at]) || (text[at] === '\\' && isOperator(text[at + 1])) || marks.has(at);
   const parts: Range[] = [];
+  const pieceOf = (start: number, at: number) => {
+    if (start < at && !(start < kept.end && kept.start < at)) {
+      const part = clip(words, { start, end: at });
+      if (part !== null && (part.end <= kept.start || part.start >= kept.end)) parts.push(part);
+    }
+  };
   let start = region.start;
-  for (let at = region.start; at <= region.end; at++) {
-    if (at === region.end || boundary(at)) {
-      if (start < at && !(start < kept.end && kept.start < at)) {
-        const part = clip(words, { start, end: at });
-        if (part !== null && (part.end <= kept.start || part.start >= kept.end)) parts.push(part);
-      }
+  let at = region.start;
+  while (at < region.end) {
+    // A command substitution is cut out whole: it runs, so none of it is the value's.
+    const sub = partitionPoint(words.subs.length, (index) => words.subs[index]!.start < at);
+    if (words.subs[sub]?.start === at) {
+      pieceOf(start, at);
+      at = Math.max(words.subs[sub]!.end, at + 1);
+      start = at;
+      continue;
+    }
+    if (boundary(at)) {
+      pieceOf(start, at);
       start = at + 1;
     }
+    at += 1;
   }
+  pieceOf(start, region.end);
   return parts;
 }
 
@@ -436,10 +557,14 @@ function clip(words: Words, piece: Range): Range | null {
         else start = inside;
       }
     }
-    // What a mask never covers: it starts after one at its start and ends before the next.
+    // What a mask never covers: it starts after one at its start and ends before the next. A mask starting at a command
+    // substitution's mark is the substitution's, which runs: it is dropped, never moved inside (`?code=$(./deploy)`).
     let stop = partitionPoint(words.stops.length, (at) => words.stops[at]!.end <= start);
     while (stop < words.stops.length && words.stops[stop]!.start <= start) {
-      start = Math.max(start, words.stops[stop]!.end);
+      const covered = words.stops[stop]!;
+      const open = words.opens[partitionPoint(words.opens.length, (at) => words.opens[at]! < covered.start)];
+      if (open !== undefined && open >= Math.min(start, covered.start) && open < covered.end) return null;
+      start = Math.max(start, covered.end);
       stop += 1;
     }
     if (stop < words.stops.length) end = Math.min(end, words.stops[stop]!.start);
