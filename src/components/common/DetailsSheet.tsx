@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Masked } from '../../broadcast/Masked';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import { useVerticalBarSpace } from './verticalBar/VerticalBarArea';
 
@@ -39,15 +40,19 @@ export default function DetailsSheet({ visible, title, subtitle, entries, onClos
           onPress={(event) => event.stopPropagation()}
         >
           <Text style={styles.title} numberOfLines={1}>
-            {title}
+            <Masked text={title} />
           </Text>
-          {subtitle !== undefined && subtitle.length > 0 ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          {subtitle !== undefined && subtitle.length > 0 ? (
+            <Text style={styles.subtitle}>
+              <Masked text={subtitle} />
+            </Text>
+          ) : null}
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {entries.map((entry) => (
               <View key={entry.label} style={styles.row}>
                 <Text style={styles.rowLabel}>{entry.label}</Text>
                 <Text selectable style={styles.rowValue}>
-                  {entry.value.length > 0 ? entry.value : '-'}
+                  {entry.value.length > 0 ? <Masked text={entry.value} /> : '-'}
                 </Text>
               </View>
             ))}

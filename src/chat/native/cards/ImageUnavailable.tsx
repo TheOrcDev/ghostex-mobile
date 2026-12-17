@@ -7,6 +7,7 @@
  * Copy path.
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import * as Clipboard from 'expo-clipboard';
 import { Pressable, Text, View } from 'react-native';
 
@@ -111,7 +112,10 @@ export function ImageUnavailable({
         </View>
         <View style={styles.headerText}>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.detail}>{detail}</Text>
+          <Text style={styles.detail}>
+            {/* The failure's own words can name a path: masked in Broadcast mode. */}
+            <Masked text={detail} />
+          </Text>
         </View>
       </View>
       {name.length > 0 || shortened.length > 0 ? (

@@ -30,6 +30,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type 
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { Masked } from '../broadcast/Masked';
 import { maskAccountSlot, maskEmail } from '../broadcast/mask';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
@@ -280,7 +281,9 @@ export default function UsageView({
         </View>
         {error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
-            <Text style={styles.paragraph}>{error}</Text>
+            <Text style={styles.paragraph}>
+              <Masked text={error} />
+            </Text>
           </View>
         ) : null}
         {accounts === null && error === null ? (

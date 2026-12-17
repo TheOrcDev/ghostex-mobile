@@ -27,6 +27,7 @@
 
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { WORKSPACE_ICONS } from '../../assets/tablerIcons.generated';
 import type { GhostexWorkspace, GhostexWorkspaces } from '../../contract/mobileSummary';
 import { GhostexStrokeWidth } from '../../theme/palette';
@@ -55,10 +56,11 @@ export default function WorkspaceTile({
   const ink = useSidebarInk();
   const styles = tileStyles(ink);
   const Icon = WORKSPACE_ICONS[workspace.icon] ?? WORKSPACE_ICONS.user;
+  const shownName = useWasmMaskedText(workspace.name);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Workspace ${workspace.name}`}
+      accessibilityLabel={`Workspace ${shownName}`}
       accessibilityHint={
         onSwitch === null ? 'Opens the workspace menu' : 'Switches workspace; long press for the workspace menu'
       }

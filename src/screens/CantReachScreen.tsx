@@ -234,6 +234,7 @@ export default function CantReachScreen({ navigation, route }: Props) {
   const broadcastMode = useBroadcastMode();
   const rawLastError = inventory?.lastError ?? null;
   const maskedLastError = useWasmMaskedText(rawLastError ?? '');
+  const shownTailscaleReason = useWasmMaskedText(tailscalePhone.kind === 'error' ? tailscalePhone.reason : '');
   if (machine === null) {
     return <SafeAreaView style={formStyles.page} edges={['bottom']} />;
   }
@@ -384,7 +385,7 @@ export default function CantReachScreen({ navigation, route }: Props) {
             : tailscalePhone.kind === 'connected'
               ? copy.detailOn
               : tailscalePhone.kind === 'error'
-                ? copy.detailError(tailscalePhone.reason)
+                ? copy.detailError(shownTailscaleReason)
                 : copy.detailOff,
       };
     }

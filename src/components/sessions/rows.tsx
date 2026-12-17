@@ -1335,6 +1335,7 @@ export function GroupHeaderRow({
   onCreateTerminal?: () => void;
 }) {
   const ink = useSidebarInk();
+  const shownTitle = useWasmMaskedText(title);
   return (
     <SidebarHeaderBox
       title={title}
@@ -1356,11 +1357,11 @@ export function GroupHeaderRow({
         />
       ) : (
         <View style={buttonStyles.actions}>
-          <HeaderButton accessibilityLabel={`${title} options`} onAnchorPress={onMenu}>
+          <HeaderButton accessibilityLabel={`${shownTitle} options`} onAnchorPress={onMenu}>
             <MoreGlyph size={ds(14)} color={ink.muted} />
           </HeaderButton>
           {onCreateTerminal !== undefined ? (
-            <HeaderButton accessibilityLabel={`New terminal in ${title}`} onPress={onCreateTerminal}>
+            <HeaderButton accessibilityLabel={`New terminal in ${shownTitle}`} onPress={onCreateTerminal}>
               <PlusGlyph size={ds(14)} color={ink.muted} />
             </HeaderButton>
           ) : null}

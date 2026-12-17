@@ -7,6 +7,7 @@
  * show an update notice cleanly instead of breaking.
  */
 
+import { Masked } from '../../broadcast/Masked';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { openAgentClisScreen } from '../../agents/missingAgent';
@@ -536,9 +537,21 @@ export default function BackgroundModelPage() {
                 onPress={() => void openPicker()}
               />
             ) : null}
-            {status.fallback?.message && !status.off ? <Caption>{status.fallback.message}</Caption> : null}
-            {status.label?.warning && !status.off ? <Caption>{status.label.warning}</Caption> : null}
-            {activityLine !== null ? <Caption>{activityLine}</Caption> : null}
+            {status.fallback?.message && !status.off ? (
+              <Caption>
+                <Masked text={status.fallback.message} />
+              </Caption>
+            ) : null}
+            {status.label?.warning && !status.off ? (
+              <Caption>
+                <Masked text={status.label.warning} />
+              </Caption>
+            ) : null}
+            {activityLine !== null ? (
+              <Caption>
+                <Masked text={activityLine} />
+              </Caption>
+            ) : null}
 
             {!status.off ? (
               <LinkRow

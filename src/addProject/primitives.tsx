@@ -10,6 +10,7 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { CountBadge } from '../components/common/CountBadge';
 import KeyboardAwareScrollView from '../components/common/keyboard/KeyboardAwareScrollView';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -103,6 +104,8 @@ export function ListRow({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const isDisabled = disabled === true;
+  // Rows carry folder, project, place and repository names and paths: masked in Broadcast mode for every caller.
+  const masked = useWasmMaskedTexts([title, description ?? '']);
   return (
     <View
       style={[
@@ -113,7 +116,7 @@ export function ListRow({
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ disabled: isDisabled }}
-        accessibilityLabel={title}
+        accessibilityLabel={masked(title)}
         testID={testID}
         disabled={isDisabled}
         onPress={onPress}
@@ -127,11 +130,11 @@ export function ListRow({
         {icon === undefined ? null : <View style={styles.listRowIcon}>{icon}</View>}
         <View style={styles.listRowBody}>
           <Text numberOfLines={1} style={styles.listRowTitle}>
-            {title}
+            {masked(title)}
           </Text>
           {description === undefined || description === null || description.length === 0 ? null : (
             <Text numberOfLines={2} style={styles.listRowDescription}>
-              {description}
+              {masked(description)}
             </Text>
           )}
           {badges === undefined ? null : <View style={styles.listRowBadges}>{badges}</View>}
@@ -158,6 +161,8 @@ export function MetadataBadge({
 }): ReactElement {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  // Badges carry branch names: masked in Broadcast mode.
+  const shownLabel = useWasmMaskedText(label);
   const containerStyle =
     tone === 'connected'
       ? styles.metaBadgeConnected
@@ -174,7 +179,7 @@ export function MetadataBadge({
     <View style={[styles.metaBadge, containerStyle]}>
       {icon === undefined ? null : icon}
       <Text numberOfLines={1} style={[styles.metaBadgeLabel, labelStyle]}>
-        {label}
+        {shownLabel}
       </Text>
     </View>
   );
@@ -329,9 +334,11 @@ export function ProjectPathInput({
 export function ErrorBanner({ action, message }: { action?: ReactNode; message: string }): ReactElement {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  // Errors carry paths, hosts and names; masked like any drawn text in Broadcast mode.
+  const shownMessage = useWasmMaskedText(message);
   return (
     <View accessibilityRole="alert" style={styles.errorBanner}>
-      <Text style={styles.errorText}>{message}</Text>
+      <Text style={styles.errorText}>{shownMessage}</Text>
       {action === undefined ? null : <View style={{ marginTop: 8, flexDirection: 'row' }}>{action}</View>}
     </View>
   );
@@ -352,13 +359,14 @@ export function PendingRow({ label }: { label: string }): ReactElement {
 export function RepositoryCard({ subtitle, title }: { subtitle: string; title: string }): ReactElement {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const masked = useWasmMaskedTexts([title, subtitle]);
   return (
     <View style={styles.repositoryCard}>
       <Text numberOfLines={1} style={styles.repositoryTitle}>
-        {title}
+        {masked(title)}
       </Text>
       <Text numberOfLines={2} style={styles.repositorySubtitle}>
-        {subtitle}
+        {masked(subtitle)}
       </Text>
     </View>
   );

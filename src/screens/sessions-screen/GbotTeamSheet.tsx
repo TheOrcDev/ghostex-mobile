@@ -34,6 +34,7 @@ import {
 } from '../../contract/gbotTeam';
 import type { MachineRecord } from '../../machines/store';
 import { GbotChoiceChips, GbotSheetButtons, GbotSheetCard, useGbotFormStyles } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
 
 /** An import or a kept preset waits for the user's approval on the computer or phone. */
 const APPROVAL_TIMEOUT_MS = 5 * 60 * 1000;
@@ -61,10 +62,18 @@ function BotRows({ bots }: { bots: TeamBotRow[] }): ReactElement {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ color: appearance.foreground, fontSize: 14, fontWeight: '600' }}>
-              {bot.name}
-              {bot.renamedFrom !== null ? <Text style={styles.hint}>{`  was ${bot.renamedFrom}`}</Text> : null}
+              <Masked text={bot.name} />
+              {bot.renamedFrom !== null ? (
+                <Text style={styles.hint}>
+                  <Masked text={`  was ${bot.renamedFrom}`} />
+                </Text>
+              ) : null}
             </Text>
-            {bot.detail.length > 0 ? <Text style={styles.hint}>{bot.detail}</Text> : null}
+            {bot.detail.length > 0 ? (
+              <Text style={styles.hint}>
+                <Masked text={bot.detail} />
+              </Text>
+            ) : null}
           </View>
         </View>
       ))}
@@ -77,10 +86,12 @@ function Lines({ title, lines, danger }: { title: string; lines: string[]; dange
   if (lines.length === 0) return null;
   return (
     <View style={styles.field}>
-      <Text style={styles.fieldLabel}>{title}</Text>
+      <Text style={styles.fieldLabel}>
+        <Masked text={title} />
+      </Text>
       {lines.map((line, index) => (
         <Text key={index} style={[styles.hint, danger === true ? { color: appearance.danger } : null]}>
-          {`• ${line}`}
+          <Masked text={`• ${line}`} />
         </Text>
       ))}
     </View>
@@ -134,7 +145,9 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
       }
     >
       <Text style={styles.title}>{title}</Text>
-      <Text style={styles.body}>{body}</Text>
+      <Text style={styles.body}>
+        <Masked text={body} />
+      </Text>
     </GbotSheetCard>
   );
 
@@ -214,7 +227,11 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           <Switch value={notes} onValueChange={setNotes} />
         </View>
         <Text style={styles.hint}>{NEVER_IN}</Text>
-        {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+        {error !== null ? (
+          <Text style={styles.error}>
+            <Masked text={error} />
+          </Text>
+        ) : null}
       </GbotSheetCard>
     );
   }
@@ -242,7 +259,9 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           />
         }
       >
-        <Text style={styles.title}>{`Imported ${imported.name}`}</Text>
+        <Text style={styles.title}>
+          <Masked text={`Imported ${imported.name}`} />
+        </Text>
         <Text style={styles.body}>{`${imported.bots.length} GBots added under Ghostex AI.`}</Text>
         <BotRows bots={imported.bots} />
         {imported.routines > 0 ? (
@@ -251,7 +270,11 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           </Text>
         ) : null}
         <Lines title="Not added" lines={imported.skipped} />
-        {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+        {error !== null ? (
+          <Text style={styles.error}>
+            <Masked text={error} />
+          </Text>
+        ) : null}
       </GbotSheetCard>
     );
   }
@@ -284,13 +307,17 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
         />
       }
     >
-      <Text style={styles.title}>{preset ? `Preset: ${preview.name}` : `Import ${preview.name}`}</Text>
+      <Text style={styles.title}>
+        <Masked text={preset ? `Preset: ${preview.name}` : `Import ${preview.name}`} />
+      </Text>
       <Text style={styles.body}>
-        {preset
-          ? 'A GBot New GBot can start from. Keeping it adds no GBot yet.'
-          : preview.summary.length > 0
-            ? preview.summary
-            : 'Nothing is added until you press Import.'}
+        {preset ? (
+          'A GBot New GBot can start from. Keeping it adds no GBot yet.'
+        ) : preview.summary.length > 0 ? (
+          <Masked text={preview.summary} />
+        ) : (
+          'Nothing is added until you press Import.'
+        )}
       </Text>
       <BotRows bots={preview.bots} />
       {preview.departments.length > 0 ? (
@@ -305,7 +332,11 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           lines={preview.routines.map((routine) => `${routine.name}: ${routine.detail}`)}
         />
       ) : null}
-      {!preset ? <Text style={[styles.hint, { marginBottom: 12 }]}>{preview.approvalSentence}</Text> : null}
+      {!preset ? (
+        <Text style={[styles.hint, { marginBottom: 12 }]}>
+          <Masked text={preview.approvalSentence} />
+        </Text>
+      ) : null}
       {preview.lists.map((entry) => (
         <Lines key={entry.title} title={entry.title} lines={entry.lines} danger={entry.danger} />
       ))}
@@ -314,7 +345,11 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           Adding GBots from the phone needs your OK. Approve it on your computer or phone; this waits for it.
         </Text>
       ) : null}
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </GbotSheetCard>
   );
 }

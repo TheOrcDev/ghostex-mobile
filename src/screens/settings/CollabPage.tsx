@@ -19,6 +19,7 @@
  * Collab isn't installed on the one picked.
  */
 
+import { Masked } from '../../broadcast/Masked';
 import { plural } from '../../plural';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -229,7 +230,11 @@ export default function CollabPage() {
           />
         </SettingsSection>
       ) : null}
-      {waiting !== null ? <Caption>{`Approve on your computer or this phone: ${waiting}.`}</Caption> : null}
+      {waiting !== null ? (
+        <Caption>
+          Approve on your computer or this phone: <Masked text={waiting} />.
+        </Caption>
+      ) : null}
       {error !== null ? (
         <NoticeCard
           tone="error"
@@ -238,7 +243,11 @@ export default function CollabPage() {
           action={view === null ? { label: 'Try again', onPress: () => void send({ op: 'read' }) } : null}
         />
       ) : null}
-      {view?.guestPage?.message ? <Caption>{view.guestPage.message}</Caption> : null}
+      {view?.guestPage?.message ? (
+        <Caption>
+          <Masked text={view.guestPage.message} />
+        </Caption>
+      ) : null}
       {view === null ? (
         error === null ? (
           <Caption>Reading Ghostex Collab…</Caption>
@@ -246,7 +255,9 @@ export default function CollabPage() {
       ) : view.installed === false || view.config === undefined ? (
         <SettingsSection name="settings:collab:install">
           <SectionHeader title="Install" />
-          <Caption>{installStatus(view.component, machineName(machine))}</Caption>
+          <Caption>
+            <Masked text={installStatus(view.component, machineName(machine))} />
+          </Caption>
           {view.component?.installed !== true && view.component?.canInstall !== false && waiting === null ? (
             <LinkRow title="Install Collab" onPress={() => void component('install')} />
           ) : null}
@@ -293,6 +304,8 @@ function CollabBody({
   const shareTitles = useMemo(() => shares.map((share) => share.title), [shares]);
   const maskShareTitle = useWasmMaskedTexts(shareTitles);
   const latestLogText = useWasmMaskedText(log[0]?.text ?? '');
+  // The owner's name as guests see it: masked like any name in Broadcast mode.
+  const shownOwnerDisplayName = useWasmMaskedText(config.ownerDisplayName);
   const [logOpen, setLogOpen] = useState(false);
   return (
     <>
@@ -306,7 +319,7 @@ function CollabBody({
         />
         <NameRow
           value={config.ownerName}
-          placeholder={config.ownerDisplayName}
+          placeholder={shownOwnerDisplayName}
           computer={computerName}
           onSave={(ownerName) => set({ ownerName })}
         />

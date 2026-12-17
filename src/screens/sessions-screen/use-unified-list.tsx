@@ -98,6 +98,7 @@ import { lifecycleSessionAction, parkSessionAction, type BulkSessionAction, type
 import { shelfOpen, useUnifiedListStore } from './unified-list-store';
 import { unifiedPinnedPeersOf } from './pinned-move';
 import { useSettingsStore } from '../../settings/store';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 
 export { shelfOpen, useUnifiedListStore };
 
@@ -980,6 +981,8 @@ export function useUnifiedList(deps: UnifiedListDeps) {
 
   const filtered = !isUnifiedFilterEmpty(view.filter);
   const filterButtonRef = useRef<ViewInstance | null>(null);
+  // The picked filter is named by its project.
+  const shownFilterLabel = useWasmMaskedText(unifiedFilterLabel(view.options, view.filter));
   const header: ReactElement | null = on ? (
     <View style={styles.header}>
       <View style={styles.search}>
@@ -999,7 +1002,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       <Pressable
         ref={filterButtonRef}
         accessibilityRole="button"
-        accessibilityLabel={`Filter sessions: ${unifiedFilterLabel(view.options, view.filter)}`}
+        accessibilityLabel={`Filter sessions: ${shownFilterLabel}`}
         onPress={() => setFilterMenuOpen(true)}
         style={({ pressed }) => [styles.iconButton, filtered || pressed ? styles.filterOn : null]}
       >

@@ -11,6 +11,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { maskHost } from '../../broadcast/mask';
+import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { SwitchRow } from '../../components/common/SwitchRow';
@@ -465,7 +466,11 @@ function ComputerPageBody({
                 <View style={formStyles.rowMain}>
                   <Text style={formStyles.rowLabel}>{ApprovalsCopy.requirePresence(Platform.OS === 'ios')}</Text>
                   <Text style={formStyles.rowDetail}>
-                    {requirePresenceError ?? copy.requirePresenceDetail(Platform.OS === 'ios', name)}
+                    {requirePresenceError !== null ? (
+                      <Masked text={requirePresenceError} />
+                    ) : (
+                      copy.requirePresenceDetail(Platform.OS === 'ios', name)
+                    )}
                   </Text>
                 </View>
                 <Switch
@@ -493,7 +498,9 @@ function ComputerPageBody({
               >
                 <View style={formStyles.rowMain}>
                   <Text style={formStyles.rowLabel}>{copy.neverStop.label}</Text>
-                  <Text style={formStyles.rowDetail}>{neverStopError ?? copy.neverStop.detail}</Text>
+                  <Text style={formStyles.rowDetail}>
+                    {neverStopError !== null ? <Masked text={neverStopError} /> : copy.neverStop.detail}
+                  </Text>
                 </View>
                 <Switch
                   value={neverStop}
@@ -594,7 +601,7 @@ function PageRow({
       <View style={formStyles.rowMain}>
         <Text style={formStyles.rowLabel}>{label}</Text>
         <Text style={formStyles.rowDetail} numberOfLines={2}>
-          {detail}
+          <Masked text={detail} />
         </Text>
       </View>
       <ChevronRightGlyph size={16} color={appearance.muted} />

@@ -5,6 +5,7 @@
  * them out. Links and file references dispatch `openMarkdownLink`, the action desktop sends.
  */
 
+import { Masked } from '../../../../broadcast/Masked';
 import * as Clipboard from 'expo-clipboard';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, type TextStyle } from 'react-native';
@@ -29,6 +30,7 @@ import {
   isWasmScreenMaskUnsupported,
   screenMaskViaWasm,
   useWasmMaskEpoch,
+  useWasmMaskedText,
   wasmMaskGeneration,
   wasmSpanReplacement,
   type WasmScreenMaskSpan,
@@ -596,9 +598,12 @@ function renderInlines(
                 </View>{' '}
               </Text>
             ) : null}
-            {reference !== undefined && reference.label.length > 0
-              ? reference.label
-              : renderInlines(inline.c, context, key)}
+            {reference !== undefined && reference.label.length > 0 ? (
+              // A reference's label can sit beside keys the chat core keeps real: masked where drawn.
+              <Masked text={reference.label} />
+            ) : (
+              renderInlines(inline.c, context, key)
+            )}
           </Text>
         );
       }
@@ -620,11 +625,12 @@ function QuestionTagPill({ reference, href, context }: { reference: Reference; h
   const here = reference.record.here === true ? str(reference.record, 'tag') : '';
   // Its Reply opens in the chat this tag is drawn in.
   const owner = useQuestionReplyOwner();
+  const shownTitle = useWasmMaskedText(reference.title);
   return (
     <Text>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={reference.title}
+        accessibilityLabel={shownTitle}
         onPress={() => (here.length > 0 ? openQuestionReply({ form: null, tag: here }, owner) : context.openLink(href))}
         {...(context.longPressLink !== undefined ? { onLongPress: () => context.longPressLink?.(href) } : {})}
         style={({ pressed }) => [

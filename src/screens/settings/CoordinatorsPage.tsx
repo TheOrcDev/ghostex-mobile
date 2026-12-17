@@ -26,6 +26,7 @@ import {
   useMachinesStore,
   type MachineRecord,
 } from '../../machines/store';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import PromptDialog from '../../components/common/PromptDialog';
 import CoordinatorPlaybookSheet from '../sessions-screen/CoordinatorPlaybookSheet';
 import { CoordinatorWorkPickRows, type WorkPickLabels } from './CoordinatorWorkPickRows';
@@ -346,6 +347,8 @@ function CoordinatorsBody({
   >(null);
   const [editingSection, setEditingSection] = useState<PlaybookSection | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
+  // The computer's answer when saving failed: masked like any drawn text in Broadcast mode.
+  const shownEditError = useWasmMaskedText(editError ?? '');
   /** "Use Coordinator v2" as last read or just switched; null when the computer does not answer it. */
   const [useV2, setUseV2] = useState<boolean | null>(
     typeof view.useCoordinatorV2 === 'boolean' ? view.useCoordinatorV2 : null,
@@ -813,7 +816,7 @@ function CoordinatorsBody({
         placeholder="Write extra rules"
         initialValue={playbook?.overrides?.text ?? ''}
         multiline
-        error={editError}
+        error={editError === null ? null : shownEditError}
         confirmLabel="Save"
         onSubmit={(text) => void saveOverrides(text)}
         onCancel={() => {
@@ -852,7 +855,7 @@ function CoordinatorsBody({
                 : (customize?.customCoordinatorPrompt ?? '') || (customize?.starters?.minimalCoordinator ?? '')
           }
           multiline
-          error={editError}
+          error={editError === null ? null : shownEditError}
           confirmLabel="Save"
           onSubmit={(text) => {
             if (editingPromptKind === 'extra') void saveCustomize({ extraRules: text });
@@ -875,7 +878,7 @@ function CoordinatorsBody({
           placeholder="Replacement text for this section"
           initialValue={editingSection.text}
           multiline
-          error={editError}
+          error={editError === null ? null : shownEditError}
           confirmLabel="Save"
           onSubmit={(text) => void saveSectionOverride(editingSection.id, text)}
           onCancel={() => {

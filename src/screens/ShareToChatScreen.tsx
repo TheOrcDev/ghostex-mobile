@@ -24,6 +24,7 @@ import { attachSessionKey, useTerminalStore } from '../terminal/sessions';
 import type { Appearance } from '../theme/useAppearance';
 import { sessionHasChatView } from './terminal-screen/session-lookups';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ShareToChat'>;
 
@@ -134,7 +135,11 @@ export default function ShareToChatScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
-      {arrived !== null ? <Text style={styles.summary}>{ShareCopy.sharing(sharedSummary(arrived))}</Text> : null}
+      {arrived !== null ? (
+        <Text style={styles.summary}>
+          <Masked text={ShareCopy.sharing(sharedSummary(arrived))} />
+        </Text>
+      ) : null}
       <TextInput
         value={query}
         onChangeText={setQuery}

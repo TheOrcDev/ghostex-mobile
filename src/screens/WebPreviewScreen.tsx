@@ -101,6 +101,7 @@ import { BAND_ROW_HEIGHT, BAND_ROW_PADDING, TOOLBAR_BUTTON_SIZE, TOOLBAR_PADDING
 import { showAlert } from '../components/common/dialog/alert';
 import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../webPreview/linkLongPress';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WebPreview'>;
 
@@ -1284,7 +1285,7 @@ function ConnectingSurface({ address }: { address: PreviewAddress }) {
       <Text style={styles.stateBody}>
         {address.kind === 'remote'
           ? WebPreviewCopy.connecting(address.remotePort)
-          : WebPreviewCopy.loadingAddress(address.url)}
+          : <Masked text={WebPreviewCopy.loadingAddress(address.url)} />}
       </Text>
     </View>
   );
@@ -1313,8 +1314,14 @@ function PreviewFailure({
       ]}
     >
       <Text style={styles.stateTitle}>{WebPreviewCopy.errorTitle}</Text>
-      <Text style={styles.stateBody}>{failure.message}</Text>
-      {failure.hint.length > 0 ? <Text style={styles.stateBody}>{failure.hint}</Text> : null}
+      <Text style={styles.stateBody}>
+        <Masked text={failure.message} />
+      </Text>
+      {failure.hint.length > 0 ? (
+        <Text style={styles.stateBody}>
+          <Masked text={failure.hint} />
+        </Text>
+      ) : null}
       <View style={styles.stateActions}>
         <Pressable
           accessibilityRole="button"

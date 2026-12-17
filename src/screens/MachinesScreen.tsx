@@ -70,6 +70,8 @@ export default function MachinesScreen({ navigation }: Props) {
     [inventoriesByMachineId, machines],
   );
   const maskCardError = useWasmMaskedTexts(cardErrors);
+  // A computer without a name is titled `user@host`: masked in Broadcast mode (names stay readable).
+  const maskTitle = useWasmMaskedTexts(machines.map(machineCardTitle));
 
   const appUpdates = useAppUpdateStore((state) => state.byMachineId);
   const removalAsksComputer = useRemovalAsksComputer();
@@ -126,13 +128,14 @@ export default function MachinesScreen({ navigation }: Props) {
               const inventory = inventoriesByMachineId[machine.id];
               const status = machineCardStatus(machine, inventory);
               const appUpdate = appUpdates[machine.id];
-              const view = appUpdate === undefined ? null : appUpdateView(appUpdate, machineCardTitle(machine));
+              const title = maskTitle(machineCardTitle(machine));
+              const view = appUpdate === undefined ? null : appUpdateView(appUpdate, title);
               const line = view === null ? null : appUpdateCardLine(view);
               const duplicate = duplicateNotices[machine.id];
               return (
                 <MachineCard
                   key={machine.id}
-                  title={machineCardTitle(machine)}
+                  title={title}
                   detail={machineCardDetail(machine, status, inventory, now, broadcastMode, maskCardError)}
                   status={status}
                   update={
@@ -141,9 +144,7 @@ export default function MachinesScreen({ navigation }: Props) {
                       : null
                   }
                   note={
-                    duplicate === undefined
-                      ? null
-                      : MachinesCopy.duplicate[duplicate.kind](duplicate.ids.length, machineCardTitle(machine))
+                    duplicate === undefined ? null : MachinesCopy.duplicate[duplicate.kind](duplicate.ids.length, title)
                   }
                   onPress={() => editMachine(machine)}
                   onRemove={() => setOverlay({ kind: 'remove', machine })}
@@ -197,9 +198,9 @@ export default function MachinesScreen({ navigation }: Props) {
       {overlay.kind === 'remove' ? (
         <ConfirmDialog
           visible
-          title={MachinesCopy.remove.title(machineCardTitle(overlay.machine))}
-          body={MachinesCopy.remove.body(machineCardTitle(overlay.machine), removalAsksComputer)}
-          targetLine={machineCardTitle(overlay.machine)}
+          title={MachinesCopy.remove.title(maskTitle(machineCardTitle(overlay.machine)))}
+          body={MachinesCopy.remove.body(maskTitle(machineCardTitle(overlay.machine)), removalAsksComputer)}
+          targetLine={maskTitle(machineCardTitle(overlay.machine))}
           confirmLabel={MachinesCopy.remove.confirm}
           destructive
           onConfirm={() => void deleteMachine(overlay.machine)}

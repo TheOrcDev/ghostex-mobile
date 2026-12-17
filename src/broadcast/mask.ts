@@ -141,6 +141,21 @@ export function maskCode(code: string): string {
 }
 
 /**
+ * A share link as Broadcast mode lets the screen show it: anyone holding the link can open what it shares, so only its
+ * site stays readable (`https://share.example/••••••••`), as the desktop's `broadcast_link`
+ * (apps/desktop/src/app/window/share_popover_view.rs). Copy still copies the whole link.
+ */
+export function maskShareLink(url: string): string {
+  const scheme = url.indexOf('://');
+  const afterScheme = scheme >= 0 ? scheme + 3 : 0;
+  const end = url.slice(afterScheme).search(/[/?#]/);
+  return `${url.slice(0, end < 0 ? url.length : afterScheme + end)}/${MASK_DOTS}`;
+}
+
+/** A share passcode or join code in Broadcast mode, as the desktop's `broadcast_code`. */
+export const MASK_SHARE_CODE = '••••••';
+
+/**
  * Replaces home directory prefixes (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`) with `~`,
  * hiding the OS user name and home folder while leaving the project path readable.
  */

@@ -21,6 +21,8 @@ import { SwitchRow } from '../../components/common/SwitchRow';
 import { gbotMemoryGaugeLabel, gbotMemoryWhen, type GbotMemory } from '../../contract/gbotMemory';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useGbotFormStyles } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 
 const AMBER = '#f59e0b';
 const RED = '#ef4444';
@@ -43,6 +45,7 @@ function lines(count: number): string {
 
 export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement {
   const { appearance, styles: form } = useGbotFormStyles();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(
     () =>
       StyleSheet.create({
@@ -141,7 +144,9 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
     return error === null ? (
       <ActivityIndicator style={form.loading} color={appearance.muted} />
     ) : (
-      <Text style={form.error}>{error}</Text>
+      <Text style={form.error}>
+        <Masked text={error} />
+      </Text>
     );
   }
   const fill = memory.level === 'red' ? RED : memory.level === 'amber' ? AMBER : appearance.accent;
@@ -219,7 +224,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
         <Text style={styles.heading}>MEMORY.md</Text>
         <View style={styles.box}>
           <Text style={styles.memoryText} selectable>
-            {memory.text.trim().length > 0 ? memory.text.trimEnd() : '(Empty)'}
+            {memory.text.trim().length > 0 ? <Masked text={memory.text.trimEnd()} /> : '(Empty)'}
           </Text>
         </View>
         <Text style={[styles.small, { marginTop: 4 }]}>Edit it from GBot Settings on your computer.</Text>
@@ -233,9 +238,11 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
           ) : (
             memory.topics.map((topic) => (
               <View key={topic.name} style={{ paddingVertical: 4 }}>
-                <Text style={styles.label}>{topic.title}</Text>
+                <Text style={styles.label}>
+                  <Masked text={topic.title} />
+                </Text>
                 <Text style={styles.small}>
-                  {topic.description.length > 0 ? `${topic.description} · ` : ''}memory/{topic.name}.md
+                  <Masked text={`${topic.description.length > 0 ? `${topic.description} · ` : ''}memory/${topic.name}.md`} />
                 </Text>
               </View>
             ))
@@ -257,7 +264,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
                   .slice(0, 8)
                   .map((line, index) => (
                     <Text key={`${day.date}-${index}`} style={styles.small}>
-                      {line}
+                      <Masked text={line} />
                     </Text>
                   ))}
               </View>
@@ -276,7 +283,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
               <View key={change.id} style={[styles.change, change.undone ? styles.undone : null]}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.changeText}>
-                    {change.by} · {change.what}
+                    <Masked text={`${change.by} · ${change.what}`} />
                     {change.undone ? ' (undone)' : ''}
                   </Text>
                   <Text style={styles.small}>{gbotMemoryWhen(change.at)}</Text>
@@ -284,7 +291,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
                 {change.undoable ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Undo ${change.what}`}
+                    accessibilityLabel={broadcastMode ? 'Undo this change' : `Undo ${change.what}`}
                     disabled={busy}
                     onPress={() => undo(change.id)}
                     style={[styles.undoButton, busy ? { opacity: 0.5 } : null]}
@@ -298,7 +305,11 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
         </View>
       </View>
       <SharedPreferences load={props.loadShared} save={props.saveShared} />
-      {error !== null ? <Text style={form.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={form.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -383,7 +394,7 @@ function SharedPreferences({
       {text !== null && draft === null ? (
         <View style={box}>
           <Text style={{ color: appearance.foreground, fontSize: 13, lineHeight: 19 }} selectable>
-            {text.trim().length > 0 ? text.trimEnd() : 'Nothing yet.'}
+            {text.trim().length > 0 ? <Masked text={text.trimEnd()} /> : 'Nothing yet.'}
           </Text>
         </View>
       ) : null}
@@ -416,7 +427,11 @@ function SharedPreferences({
       <Text style={{ color: appearance.muted, fontSize: 12, lineHeight: 17, marginTop: 4 }}>
         Every GBot reads these when a chat starts; open chats are told to read them again.
       </Text>
-      {error !== null ? <Text style={form.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={form.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </View>
   );
 }

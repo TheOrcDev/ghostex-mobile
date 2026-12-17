@@ -12,6 +12,7 @@
  * goes with Save. It shows only when the computer keeps the file for the time picked (`keepChoice`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useEffect, useMemo, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
@@ -151,7 +152,9 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
         error.length > 0 ? <ErrorLine key="error" message={error} /> : null,
         <View key="note" style={styles.note}>
           <Glyph name="shield-check" size={13} color={P.muted} />
-          <Text style={styles.noteText}>{str(card, 'note')}</Text>
+          <Text style={styles.noteText}>
+            <Masked text={str(card, 'note')} />
+          </Text>
         </View>,
       ]}
       footerStart={

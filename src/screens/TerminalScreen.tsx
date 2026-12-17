@@ -179,6 +179,7 @@ import CloudBoxPill from '../components/terminal/CloudBoxPill';
 import CoordinatorPlaybookSheet, { loadCoordinatorPlaybook } from './sessions-screen/CoordinatorPlaybookSheet';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { showAlert } from '../components/common/dialog/alert';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Terminal'>;
 
@@ -545,10 +546,13 @@ export default function TerminalScreen({ navigation, route }: Props) {
     [chatQueueSessionKey],
   );
 
-  // The native nav bar has no styling guarantee here; render our own header.
+  // The native nav bar has no styling guarantee here; render our own header. Its title still names this screen in the
+  // next screen's Back button, so in Broadcast mode it doesn't carry the session's title.
+  const titleBroadcastMode = useBroadcastMode();
+  const routeTitle = route.params.title;
   useLayoutEffect(() => {
-    navigation.setOptions({ headerShown: false });
-  }, [navigation]);
+    navigation.setOptions({ headerShown: false, title: titleBroadcastMode ? 'Terminal' : (routeTitle ?? 'Terminal') });
+  }, [navigation, titleBroadcastMode, routeTitle]);
 
   // Adopt the routed tab once; in-screen switching then owns selection.
   useEffect(() => {
@@ -1000,6 +1004,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   const { handleSelectTab, closeTabByKey, tabDrag, mergeTabs, showSplitTabTerminal, focusSplitTab, switchTabBy } =
     useTerminalTabActions({ selectTab, requestCloseTab, splitWide, sideBySide, twoPanes, chatModeActive });
+
+  // A progress line can name the project (`Creating a terminal in …`): masked in Broadcast mode.
+  const shownAgentProgress = useWasmMaskedText(agentProgress ?? '');
 
   // What a touch, a pick, the Panes button and Back do with the two panes; the keyboard follows the active one.
   const {
@@ -1582,7 +1589,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
           onPress={() => void reopenTab(activeTab)}
         >
           <Text style={styles.chatStartupErrorText}>
-            {activeTab.error ? summarizeFailure(activeTab.error, activeMachineHasPassword) : 'Agent startup failed.'}{' '}
+            {activeTab.error ? (
+              <Masked text={summarizeFailure(activeTab.error, activeMachineHasPassword)} />
+            ) : (
+              'Agent startup failed.'
+            )}{' '}
             Tap to retry.
           </Text>
         </Pressable>
@@ -2021,7 +2032,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         />
       ) : null}
 
-      <ProgressOverlay visible={agentProgress !== null} message={agentProgress ?? ''} />
+      <ProgressOverlay visible={agentProgress !== null} message={shownAgentProgress} />
     </View>
   );
 }

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useAppLogStore } from '../../app/appLog';
+import { Masked } from '../../broadcast/Masked';
 import { SendLogsCopy } from '../../copy';
 import { githubUsername } from '../../feedback/feedbackDraft';
 import { feedbackRequest, sendFeedback } from '../../feedback/feedbackRelay';
@@ -135,14 +136,18 @@ export default function SendLogsReview({ onCancel, onDone }: { onCancel: () => v
       {showText ? (
         <View style={styles.exact}>
           <Text selectable style={styles.exactTitle}>
-            {report.title}
+            <Masked text={report.title} />
           </Text>
           <Text selectable style={styles.exactBody}>
-            {report.body}
+            <Masked text={report.body} />
           </Text>
         </View>
       ) : null}
-      {sending.kind === 'failed' ? <Text style={styles.error}>{sending.message}</Text> : null}
+      {sending.kind === 'failed' ? (
+        <Text style={styles.error}>
+          <Masked text={sending.message} />
+        </Text>
+      ) : null}
       <View style={styles.foot}>
         <SetupButton label={SendLogsCopy.cancel} style={styles.footButton} onPress={onCancel} />
         <SetupButton

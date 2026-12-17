@@ -12,6 +12,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { Glyph } from '../chat/native/transcript/icons';
+import { Masked } from '../broadcast/Masked';
 import BottomSheet from '../components/common/BottomSheet';
 import { ChevronLeftGlyph } from '../components/sessions/icons';
 import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
@@ -93,7 +94,7 @@ function DetailRow({
       <View style={styles.detailValueWrap}>
         {leading}
         <Text style={styles.detailValue} numberOfLines={2} selectable>
-          {value}
+          <Masked text={value} />
         </Text>
         {copyValue !== undefined ? (
           <Pressable
@@ -240,11 +241,13 @@ export function AutomationDetailsBottomSheet({
             </View>
             {projectName.length > 0 ? (
               <Text style={styles.projectTag} numberOfLines={1}>
-                {projectName}
+                <Masked text={projectName} />
               </Text>
             ) : null}
           </View>
-          <Text style={styles.title}>{automation.name}</Text>
+          <Text style={styles.title}>
+            <Masked text={automation.name} />
+          </Text>
         </View>
 
         <View style={styles.actionRow}>
@@ -278,7 +281,7 @@ export function AutomationDetailsBottomSheet({
             <Text style={styles.sectionLabel}>{AutomationsCopy.promptLabel}</Text>
             <View style={styles.card}>
               <Text style={styles.promptBody} selectable>
-                {automation.prompt}
+                <Masked text={automation.prompt} chat />
               </Text>
             </View>
           </View>
@@ -347,7 +350,7 @@ export function AutomationDetailsBottomSheet({
                         <Text style={styles.recentRunTime}>{when}</Text>
                       </View>
                       <Text style={styles.recentRunSummary} numberOfLines={2}>
-                        {runSummary(run)}
+                        <Masked text={runSummary(run)} />
                       </Text>
                     </View>
                     <Glyph name="chevron-right" size={15} color={appearance.muted} />
@@ -409,7 +412,9 @@ export function AutomationDetailsBottomSheet({
             style={({ pressed }) => [styles.backRow, pressed && styles.pressed]}
           >
             <ChevronLeftGlyph size={14} color={appearance.accent} />
-            <Text style={[styles.backText, { color: appearance.accent }]}>{automationName}</Text>
+            <Text style={[styles.backText, { color: appearance.accent }]}>
+              <Masked text={automationName} />
+            </Text>
           </Pressable>
         ) : null}
 
@@ -422,7 +427,9 @@ export function AutomationDetailsBottomSheet({
               <Text style={[styles.unreadTag, { color: appearance.accent }]}>{AutomationsCopy.unread}</Text>
             ) : null}
           </View>
-          <Text style={styles.title}>{automationName}</Text>
+          <Text style={styles.title}>
+            <Masked text={automationName} />
+          </Text>
         </View>
 
         <View style={styles.actionRow}>
@@ -467,7 +474,7 @@ export function AutomationDetailsBottomSheet({
           <Text style={styles.sectionLabel}>{AutomationsCopy.resultLabel}</Text>
           <View style={styles.card}>
             <Text style={styles.promptBody} selectable>
-              {runSummary(run)}
+              <Masked text={runSummary(run)} chat />
             </Text>
           </View>
         </View>

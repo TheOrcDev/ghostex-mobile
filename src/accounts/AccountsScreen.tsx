@@ -19,6 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail } from '../broadcast/mask';
+import { Masked } from '../broadcast/Masked';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -524,7 +525,9 @@ export default function AccountsScreen({ navigation, route }: Props) {
               onClose={onAntigravityClose}
             />
           ) : agyError !== null ? (
-            <Text style={{ color: appearance.muted, fontSize: 13, lineHeight: 18 }}>{agyError}</Text>
+            <Text style={{ color: appearance.muted, fontSize: 13, lineHeight: 18 }}>
+              <Masked text={agyError} />
+            </Text>
           ) : null
         }
         antigravityBusy={agy !== null}
@@ -641,6 +644,23 @@ export function AccountsBody({
     reading.kind === 'accounts'
       ? reading.accounts.find((a) => a.id === managedId && (a.usageOnly || !signInsDenied))
       : undefined;
+  const broadcastMode = useBroadcastMode();
+  const listed = reading.kind === 'accounts' ? reading.accounts : [];
+  const selectedName =
+    selected === undefined
+      ? ''
+      : broadcastMode
+        ? maskAccountSlot(Math.max(0, listed.findIndex((entry) => entry.id === selected.id)))
+        : selected.name;
+  const selectedDefault =
+    selected === undefined
+      ? ''
+      : broadcastMode
+        ? broadcastDefaultLabel(
+            listed.filter((entry) => entry.provider === selected.provider),
+            selected.defaultLabel ?? '',
+          )
+        : (selected.defaultLabel ?? '');
   const focus = opening || activeJob || antigravityBusy;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
@@ -786,7 +806,11 @@ export function AccountsBody({
                 : null}
             </>
           ) : null}
-          {job === null && jobError !== null ? <Text style={styles.paragraph}>{jobError}</Text> : null}
+          {job === null && jobError !== null ? (
+            <Text style={styles.paragraph}>
+              <Masked text={jobError} />
+            </Text>
+          ) : null}
           {reading.kind !== 'unreachable' ? antigravity : null}
 
           {!focus && job !== null && !signInsDenied ? button('Resume sign-in', () => setLater(null)) : null}
@@ -842,7 +866,7 @@ export function AccountsBody({
                           <>
                             <Text style={styles.strong}>New {usageProviderLabel(selected.provider)} chats</Text>
                             <Text style={styles.paragraph}>
-                              Current choice · {selected.defaultLabel}. Open chats keep their accounts.
+                              Current choice · {selectedDefault}. Open chats keep their accounts.
                             </Text>
                             {selected.status === 'ready'
                               ? button(
@@ -859,7 +883,7 @@ export function AccountsBody({
                   </View>
                   {remove ? (
                     <View style={styles.card}>
-                      <Text style={styles.strong}>Remove {selected.name} from Ghostex?</Text>
+                      <Text style={styles.strong}>Remove {selectedName} from Ghostex?</Text>
                       <Text style={styles.paragraph}>
                         {selected.usageOnly
                           ? `This deletes its saved sign-in from ${computer}. You can add it again later.`
@@ -874,7 +898,11 @@ export function AccountsBody({
                   ) : (
                     button('Remove account…', () => setRemove(true), saving)
                   )}
-                  {issue ? <Text style={styles.paragraph}>{issue}</Text> : null}
+                  {issue ? (
+                    <Text style={styles.paragraph}>
+                      <Masked text={issue} />
+                    </Text>
+                  ) : null}
                 </>
               ) : null}
             </>
@@ -912,6 +940,18 @@ export function AccountsBody({
   );
 }
 
+/**
+ * An account as Broadcast mode names it: its slot (`Account 2`), as the account rows do (`maskAccountSlot`).
+ * CDXC:ScreenshotMode 2026-12-20 WHY: the Remove confirmation and the "New chats" line named the account itself
+ * (Astra review). A pinned account that isn't listed is only "the pinned account".
+ */
+function broadcastDefaultLabel(accounts: readonly ManagedAccount[], label: string): string {
+  const index = accounts.findIndex((account) => account.startsHere === true);
+  if (index < 0) return label === 'Auto' || label === 'Custom rule' || label === 'Pinned' ? label : 'The pinned account';
+  const slot = maskAccountSlot(index);
+  return label.startsWith('Auto while ') ? `Auto while ${slot} is paused` : slot;
+}
+
 function AccountsListSection({
   onManage,
   signInsDenied,
@@ -936,6 +976,7 @@ function AccountsListSection({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const managedAccounts = signInsDenied ? [] : accounts.filter((account) => !account.usageOnly);
+  const broadcastMode = useBroadcastMode();
   const usageOnlyAccounts = accounts.filter((account) => account.usageOnly);
   return (
     <>
@@ -945,7 +986,8 @@ function AccountsListSection({
         return (
           <View style={styles.foot} key={provider}>
             <Text style={styles.sectionHeading} accessibilityRole="header">
-              {AccountsCopy.provider[provider]} · New chats · {rows[0]?.defaultLabel ?? 'Auto'}
+              {AccountsCopy.provider[provider]} · New chats ·{' '}
+              {broadcastMode ? broadcastDefaultLabel(rows, rows[0]?.defaultLabel ?? 'Auto') : (rows[0]?.defaultLabel ?? 'Auto')}
             </Text>
             {rows.map((account, index) => (
               <AccountRow
@@ -1440,9 +1482,13 @@ function SignInCard({
         </Text>
       ) : null}
       {job.status === 'failed' ? (
-        <Text style={styles.body}>{job.error.length > 0 ? job.error : AccountsCopy.failed}</Text>
+        <Text style={styles.body}>{job.error.length > 0 ? <Masked text={job.error} /> : AccountsCopy.failed}</Text>
       ) : null}
-      {error !== null ? <Text style={styles.paragraph}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.paragraph}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         {running ? (
           <Pressable accessibilityRole="button" hitSlop={6} onPress={onCancel} style={styles.quietButton}>

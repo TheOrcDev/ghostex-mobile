@@ -52,6 +52,8 @@ import { BeadsCopy } from '../copy';
 import { machineNameById } from '../machines/store';
 import { UpdateComputerCard } from '../machines/UpdateComputerCard';
 import type { RootStackParamList } from '../navigation/types';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Beads'>;
 
@@ -186,16 +188,18 @@ function BeadsScreenView({ navigation, route }: Props) {
   const canSync =
     snapshot !== null && snapshot.workspace.state === 'ready' && snapshot.capabilities.includes(BEADS_SYNC_CAPABILITY);
 
+  // The native header draws the title as given: the project name is masked first in Broadcast mode.
+  const shownProjectName = useWasmMaskedText(projectName);
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: projectName.length > 0 ? `${BeadsCopy.title} · ${projectName}` : BeadsCopy.title,
+      title: projectName.length > 0 ? `${BeadsCopy.title} · ${shownProjectName}` : BeadsCopy.title,
       headerStyle: { backgroundColor: theme.background },
       headerTintColor: theme.foreground,
       contentStyle: { backgroundColor: theme.background },
       headerRight:
         canSync && snapshot !== null ? () => <SyncPill sync={snapshot.sync} onPress={openSync} /> : undefined,
     });
-  }, [canSync, navigation, openSync, projectName, snapshot, theme]);
+  }, [canSync, navigation, openSync, projectName, shownProjectName, snapshot, theme]);
 
   const syncCard = snapshot !== null ? syncFailure(snapshot.sync.lastResult, machineNameById(machineId)) : null;
   const [dismissedSyncAt, setDismissedSyncAt] = useState<string | null>(null);
@@ -226,7 +230,7 @@ function BeadsScreenView({ navigation, route }: Props) {
             >
               <View style={styles.sectionTitleLine}>
                 <Text style={styles.sectionTitle} numberOfLines={2}>
-                  {section.title}
+                  <Masked text={section.title} />
                 </Text>
                 {epic === null ? <Text style={styles.sectionCount}>{section.count}</Text> : null}
                 <View style={styles.spacer} />
@@ -238,7 +242,7 @@ function BeadsScreenView({ navigation, route }: Props) {
                     <View style={[styles.fill, { width: `${Math.round(progress * 100)}%` }]} />
                   </View>
                   <Text style={styles.summaryText} numberOfLines={1}>
-                    {section.summary.text}
+                    <Masked text={section.summary.text} />
                   </Text>
                 </View>
               ) : null}
@@ -271,10 +275,10 @@ function BeadsScreenView({ navigation, route }: Props) {
           </View>
           <View style={styles.rowText}>
             <Text style={[styles.rowTitle, row.closed && styles.rowTitleDone]} numberOfLines={2}>
-              {row.title}
+              <Masked text={row.title} />
             </Text>
             <Text style={styles.rowMeta} numberOfLines={1}>
-              {[...row.meta, ...row.labels.map((label) => `#${label}`)].join(' · ')}
+              <Masked text={[...row.meta, ...row.labels.map((label) => `#${label}`)].join(' · ')} />
             </Text>
           </View>
           <PriorityTag priority={row.priority} />
@@ -480,12 +484,14 @@ function StateBlock({
 }) {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
+  // What bd or the computer said (errors, folders) is masked in Broadcast mode.
+  const shownBody = useWasmMaskedText(body);
   return (
     <View style={styles.stateWrap}>
       <Notice
         tone={tone}
         title={title}
-        detail={body}
+        detail={shownBody}
         action={action ?? null}
         secondaryAction={
           details != null
@@ -495,7 +501,7 @@ function StateBlock({
       >
         {open && details != null ? (
           <Text style={styles.stateDetails} selectable>
-            {details}
+            <Masked text={details} />
           </Text>
         ) : null}
       </Notice>

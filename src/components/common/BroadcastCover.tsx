@@ -21,6 +21,11 @@ export type BroadcastCoverProps =
       onAllow: () => void;
     }
   | {
+      /** A computer file in the Docs viewer: shown as it is only after Show this file. */
+      kind: 'doc';
+      onAllow: () => void;
+    }
+  | {
       kind: 'terminal';
     };
 
@@ -28,14 +33,21 @@ export default function BroadcastCover(props: BroadcastCoverProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
-  const title = props.kind === 'web' ? 'Web preview hidden in Broadcast mode' : 'Terminal hidden in Broadcast mode';
+  const title =
+    props.kind === 'web'
+      ? 'Web preview hidden in Broadcast mode'
+      : props.kind === 'doc'
+        ? 'File hidden in Broadcast mode'
+        : 'Terminal hidden in Broadcast mode';
   // CDXC:ScreenshotMode 2026-12-16 WHY: Do not promise masked chat transcripts until the chat WASM is rebuilt from the desktop PR.
   const detail =
     props.kind === 'web'
       ? props.siteLabel
         ? `${props.siteLabel} is covered while broadcasting. Localhost dev servers stay visible.`
         : 'Non-local web pages are covered while broadcasting. Localhost dev servers stay visible.'
-      : 'Terminal output is covered while Broadcast mode is on. Turn Broadcast mode off to view this terminal.';
+      : props.kind === 'doc'
+        ? 'Files from your computer are covered while broadcasting. Show this file to put it on screen as it is.'
+        : 'Terminal output is covered while Broadcast mode is on. Turn Broadcast mode off to view this terminal.';
 
   return (
     <View style={styles.cover} pointerEvents="auto" accessibilityViewIsModal testID={`broadcast-cover-${props.kind}`}>
@@ -47,13 +59,13 @@ export default function BroadcastCover(props: BroadcastCoverProps) {
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.detail}>{detail}</Text>
         <View style={styles.actions}>
-          {props.kind === 'web' ? (
+          {props.kind === 'web' || props.kind === 'doc' ? (
             <Pressable
               accessibilityRole="button"
               onPress={props.onAllow}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
             >
-              <Text style={styles.primaryLabel}>Allow this tab</Text>
+              <Text style={styles.primaryLabel}>{props.kind === 'doc' ? 'Show this file' : 'Allow this tab'}</Text>
             </Pressable>
           ) : null}
           <Pressable

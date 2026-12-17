@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { maskAccountSlot, maskHost, maskUrlForDisplay } from '../broadcast/mask';
+import { Masked } from '../broadcast/Masked';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
@@ -240,7 +241,9 @@ export function CliProxyStatusBody({
 
       {actionError !== null ? (
         <View style={styles.alertCard} accessibilityRole="alert">
-          <Text style={styles.body}>{actionError}</Text>
+          <Text style={styles.body}>
+            <Masked text={actionError} />
+          </Text>
         </View>
       ) : null}
 
@@ -357,7 +360,7 @@ function HubStatusCard({
         <COMMAND_ICONS.server size={18} color={appearance.foreground} />
         <View style={styles.hubHeadText}>
           <Text style={styles.strong} numberOfLines={1}>
-            {hub.label}
+            <Masked text={hub.label} />
           </Text>
           <Text style={styles.metaText} numberOfLines={1}>
             {broadcastMode
@@ -379,7 +382,9 @@ function HubStatusCard({
 
       {hub.error.length > 0 ? (
         <View style={[styles.warningBox, { borderColor: amberColor }]}>
-          <Text style={styles.paragraph}>{hub.error}</Text>
+          <Text style={styles.paragraph}>
+            <Masked text={hub.error} />
+          </Text>
         </View>
       ) : null}
 

@@ -16,6 +16,7 @@ import { arr, obj, str, type JsonRecord } from '../json';
 import { QuestionFlashFrame } from '../OpenQuestions';
 import { useQuestionFormState } from '../QuestionForm';
 import { openQuestionReply, useQuestionReplyOwner } from '../QuestionReply';
+import { cutReplyName } from '../ReplySheet';
 import { replyDraftScopeOf, SESSION_REPLY_ROW, useReplyDraft } from '../../cards/replyDrafts';
 import { chatTextSheet } from '../chatText';
 
@@ -28,17 +29,15 @@ function short(text: string): string {
 
 /**
  * The question's words as its Reply sheet's title (gx-chat-core `reply_name`): without its leading
- * tag or Markdown marks, cut with … past 60 characters.
+ * tag or Markdown marks, cut with … past 60 characters (`cutReplyName`).
  */
-function shortName(question: string): string {
-  const plain = question
+function plainName(question: string): string {
+  return question
     .replace(/^\s*Q\d+[:.)]?\s*/iu, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/gu, '$1')
     .replace(/[*`]/gu, '')
     .replace(/\s+/gu, ' ')
     .trim();
-  const chars = Array.from(plain);
-  return chars.length <= 60 ? plain : `${chars.slice(0, 59).join('').trimEnd()}…`;
 }
 
 /** `rgba()` of a `#rrggbb` colour at `alpha`; other colour strings come back as they are. */
@@ -203,8 +202,10 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
                     {
                       form: formId,
                       tag,
-                      name: shortName(str(mark, 'question')),
-                      ...(realQuestion.length > 0 ? { realName: shortName(realQuestion) } : {}),
+                      name: cutReplyName(plainName(str(mark, 'question'))),
+                      ...(realQuestion.length > 0
+                        ? { realName: cutReplyName(plainName(realQuestion)), realTitle: plainName(realQuestion) }
+                        : {}),
                     },
                     owner,
                   );

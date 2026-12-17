@@ -53,6 +53,7 @@ import {
   useSettingsStyles,
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
+import { Masked } from '../../broadcast/Masked';
 
 type SyncedSettingState = { kind: 'loading' } | ReadAnalyticsSettingResult;
 type PreviewState = { kind: 'idle' } | { kind: 'loading' } | TelemetryPreviewResult;
@@ -288,7 +289,11 @@ export default function PrivacyAnalyticsPage() {
         {computerLabel !== null && remoteState.kind === 'value' ? (
           <Caption>Synced with {computerLabel}'s analyticsEnabled setting.</Caption>
         ) : null}
-        {remoteState.kind === 'offline' ? <Caption>{remoteState.message}</Caption> : null}
+        {remoteState.kind === 'offline' ? (
+          <Caption>
+            <Masked text={remoteState.message} />
+          </Caption>
+        ) : null}
 
         <View style={[settingsStyles.card, styles.disclosureCard]}>
           <View style={styles.disclosureHead}>
@@ -389,7 +394,7 @@ export default function PrivacyAnalyticsPage() {
                 >
                   <ScrollView horizontal showsHorizontalScrollIndicator>
                     <Text selectable style={[styles.jsonText, { color: appearance.foreground }]}>
-                      {previewState.formattedJson}
+                      <Masked text={previewState.formattedJson} />
                     </Text>
                   </ScrollView>
                 </View>
@@ -429,7 +434,9 @@ export default function PrivacyAnalyticsPage() {
             {previewState.kind === 'unsupported' || previewState.kind === 'offline' ? (
               <>
                 <Text style={settingsStyles.linkTitle}>Plain-English summary</Text>
-                <Text style={[styles.disclosureBody, { color: appearance.muted }]}>{previewState.message}</Text>
+                <Text style={[styles.disclosureBody, { color: appearance.muted }]}>
+                  <Masked text={previewState.message} />
+                </Text>
                 <Text style={[styles.disclosureBody, { color: appearance.muted }]}>
                   When analytics is on, your computer sends a random per-install UUIDv4, OS and architecture, Ghostex
                   version, and anonymous feature and screen counts (never prompts, code, file paths, emails, login

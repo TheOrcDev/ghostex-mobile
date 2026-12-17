@@ -56,6 +56,7 @@ import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { tileRuns } from '../wall/layout';
 import SessionTile from '../wall/SessionTile';
 import WallTileRow from '../wall/WallTileRow';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 export type DrawerBlockActions = {
   toggleProject: (machineId: string, header: ProjectHeaderItem) => void;
@@ -130,6 +131,11 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
   const dimSleeping = summary?.dimSleepingSessions === true;
 
   const tileColumns = props.tileColumns ?? null;
+  // Session group names are user-made; GroupHeaderRow draws them and builds its labels from them.
+  const cards = block.kind === 'project' ? [block.card] : block.kind === 'collection' ? block.projects : [];
+  const maskedGroupTitle = useWasmMaskedTexts(
+    cards.flatMap((card) => card.children.flatMap((child) => (child.type === 'GROUP_HEADER' ? [child.title] : []))),
+  );
 
   /**
    * Where a header's creating actions go: in the one list of every computer, the copy of the entry a session last
@@ -287,7 +293,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
           return (
             <View key={header.key} style={[styles.foldPart, styles.groupPart]}>
               <GroupHeaderRow
-                title={header.title}
+                title={maskedGroupTitle(header.title)}
                 collapsed={header.collapsed}
                 containsActive={header.containsActive}
                 status={header.status}

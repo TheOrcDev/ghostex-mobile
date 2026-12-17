@@ -23,6 +23,7 @@ import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
+import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
@@ -204,7 +205,9 @@ export default function SwitchRequestToast() {
             style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
             testID="switch-request-accept"
           >
-            <Text style={styles.primaryLabel}>{request.primaryLabel}</Text>
+            <Text style={styles.primaryLabel}>
+              <Masked text={request.primaryLabel} />
+            </Text>
           </Pressable>
           {pageOpen && record !== undefined ? (
             <Pressable

@@ -10,6 +10,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { chipDetail, chipDotColor, chipLabel } from '../../cloudBoxes/chip';
 import { cloudBoxMenuItems } from '../../cloudBoxes/menu';
 import type { CloudBoxEntry } from '../../cloudBoxes/store';
@@ -38,7 +39,9 @@ export default function CloudBoxPill({ entry, sessionId }: { entry: CloudBoxEntr
     const timer = setTimeout(() => setStatus(null), STATUS_MS);
     return () => clearTimeout(timer);
   }, [status]);
-  const label = chipLabel(entry.box, nowMs);
+  // The box's name and its actions' messages are masked in Broadcast mode.
+  const masked = useWasmMaskedTexts([chipLabel(entry.box, nowMs), status ?? '']);
+  const label = masked(chipLabel(entry.box, nowMs));
   const openMenu = (): void => {
     ref.current?.measureInWindow((x, y, width, height) => setAnchor({ x, y, width, height }));
   };
@@ -61,7 +64,7 @@ export default function CloudBoxPill({ entry, sessionId }: { entry: CloudBoxEntr
       </Pressable>
       {status !== null ? (
         <Text numberOfLines={2} style={styles.status}>
-          {status}
+          {masked(status)}
         </Text>
       ) : null}
       <ContextMenu

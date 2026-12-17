@@ -10,6 +10,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Glyph } from '../chat/native/transcript/icons';
 import { MONO_FONT, themedStyles, useTranscriptTheme, type TranscriptTheme } from '../chat/native/transcript/theme';
+import { Masked } from '../broadcast/Masked';
 import ActionSheet from '../components/common/ActionSheet';
 import { BeadsCopy } from '../copy';
 import { parseBdTime, relativeAgo, type BeadsSync, type BeadsSyncResult } from './model';
@@ -74,11 +75,15 @@ export function NoticeCard({
   const [open, setOpen] = useState(false);
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>{notice.title}</Text>
-      <Text style={styles.cardBody}>{notice.message}</Text>
+      <Text style={styles.cardTitle}>
+        <Masked text={notice.title} />
+      </Text>
+      <Text style={styles.cardBody}>
+        <Masked text={notice.message} />
+      </Text>
       {open && notice.details !== null ? (
         <Text style={styles.cardDetails} selectable>
-          {notice.details}
+          <Masked text={notice.details} />
         </Text>
       ) : null}
       <View style={styles.cardButtons}>

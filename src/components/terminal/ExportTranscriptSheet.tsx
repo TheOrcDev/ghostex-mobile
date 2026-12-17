@@ -16,6 +16,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Masked, MaskedPath } from '../../broadcast/Masked';
 import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
 import { useVerticalBarSpace } from '../common/verticalBar/VerticalBarArea';
 import * as Clipboard from 'expo-clipboard';
@@ -81,14 +82,16 @@ export default function ExportTranscriptSheet({
         >
           <Text style={styles.title}>Transcript Exported</Text>
           <Text style={styles.subtitle} numberOfLines={2}>
-            {sessionTitle}
+            <Masked text={sessionTitle} />
           </Text>
           <ScrollView style={styles.pathBox} contentContainerStyle={styles.pathContent}>
             <Text selectable style={styles.path}>
-              {path}
+              <MaskedPath path={path} />
             </Text>
           </ScrollView>
-          {error !== null && error.length > 0 ? <Text style={styles.error}>{error}</Text> : null}
+          {error !== null && error.length > 0 ? <Text style={styles.error}>
+              <Masked text={error} />
+            </Text> : null}
           <View style={styles.rows}>
             {agentLabel.length > 0 ? (
               <Pressable

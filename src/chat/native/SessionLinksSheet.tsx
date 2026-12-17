@@ -73,6 +73,8 @@ import {
   watchSessionLinkCommand,
   type WorkCleanupThreadsAnswer,
 } from '../../commands/ghostexCli';
+import { Masked } from '../../broadcast/Masked';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { ChipGlyph } from '../../components/sessions/WorkChips';
 import type { GhostexSession, GhostexSessionLink, GhostexSessionLinks } from '../../contract/mobileSummary';
 import { SessionCopy } from '../../copy';
@@ -226,6 +228,13 @@ export default function SessionLinksSheet({
   const hasMerged = merged.items.length > 0 || merged.autoCleaned > 0;
   const emptyLinks: GhostexSessionLinks = { items: [], suggested: [], removed: [] };
   const published = session.links ?? (hasMerged ? emptyLinks : undefined);
+  // Links come from the session list, not the masked chat document: their labels and titles are masked in Broadcast mode.
+  const masked = useWasmMaskedTexts(
+    [...(published?.items ?? []), ...(published?.suggested ?? []), ...(published?.removed ?? [])].flatMap((link) => [
+      sessionLinkSummary(link),
+      link.label,
+    ]),
+  );
   if (published === undefined) return null;
   const links = sessionLinksWithoutRemoved(published, removing);
 
@@ -503,7 +512,7 @@ export default function SessionLinksSheet({
       <Pressable
         key={link.key}
         accessibilityRole="link"
-        accessibilityLabel={sessionLinkSummary(link)}
+        accessibilityLabel={masked(sessionLinkSummary(link))}
         accessibilityHint={
           holdMenu
             ? offers.actions
@@ -531,7 +540,9 @@ export default function SessionLinksSheet({
         </View>
         <View style={styles.rowText}>
           <View style={styles.rowLine}>
-            <Text style={styles.rowLabel}>{link.label}</Text>
+            <Text style={styles.rowLabel}>
+              <Masked text={link.label} />
+            </Text>
             {link.watched ? (
               <View accessible accessibilityLabel="Watched">
                 <Glyph name="eye" size={13} color={P.muted} />
@@ -541,7 +552,7 @@ export default function SessionLinksSheet({
               style={[styles.rowTitle, link.loading && link.title.length === 0 && { color: P.muted }]}
               numberOfLines={1}
             >
-              {link.loading && link.title.length === 0 ? 'Loading…' : link.title}
+              {link.loading && link.title.length === 0 ? 'Loading…' : <Masked text={link.title} />}
             </Text>
           </View>
           {detail.length > 0 ? (
@@ -549,7 +560,7 @@ export default function SessionLinksSheet({
               style={[styles.rowDetail, sessionLinkDetailIsBad(link) && { color: SidebarPalette.WORK_CLOSED }]}
               numberOfLines={1}
             >
-              {detail}
+              <Masked text={detail} />
             </Text>
           ) : null}
         </View>
@@ -696,12 +707,12 @@ export default function SessionLinksSheet({
     const mergeArmed = confirm.isArmed(`merge:${link.key}`);
     const buttons = [
       offers.fix
-        ? rowTextButton('Fix', `Fix the failing checks of ${link.label}`, () => pullRequestTask(link, 'fix'), busy === `fix:${link.key}`)
+        ? rowTextButton('Fix', `Fix the failing checks of ${masked(link.label)}`, () => pullRequestTask(link, 'fix'), busy === `fix:${link.key}`)
         : null,
       offers.resolve
         ? rowTextButton(
             'Resolve',
-            `Resolve the conflicts of ${link.label}`,
+            `Resolve the conflicts of ${masked(link.label)}`,
             () => pullRequestTask(link, 'resolve'),
             busy === `resolve:${link.key}`,
           )
@@ -709,7 +720,7 @@ export default function SessionLinksSheet({
       offers.merge
         ? rowTextButton(
             confirm.label(`merge:${link.key}`, 'Merge'),
-            confirm.label(`merge:${link.key}`, `Merge ${link.label}`),
+            confirm.label(`merge:${link.key}`, `Merge ${masked(link.label)}`),
             () => pullRequestAction(link, 'merge'),
             busy === `merge:${link.key}`,
             mergeArmed,
@@ -822,7 +833,11 @@ export default function SessionLinksSheet({
               style={styles.addInput}
             />
             {addBusy ? <Text style={styles.status}>Linking…</Text> : null}
-            {addError !== null ? <Text style={[styles.status, { color: P.error }]}>{addError}</Text> : null}
+            {addError !== null ? (
+              <Text style={[styles.status, { color: P.error }]}>
+                <Masked text={addError} />
+              </Text>
+            ) : null}
           </View>
         ) : null}
         {section('pinned', 'Pinned')}
@@ -873,10 +888,10 @@ export default function SessionLinksSheet({
                     </View>
                     <View style={styles.rowText}>
                       <Text style={styles.rowLabel} numberOfLines={1}>
-                        {item.branch}
+                        <Masked text={item.branch} />
                       </Text>
                       <Text style={styles.rowDetail} numberOfLines={1}>
-                        {mergedWorktreeDetailLine(item)}
+                        <Masked text={mergedWorktreeDetailLine(item)} />
                       </Text>
                     </View>
                     <View style={styles.rowActions}>
@@ -989,12 +1004,16 @@ export default function SessionLinksSheet({
             {(isFolded('removed') ? [] : removed).map((link) =>
               entryRow(
                 link,
-                iconButton('restore', `Restore ${link.label}`, () => restore(link.key)),
+                iconButton('restore', `Restore ${masked(link.label)}`, () => restore(link.key)),
               ),
             )}
           </View>
         ) : null}
-        {status !== null ? <Text style={styles.status}>{status}</Text> : null}
+        {status !== null ? (
+          <Text style={styles.status}>
+            <Masked text={status} />
+          </Text>
+        ) : null}
       </ScrollView>
     </Sheet>
   );

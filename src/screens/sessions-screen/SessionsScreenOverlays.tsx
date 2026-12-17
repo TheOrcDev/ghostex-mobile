@@ -72,6 +72,7 @@ import type { useSessionsScreenActions } from './use-sessions-screen-actions';
 import type { useSessionsScreenMenus } from './use-sessions-screen-menus';
 import { SHOW_ONLY_TAGGED_LABEL, showOnlyTaggedItems, showOnlyTaggedRow } from './sort-filter-tags';
 import WorkLinkPicker from './work-link-picker';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 
 /** A Space or computer tile's counts for its long-press menu's subtitle (grouping.ts `tileStatusLines`). */
 export function tileCountsLine(counts: TileStatusCounts | undefined): string | undefined {
@@ -341,6 +342,13 @@ export function SessionsScreenOverlays({
     overlay.kind === 'newSessionProject'
       ? newSessionSheetChoicesNow(overlay.currentMachineId)
       : { newChat: null, projects: [] };
+  // PromptDialog draws its body and error as given: a rename failure is the server's message, the box body a project.
+  const renameError = useWasmMaskedText(overlay.kind === 'rename' ? (overlay.error ?? '') : '');
+  const phoneBoxBody = useWasmMaskedText(
+    phoneBoxStart !== null
+      ? `Your computer is off. The phone starts a box for ${phoneBoxStart.projectTitle} from its Default snapshot and sends this first message.`
+      : '',
+  );
   return (
     <>
       {sessionMenu !== null ? (
@@ -369,7 +377,7 @@ export function SessionsScreenOverlays({
           body={RenameCopy.body}
           placeholder={RenameCopy.inputHint}
           initialValue={renameInitialTitle(overlay.ctx.item.session)}
-          error={overlay.error}
+          error={overlay.error === null ? null : renameError}
           confirmLabel="Rename"
           onSubmit={(value) => void submitRename(overlay.ctx, value)}
           onCancel={() => setOverlay(NONE)}
@@ -723,7 +731,7 @@ export function SessionsScreenOverlays({
           visible
           multiline
           title={`${phoneBoxStart.agent.name} on a Cloud Box`}
-          body={`Your computer is off. The phone starts a box for ${phoneBoxStart.projectTitle} from its Default snapshot and sends this first message.`}
+          body={phoneBoxBody}
           placeholder="What should the agent do?"
           confirmLabel="Start"
           onSubmit={(value) => {

@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { CountBadge } from '../../../components/common/CountBadge';
 import type { ChatDocument, SentHistoryItem } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
@@ -286,6 +287,8 @@ function ReadingSheet({
   const body = str(message, 'text');
   const close = obj(value?.close);
   const mention = obj(value?.mention);
+  // `mention` is a key the chat core keeps real (contract: link addresses), so its label is masked here.
+  const mentionLabel = useWasmMaskedText(str(mention, 'label'));
   const jump = obj(value?.jump);
   const item = obj(value?.item) as SentHistoryItem | null;
   const document = chat.state?.document;
@@ -339,7 +342,7 @@ function ReadingSheet({
           <View style={styles.readingFoot}>
             {mention !== null ? (
               <ToneButton
-                label={str(mention, 'label') || 'Mention'}
+                label={mentionLabel || 'Mention'}
                 icon="message-plus"
                 kind="secondary"
                 onPress={() => {

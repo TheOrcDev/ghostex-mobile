@@ -30,6 +30,7 @@ import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
 import { useScrollToBarEdges, useVerticalBarSpace } from '../../components/common/verticalBar/VerticalBarArea';
 import { gitHostTerms, type GitHostProvider } from '../../contract/gitProvider';
 import { GhostexStrokeWidth } from '../../theme/palette';
+import { Masked } from '../../broadcast/Masked';
 
 export type WorkLinkCandidate = {
   /** What `ghostex link-session` takes for the kind: a PR or issue number, a Linear ID or a project name. */
@@ -187,7 +188,7 @@ export default function WorkLinkPicker({
               {title}
             </Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>
-              {sessionTitle}
+              <Masked text={sessionTitle} />
             </Text>
           </View>
           {multiSelect ? (
@@ -222,8 +223,16 @@ export default function WorkLinkPicker({
           onChangeText={setQuery}
         />
         {loading ? <ActivityIndicator style={styles.spinner} color={appearance.muted} /> : null}
-        {error !== null ? <Text style={styles.error}>{error}</Text> : null}
-        {result !== null && result.notice.length > 0 ? <Text style={styles.notice}>{result.notice}</Text> : null}
+        {error !== null ? (
+          <Text style={styles.error}>
+            <Masked text={error} />
+          </Text>
+        ) : null}
+        {result !== null && result.notice.length > 0 ? (
+          <Text style={styles.notice}>
+            <Masked text={result.notice} />
+          </Text>
+        ) : null}
         <FoldListFrame fold={fold}>
           <FlatList
             style={listEdges.scroll}
@@ -252,12 +261,14 @@ export default function WorkLinkPicker({
                   ) : null}
                   <View style={styles.rowBody}>
                     <Text style={styles.rowTitle} numberOfLines={2}>
-                      <Text style={styles.rowLabel}>{item.label}</Text>
-                      {item.title.length > 0 ? `  ${item.title}` : ''}
+                      <Text style={styles.rowLabel}>
+                        <Masked text={item.label} />
+                      </Text>
+                      {item.title.length > 0 ? <Masked text={`  ${item.title}`} /> : ''}
                     </Text>
                     {item.detail.length > 0 ? (
                       <Text style={styles.rowDetail} numberOfLines={1}>
-                        {item.detail}
+                        <Masked text={item.detail} />
                       </Text>
                     ) : null}
                   </View>

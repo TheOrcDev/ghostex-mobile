@@ -5,6 +5,7 @@
  * scrolls inside.
  */
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useConfirmInPlace } from './confirmInPlace';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogMessage, DialogRow, DialogRows, DialogTitle } from './dialog/DialogParts';
@@ -40,16 +41,22 @@ export type ActionSheetProps = {
 
 export default function ActionSheet({ visible, title, subtitle, items, onClose }: ActionSheetProps) {
   const confirm = useConfirmInPlace(visible);
+  // Sheets list sessions, projects, accounts, remotes and paths: every drawn string is masked in Broadcast mode.
+  const masked = useWasmMaskedTexts([
+    title,
+    subtitle ?? '',
+    ...items.flatMap((item) => [item.label, item.detail ?? '']),
+  ]);
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onClose} accessibilityLabel={title}>
-      <DialogTitle>{title}</DialogTitle>
-      {subtitle !== undefined && subtitle.length > 0 ? <DialogMessage>{subtitle}</DialogMessage> : null}
+    <HostedDialogSheet visible={visible} onDismiss={onClose} accessibilityLabel={masked(title)}>
+      <DialogTitle>{masked(title)}</DialogTitle>
+      {subtitle !== undefined && subtitle.length > 0 ? <DialogMessage>{masked(subtitle)}</DialogMessage> : null}
       <DialogRows>
         {items.map((item) => (
           <DialogRow
             key={item.key}
-            label={confirm.label(item.key, item.label)}
-            {...(item.detail !== undefined ? { detail: item.detail } : {})}
+            label={confirm.label(item.key, masked(item.label))}
+            {...(item.detail !== undefined ? { detail: masked(item.detail) } : {})}
             destructive={item.destructive === true}
             disabled={item.disabled === true}
             recommended={item.recommended === true}

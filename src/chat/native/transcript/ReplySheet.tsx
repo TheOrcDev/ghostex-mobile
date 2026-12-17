@@ -100,6 +100,12 @@ function withPictures(reply: string, pictures: readonly Picture[]): string {
   return `${reply.trim()}${reply.trim().length > 0 ? '\n' : ''}${references.join(' ')}`;
 }
 
+/** A Reply title cut with … past 60 characters (gx-chat-core `reply_name`); a title already cut stays as it is. */
+export function cutReplyName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length <= 60 ? name : `${chars.slice(0, 59).join('').trimEnd()}…`;
+}
+
 export function ReplySheet({
   quote,
   quoteSource,
@@ -367,7 +373,9 @@ export function ReplySheet({
       ? ''
       : fixedMaskWithin(quoteSource ?? preview, preview, known);
   const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
-  const shownQuestion = question === undefined || !broadcastMode ? question : masksHeld ? '' : maskedQuestion;
+  // Masked whole, then cut (`cutReplyName`), so a cut never splits a value before the mask sees it.
+  const shownQuestion =
+    question === undefined ? question : cutReplyName(!broadcastMode ? question : masksHeld ? '' : maskedQuestion);
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable

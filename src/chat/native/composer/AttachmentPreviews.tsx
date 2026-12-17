@@ -7,6 +7,7 @@
  * CDXC:Clipboard 2026-11-15 DECISION, issue #618 Q3274 A: never "tap the picture to retry", Send retries).
  */
 
+import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { memo, useEffect, useRef } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 
@@ -52,6 +53,11 @@ export function AttachmentPreviews({
   // A picture still uploading has its stand-in in the text and the spinner tile below, not a tile of its own.
   const tiles = references.filter((reference) => reference.kind === 'image' && !isUploadPath(reference.path));
   const requested = useRef(new Set<string>());
+  // Attachment names are the reader's own file names: masked in accessibility labels in Broadcast mode.
+  const masked = useWasmMaskedTexts([
+    ...tiles.map((tile) => tile.label),
+    ...failed.map((picture) => picture.name ?? ''),
+  ]);
   useEffect(() => {
     for (const tile of tiles) {
       if (images[tile.path] !== undefined || requested.current.has(tile.path)) continue;
@@ -82,7 +88,7 @@ export function AttachmentPreviews({
             <Pressable
               onPress={() => openChatImageViewer(viewerImages, index)}
               accessibilityRole="imagebutton"
-              accessibilityLabel={`View ${tile.label}`}
+              accessibilityLabel={`View ${masked(tile.label)}`}
               style={[styles.tile, active === tile.path ? styles.tileActive : null]}
             >
               {image?.status === 'loaded' ? (
@@ -115,7 +121,7 @@ export function AttachmentPreviews({
           <View
             accessible
             accessibilityRole="image"
-            accessibilityLabel={`${picture.name ?? 'Picture'}: ${PICTURE_FAILED_WORDS}`}
+            accessibilityLabel={`${picture.name != null ? masked(picture.name) : 'Picture'}: ${PICTURE_FAILED_WORDS}`}
             style={[styles.tile, styles.tileFailed]}
           >
             <Image source={{ uri: picture.uri }} style={[styles.image, styles.imageFailed]} resizeMode="cover" />

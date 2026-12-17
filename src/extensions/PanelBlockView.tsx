@@ -12,6 +12,8 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance } from 'react-native';
 
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { CircleCheckGlyph, PlusGlyph } from '../components/sessions/icons';
@@ -97,7 +99,7 @@ export default function PanelBlockView({
       {title !== undefined ? (
         <View style={styles.heading} accessibilityRole="header">
           <Text style={styles.headingText} numberOfLines={1}>
-            {title}
+            <Masked text={title} />
           </Text>
           {trailing !== null ? <Text style={styles.headingText}>{trailing}</Text> : null}
         </View>
@@ -148,11 +150,11 @@ export default function PanelBlockView({
                 <PanelIcon source={place} name={body.root.icon} size={ds(15)} color={ink.muted} />
               </View>
               <Text style={[styles.title, styles.strong]} numberOfLines={1}>
-                {body.root.title}
+                <Masked text={body.root.title} />
               </Text>
               {body.root.subtitle !== undefined ? (
                 <Text style={styles.trailing} numberOfLines={1}>
-                  {body.root.subtitle}
+                  <Masked text={body.root.subtitle} />
                 </Text>
               ) : null}
             </View>
@@ -164,11 +166,11 @@ export default function PanelBlockView({
                   <PanelIcon source={place} name={group.icon ?? 'folder'} size={ds(14)} color={ink.muted} />
                 </View>
                 <Text style={[styles.title, styles.mutedText]} numberOfLines={1}>
-                  {group.title}
+                  <Masked text={group.title} />
                 </Text>
                 {group.subtitle !== undefined ? (
                   <Text style={styles.trailing} numberOfLines={1}>
-                    {group.subtitle}
+                    <Masked text={group.subtitle} />
                   </Text>
                 ) : null}
               </View>
@@ -210,7 +212,7 @@ export default function PanelBlockView({
             >
               <PanelIcon source={place} name={button.icon} size={ds(13)} color={ink.text} />
               <Text style={styles.buttonText} numberOfLines={1}>
-                {button.title}
+                <Masked text={button.title} />
               </Text>
             </Pressable>
           ))}
@@ -230,8 +232,16 @@ export default function PanelBlockView({
       {body.type === 'empty' ? (
         <View style={styles.empty}>
           <PanelIcon source={place} name={body.icon} size={ds(20)} color={ink.muted} />
-          {block.title !== undefined ? <Text style={styles.emptyTitle}>{block.title}</Text> : null}
-          {body.subtitle !== undefined ? <Text style={styles.emptySubtitle}>{body.subtitle}</Text> : null}
+          {block.title !== undefined ? (
+            <Text style={styles.emptyTitle}>
+              <Masked text={block.title} />
+            </Text>
+          ) : null}
+          {body.subtitle !== undefined ? (
+            <Text style={styles.emptySubtitle}>
+              <Masked text={body.subtitle} />
+            </Text>
+          ) : null}
           {body.action !== undefined ? (
             <Pressable
               accessibilityRole="button"
@@ -303,22 +313,24 @@ function PanelRowView({
       </View>
       <View style={styles.texts}>
         <Text style={[styles.title, missing ? styles.mutedText : null]} numberOfLines={1}>
-          {title}
+          <Masked text={title} />
         </Text>
         {row.subtitle !== undefined ? (
           <Text style={styles.subtitle} numberOfLines={1}>
-            {row.subtitle}
+            <Masked text={row.subtitle} />
           </Text>
         ) : null}
       </View>
       {row.badge !== undefined ? (
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>{row.badge}</Text>
+          <Text style={styles.badgeText}>
+            <Masked text={row.badge} />
+          </Text>
         </View>
       ) : null}
       {row.trailing !== undefined ? (
         <Text style={styles.trailing} numberOfLines={1}>
-          {row.trailing}
+          <Masked text={row.trailing} />
         </Text>
       ) : null}
     </>
@@ -389,7 +401,7 @@ function ChecklistRow({
         {done ? <CircleCheckGlyph size={ds(15)} color={ink.muted} /> : <View style={styles.circle} />}
       </View>
       <Text style={[styles.title, done ? styles.doneText : null]} numberOfLines={2}>
-        {item.text}
+        <Masked text={item.text} />
       </Text>
     </Pressable>
   );
@@ -413,16 +425,17 @@ function Progress({
   const styles = blockInkStyles(ink);
   const fraction = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
   const amount = max === 100 ? `${Math.round(fraction * 100)}%` : `${trimNumber(value)} of ${trimNumber(max)}`;
+  const shownLabel = useWasmMaskedText(label ?? '');
   return (
     <View
       style={styles.progress}
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: 100, now: Math.round(fraction * 100) }}
-      accessibilityLabel={label ?? amount}
+      accessibilityLabel={label !== undefined ? shownLabel : amount}
     >
       {/* The panel's label, or how far along it is when it gives none (never both: a label usually says the same). */}
       <Text style={[styles.progressLabel, label === undefined ? styles.mutedText : null]} numberOfLines={1}>
-        {label ?? amount}
+        <Masked text={label ?? amount} />
       </Text>
       <View style={styles.track}>
         <View style={[styles.fill, { width: `${fraction * 100}%` }]} />
@@ -533,7 +546,7 @@ function TextLineView({ line, ink }: { line: TextLine; ink: SidebarInk }): React
       ]}
       onPress={span.link === undefined ? undefined : () => void Linking.openURL(span.link!).catch(() => {})}
     >
-      {span.text}
+      <Masked text={span.text} />
     </Text>
   ));
   if (line.kind === 'bullet') {

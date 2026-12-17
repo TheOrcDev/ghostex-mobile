@@ -15,6 +15,7 @@ import { StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
+import { Masked } from '../../../broadcast/Masked';
 import type { TabSide } from '../../../terminal/tabSplit';
 import { colorWithOpacity, GhostexPalette } from '../../../theme/palette';
 import { terminalChrome } from '../../../theme/terminalColours';
@@ -466,7 +467,7 @@ function LiftedTab({
         ]}
       >
         <Text style={[styles.liftedTitle, { color: chrome.foreground }]} numberOfLines={1}>
-          {title}
+          <Masked text={title} />
         </Text>
       </View>
     </Animated.View>

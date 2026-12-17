@@ -10,6 +10,7 @@ import { useMemo } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from './dialog/DialogParts';
 
@@ -54,20 +55,24 @@ export default function ConfirmDialog({
 }: ConfirmDialogProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  // Confirmations name sessions, projects, accounts and paths: masked in Broadcast mode for every caller.
+  const masked = useWasmMaskedTexts([title, body ?? '', targetLine ?? '', checkbox?.label ?? '', confirmLabel]);
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onDismiss} accessibilityLabel={title}>
-      <DialogTitle>{title}</DialogTitle>
-      {body !== undefined && body.length > 0 ? <DialogMessage selectable={selectableBody}>{body}</DialogMessage> : null}
+    <HostedDialogSheet visible={visible} onDismiss={onDismiss} accessibilityLabel={masked(title)}>
+      <DialogTitle>{masked(title)}</DialogTitle>
+      {body !== undefined && body.length > 0 ? (
+        <DialogMessage selectable={selectableBody}>{masked(body)}</DialogMessage>
+      ) : null}
       {targetLine !== undefined && targetLine.length > 0 ? (
         <Text style={styles.target} numberOfLines={1}>
-          {targetLine}
+          {masked(targetLine)}
         </Text>
       ) : null}
       {checkbox !== undefined ? (
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: checkbox.checked }}
-          accessibilityLabel={checkbox.label}
+          accessibilityLabel={masked(checkbox.label)}
           hitSlop={8}
           onPress={checkbox.onToggle}
           style={styles.checkboxRow}
@@ -75,12 +80,12 @@ export default function ConfirmDialog({
           <View style={[styles.checkbox, checkbox.checked ? styles.checkboxChecked : null]}>
             {checkbox.checked ? <Text style={styles.checkboxTick}>✓</Text> : null}
           </View>
-          <Text style={styles.checkboxLabel}>{checkbox.label}</Text>
+          <Text style={styles.checkboxLabel}>{masked(checkbox.label)}</Text>
         </Pressable>
       ) : null}
       <DialogButtons>
         <DialogButton
-          label={confirmLabel}
+          label={masked(confirmLabel)}
           kind={equalButtons ? 'neutral' : destructive ? 'destructive' : 'primary'}
           onPress={onConfirm}
         />

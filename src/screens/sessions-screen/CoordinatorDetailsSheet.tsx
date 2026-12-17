@@ -18,6 +18,7 @@ import KeyboardAvoidingContainer from '../../components/common/keyboard/Keyboard
 import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAwareScrollView';
 import { XGlyph } from '../../components/sessions/icons';
 import { GhostexStrokeWidth } from '../../theme/palette';
+import { Masked } from '../../broadcast/Masked';
 
 export type StandingRuleTrigger =
   | 'always'
@@ -217,9 +218,9 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
             <KeyboardAwareScrollView contentContainerStyle={styles.cardContent}>
               <Text style={styles.title}>{mode === 'goal' ? 'Goal & Instructions' : 'Memory'}</Text>
               <Text style={styles.body}>
-                {mode === 'goal'
-                  ? `What ${name} works toward, and the rules its threads follow.`
-                  : `Lasting preferences, decisions and pitfalls ${name} remembers.`}
+                {mode === 'goal' ? 'What ' : 'Lasting preferences, decisions and pitfalls '}
+                <Masked text={name} />
+                {mode === 'goal' ? ' works toward, and the rules its threads follow.' : ' remembers.'}
               </Text>
               {details === null && error === null ? (
                 <ActivityIndicator style={styles.loading} color={appearance.muted} />
@@ -291,7 +292,9 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                               <XGlyph size={14} color={appearance.muted} />
                             </Pressable>
                           </View>
-                          <Text style={styles.noteText}>{entry.text}</Text>
+                          <Text style={styles.noteText}>
+                            <Masked text={entry.text} />
+                          </Text>
                         </View>
                       ))}
                       <Pressable
@@ -382,7 +385,11 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                   <Text style={styles.hint}>Every thread it starts gets these notes with its task.</Text>
                 </>
               ) : null}
-              {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+              {error !== null ? (
+                <Text style={styles.error}>
+                  <Masked text={error} />
+                </Text>
+              ) : null}
               <View style={styles.buttonRow}>
                 <Pressable
                   accessibilityRole="button"

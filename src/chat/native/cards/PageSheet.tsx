@@ -16,6 +16,7 @@
  * SEE-ALSO: apps/desktop/src/app/window/visual_page_modal/source.rs (the desktop's check and Refresh), server/src/visual_pages/source.rs (the two routes).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -675,7 +676,8 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
           <View style={styles.heading}>
             {title.length > 0 ? (
               <Text numberOfLines={1} style={styles.title}>
-                {title}
+                {/* The page's own title, read from the WebView, not from the masked chat document. */}
+                <Masked text={title} />
               </Text>
             ) : null}
             {armed ? (
@@ -804,8 +806,14 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
             ) : null}
             {failure !== null ? (
               <View style={[styles.state, artBackdrop.active && styles.transparent]}>
-                <Text style={styles.stateBody}>{failure.message}</Text>
-                {failure.hint.length > 0 ? <Text style={styles.stateHint}>{failure.hint}</Text> : null}
+                <Text style={styles.stateBody}>
+                  <Masked text={failure.message} />
+                </Text>
+                {failure.hint.length > 0 ? (
+                  <Text style={styles.stateHint}>
+                    <Masked text={failure.hint} />
+                  </Text>
+                ) : null}
                 <Pressable
                   accessibilityRole="button"
                   onPress={retry}

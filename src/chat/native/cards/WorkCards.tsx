@@ -10,6 +10,7 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
   Children,
   forwardRef,
@@ -1628,7 +1629,8 @@ function DockRow({
   const error = str(row, 'error');
   // Why the agent flagged an approval ("Dangerous rm operation …"), on the row itself.
   const note = obj(row.note);
-  const noteText = note === null ? '' : str(note, 'text');
+  // `note` is a key the chat core keeps real: its words are masked where drawn.
+  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'));
   const rawButtons = arr(row.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
@@ -2319,6 +2321,8 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
   const command = str(row, 'command');
   const copyCommand = str(row, 'copyCommand');
   const path = str(row, 'path');
+  // `path` is a key the chat core keeps real: masked where drawn.
+  const shownPath = useWasmMaskedText(path);
   const hasCommand = command.trim().length > 0;
   const hasPath = path.trim().length > 0;
   if (!hasCommand && !hasPath) return null;
@@ -2336,7 +2340,7 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
       {hasPath ? (
         <ApprovalSpansText
           display={row.pathDisplay}
-          fallback={path}
+          fallback={shownPath}
           style={[styles.commandChipText, { color: P.cardMuted }]}
         />
       ) : null}

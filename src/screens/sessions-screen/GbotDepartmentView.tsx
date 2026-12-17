@@ -20,6 +20,7 @@ import { departmentDetail, type GbotDepartment } from '../../contract/gbotDepart
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { GbotChoiceChips, GbotTextField, useGbotFormStyles } from './GbotFormParts';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
+import { Masked } from '../../broadcast/Masked';
 
 /** The tab's read: the departments, and where this GBot sits. */
 export type GbotDepartmentState = {
@@ -144,7 +145,9 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
     return error === null ? (
       <ActivityIndicator style={form.loading} color={appearance.muted} />
     ) : (
-      <Text style={form.error}>{error}</Text>
+      <Text style={form.error}>
+        <Masked text={error} />
+      </Text>
     );
   }
   const current = state.departments.find((department) => department.departmentId === state.departmentId);
@@ -158,7 +161,7 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
     <Pressable
       key={key}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      // No label of its own: a screen reader reads the masked label drawn inside.
       disabled={busy || options?.off === true}
       onPress={onPress}
       style={[
@@ -166,7 +169,9 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
         busy || options?.off === true ? styles.disabled : null,
       ]}
     >
-      <Text style={[styles.label, options?.danger === true ? styles.dangerLabel : null]}>{label}</Text>
+      <Text style={[styles.label, options?.danger === true ? styles.dangerLabel : null]}>
+        <Masked text={label} />
+      </Text>
     </Pressable>
   );
   const leadNote =
@@ -179,8 +184,16 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
           : `${current.name} has no lead, so Ghostex AI hands its GBots work.`;
   return (
     <View>
-      {error !== null ? <Text style={form.error}>{error}</Text> : null}
-      {error === null && removed !== null ? <Text style={form.hint}>{removed}</Text> : null}
+      {error !== null ? (
+        <Text style={form.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
+      {error === null && removed !== null ? (
+        <Text style={form.hint}>
+          <Masked text={removed} />
+        </Text>
+      ) : null}
       <View style={form.field}>
         <Text style={form.fieldLabel}>In department</Text>
         <GbotChoiceChips
@@ -191,11 +204,15 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
             if (value !== state.departmentId) act({ kind: 'move', departmentId: value });
           }}
         />
-        <Text style={form.hint}>{current !== undefined ? departmentDetail(current) : leadNote}</Text>
+        <Text style={form.hint}>
+          <Masked text={current !== undefined ? departmentDetail(current) : leadNote} />
+        </Text>
       </View>
       {current !== undefined ? (
         <View style={styles.box}>
-          <Text style={styles.heading}>{current.name}</Text>
+          <Text style={styles.heading}>
+            <Masked text={current.name} />
+          </Text>
           <SwitchRow
             value={state.isLead}
             onValueChange={(lead) => act({ kind: 'lead', lead })}
@@ -203,10 +220,14 @@ export default function GbotDepartmentView(props: GbotDepartmentViewProps): Reac
             label={`${props.name} leads ${current.name}`}
             style={styles.switchRow}
           >
-            <Text style={styles.switchLabel}>{`${props.name} leads ${current.name}`}</Text>
+            <Text style={styles.switchLabel}>
+              <Masked text={`${props.name} leads ${current.name}`} />
+            </Text>
             <Switch value={state.isLead} disabled={busy} onValueChange={(lead) => act({ kind: 'lead', lead })} />
           </SwitchRow>
-          <Text style={styles.small}>{leadNote}</Text>
+          <Text style={styles.small}>
+            <Masked text={leadNote} />
+          </Text>
           <GbotTextField label="Name" value={name} onChange={setName} />
           <GbotTextField
             label="Shared instructions"

@@ -32,6 +32,7 @@ import { openAddComputer } from './openAddComputer';
 import { useSettingsStyles } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { useThemeComputer } from './themeComputer';
+import { Masked } from '../../broadcast/Masked';
 
 const TITLE = 'Design any theme with AI';
 /** The three artworks fanned out at the card's top, back to front. */
@@ -149,7 +150,9 @@ export function ThemeAiCard() {
           {busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
           <Text style={styles.buttonText}>{busy ? 'Opening Ghostex AI…' : 'Design a theme'}</Text>
         </Pressable>
-        {error !== null || note !== null ? <Text style={styles.note}>{error ?? note}</Text> : null}
+        {error !== null || note !== null ? <Text style={styles.note}>
+            <Masked text={error ?? note} />
+          </Text> : null}
       </View>
     );
   }

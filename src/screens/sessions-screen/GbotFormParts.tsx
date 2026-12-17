@@ -14,6 +14,7 @@ import { GBOT_ICON_CHOICES, GbotIcon } from '../../components/sessions/gbotIcons
 import { GBOT_COLORS, gbotColorHex } from '../../contract/gbots';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { Masked } from '../../broadcast/Masked';
 
 export function useGbotFormStyles(): { appearance: Appearance; styles: ReturnType<typeof createStyles> } {
   const appearance = useAppearance();
@@ -183,7 +184,7 @@ export function GbotChoiceChips({
             style={[styles.chip, on ? styles.chipOn : null]}
           >
             <Text style={[styles.chipText, on ? styles.chipTextOn : null]} numberOfLines={1}>
-              {option.label}
+              <Masked text={option.label} />
             </Text>
           </Pressable>
         );

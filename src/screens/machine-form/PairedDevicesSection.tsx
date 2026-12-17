@@ -140,7 +140,8 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
       return;
     }
     confirm.disarm();
-    showAlert(copy.removeTitle(device.name), copy.removeSelfDetail(computer), [
+    // In Broadcast mode the phone's own name stays hidden here too, as in its row (`This phone`).
+    showAlert(copy.removeTitle(broadcastMode ? 'This phone' : device.name), copy.removeSelfDetail(computer), [
       { text: copy.cancel, style: 'cancel' },
       { text: copy.remove, style: 'destructive', onPress: () => void remove(device.id) },
     ]);

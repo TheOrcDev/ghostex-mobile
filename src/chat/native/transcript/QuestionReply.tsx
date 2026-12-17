@@ -82,6 +82,12 @@ export type QuestionReplyTarget = {
   name?: string;
   /** Real-text twin of `name` (`realName`) for the chat box pill, and the title the Reply sheet masks while Broadcast mode is on. */
   realName?: string;
+  /**
+   * The real title before it is cut, where the opener has it: the Reply sheet masks it whole, then cuts it
+   * (`cutReplyName`). CDXC:ScreenshotMode 2026-12-20 WHY: masking the already cut title left the start of a value the
+   * cut split (`alice@…`) readable (Astra review).
+   */
+  realTitle?: string;
 };
 
 /**
@@ -239,7 +245,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
       // The real title: the sheet masks it while Broadcast mode is on, at every render (`ReplySheet`).
-      question={target?.realName ?? target?.name ?? ''}
+      question={target?.realTitle ?? target?.realName ?? target?.name ?? ''}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}

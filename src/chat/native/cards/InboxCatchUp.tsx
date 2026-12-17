@@ -19,6 +19,7 @@
  * packages/gx-chat-core/src/extras/inbox_catch_up.rs; the desktop draws the same run
  * (apps/desktop/src/app/native_chat/inbox_catch_up.rs).
  */
+import { Masked } from '../../../broadcast/Masked';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
@@ -528,7 +529,12 @@ function End({ end }: { end: JsonRecord | null }) {
           ))}
         </View>
       ) : null}
-      {note.length > 0 ? <Text style={styles.prose}>{note}</Text> : null}
+      {note.length > 0 ? (
+        // `note` is a key the chat core keeps real: masked where drawn.
+        <Text style={styles.prose}>
+          <Masked text={note} />
+        </Text>
+      ) : null}
     </View>
   );
 }

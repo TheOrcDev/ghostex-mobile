@@ -84,6 +84,7 @@ import { SwitchRow } from '../components/common/SwitchRow';
 import PrecheckList from './machine-form/PrecheckList';
 import { useFormStyles } from './machine-form/styles';
 import { MASK_HOST, MASK_SHORT_DOTS, maskHost, maskUsername } from '../broadcast/mask';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import TailscaleFields, { NameField, PairingAddressField, FormField } from './machine-form/TailscaleFields';
 import { TEST_MACHINE_ID, type ConnectionTestPlan } from './machine-form/testConnection';
@@ -301,6 +302,11 @@ function MachineFormBody({ navigation, route }: Props) {
             : null;
   const canSave = targetValid && username.trim().length > 0 && parsedPort !== null && sshDetailsReason === null;
   const computerName = name.trim().length > 0 ? name.trim() : username.trim();
+  // Connection errors carry hosts, users and server words: masked like any drawn text in Broadcast mode.
+  const errorWords = errors === null ? [] : Object.values(errors).filter((value): value is string => typeof value === 'string');
+  const maskedErrors = useWasmMaskedTexts(errorWords);
+  const shownError = (message: string | undefined): string | undefined =>
+    message === undefined ? undefined : maskedErrors(message);
 
   const buildPlan = async (): Promise<ConnectionTestPlan> => {
     // Editing a saved tailcat machine tests against its real pinned identity;
@@ -723,9 +729,11 @@ function MachineFormBody({ navigation, route }: Props) {
     errors === null ? null : (
       <View style={formStyles.errorCallout}>
         <Text style={formStyles.errorCalloutText}>
-          {[errors.tailcatToken, errors.port, errors.duplicate, errors.password].find(
-            (message) => message !== undefined,
-          ) ?? errors.general}
+          {shownError(
+            [errors.tailcatToken, errors.port, errors.duplicate, errors.password].find(
+              (message) => message !== undefined,
+            ) ?? errors.general,
+          )}
         </Text>
       </View>
     );
@@ -799,7 +807,7 @@ function MachineFormBody({ navigation, route }: Props) {
                   value={address}
                   onChangeText={editField(setAddress)}
                   placeholder={SshDetailsFormCopy.fields.hostPlaceholder}
-                  error={hostCode ?? errors?.host ?? errors?.duplicate}
+                  error={hostCode ?? shownError(errors?.host ?? errors?.duplicate)}
                   mono
                   broadcastHidden={broadcastMode ? (maskHost(address) || MASK_HOST) : undefined}
                   keyboardType="url"
@@ -810,7 +818,7 @@ function MachineFormBody({ navigation, route }: Props) {
                   onChangeText={editField(setUsername)}
                   placeholder={SshDetailsFormCopy.fields.usernamePlaceholder}
                   hint={SshDetailsFormCopy.fields.usernameHint}
-                  error={errors?.username}
+                  error={shownError(errors?.username)}
                   mono
                   broadcastHidden={broadcastMode ? (maskUsername(username) || MASK_SHORT_DOTS) : undefined}
                 />
@@ -821,7 +829,7 @@ function MachineFormBody({ navigation, route }: Props) {
                     onChangeText={editField(setPassword)}
                     placeholder={SshDetailsFormCopy.fields.passwordPlaceholder}
                     hint={SshDetailsFormCopy.fields.passwordHint}
-                    error={errors?.password}
+                    error={shownError(errors?.password)}
                     secureTextEntry
                   />
                 )}
@@ -838,14 +846,14 @@ function MachineFormBody({ navigation, route }: Props) {
                 value={username}
                 onChangeText={editField(setUsername)}
                 placeholder={TailscaleFormCopy.fields.usernamePlaceholder}
-                error={errors?.username}
+                error={shownError(errors?.username)}
                 mono
                 broadcastHidden={broadcastMode ? (maskUsername(username) || MASK_SHORT_DOTS) : undefined}
               />
               <PairingAddressField
                 value={tailcatToken}
                 onChangeText={editField(setTailcatToken)}
-                error={errors?.tailcatToken}
+                error={shownError(errors?.tailcatToken)}
               />
               {advanced}
               {test}

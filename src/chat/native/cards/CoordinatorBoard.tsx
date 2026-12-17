@@ -8,6 +8,7 @@
  * (`apps/desktop/src/app/native_chat/coordinator_board.rs`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useWorkItemTopics } from '../../../settingsSync/workItemTopics';
 import { plural } from '../../../plural';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1211,7 +1212,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                       ) : null}
                       {isThreadWait && relayed === null && threadWaitPreview.length > 0 ? (
                         <Text style={[styles.cardLine, styles.threadWaitIndent]} numberOfLines={2}>
-                          {threadWaitPreview}
+                          <Masked text={threadWaitPreview} />
                         </Text>
                       ) : null}
                       {/* Folded card preview: first description line under the title when answers are
@@ -1235,7 +1236,12 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                               dispatch={chat.dispatch as never}
                             />
                           ) : null}
-                          {line.length > 0 ? <Text style={styles.cardLine}>{line}</Text> : null}
+                          {line.length > 0 ? (
+                            // A row's `note` is a key the chat core keeps real: masked where drawn.
+                            <Text style={styles.cardLine}>
+                              <Masked text={line} />
+                            </Text>
+                          ) : null}
                         </TextArea>
                       ) : null}
                       {expanded ? <WorkDetails row={row} /> : null}
@@ -1320,7 +1326,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                               </>
                             ) : tags.length === 0 && !expanded ? (
                               <Text style={note.length > 0 ? styles.note : styles.noLinks} numberOfLines={1}>
-                                {note.length > 0 ? note : 'No links yet'}
+                                {note.length > 0 ? <Masked text={note} /> : 'No links yet'}
                               </Text>
                             ) : null}
                             {(isThreadWait || answers.length > 0 || relayed !== null ? [] : shownTags).map(
