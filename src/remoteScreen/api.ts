@@ -80,9 +80,9 @@ export async function readRemoteScreenAvailability(
   const input = permissions === null || permissions.accessibility !== false;
   const missing =
     !screen && !input
-      ? 'Screen Recording and Accessibility'
+      ? 'Screen & System Audio Recording and Accessibility'
       : !screen
-        ? 'Screen Recording'
+        ? 'Screen & System Audio Recording'
         : !input
           ? 'Accessibility'
           : null;
