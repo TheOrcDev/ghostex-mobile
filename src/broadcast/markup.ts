@@ -34,13 +34,37 @@ import { gfm } from 'micromark-extension-gfm';
 
 import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
 import { isWhitespace, linkSpans, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
-import { shellWords, type CodeRange } from './shellWords';
+import { shellWords, type CodeRange, type ReRead } from './shellWords';
 
-/** The two detector reads (`detect::screen_spans` and `detect::token_spans`). */
+/**
+ * The two detector reads: `detect::reading_spans` with values (unmerged and unclipped, `runnable` the ranges of `text` a
+ * shell runs) and `detect::token_spans`.
+ */
 export type MarkdownDetector = {
-  readonly full: (text: string) => ScreenMaskSpan[];
+  readonly reading: ReRead;
   readonly tokens: (text: string) => ScreenMaskSpan[];
 };
+
+/** Whether a fence's language (`lang`, its info line's first word) is text a shell may run: a shell, untagged or plain text. */
+export function runnableLanguage(lang: string | null | undefined): boolean {
+  const language = (lang ?? '').trim().toLowerCase();
+  return RUNNABLE_LANGUAGES.has(language);
+}
+
+const RUNNABLE_LANGUAGES = new Set([
+  'bash',
+  'sh',
+  'zsh',
+  'shell',
+  'console',
+  'shellsession',
+  'shell-session',
+  'terminal',
+  '',
+  'text',
+  'txt',
+  'plain',
+]);
 
 const MICROMARK_EXTENSIONS = [gfm()];
 /**
@@ -54,6 +78,22 @@ const MDAST_EXTENSIONS: Extension[] = gfmFromMarkdown().map(({ transforms: _tran
 /** The source of a drawn character that has none (a break or a code span's end the reading adds). */
 const NO_SOURCE = -1;
 
+/**
+ * `markup::command_spans`: what to mask in a shell command drawn on its own (a shell card's or a tool's command): read as
+ * text a shell runs, then held to one shell word per mask.
+ */
+export function commandSpans(text: string, reading: ReRead): ScreenMaskSpan[] {
+  if (text.length === 0) return [];
+  const clamp = (at: number) => Math.min(Math.max(at, 1), text.length + 1) - 1;
+  const spans: ScreenMaskSpan[] = [];
+  for (const span of reading(CODE_OPEN + text + CODE_CLOSE, [{ start: 1, end: text.length + 1 }])) {
+    const start = clamp(span.start);
+    const end = clamp(span.end);
+    if (start < end) spans.push({ ...span, start, end });
+  }
+  return shellWords(text, [{ start: 0, end: text.length, inline: false, runnable: true }], spans, reading);
+}
+
 /** `markup::markdown_spans`: what to mask in `text` read as Markdown. */
 export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMaskSpan[] {
   if (text.length === 0) return [];
@@ -62,9 +102,9 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
   const values = drawn.reading('values');
   let spans: ScreenMaskSpan[] = [];
   if (values.text === text) {
-    spans = detect.full(text);
+    spans = detect.reading(text, []);
   } else {
-    for (const span of detect.full(values.text)) layOver(values, span, spans, boundaries);
+    for (const span of detect.reading(values.text, values.runnable)) layOver(values, span, spans, boundaries);
     if (drawn.inlineStructure) {
       for (const reading of ['joined', 'apart'] as const) {
         const tokens = drawn.reading(reading);
@@ -89,7 +129,8 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
     while (end < text.length && covered[end] === 0) end += 1;
     const run = text.slice(at, end);
     if (!isBlank(run)) {
-      for (const inner of detect.full(run)) spans.push({ ...inner, start: inner.start + at, end: inner.end + at });
+      for (const inner of detect.reading(run, []))
+        spans.push({ ...inner, start: inner.start + at, end: inner.end + at });
     }
     at = end;
   }
@@ -99,7 +140,7 @@ export function markdownSpans(text: string, detect: MarkdownDetector): ScreenMas
       spans.push({ ...inner, start: inner.start + address.start, end: inner.end + address.start });
     }
   }
-  return referenceGroups(text, drawn.labels, shellWords(text, drawn.code, mergeScreenSpans(spans)));
+  return referenceGroups(text, drawn.labels, shellWords(text, drawn.code, spans, detect.reading));
 }
 
 /**
@@ -217,8 +258,16 @@ type Gap = 'inline' | 'codeOpen' | 'codeClose' | 'block';
 /** Drawn characters (a range of `Drawn.chars`) or the structure between them. */
 type Item = Range | Gap;
 
-/** One reading: its text, and the source range of each of its characters (`NO_SOURCE` for none). */
-type Read = { readonly text: string; readonly atStart: Int32Array; readonly atEnd: Int32Array };
+/**
+ * One reading: its text, the source range of each of its characters (`NO_SOURCE` for none) and, read with code marked,
+ * where runnable code sits in it (between its markers).
+ */
+type Read = {
+  readonly text: string;
+  readonly atStart: Int32Array;
+  readonly atEnd: Int32Array;
+  readonly runnable: Range[];
+};
 
 type Drawn = {
   readonly inlineStructure: boolean;
@@ -229,7 +278,7 @@ type Drawn = {
   readonly labels: readonly Label[];
   /** Each explicit link's address (`<https://…>`), inside its brackets. */
   readonly autolinks: readonly Range[];
-  /** Each code span's or block's content in the source, and whether it is a code span. */
+  /** Each code span's or block's content in the source, whether it is a code span, and whether a shell may run it. */
   readonly code: readonly CodeRange[];
   reading(reading: Reading): Read;
   /** Where code spans and blocks and links start and end, in order. */
@@ -292,13 +341,20 @@ function drawnOf(source: string): Drawn {
   };
 
   /** A code span or block: its text between `CODE_OPEN` and `CODE_CLOSE`, without its `opening` and `closing`. */
-  const drawCode = (value: string, range: Range, opening: number, closing: number, inline: boolean) => {
+  const drawCode = (
+    value: string,
+    range: Range,
+    opening: number,
+    closing: number,
+    inline: boolean,
+    runnable: boolean,
+  ) => {
     gapTo(range.start);
     items.push('codeOpen');
     inlineStructure = true;
     const contentStart = Math.min(range.start + opening, range.end);
     const content = { start: contentStart, end: Math.max(Math.max(range.end - closing, 0), contentStart) };
-    code.push({ ...content, inline });
+    code.push({ ...content, inline, runnable });
     pushText(align(source, content, value, false));
     items.push('codeClose');
     lastEnd = range.end;
@@ -327,7 +383,7 @@ function drawnOf(source: string): Drawn {
       case 'inlineCode': {
         let run = 0;
         while (range.start + run < range.end && source[range.start + run] === '`') run += 1;
-        drawCode(node.value, range, run, run, true);
+        drawCode(node.value, range, run, run, true, true);
         return;
       }
       case 'code': {
@@ -347,7 +403,8 @@ function drawnOf(source: string): Drawn {
           const at = indent + line.length;
           opening = at + (code.startsWith('\r\n', at) ? 2 : at < code.length ? 1 : 0);
         }
-        drawCode(node.value, range, opening, 0, false);
+        // A shell, untagged or plain-text fence is text a shell may run.
+        drawCode(node.value, range, opening, 0, false, runnableLanguage(node.lang));
         block = true;
         return;
       }
@@ -449,7 +506,18 @@ function drawnOf(source: string): Drawn {
       const out: string[] = [];
       const start: number[] = [];
       const end: number[] = [];
+      const runnable: Range[] = [];
+      let codeIndex = 0;
+      let opened = 0;
       for (const item of items) {
+        if (reading === 'values') {
+          if (item === 'codeOpen') {
+            opened = out.length + 1;
+          } else if (item === 'codeClose') {
+            if (code[codeIndex]?.runnable === true) runnable.push({ start: opened, end: out.length });
+            codeIndex += 1;
+          }
+        }
         let gap: string;
         if (typeof item !== 'string') {
           for (let index = item.start; index < item.end; index++) {
@@ -467,7 +535,7 @@ function drawnOf(source: string): Drawn {
         start.push(NO_SOURCE);
         end.push(NO_SOURCE);
       }
-      return { text: out.join(''), atStart: Int32Array.from(start), atEnd: Int32Array.from(end) };
+      return { text: out.join(''), atStart: Int32Array.from(start), atEnd: Int32Array.from(end), runnable };
     },
   };
 }
@@ -591,6 +659,18 @@ function entityLength(source: string, at: number, end: number): number | null {
   return len > 0 && digits + len < end && source[digits + len] === ';' ? 1 + skip + len + 1 : null;
 }
 
+/** `markup::quoted`: whether `start..end` of `drawn` is the whole content of a quote (`"…"`, `'…'`, `“…”`). */
+function quoted(drawn: string, start: number, end: number): boolean {
+  if (start === 0 || end <= start) return false;
+  const before = drawn[start - 1];
+  const after = drawn[end];
+  return (
+    (before === '"' && after === '"') ||
+    (before === "'" && after === "'") ||
+    (before === '\u201c' && after === '\u201d')
+  );
+}
+
 /** `markup::lay_over`: a mask found on a reading, laid over the source characters its drawn characters come from. */
 function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[], boundaries: readonly number[]): void {
   // Each piece: its source range and where its drawn characters start.
@@ -604,8 +684,10 @@ function layOver(read: Read, span: ScreenMaskSpan, spans: ScreenMaskSpan[], boun
   }
   // A value never crosses the boundary of a code span or block or of a link: read with code and links joined, a link's
   // query value ran on past a code span's or link's end (`` `https://a.org/?token=abc123`;next ``,
-  // `<https://a.org/?token=abc123>;next`). Tokens split by markup (`` 10.20.`30`.40 ``) are masked whole.
-  if (span.kind === 'value') {
+  // `<https://a.org/?token=abc123>;next`). Tokens split by markup (`` 10.20.`30`.40 ``) are masked whole. A value that is
+  // a whole quote's content ends at that quote, so markup inside it (`` Password: "correct `horse` battery staple" ``, a
+  // link in it) cuts nothing.
+  if (span.kind === 'value' && !quoted(read.text, span.start, span.end)) {
     const crosses = (from: number, to: number) => {
       let low = 0;
       let high = boundaries.length;

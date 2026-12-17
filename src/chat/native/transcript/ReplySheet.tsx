@@ -39,7 +39,6 @@ import {
   useScreenKnownValues,
   type ScreenKnownValue,
 } from '../../../broadcast/screenSpans';
-import { shellWords } from '../../../broadcast/shellWords';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
@@ -784,7 +783,7 @@ const useStyles = themedStyles((P) => ({
   mentionDetail: { color: P.muted, fontSize: 12, flex: 1 },
 }));
 
-/** The quoted words as they read in their message, each mask clipped to one shell word (src/broadcast/shellWords.ts). */
+/** The quoted words as they read in their message (`screenSpans` holds each mask to one shell word). */
 function maskedQuote(source: string, words: string, known: readonly ScreenKnownValue[]): string {
-  return fixedMaskWithin(source, words, shellWords(source, [], screenSpans(source, known)));
+  return fixedMaskWithin(source, words, screenSpans(source, known));
 }

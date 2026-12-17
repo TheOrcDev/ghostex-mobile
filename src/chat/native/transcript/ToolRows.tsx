@@ -20,6 +20,7 @@ import {
 import { DisclosureBody, DisclosureHeading, useFoldPlace } from './Disclosure';
 import { Glyph, toolGlyph } from './icons';
 import { ToolBody, ToolDescription } from './ToolBody';
+import { RUNNABLE_CODE } from '../../../broadcast/drawnRegistry';
 import { SearchResults } from './SearchResults';
 import { BoxedToolCards, LINE_OUTPUT_LINES, Shimmer, ShowAllLines, ToolCard } from './ToolCard';
 import {
@@ -422,7 +423,11 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
             <View style={styles.glyphSlot}>
               <Glyph name={toolGlyph('terminal')} size={14} color={theme.muted} />
             </View>
-            <Text numberOfLines={1} style={[styles.shellCommand, { color: failed ? theme.error : theme.primary }]}>
+            <Text
+              {...RUNNABLE_CODE}
+              numberOfLines={1}
+              style={[styles.shellCommand, { color: failed ? theme.error : theme.primary }]}
+            >
               {str(card, 'command')}
             </Text>
             {hasBody ? <FoldChevron open={open} size={12} color={theme.muted} /> : null}
@@ -438,7 +443,14 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
       {open && blocks.length > 0 ? (
         <View style={[styles.shellBubble, styles.shellOutputBubble, frame]}>
           {blocks.map(({ part, error, content }) => (
-            <ToolBody key={part} label={null} content={content} failed={error} copyText="" />
+            <ToolBody
+              key={part}
+              label={null}
+              content={content}
+              failed={error}
+              copyText=""
+              command={part === 'commandBody'}
+            />
           ))}
         </View>
       ) : null}
@@ -641,6 +653,7 @@ function ToolDetail({
         <ToolBody
           key="input"
           label={command ? 'Command' : output.length > 0 ? 'Input' : null}
+          command={command}
           content={input}
           failed={false}
           copyText={copyText}

@@ -27,12 +27,15 @@ export type DrawnMaskState = {
    */
   spans(text: string): readonly DrawnSpan[];
   /**
-   * What a reading of a line finds, before any clipping or joining (they may overlap): everything (`values`), or only
-   * tokens (keys, emails, IPs, home folders, saved names), never `name=value`, for a line read with its code joined to
-   * the text around it.
+   * What a reading of a line finds, before any clipping or joining (they may overlap): everything (`values`, with
+   * `runnable` the ranges of `text` a shell runs), or only tokens (keys, emails, IPs, home folders, saved names), never
+   * `name=value`, for a line read with its code joined to the text around it.
    */
-  found(text: string, values: boolean): readonly DrawnSpan[];
-  /** `spans`, found on readings of `text`, each clipped to one shell word of `text` (with `code` its code), joined. */
+  found(text: string, values: boolean, runnable: readonly CodeRange[]): readonly DrawnSpan[];
+  /**
+   * `spans`, found on readings of `text`, each clipped to one shell word of `text` (with `code` its code), what a clip
+   * cut off read again, joined.
+   */
   clip(text: string, code: readonly CodeRange[], spans: readonly DrawnSpan[]): readonly DrawnSpan[];
   /** `text` as Broadcast mode draws it. */
   mask(text: string): string;
@@ -96,6 +99,12 @@ export const CODE_SPAN = { [CODE_SPAN_PROP]: true } as const;
  * as the desktop reads a code block, so a mask in it ends where a shell word does (src/broadcast/shellWords.ts).
  */
 export const CODE_BLOCK = { [CODE_SPAN_PROP]: 'block' } as const;
+/**
+ * Spread on the `Text` that draws text a shell runs (`<Text {...RUNNABLE_CODE}>`): a shell, untagged or plain-text fenced
+ * block, a shell card's or a tool's command. Read as `CODE_BLOCK`, and as runnable: `;`, `&`, `|`, `<`, `>` and a line
+ * end are never masked, even inside quotes (src/broadcast/shellWords.ts).
+ */
+export const RUNNABLE_CODE = { [CODE_SPAN_PROP]: 'runnable' } as const;
 
 /** Where a code span or block opens and closes in the text the detector reads (`detect::CODE_OPEN`, `CODE_CLOSE`). */
 export const CODE_OPEN = '\u0002';

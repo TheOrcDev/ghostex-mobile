@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 import { useMachinesStore } from '../machines/store';
 import { collectPhoneKnownValues, type WasmKnownValue } from './wasmMask';
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
+import { shellWords } from './shellWords';
 
 /**
  * `reference${group}` is `MaskKind::Reference(group)`: a reference link's label or identifier, or its definition's
@@ -59,11 +60,35 @@ export function useScreenKnownValues(): ScreenKnownValue[] {
   return useMemo(() => screenKnownValues(collectPhoneKnownValues()), [machines]);
 }
 
-/** `detect::screen_spans_with`. */
+/**
+ * `detect::screen_spans_with`: what to mask in plain text (a terminal line, a label, the chat box's draft), each mask
+ * held to one word as prose reads it (`markup::plain_spans`, src/broadcast/shellWords.ts), as every other masking path
+ * is.
+ */
 export function screenSpans(text: string, known: readonly ScreenKnownValue[]): ScreenMaskSpan[] {
   if (text.length === 0) return [];
-  return spansWith(text, known, true);
+  return shellWords(text, [], spansWith(text, known, true, []), (piece, runnable) =>
+    spansWith(piece, known, true, runnable),
+  );
 }
+
+/**
+ * `detect::reading_spans`: what to mask in a reading of Markdown or of drawn text, unmerged and unclipped, so each mask
+ * is clipped on its own before they are joined (src/broadcast/shellWords.ts): with `values`, `name=value` secrets too,
+ * and `runnable` (ranges of `text`, in order) holding text a shell runs (shell fences, inline code, a shell card's
+ * command), where shell-only rules apply (`API_KEY= curl …` assigns nothing).
+ */
+export function readingSpans(
+  text: string,
+  known: readonly ScreenKnownValue[],
+  values: boolean,
+  runnable: readonly Range[],
+): ScreenMaskSpan[] {
+  if (text.length === 0) return [];
+  return spansWith(text, known, values, runnable);
+}
+
+type Range = { readonly start: number; readonly end: number };
 
 /**
  * `detect::token_spans`: what to mask in `text` that is a token on its own (keys, emails, IPs, links' secrets, known
@@ -72,23 +97,28 @@ export function screenSpans(text: string, known: readonly ScreenKnownValue[]): S
  */
 export function tokenSpans(text: string, known: readonly ScreenKnownValue[]): ScreenMaskSpan[] {
   if (text.length === 0) return [];
-  return spansWith(text, known, false);
+  return mergeScreenSpans(spansWith(text, known, false, []));
 }
 
-function spansWith(text: string, known: readonly ScreenKnownValue[], values: boolean): ScreenMaskSpan[] {
+function spansWith(
+  text: string,
+  known: readonly ScreenKnownValue[],
+  values: boolean,
+  runnable: readonly Range[],
+): ScreenMaskSpan[] {
   const spans: ScreenMaskSpan[] = [];
   privateKeyBlocks(text, spans);
   knownValues(text, known, spans);
   if (values) {
     bearerTokens(text, spans);
-    secretAssignments(text, spans);
+    secretAssignments(text, runnable, spans);
   }
   let covered = 0;
   for (const [start, chunk] of chunks(text)) {
     chunkSpans(start, chunk, spans);
     if (start >= covered) covered = queryValueTail(text, start, chunk, spans) ?? covered;
   }
-  return mergeScreenSpans(spans);
+  return spans;
 }
 
 /**
@@ -550,6 +580,13 @@ function privateKeyBlocks(text: string, spans: ScreenMaskSpan[]): void {
     const found = text.indexOf(marker, search);
     if (found < 0) return;
     const headerEnd = found + marker.length;
+    // A block's own `-----END … PRIVATE KEY-----` line starts nothing: read as a header, it hid all the text after the
+    // block.
+    const dashes = found >= 5 ? text.lastIndexOf('-----', found - 5) : -1;
+    if (text.startsWith('END', dashes < 0 ? 0 : dashes + 5) && (dashes < 0 ? 0 : dashes + 5) + 3 <= found) {
+      search = headerEnd;
+      continue;
+    }
     const close = text.indexOf('-----END', headerEnd);
     const end = close >= 0 ? close : text.length;
     spans.push(span(headerEnd, end, 0, 'privateKey'));
@@ -641,7 +678,7 @@ function bearerTokens(text: string, spans: ScreenMaskSpan[]): void {
   }
 }
 
-function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
+function secretAssignments(text: string, runnable: readonly Range[], spans: ScreenMaskSpan[]): void {
   const ident = (c: string | undefined) => c !== undefined && (isAsciiAlnum(c) || '_-.'.includes(c));
   /*
    * CDXC:ScreenshotMode 2026-12-17 WHY: a name had to start after a non-name character, and `-` is one, so the `--flag`
@@ -672,6 +709,21 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     const name = text.slice(nameStart, index);
     const flag = nameStart >= 2 && text.slice(nameStart - 2, nameStart) === '--';
     if (name.length > 64 || !(flag ? secretFlag(name) : secretName(name))) continue;
+    // A link's query parameter is read by the link's rules (`urlSpans`: each value to its `&` or `#`), so
+    // `?token=abc123&force#confirm` keeps `&force#confirm`.
+    if (nameStart > 0 && (text[nameStart - 1] === '?' || text[nameStart - 1] === '&')) {
+      let wordStart = nameStart;
+      while (
+        wordStart > 0 &&
+        !(isAsciiWhitespace(text[wordStart - 1]!) || '"\'<(\u0002'.includes(text[wordStart - 1]!))
+      ) {
+        wordStart -= 1;
+      }
+      if (text.slice(wordStart, nameStart).includes('://')) continue;
+    }
+    let first = 0;
+    while (first < runnable.length && runnable[first]!.end <= nameStart) first += 1;
+    const runnableHere = first < runnable.length && runnable[first]!.start <= nameStart;
     let cursor = index;
     const afterSpaces = (from: number) => {
       let at = from;
@@ -697,9 +749,10 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
       spaced = true; // `--token"value`
     else continue;
     if (!spaced) {
-      // An empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end) has no value: the next word is the command it
-      // runs.
+      // In text a shell runs, an empty assignment (`API_KEY= curl …`, `API_KEY=` at a line's end) has no value: the next
+      // word is the command it runs. Elsewhere (`password= secret123` in a config file or a sentence) the value follows.
       if (
+        runnableHere &&
         text[cursor] === '=' &&
         text[cursor - 1] !== ' ' &&
         text[cursor - 1] !== '\t' &&
@@ -738,8 +791,17 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
     // span holding a command rather than a value (`` API_KEY=` && pwd` ``): no value, and nothing after it is masked.
     if (cursor + 1 < text.length) {
       const second = text[cursor + 1]!;
+      const quoted = c === '"' || c === "'";
+      // A quoted part with no letter or digit in it before such punctuation closes something earlier (`","`);
+      // `';abc123'` is a value.
+      let closesEarlier = false;
+      if (quoted && ',;})]'.includes(second)) {
+        const close = quoteEnd(text, cursor + 1, c, inCode);
+        closesEarlier = close === null || !/[A-Za-z0-9]/.test(text.slice(cursor + 1, close));
+      }
       if (
-        ((c === '"' || c === "'") && (second === c || ',;})]'.includes(second))) ||
+        (quoted && second === c) ||
+        closesEarlier ||
         (c === CODE_OPEN && (isAsciiWhitespace(second) || ';|&,)]}'.includes(second)))
       ) {
         continue;
@@ -761,10 +823,11 @@ function secretAssignments(text: string, spans: ScreenMaskSpan[]): void {
 const isAsciiWhitespace = (c: string) => c === ' ' || c === '\t' || c === '\n' || c === '\f' || c === '\r';
 
 /** `detect::Context`: where a name sits: inside code or not, and the quotes open on its line before it. */
-type Context = { inCode: boolean; double: boolean; single: boolean; escaped: boolean };
+/** `comment`: in a `#` comment in code, to its line's end, where quotes open nothing. */
+type Context = { inCode: boolean; double: boolean; single: boolean; escaped: boolean; comment: boolean };
 
 function newContext(): Context {
-  return { inCode: false, double: false, single: false, escaped: false };
+  return { inCode: false, double: false, single: false, escaped: false, comment: false };
 }
 
 /**
@@ -776,6 +839,20 @@ function readContext(context: Context, text: string, from: number, to: number): 
     const c = text[at]!;
     if (context.escaped) {
       context.escaped = false;
+      continue;
+    }
+    if (context.comment) {
+      if (c === '\n' || c === CODE_CLOSE) context.comment = false;
+      else continue;
+    }
+    if (
+      c === '#' &&
+      context.inCode &&
+      !context.double &&
+      !context.single &&
+      (at === 0 || isAsciiWhitespace(text[at - 1]!) || text[at - 1] === CODE_OPEN)
+    ) {
+      context.comment = true;
       continue;
     }
     if (c === '\n' && context.inCode) continue;
@@ -832,8 +909,9 @@ const GENERIC_METAVARIABLE_WORDS = new Set([
  * keeping every word readable showed `--password swordfish`, and treating a word before another option as a value hid
  * `with` in `Use --token with --user.` while one before a host showed `--password swordfish registry.example.com`
  * (desktop reviews). So a metavariable is named after its flag, and in prose a plain word is read as prose only when the
- * next word is a plain lower-case word too (the sentence goes on), or when it is a word that joins two options (`and`,
- * `or`, `with`, `instead` …) at a line's end, before another option or before a shell operator. Before an argument
+ * next word is a plain lower-case word too (the sentence goes on), or when it is a word that joins two options or a
+ * condition (`and`, `or`, `with`, `instead`, `unless`, `if`, `when` …: `Use --token unless --password is set.`) at a
+ * line's end, before another option or before a shell operator. Before an argument
  * (`registry.example.com`, a quote, a path) or at the end it is the value. In code every word after a flag is its value.
  */
 function readableArgument(name: string, value: string, prose: boolean, after: string): boolean {
@@ -858,7 +936,7 @@ function readableArgument(name: string, value: string, prose: boolean, after: st
   return commandEnds && JOINING_WORDS.has(value);
 }
 
-/** Words that join two options in prose (`Use --token with --user.`). */
+/** Words that join two options or start a condition in prose (`Use --token with --user.`, `Use --token unless …`). */
 const JOINING_WORDS = new Set([
   'and',
   'or',
@@ -873,6 +951,18 @@ const JOINING_WORDS = new Set([
   'instead',
   'too',
   'also',
+  'unless',
+  'if',
+  'when',
+  'whenever',
+  'where',
+  'while',
+  'until',
+  'once',
+  'before',
+  'after',
+  'because',
+  'so',
 ]);
 
 /** `<[u8]>::trim_ascii_start`. */
@@ -930,7 +1020,7 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
     (flag
       ? '&<>()]'.includes(c) || (!shell && '"\'`'.includes(c))
       : shell
-        ? ',})]&'.includes(c)
+        ? ',})]&<'.includes(c)
         : ',})]"\'`'.includes(c)) ||
     // The `>` closing `<API_KEY=abc123>`, or a redirect; `<value>` stays whole.
     (c === '>' && text[at] !== '<');

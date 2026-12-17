@@ -10,6 +10,7 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
+import { RUNNABLE_CODE } from '../../../broadcast/drawnRegistry';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
   Children,
@@ -2359,10 +2360,14 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
               display={display}
               fallback={command}
               expanded={open}
+              command={!plain}
               style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}
             />
           ) : (
-            <Text style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}>
+            <Text
+              {...(plain ? {} : RUNNABLE_CODE)}
+              style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}
+            >
               {shown}
               {ellipsis ? '\n…' : ''}
             </Text>

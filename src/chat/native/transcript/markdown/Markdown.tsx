@@ -12,7 +12,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 // and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
 import { Pressable, Text, View, type TextStyle } from 'react-native';
 
-import { CODE_BLOCK, CODE_SPAN } from '../../../../broadcast/drawnRegistry';
+import { CODE_BLOCK, CODE_SPAN, RUNNABLE_CODE } from '../../../../broadcast/drawnRegistry';
+import { runnableLanguage } from '../../../../broadcast/markup';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 
@@ -804,7 +805,11 @@ function CodeBlock({
   const openHeader = realHref ?? header?.href;
   const separator = header === null ? -1 : Math.max(header.label.lastIndexOf('/'), header.label.lastIndexOf('\\'));
   const body = (
-    <Text {...CODE_BLOCK} selectable={selectable} style={[styles.codeText, { color: theme.primary }]}>
+    <Text
+      {...(runnableLanguage(block.lang) ? RUNNABLE_CODE : CODE_BLOCK)}
+      selectable={selectable}
+      style={[styles.codeText, { color: theme.primary }]}
+    >
       {highlightText(block.text, find, `${blockKey}.code`)}
     </Text>
   );

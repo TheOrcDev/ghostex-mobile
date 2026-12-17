@@ -21,13 +21,13 @@ import { markdownSpans } from './markup';
 import {
   applyScreenSpans,
   fixedMask,
+  readingSpans,
   screenKnownValues,
-  screenSpans,
   tokenSpans,
   type ScreenKnownValue,
   type ScreenMaskSpan,
 } from './screenSpans';
-import { shellWordPieces, type CodeRange } from './shellWords';
+import { shellWordPieces, type CodeRange, type ReRead } from './shellWords';
 import { collectPhoneKnownValues } from './wasmMask';
 
 const NO_CODE: readonly CodeRange[] = [];
@@ -78,11 +78,11 @@ function lowerInPlace(text: string): string {
  * without a name whose user is `pi` showed and announced "Reconnecting to pi"; saved usernames are masked whatever
  * their length, as whole words in any script, so `pi` does not mask `piñata` (Astra sixteenth and seventeenth checks).
  */
-function foundSpans(text: string, saved: Saved, values: boolean): DrawnSpan[] {
+function foundSpans(text: string, saved: Saved, values: boolean, runnable: readonly CodeRange[]): DrawnSpan[] {
   // Same length, so the spans index `text` itself.
   const read = text.replace(OTHER_SPACES, ' ');
   const found: DrawnSpan[] = homePathSpans(read).map((home) => ({ ...home, replacement: '~' }));
-  for (const span of (values ? screenSpans : tokenSpans)(read, saved.known)) {
+  for (const span of values ? readingSpans(read, saved.known, true, runnable) : tokenSpans(read, saved.known)) {
     found.push({ ...span, replacement: fixedMask(text.slice(span.start, span.end), span) });
   }
   if (saved.shortNames.length > 0) {
@@ -100,16 +100,17 @@ function foundSpans(text: string, saved: Saved, values: boolean): DrawnSpan[] {
 
 /**
  * `found` (from readings of `text`) with every detector span clipped to one shell word of `text`, whose code is `code`,
- * and drawn again for what is left; then joined, overlapping ones drawn as the first one's mask.
+ * what a clip cut off read again (`reRead`), and drawn again for what is left; then joined, overlapping ones drawn as
+ * the first one's mask.
  */
-function clipSpans(text: string, code: readonly CodeRange[], found: readonly DrawnSpan[]): DrawnSpan[] {
+function clipSpans(text: string, code: readonly CodeRange[], found: readonly DrawnSpan[], reRead: ReRead): DrawnSpan[] {
   const kept: DrawnSpan[] = [];
   const detected: ScreenMaskSpan[] = [];
   for (const span of found) {
     if (span.kind === undefined) kept.push(span);
     else detected.push({ start: span.start, end: span.end, keep: span.keep ?? 0, kind: span.kind });
   }
-  for (const pieces of shellWordPieces(text, code, detected)) {
+  for (const pieces of shellWordPieces(text, code, detected, reRead)) {
     for (const piece of pieces) {
       // A value cut in pieces (`10.20.`30`.40`, a code span's ends kept) is drawn as plain masks, as the desktop draws a
       // value cut by markup, so no piece reads as its kind.
@@ -144,31 +145,33 @@ function savedValues(): Saved {
 function maskState(): DrawnMaskState {
   if (useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_SYNC_KEY] !== true) return DRAWN_MASK_OFF;
   const saved = savedValues();
+  const reRead: ReRead = (text, runnable) => readingSpans(text.replace(OTHER_SPACES, ' '), saved.known, true, runnable);
+  const plain = (text: string) => clipSpans(text, NO_CODE, foundSpans(text, saved, true, NO_CODE), reRead);
   const cache = new Map<string, DrawnSpan[]>();
   const spans = (text: string): readonly DrawnSpan[] => {
     if (text.length === 0) return [];
-    if (text.length > CACHED_CHARS) return clipSpans(text, NO_CODE, foundSpans(text, saved, true));
+    if (text.length > CACHED_CHARS) return plain(text);
     const hit = cache.get(text);
     if (hit !== undefined) {
       cache.delete(text);
       cache.set(text, hit);
       return hit;
     }
-    const fresh = clipSpans(text, NO_CODE, foundSpans(text, saved, true));
+    const fresh = plain(text);
     cache.set(text, fresh);
     if (cache.size > CACHED_TEXTS) cache.delete(cache.keys().next().value as string);
     return fresh;
   };
   const detect = {
-    full: (text: string) => screenSpans(text.replace(OTHER_SPACES, ' '), saved.known),
+    reading: reRead,
     tokens: (text: string) => tokenSpans(text.replace(OTHER_SPACES, ' '), saved.known),
   };
   return {
     on: true,
     spans,
     mask: (text) => applyDrawnSpans(text, spans(text)),
-    found: (text, values) => foundSpans(text, saved, values),
-    clip: clipSpans,
+    found: (text, values, runnable) => foundSpans(text, saved, values, runnable),
+    clip: (text, code, found) => clipSpans(text, code, found, reRead),
     markdown: (text) => applyScreenSpans(text, markdownSpans(text, detect)),
   };
 }

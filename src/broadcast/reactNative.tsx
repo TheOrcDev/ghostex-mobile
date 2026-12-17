@@ -90,7 +90,13 @@ function joinsParent(node: ReactElement): node is ReactElement<AnyProps> {
  * span's ends and every other nested element's ends, each at its index in the joined text.
  */
 type Joined = { parts: string[]; length: number; starts: number[]; marks: Mark[] };
-type Mark = { readonly at: number; readonly kind: 'codeOpen' | 'codeClose' | 'inline'; readonly block?: boolean };
+type Mark = {
+  readonly at: number;
+  readonly kind: 'codeOpen' | 'codeClose' | 'inline';
+  /** A code block (not a code span), and text a shell runs (every code span, a `RUNNABLE_CODE` block). */
+  readonly block?: boolean;
+  readonly runnable?: boolean;
+};
 
 function gather(node: ReactNode, joined: Joined): void {
   if (node === null || node === undefined || typeof node === 'boolean') return;
@@ -106,11 +112,13 @@ function gather(node: ReactNode, joined: Joined): void {
     return;
   }
   if (isValidElement(node) && joinsParent(node)) {
-    const code = node.props[CODE_SPAN_PROP] === true || node.props[CODE_SPAN_PROP] === 'block';
+    const prop = node.props[CODE_SPAN_PROP];
+    const code = prop === true || prop === 'block' || prop === 'runnable';
     joined.marks.push({
       at: joined.length,
       kind: code ? 'codeOpen' : 'inline',
-      block: node.props[CODE_SPAN_PROP] === 'block',
+      block: prop === 'block' || prop === 'runnable',
+      runnable: prop === true || prop === 'runnable',
     });
     gather(node.props.children as ReactNode, joined);
     joined.marks.push({ at: joined.length, kind: code ? 'codeClose' : 'inline' });
@@ -138,17 +146,20 @@ function spansOfThreeReads(text: string, marks: readonly Mark[], mask: DrawnMask
     const parts: string[] = [];
     // The index in `text` of each character of the read, -1 for an inserted one.
     const from: number[] = [];
+    // Where each mark sits in the read, before what it inserts.
+    const at: number[] = [];
     let last = 0;
     for (const mark of [...marks, { at: text.length, kind: null }]) {
       parts.push(text.slice(last, mark.at));
       for (let index = last; index < mark.at; index++) from.push(index);
       last = mark.at;
       if (mark.kind === null) break;
+      at.push(from.length);
       const added = insert(mark.kind);
       parts.push(added);
       for (let index = 0; index < added.length; index++) from.push(-1);
     }
-    return { read: parts.join(''), from };
+    return { read: parts.join(''), from, at };
   };
   const back = (spans: readonly DrawnSpan[], from: readonly number[]): DrawnSpan[] => {
     const out: DrawnSpan[] = [];
@@ -169,18 +180,24 @@ function spansOfThreeReads(text: string, marks: readonly Mark[], mask: DrawnMask
   const values = read((kind) => (kind === 'codeOpen' ? CODE_OPEN : kind === 'codeClose' ? CODE_CLOSE : ''));
   const apart = read(() => ' ');
   const code: CodeRange[] = [];
-  let open: Mark | null = null;
-  for (const mark of marks) {
-    if (mark.kind === 'codeOpen') open = mark;
+  // Where runnable code sits in the values read, between its markers.
+  const runnable: CodeRange[] = [];
+  let open: number | null = null;
+  for (let index = 0; index < marks.length; index++) {
+    const mark = marks[index]!;
+    if (mark.kind === 'codeOpen') open = index;
     else if (mark.kind === 'codeClose' && open !== null) {
-      code.push({ start: open.at, end: mark.at, inline: open.block !== true });
+      const opened = marks[open]!;
+      const range = { inline: opened.block !== true, runnable: opened.runnable === true };
+      code.push({ start: opened.at, end: mark.at, ...range });
+      if (range.runnable) runnable.push({ start: values.at[open]! + 1, end: values.at[index]!, ...range });
       open = null;
     }
   }
   return mask.clip(text, code, [
-    ...back(mask.found(values.read, true), values.from),
-    ...mask.found(text, false),
-    ...back(mask.found(apart.read, false), apart.from),
+    ...back(mask.found(values.read, true, runnable), values.from),
+    ...mask.found(text, false, NO_RANGES),
+    ...back(mask.found(apart.read, false, NO_RANGES), apart.from),
   ]);
 }
 
@@ -224,17 +241,19 @@ function rebuild(
   return node;
 }
 
+const NO_RANGES: readonly CodeRange[] = [];
+
 /**
  * `children` with every private value masked, read as the one string they draw; the same value when none is. A code
- * block's text (`block`) is read as code.
+ * block's text (`block`) is read as code, and as text a shell runs when it is `'runnable'`.
  */
-function maskedChildren(children: ReactNode, mask: DrawnMaskState, block: boolean): ReactNode {
+function maskedChildren(children: ReactNode, mask: DrawnMaskState, block: 'block' | 'runnable' | null): ReactNode {
   const joined: Joined = { parts: [], length: 0, starts: [], marks: [] };
   gather(children, joined);
   if (joined.starts.length === 0) return children;
   const text = joined.parts.join('');
   if (block) {
-    joined.marks.unshift({ at: 0, kind: 'codeOpen', block: true });
+    joined.marks.unshift({ at: 0, kind: 'codeOpen', block: true, runnable: block === 'runnable' });
     joined.marks.push({ at: text.length, kind: 'codeClose' });
   }
   const spans = joined.marks.length === 0 ? mask.spans(text) : spansOfThreeReads(text, joined.marks, mask);
@@ -252,7 +271,11 @@ function BroadcastText(props: RN.TextProps): ReactElement {
   const { [MASKED_ABOVE]: maskedAbove, [CODE_SPAN_PROP]: code, ...rest } = props as RN.TextProps & AnyProps;
   const labelled = maskedLabels(rest, mask);
   if (maskedAbove === true) return createElement(RN.Text, labelled);
-  const children = maskedChildren(rest.children as ReactNode, mask, code === 'block');
+  const children = maskedChildren(
+    rest.children as ReactNode,
+    mask,
+    code === 'block' || code === 'runnable' ? code : null,
+  );
   return createElement(RN.Text, children === rest.children ? labelled : { ...labelled, children });
 }
 
