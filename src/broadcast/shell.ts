@@ -15,6 +15,7 @@
  * SEE-ALSO: src/broadcast/shellWords.ts (`shellCodeWords`, rule 0), src/broadcast/screenSpans.ts (`shellAssignment`,
  * `shellLinkValues`).
  */
+import { afterSecretFlag } from './screenSpans';
 
 type Range = { start: number; end: number };
 
@@ -998,7 +999,8 @@ export class Shell {
     // Its own words are data, so it is read with escapes removed too: an escaped substitution (`\$(…)`) is one an
     // inner shell reads.
     if (single && spaced(inside)) {
-      this.readText(text, inside, true, data, depth + 1);
+      // A secret flag's argument (`--password '…'`) is the secret, no command (`afterSecretFlag`).
+      if (!afterSecretFlag(text, first!.range.start)) this.readText(text, inside, true, data, depth + 1);
       return;
     }
     // A single-quoted part holding a space inside a longer word, not a value after `=`.

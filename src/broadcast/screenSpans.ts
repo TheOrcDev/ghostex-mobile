@@ -118,9 +118,9 @@ function spansWith(
   }
   for (const shell of shells) shellLinkValues(text, shell, spans);
   let covered = 0;
-  for (const [start, chunk] of chunks(text)) {
-    chunkSpans(start, chunk, spans);
-    if (start >= covered) covered = queryValueTail(text, start, chunk, spans) ?? covered;
+  for (const [start, chunk, quoted] of chunks(text)) {
+    chunkSpans(start, chunk, quoted, spans);
+    if (start >= covered) covered = queryValueTail(text, start, chunk, quoted, spans) ?? covered;
   }
   return spans;
 }
@@ -154,11 +154,19 @@ export function fixedMask(body: string, span: ScreenMaskSpan): string {
       return '~';
     case 'privateKey':
       return FIXED;
-    default:
-      // One more bullet per reference group, so the labels of different groups never read alike and each reference still
+    default: {
+      // The group's number after the mask, so the labels of different groups never read alike and each reference still
       // finds its own definition (`markup.ts`).
-      if (span.kind.startsWith('reference')) return FIXED + '•'.repeat(Number(span.kind.slice('reference'.length)));
+      //
+      // CDXC:ScreenshotMode 2026-12-19 WHY: one more bullet per group made every label longer than the one before, so
+      // 10,000 email reference links (a 494 KB reply) drew 287 MB in 1.7 s (17 Dec review of maddada/Ghostex#1771). A
+      // number keeps them apart in at most ten characters.
+      if (span.kind.startsWith('reference')) {
+        const group = Number(span.kind.slice('reference'.length));
+        return group > 0 ? FIXED + String(group) : FIXED;
+      }
       return body.slice(0, clampKeep(body, span.keep)) + FIXED;
+    }
   }
 }
 
@@ -278,12 +286,26 @@ function chunkSep(c: string): boolean {
   return isWhitespace(c) || endsBareLink(c) || '\u{feff}\u0002\u0003"\'`<>()[]{},;|•'.includes(c);
 }
 
-function chunks(text: string): [number, string][] {
-  const out: [number, string][] = [];
+/**
+ * `detect::chunks`: the chunks of `text` with their offsets, trailing sentence punctuation dropped, and whether each is a
+ * link that opens right after an ASCII quote (then wide punctuation is part of it, as in a quoted command argument).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: wide punctuation (`…`, `，`) ends a chunk as it ends the chat's bare links, but
+ * cutting a link's sign-in there drew its password (`https://alice:orchid，lavender@example.org/`) and cutting a quoted
+ * link drew the rest of its token (`curl 'https://example.org/?token=orchid，lavender'`), both hidden on main (17 Dec
+ * review of maddada/Ghostex#1771). Neither is cut now.
+ */
+function chunks(text: string): [number, string, boolean][] {
+  const out: [number, string, boolean][] = [];
   let start: number | null = null;
   // Inside a link's bracketed IPv6 host (`https://[2001:db8::1]/?code=…`), which a bracket would otherwise cut from its
   // link.
   let host = false;
+  // The open chunk: a link a quote opened, where its authority starts while the chunk is still in it, and the sign-in
+  // part read ahead from a wide punctuation mark (where it stops, its last `@`).
+  let quoted = false;
+  let authority: number | null = null;
+  let ahead: [number, number | null] | null = null;
   for (let index = 0; index < text.length; index++) {
     const c = text[index]!;
     if (host && !isWhitespace(c)) {
@@ -295,16 +317,34 @@ function chunks(text: string): [number, string][] {
       host = true;
       continue;
     }
+    if (authority !== null && index >= authority && (c === '/' || c === '?' || c === '#')) authority = null;
+    // Every link in the chunk has its sign-in, a link given to a name or a parameter too (`URL=https://…`,
+    // `?next=https://…`).
+    if (c === ':' && start !== null && text.startsWith('://', index)) authority = index + 3;
     if (chunkSep(c)) {
-      if (start !== null) out.push([start, text.slice(start, index)]);
+      const wide = !isWhitespace(c) && endsBareLink(c);
+      // Wide punctuation with a letter or digit right after it is inside the word.
+      if (start !== null && wide && !wideCut(text, index)) continue;
+      if (start !== null && wide) {
+        if (quoted) continue;
+        if (authority !== null) {
+          if (ahead === null || index >= ahead[0]) ahead = signInAt(text, index);
+          if (ahead[1] !== null && ahead[1] > index) continue;
+        }
+      }
+      if (start !== null) out.push([start, text.slice(start, index), quoted]);
       start = null;
     } else if (start === null) {
       start = index;
+      authority = null;
+      quoted =
+        index > 0 && (text[index - 1] === '"' || text[index - 1] === "'") && authorityStart(text, index) !== null;
+      ahead = null;
     }
   }
-  if (start !== null) out.push([start, text.slice(start)]);
+  if (start !== null) out.push([start, text.slice(start), quoted]);
   return out
-    .map(([begin, chunk]): [number, string] => [begin, trimEnd(chunk, '.:!?*_~')])
+    .map(([begin, chunk, link]): [number, string, boolean] => [begin, trimEnd(chunk, '.:!?*_~'), link])
     .filter(([, chunk]) => chunk.length > 0);
 }
 
@@ -313,12 +353,23 @@ function chunks(text: string): [number, string][] {
  * the next `&` or `#`, and every later secret parameter up to the link's end is masked too. Returns where the link
  * ends, so a chunk inside it is not scanned for this again.
  *
- * CDXC:ScreenshotMode 2026-12-17 WHY: chunks end at `;` and `,`, so `?token=abc;d123`, `?token=abc.,d123` and the
- * `&sig=` or `&code=` after such a cut were drawn (phone and desktop reviews). The desktop's rule (maddada/Ghostex#1771),
- * ported as it is so the two detectors agree.
+ * CDXC:ScreenshotMode 2026-12-17 WHY: chunks end at `;` and `,`, so `?token=abc;d123`, `?token=abc.,d123`, the `&sig=`
+ * or `&code=` after such a cut and `/callback;v=1?code=…` were drawn (phone and desktop reviews). The desktop's rule
+ * (maddada/Ghostex#1771), ported as it is so the two detectors agree.
  */
-function queryValueTail(text: string, start: number, chunk: string, spans: ScreenMaskSpan[]): number | null {
-  if (urlPrefixLenAt(chunk, 0) !== chunk.length) return null;
+function queryValueTail(
+  text: string,
+  chunkStart: number,
+  linkChunk: string,
+  quoted: boolean,
+  spans: ScreenMaskSpan[],
+): number | null {
+  // A link given to a name or option is read from its scheme, so its code after the cut is still found
+  // (`URL=https://example.org/callback;v=1?code=abc123`).
+  const scheme = embeddedUrlStart(linkChunk);
+  const start = scheme === null ? chunkStart : chunkStart + scheme;
+  const chunk = scheme === null ? linkChunk : linkChunk.slice(scheme);
+  if (urlPrefixLenAt(chunk, 0, !quoted) !== chunk.length) return null;
   // The chunk dropped its trailing sentence punctuation: the cut comes after it.
   let end = start + chunk.length;
   while (end < text.length && '.:!?*_'.includes(text[end]!)) end += 1;
@@ -331,7 +382,7 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
     if (
       isWhitespace(c) ||
       '"\'`<>{}|\u0002\u0003'.includes(c) ||
-      endsBareLink(c) ||
+      (!quoted && wideCut(text, linkEnd)) ||
       ((c === ')' || c === ']') && depth === 0)
     ) {
       break;
@@ -357,17 +408,40 @@ function queryValueTail(text: string, start: number, chunk: string, spans: Scree
     offset = end + later + 1;
   }
   for (const pair of text.slice(offset, linkEnd).split(/[&#?]/)) {
-    const eq = pair.indexOf('=');
-    if (eq >= 0 && eq + 1 < pair.length && secretParameter(pair.slice(0, eq))) {
-      spans.push(span(offset + eq + 1, offset + pair.length, 0, 'value'));
-    }
+    secretPairs(pair, offset, spans);
     offset += pair.length + 1;
   }
   return linkEnd;
 }
 
-function chunkSpans(start: number, chunk: string, spans: ScreenMaskSpan[]): void {
-  if (urlPrefixLenAt(chunk, 0) === chunk.length) {
+/**
+ * `detect::secret_pairs`: masks the value of the query `pair` starting at `at` when its name is secret. A secret value
+ * keeps its `;` (`token=abc123;def456`); a pair whose name is not secret may hold the next pair after a `;`
+ * (`mode=login;code=abc123`), which is read the same way.
+ */
+function secretPairs(pair: string, from: number, spans: ScreenMaskSpan[]): void {
+  let at = from;
+  let rest = pair;
+  for (;;) {
+    const equals = rest.indexOf('=');
+    if (equals < 0) return;
+    // A `;` before the `=` starts the pair: its name is after the last one.
+    const name = rest.slice(rest.lastIndexOf(';', equals) + 1, equals);
+    const value = rest.slice(equals + 1);
+    if (value.length > 0 && secretParameter(name)) {
+      spans.push(span(at + equals + 1, at + rest.length, 0, 'value'));
+      return;
+    }
+    const next = value.indexOf(';');
+    if (next < 0) return;
+    const skip = equals + 1 + next + 1;
+    at += skip;
+    rest = rest.slice(skip);
+  }
+}
+
+function chunkSpans(start: number, chunk: string, quoted: boolean, spans: ScreenMaskSpan[]): void {
+  if (urlPrefixLenAt(chunk, 0, !quoted) === chunk.length) {
     urlSpans(start, chunk, spans);
     return;
   }
@@ -742,6 +816,7 @@ function secretAssignments(
   // `CODE_OPEN` and `CODE_CLOSE`), and which quotes are open on its line.
   let scanned = 0;
   const context = newContext();
+  let queryWord: QueryWord | null = null;
   while (index < text.length) {
     if (
       !(isAsciiAlpha(text[index]) || text[index] === '_') ||
@@ -766,16 +841,25 @@ function secretAssignments(
       nameStart > 0 &&
       (text[nameStart - 1] === '?' || (text[nameStart - 1] === '&' && (nameStart < 2 || text[nameStart - 2] !== '&')));
     if (queryMark) {
-      let wordStart = nameStart;
-      while (
-        wordStart > 0 &&
-        !(isAsciiWhitespace(text[wordStart - 1]!) || '"\'<(\u0002'.includes(text[wordStart - 1]!))
-      ) {
-        wordStart -= 1;
+      // The word read so far is kept, so a link with many parameters is read once instead of back to its start for
+      // each one.
+      const boundary = (c: string) => isAsciiWhitespace(c) || '"\'<(\u0002'.includes(c);
+      let word = queryWord;
+      if (word !== null) {
+        for (let at = word.read; at < nameStart; at++) {
+          if (boundary(text[at]!)) {
+            word = null;
+            break;
+          }
+        }
       }
-      const word = text.slice(wordStart, nameStart);
-      const scheme = word.indexOf('://');
-      if (scheme >= 0 && /[?#]/.test(word.slice(scheme))) continue;
+      if (word === null) {
+        let wordStart = nameStart;
+        while (wordStart > 0 && !boundary(text[wordStart - 1]!)) wordStart -= 1;
+        word = { start: wordStart, read: wordStart, scheme: null, query: false };
+      }
+      queryWord = readQueryWord(word, text, nameStart);
+      if (queryWord.query) continue;
     }
     let first = 0;
     while (first < runnable.length && runnable[first]!.end <= nameStart) first += 1;
@@ -796,6 +880,13 @@ function secretAssignments(
       cursor += 1;
     }
     cursor = afterSpaces(cursor);
+    // A line continuation between the name and its `=` joins them, as the shell does (`export API_KEY\↵=abc123`). Chat
+    // Markdown draws that backslash as a line break, so in prose a line break right before the `=` joins them too.
+    if (!flag) {
+      const breaks = context.inCode ? ['\\\n', '\\\r\n'] : ['\\\n', '\\\r\n', '\n', '\r\n'];
+      const joined = breaks.find((line) => text.startsWith(line, cursor) && text[cursor + line.length] === '=');
+      if (joined !== undefined) cursor += joined.length;
+    }
     const at = text[cursor];
     const colon = at === ':';
     let spaced: boolean;
@@ -858,12 +949,12 @@ function secretAssignments(
     if (cursor + 1 < text.length) {
       const second = text[cursor + 1]!;
       const quoted = c === '"' || c === "'";
-      // A quoted part with no letter or digit in it before such punctuation closes something earlier (`","`);
-      // `';abc123'` is a value.
+      // A quoted part with no letter or digit (of any script) in it before such punctuation closes something earlier
+      // (`","`); `';abc123'` and `";日本語"` are values.
       let closesEarlier = false;
       if (quoted && ',;})]'.includes(second)) {
         const close = quoteEnd(text, cursor + 1, c, inCode);
-        closesEarlier = close === null || !/[A-Za-z0-9]/.test(text.slice(cursor + 1, close));
+        closesEarlier = close === null || !/[\p{Alphabetic}\p{N}]/u.test(text.slice(cursor + 1, close));
       }
       if (
         (quoted && second === c) ||
@@ -880,13 +971,49 @@ function secretAssignments(
     // only holds one (`token_count: 500`).
     const number = /^[0-9]+$/.test(value);
     if (!readable && !(number && !secretFlag(name)) && secretValue(value, flag || quote !== null, quote)) {
-      spans.push(span(valueStart, valueEnd, 0, 'value'));
+      // In prose a command substitution the value starts with stays drawn, as in code, and the literal after it is the
+      // mask (`API_KEY=$(cat k)••••••••`): a mask holds one word.
+      let maskStart = valueStart;
+      while (!inCode && maskStart + 2 <= valueEnd && text.startsWith('$(', maskStart)) {
+        const closed = proseSubstitutionEnd(text, maskStart);
+        if (closed === null || closed >= valueEnd) break;
+        maskStart = closed;
+      }
+      spans.push(span(maskStart, valueEnd, 0, 'value'));
       // CDXC:ScreenshotMode 2026-12-17 WHY: rule 0 cuts every substitution out of a mask, so names inside one are read
       // on their own; skipping past the value hid nothing of `export TOKEN="$(API_KEY="abc123" ./deploy)"` (desktop
       // random run).
       index = inCode && (value.includes('$(') || value.includes('`')) ? valueStart : end;
     }
   }
+}
+
+/**
+ * `detect::QueryWord`: the word before a query's `?` or `&` name, read so far (to `read`): whether it is a link already
+ * in its query, whose parameters the link's rules read (`urlSpans`). `scheme`: where its first `://` starts; `query`:
+ * whether a `?` or `#` follows that `://`.
+ */
+type QueryWord = { readonly start: number; read: number; scheme: number | null; query: boolean };
+
+/** `QueryWord::read_to`: `word` read on to `end`. */
+function readQueryWord(word: QueryWord, text: string, end: number): QueryWord {
+  let { scheme, query } = word;
+  if (scheme === null) {
+    // A `://` may straddle what was read before.
+    const from = Math.max(word.read - 2, word.start);
+    const found = text.slice(from, end).indexOf('://');
+    scheme = found < 0 ? null : from + found;
+  }
+  // Characters before `read` were looked at already (and a `://` found now straddling it holds no `?` or `#`).
+  if (scheme !== null && !query) {
+    for (let at = Math.max(scheme, word.read); at < end; at++) {
+      if (text[at] === '?' || text[at] === '#') {
+        query = true;
+        break;
+      }
+    }
+  }
+  return { start: word.start, read: end, scheme, query };
 }
 
 /**
@@ -965,13 +1092,14 @@ function shellAssignment(
   if (firstText < 0) return true;
   // A flag's value is never the next flag (`--password --token abc123`).
   if (from === valueWord.range.start && text.startsWith('--', from)) return true;
-  // A variable followed by a path or punctuation (`$HOME/t`, `$(cat t)/x`, `${T}.`).
+  // A variable followed by a path or punctuation (`$HOME/t`, `$(cat t)/x`, `${T}.`). A `.`, `:` or `,` with a letter or
+  // digit right after it starts literal text of the value (`$(cat k).abc123`, `placeholderEnd`).
   const first = parts.findIndex((candidate) => candidate.kind !== 'mark');
   if (
     first >= 0 &&
     first < firstText &&
     (parts[first]!.kind === 'sub' || parts[first]!.kind === 'param') &&
-    '/]):.,'.includes(text[parts[firstText]!.range.start]!)
+    placeholderEnd(text, parts[firstText]!.range.start)
   ) {
     return true;
   }
@@ -994,8 +1122,6 @@ function shellAssignment(
 
 const isShellOperator = (c: string | undefined) =>
   c === ';' || c === '&' || c === '|' || c === '<' || c === '>' || c === '\n' || c === '\r';
-/** A curly quote (U+2018 to U+201F): text to a shell, but it closes the prose around a command. */
-const isCurly = (c: string | undefined) => c !== undefined && c >= '\u2018' && c <= '\u201f';
 
 /**
  * `detect::value_pieces`: the masks of a value made of `parts` of one shell word: the whole value (the inside of one
@@ -1005,8 +1131,11 @@ const isCurly = (c: string | undefined) => c !== undefined && c >= '\u2018' && c
  */
 function valuePieces(text: string, parts: readonly ShellPart[]): Range[] {
   const blankOrEscape = (range: Range) => /[ \t\n\f\r\\]/.test(text.slice(range.start, range.end));
-  const anyIn = (range: Range, test: (c: string) => boolean) => {
-    for (let at = range.start; at < range.end; at++) if (test(text[at]!)) return true;
+  // A curly quote is text to a shell, but it closes the prose around a command, so it ends a value
+  // (`“API_KEY=abc123”`), unless it is an apostrophe inside a word.
+  const isCurly = (at: number) => curlyQuoteAt(text, at);
+  const anyIn = (range: Range, test: (at: number) => boolean) => {
+    for (let at = range.start; at < range.end; at++) if (test(at)) return true;
     return false;
   };
   const split = parts.some((part) => {
@@ -1020,7 +1149,7 @@ function valuePieces(text: string, parts: readonly ShellPart[]): Range[] {
         return anyIn(part.range, isCurly);
       case 'single':
       case 'double':
-        return anyIn(part.range, (c) => isShellOperator(c) || isCurly(c));
+        return anyIn(part.range, (at) => isShellOperator(text[at]) || isCurly(at));
       case 'escape':
         return isShellOperator(text[escapedChar(text, part.range).start]);
       default:
@@ -1067,8 +1196,7 @@ function valuePieces(text: string, parts: readonly ShellPart[]): Range[] {
   for (const part of parts) {
     if (part.kind === 'plain' || part.kind === 'single' || part.kind === 'double') {
       for (let at = part.range.start; at < part.range.end; at++) {
-        const c = text[at]!;
-        if (isCurly(c) || isShellOperator(c)) flush();
+        if (isCurly(at) || isShellOperator(text[at])) flush();
         else extend({ start: at, end: at + 1 });
       }
     } else if (part.kind === 'escape') {
@@ -1161,8 +1289,10 @@ function shellLinkValues(text: string, shell: Shell, spans: ScreenMaskSpan[]): v
         at += 1;
         const valueStart = at;
         const secret = secretParameter(name);
-        // A link holds no blank, also inside quotes: it ends there.
-        const stops = secret ? '&# \t\n\r<>' : '?&# \t\n\r<>';
+        // A link holds no blank, also inside quotes: it ends there. A secret value keeps its `;`
+        // (`token=abc123;def456`); after another pair, a `;` may start the next one (`mode=login;code=abc123`), as
+        // `secretPairs` reads it.
+        const stops = secret ? '&# \t\n\r<>' : '?&#; \t\n\r<>';
         while (at < items.length && !stops.includes(byte(at) ?? '\u0000')) at += 1;
         // Past a blank, `<` or `>` the link has ended: no pair after it is its own.
         const after = byte(at);
@@ -1546,6 +1676,12 @@ function trimMatches(text: string, set: string): string {
 
 const isAsciiPunctuation = (c: string | undefined) => c !== undefined && /^[!-/:-@[-`{-~]$/.test(c);
 
+/** The curly quotes around a value in prose, opening and closing (one UTF-16 unit each). */
+const CURLY_PAIRS = [
+  ['\u201c', '\u201d'],
+  ['\u2018', '\u2019'],
+] as const;
+
 /**
  * `detect::shell_value`: a value read as one shell word from `at`: where the mask starts and ends, and where the word
  * ends.
@@ -1561,21 +1697,32 @@ const isAsciiPunctuation = (c: string | undefined) => c !== undefined && /^[!-/:
  * is the inside of a word that is one quoted string, otherwise the whole word, so a word joined from parts never shows
  * one.
  */
-function shellValue(text: string, at: number, word: Word): [number, number, number] {
+function shellValue(text: string, start: number, word: Word): [number, number, number] {
   const { flag, shell, enclosing, multiline } = word;
-  // Curly quotes around a value in prose.
-  for (const [open, close] of [
-    ['\u201c', '\u201d'],
-    ['\u2018', '\u2019'],
-  ] as const) {
-    if (text.startsWith(open, at)) {
+  // Curly quotes around a value in prose. An opening quote that never closes on its line is stepped over; the line and
+  // each kind's closing quote are looked for once, so a run of them costs one pass.
+  let at = start;
+  let line: number | null = null;
+  const unclosed = [false, false];
+  quotes: for (;;) {
+    for (const [kind, [open, close]] of CURLY_PAIRS.entries()) {
+      if (!text.startsWith(open, at)) continue;
       const from = at + open.length;
-      let line = from;
-      while (line < text.length && !'\n\u0002\u0003'.includes(text[line]!)) line += 1;
-      const found = text.slice(from, line).indexOf(close);
-      if (found >= 0) return [from, from + found, from + found + close.length];
-      return shellValue(text, from, word);
+      if (line === null) {
+        line = from;
+        while (line < text.length && !'\n\u0002\u0003'.includes(text[line]!)) line += 1;
+      }
+      if (!unclosed[kind]) {
+        // An apostrophe inside the value (`‘abc’def’`) does not close it.
+        for (let found = from; found < line; found++) {
+          if (text[found] === close && curlyQuoteAt(text, found)) return [from, found, found + 1];
+        }
+        unclosed[kind] = true;
+      }
+      at = from;
+      continue quotes;
     }
+    break;
   }
   const plainEnd = (c: string) =>
     isAsciiWhitespace(c) ||
@@ -1648,6 +1795,12 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       // In code a command substitution is part of the word (`abc123$(date)xyz456`); rule 0 cuts the mask around it.
       justClosed = false;
       cursor = substitutionEnd(text, cursor, text.length) ?? cursor + 2;
+    } else if (!multiline && c === '$' && text[cursor + 1] === '(' && proseSubstitutionEnd(text, cursor) !== null) {
+      // In prose (a terminal line, a sentence) a command substitution closed on its line is part of the word too, its
+      // spaces included, so the literal after it is read (`API_KEY=$(cat k).abc123`, which ended at the space and read
+      // as a placeholder).
+      justClosed = false;
+      cursor = proseSubstitutionEnd(text, cursor) ?? cursor + 2;
     } else if (
       c === '\\' &&
       shell &&
@@ -1682,9 +1835,9 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
       !plainEnd(c) &&
       !parameterAt(cursor) &&
       !(justClosed && !shell && isAsciiPunctuation(c)) &&
-      !(!shell && endsBareLink(c)) &&
+      !(!shell && widePunctuationAt(text, cursor)) &&
       // A curly quote never belongs to a shell word: it closes the prose around it.
-      !(c >= '\u2018' && c <= '\u201f')
+      !curlyQuoteAt(text, cursor)
     ) {
       justClosed = false;
       cursor += 1;
@@ -1702,6 +1855,24 @@ function shellValue(text: string, at: number, word: Word): [number, number, numb
   }
   if (opened && end > at && firstClose === end - 1) return [at + 1, end - 1, cursor];
   return [at, end, cursor];
+}
+
+/**
+ * `detect::prose_substitution_end`: where the command substitution starting at `at` (`$(`) ends when it closes on its
+ * line and outside any code span (`substitutionEnd`), past its `)`.
+ */
+function proseSubstitutionEnd(text: string, at: number): number | null {
+  let line = at;
+  while (line < text.length && !'\n\r\u0002\u0003'.includes(text[line]!)) line += 1;
+  return substitutionEnd(text, at, line);
+}
+
+/**
+ * `detect::wide_punctuation_at`: whether the character at `at` is wide punctuation that ends a bare address in the chat
+ * (`…`, `，`) that does not keep the value going (`wideCut`): in prose it ends a value too.
+ */
+function widePunctuationAt(text: string, at: number): boolean {
+  return wideCut(text, at);
 }
 
 /**
@@ -1760,6 +1931,35 @@ const KEY_OWNERS = new Set([
 
 function keyPair(before: string, last: string): boolean {
   return (last === 'key' || last === 'keys') && KEY_OWNERS.has(before);
+}
+
+/**
+ * `detect::after_secret_flag`: whether the quote at `at` opens the argument of a secret flag (`--password '…'`, also
+ * past a line continuation): that quoted word is the secret, data to this command, so a `$(` inside a single quote there
+ * is literal text, not a command another program runs (`ssh host '…'`).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a single-quoted word holding a space was always read as a command another program
+ * may run, so `--password 'orchid $(lavender) meadow'` drew `$(lavender)`, which is part of the password (17 Dec review
+ * of maddada/Ghostex#1771).
+ */
+export function afterSecretFlag(text: string, at: number): boolean {
+  let end = at;
+  for (;;) {
+    while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+    if (end >= 2 && text[end - 2] === '\\' && text[end - 1] === '\n') {
+      end -= 2;
+      continue;
+    }
+    break;
+  }
+  if (end === at) return false;
+  const ident = (c: string | undefined) => c !== undefined && (isAsciiAlnum(c) || c === '_' || c === '-' || c === '.');
+  let start = end;
+  while (start > 0 && ident(text[start - 1])) start -= 1;
+  const word = text.slice(start, end);
+  if (!word.startsWith('--')) return false;
+  const name = word.slice(2);
+  return (start === 0 || !ident(text[start - 1])) && !name.startsWith('-') && secretFlag(name);
 }
 
 /**
@@ -1868,6 +2068,19 @@ const PLACEHOLDER_VALUES = new Set([
 ]);
 
 /**
+ * `detect::placeholder_end`: whether the character at `at`, right after a variable or a command substitution, ends it as
+ * a placeholder: a path (`$HOME/t`), a closing bracket or quote, or sentence punctuation (`${T}.`). A `.`, `:` or `,` with
+ * a letter or digit right after it starts literal text instead (`API_KEY=$(cat k).abc123`).
+ */
+function placeholderEnd(text: string, at: number): boolean {
+  const c = text[at];
+  if (c === undefined) return false;
+  if ('/])"\'`'.includes(c)) return true;
+  if (c === ':' || c === '.' || c === ',') return !isAsciiAlnum(text[at + 1]);
+  return false;
+}
+
+/**
  * `detect::secret_value`: whether `raw` reads as a secret rather than code, a variable, a placeholder or a boolean. A `whole` value
  * (a shell flag's argument or a quoted string) is not read as code: only placeholders and variables stay.
  */
@@ -1907,7 +2120,7 @@ function secretValue(raw: string, whole: boolean, quote: string | null): boolean
     } else {
       while (name < rest.length && (isAsciiAlnum(rest[name]) || rest[name] === '_')) name += 1;
     }
-    variable = name > 0 && (name === rest.length || '/])"\'`:.,'.includes(rest[name]!));
+    variable = name > 0 && (name === rest.length || placeholderEnd(rest, name));
   }
   const placeholder =
     (variable && quote !== "'") ||
@@ -2003,19 +2216,123 @@ function tokens(text: string): [number, string][] {
  * (Astra tenth check). Whether it is a URL is decided first, from what can only be its scheme, host and port, with
  * the same answers; only a URL's end is scanned, and the tokens skip past it.
  */
-function urlPrefixLenAt(text: string, i: number): number | null {
-  if (!isUrlAt(text, i)) return null;
-  const end = urlEnd(text, i);
+function urlPrefixLenAt(text: string, i: number, wideCuts = true): number | null {
+  if (!isUrlAt(text, i, wideCuts)) return null;
+  const end = urlEnd(text, i, wideCuts);
   return end > 0 ? end : null;
 }
 
-/** `url_end`: where a URL from `i` stops, as a length. */
-function urlEnd(text: string, i: number): number {
+/**
+ * `secret_like::wide_cut`: whether the character at `at` of `text` is wide punctuation (`…`, `，`) that ends a link, a
+ * link's secret or, in prose, a value: one the chat's bare links end at (`endsBareLink`), unless what follows keeps the
+ * value going (`continuesValue`). `from` is where the text it is read in starts (Rust reads a slice of it).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: cutting at every wide mark drew `lavender` in `?token=orchid，lavender`,
+ * `PASSWORD=orchid…lavender` and `?token=abc123，étoile`, which main hid (17 Dec review of maddada/Ghostex#1771 and
+ * CodeRabbit). A Chinese, Japanese or Korean sentence after a link (`?token=abc123，然后`) or a closing `…` still ends it,
+ * so the sentence stays readable.
+ */
+function wideCut(text: string, at: number, from = 0): boolean {
+  const c = text[at];
+  return (
+    endsBareLink(c) && !continuesValue(codePointAt(text, at + 1)) && (c !== '\u2019' || curlyQuoteAt(text, at, from))
+  );
+}
+
+/**
+ * `secret_like::curly_quote_at`: whether a curly quote (`“`, `”`, `‘`, `’` and the rest of U+2018 to U+201F) starts at
+ * `at`. An apostrophe between letters or digits, of any script (`orchid’spring`, `orchid’été`), is part of the word.
+ * `from` is where the text it is read in starts (nothing before it is looked at).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: every curly quote ended a value, so `PASSWORD=orchid’spring` drew `’spring`, which
+ * main hid (CodeRabbit reviews of maddada/Ghostex#1771).
+ */
+export function curlyQuoteAt(text: string, at: number, from = 0): boolean {
+  const c = text[at];
+  if (c === '\u2019') {
+    const before = at > from ? codePointBefore(text, at) : undefined;
+    const after = codePointAt(text, at + 1);
+    return !(before !== undefined && isAlphanumeric(before) && after !== undefined && isAlphanumeric(after));
+  }
+  return c !== undefined && c >= '\u2018' && c <= '\u201f';
+}
+
+/**
+ * `secret_like::continues_value`: whether the character after wide punctuation keeps a value going: a letter or digit,
+ * unless it starts a sentence in Chinese, Japanese or Korean, which use that punctuation (`，然后`).
+ */
+function continuesValue(next: string | undefined): boolean {
+  if (next === undefined || !isAlphanumeric(next)) return false;
+  const code = next.codePointAt(0)!;
+  return !(
+    (code >= 0x1100 && code <= 0x11ff) ||
+    (code >= 0x2e80 && code <= 0x2fdf) ||
+    (code >= 0x3000 && code <= 0x31ff) ||
+    (code >= 0x3400 && code <= 0x4dbf) ||
+    (code >= 0x4e00 && code <= 0x9fff) ||
+    (code >= 0xa960 && code <= 0xa97f) ||
+    (code >= 0xac00 && code <= 0xd7ff) ||
+    (code >= 0xf900 && code <= 0xfaff) ||
+    (code >= 0xff66 && code <= 0xff9f) ||
+    (code >= 0x20000 && code <= 0x3ffff)
+  );
+}
+
+/**
+ * `secret_like::authority_start`: where the authority of the link `text` holds from `at` begins, just past its
+ * `scheme://`, read from the front only (no search through the rest of the text); null when it is no link.
+ */
+function authorityStart(text: string, at: number): number | null {
+  let scheme = at;
+  while (scheme < text.length && isSchemeChar(text[scheme])) scheme += 1;
+  return scheme > at && isAsciiAlpha(text[at]) && text.startsWith('://', scheme) ? scheme + 3 : null;
+}
+
+/**
+ * `secret_like::sign_in_at`: the last `@` of the sign-in part that starts at `from` of `text` (still inside a link's
+ * authority), with where that part stops: at whitespace, a quote, a bracket, `<`, `>`, or the `/`, `?` or `#` that ends
+ * the authority. Wide punctuation does not stop it.
+ */
+function signInAt(text: string, from: number): [number, number | null] {
+  let last: number | null = null;
+  for (let index = from; index < text.length; index++) {
+    const c = text[index]!;
+    if (isWhitespace(c) || '\u{feff}\u{85}\u0002\u0003"\'`<>()[]{}|/?#'.includes(c)) return [index, last];
+    if (c === '@') last = index;
+  }
+  return [text.length, last];
+}
+
+/**
+ * `url_end`: where a URL from `i` stops, as a length. With `wideCuts` false wide punctuation never ends it (a link that
+ * opens right after a quote, which runs to its closing quote as a command argument does).
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: the chat ends a bare address at wide punctuation (`…`, `，`, `wideCut`), so a
+ * link's secret ends there too (`?token=abc123…`), except in its sign-in before the `@`
+ * (`https://alice:orchid，lavender@example.org/` drew `alice:orchid`, 17 Dec review of maddada/Ghostex#1771) and, with
+ * `wideCuts` off, in a link a quote opened.
+ */
+function urlEnd(text: string, i: number, wideCuts: boolean): number {
   let parens = 0;
   let brackets = 0;
+  // Past a `scheme://` and before the next `/`, `?` or `#`: an authority (the link's own, or one given to a parameter,
+  // `?next=https://…`).
+  let authority: number | null = null;
+  // The sign-in part read ahead from a wide punctuation mark: where it stops, its last `@`.
+  let ahead: [number, number | null] | null = null;
   for (let idx = i; idx < text.length; idx++) {
     const c = text[idx];
-    if (isWhitespace(c) || '\u{feff}\u{85}"\'`<>{}\u0002\u0003'.includes(c) || endsBareLink(c)) return idx - i;
+    if (authority !== null && idx >= authority && (c === '/' || c === '?' || c === '#')) authority = null;
+    if (c === ':' && text.startsWith('://', idx)) authority = idx + 3;
+    if (wideCuts && wideCut(text, idx, i)) {
+      let beforeAt = false;
+      if (authority !== null) {
+        if (ahead === null || idx >= ahead[0]) ahead = signInAt(text, idx);
+        beforeAt = ahead[1] !== null && ahead[1] > idx;
+      }
+      if (!beforeAt) return idx - i;
+    }
+    if (isWhitespace(c) || '\u{feff}\u{85}"\'`<>{}\u0002\u0003'.includes(c)) return idx - i;
     if (c === '(') parens += 1;
     else if (c === ')') {
       if (parens === 0) return idx - i;
@@ -2029,10 +2346,18 @@ function urlEnd(text: string, i: number): number {
   return text.length - i;
 }
 
-/** Whether the URL candidate from `i` ends at `at`: where `url_end` stops when nothing before is a bracket. */
-function urlStopsAt(text: string, at: number): boolean {
+/**
+ * Whether the URL candidate from `i` ends at `at`: where `urlEnd` stops when nothing before is a bracket. `authority`:
+ * `at` is inside the candidate's authority (just past its `scheme://`), where wide punctuation before a sign-in's `@`
+ * does not end it.
+ */
+function urlStopsAt(text: string, at: number, i: number, wideCuts: boolean, authority = false): boolean {
   const c = text[at];
-  return c === undefined || isWhitespace(c) || endsBareLink(c) || '\u{feff}\u{85}"\'`<>{})]\u0002\u0003'.includes(c);
+  if (c === undefined || isWhitespace(c) || '\u{feff}\u{85}"\'`<>{})]\u0002\u0003'.includes(c)) return true;
+  if (!wideCuts || !wideCut(text, at, i)) return false;
+  if (!authority) return true;
+  const last = signInAt(text, at)[1];
+  return !(last !== null && last > at);
 }
 
 /** `secret_like::is_url`: a link with a scheme, or a scheme-less one (`is_bare_url`). */
@@ -2057,19 +2382,25 @@ function isUrl(candidate: string): boolean {
   return tail.startsWith('/') || tail.startsWith('?') || (www && (tail.length === 0 || tail.startsWith('#')));
 }
 
-/** `is_url(&rest[..url_end(rest)])` for the text from `i`, reading only its scheme, host and port. */
-function isUrlAt(text: string, i: number): boolean {
-  if (urlStopsAt(text, i)) return false;
+/** `is_url(&rest[..url_end(rest, wide_cuts)])` for the text from `i`, reading only its scheme, host and port. */
+function isUrlAt(text: string, i: number, wideCuts: boolean): boolean {
+  if (urlStopsAt(text, i, i, wideCuts)) return false;
   // `scheme://…`: the scheme's characters hold no `:`, so the first `://` follows them.
   let j = i;
   while (j < text.length && j - i <= 20 && /[A-Za-z0-9+\-.]/.test(text[j])) j += 1;
-  if (j - i >= 2 && j - i <= 20 && isAsciiAlpha(text[i]) && text.startsWith('://', j) && !urlStopsAt(text, j + 3)) {
+  if (
+    j - i >= 2 &&
+    j - i <= 20 &&
+    isAsciiAlpha(text[i]) &&
+    text.startsWith('://', j) &&
+    !urlStopsAt(text, j + 3, i, wideCuts, true)
+  ) {
     return true;
   }
   // A bare host: up to the first `/`, `?`, `#` or `:`, every character a domain's.
   let h = i;
   while (h < text.length && (isAsciiAlnum(text[h]) || text[h] === '.' || text[h] === '-')) h += 1;
-  if (!urlStopsAt(text, h) && !'/?#:'.includes(text[h])) return false;
+  if (!urlStopsAt(text, h, i, wideCuts) && !'/?#:'.includes(text[h])) return false;
   const host = text.slice(i, h);
   const www = asciiLower(host.slice(0, 4)) === 'www.';
   const validHost = www ? isDomain(asciiLower(host)) : host === 'localhost' || isDomain(host);
@@ -2081,7 +2412,9 @@ function isUrlAt(text: string, i: number): boolean {
     if (digits < 1 || digits > 5) return false;
     tail += 1 + digits;
   }
-  return text[tail] === '/' || text[tail] === '?' || (www && (urlStopsAt(text, tail) || text[tail] === '#'));
+  return (
+    text[tail] === '/' || text[tail] === '?' || (www && (urlStopsAt(text, tail, i, wideCuts) || text[tail] === '#'))
+  );
 }
 
 function isDomain(host: string): boolean {

@@ -243,6 +243,9 @@ export function wasmSpanReplacement(source: string, span: WasmScreenMaskSpan): s
     case 'PrivateKey':
       return '••••••••';
     default: {
+      // `Reference(group)`: the group's number after the mask (`push_fixed`, CDXC:ScreenshotMode 2026-12-19).
+      const reference = /^Reference\((\d+)\)$/.exec(span.kind);
+      if (reference !== null) return reference[1] === '0' ? '••••••••' : `••••••••${reference[1]}`;
       const keep = Math.max(0, Math.min(span.keep, body.length));
       return `${body.slice(0, keep)}••••••••`;
     }
