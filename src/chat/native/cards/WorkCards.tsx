@@ -868,6 +868,17 @@ export function WorkDock({
                       </Pressable>
                     </View>
                   ) : null}
+                  {/* CDXC:Coordinators 2026-12-18 DECISION: Q1941 A, an All caught up line where the pings were once
+                      nothing is left to answer or read (gx-chat-core `inbox_fold::caught_up`; desktop
+                      `work_dock_caught_up` in inbox_statuses.rs). */}
+                  {rows.length === 0 && statuses === null && obj(dock?.caughtUp) !== null ? (
+                    <View style={styles.dockCaughtUp}>
+                      <Glyph name="check" size={13} color={P.muted} />
+                      <Text style={styles.dockCaughtUpText} numberOfLines={1}>
+                        {str(obj(dock?.caughtUp), 'label')}
+                      </Text>
+                    </View>
+                  ) : null}
                   {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
                   {statusSections.flatMap((section) => [
                     <DockStick key={`status-head:${str(section, 'id')}`}>
@@ -3320,6 +3331,8 @@ const useStyles = themedStyles((P) => ({
   itemNameText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
   itemDot: { flexShrink: 0, fontSize: PROSE_SIZE, color: P.muted, opacity: 0.6 },
   itemWords: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
+  dockCaughtUp: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  dockCaughtUpText: { flexShrink: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.muted },
   dockMore: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   dockFoot: {
     flexDirection: 'row',
