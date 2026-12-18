@@ -337,6 +337,9 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const broadcastMode = useBroadcastMode();
   const allowedWebKeys = useBroadcastAllowStore((state) => state.allowedWebKeys);
   const allowWebKey = useBroadcastAllowStore((state) => state.allowWebKey);
+  // CDXC:ScreenshotMode 2026-12-19 WHY: an Allow holds for the preview it was given in (Q30, "that tab"): keyed by
+  // site alone, a site allowed in one preview opened uncovered in the next (CodeRabbit review).
+  const [previewGrantId] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   const [editingAddress, setEditingAddress] = useState(false);
   const [broadcastAddressInput, setBroadcastAddressInput] = useState('');
   // Keeps an already-allowed tab uncovered across redirects (e.g. www.x.com -> x.com -> app.x.com)
@@ -962,18 +965,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
 
   // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/allowList.ts (Q30: covered until allowed; localhost shown).
+  // An external address is judged by what is being opened (`address`, set when it is submitted and on every
+  // navigation), not by the page still shown: a local page's `currentUrl` left a submitted website uncovered until it
+  // had loaded (CodeRabbit review).
   const parsedAddressUrl =
-    currentUrl !== null
-      ? parseHttpUrl(currentUrl)
-      : address.kind === 'external'
-        ? parseHttpUrl(address.url)
-        : null;
+    address.kind === 'external' ? parseHttpUrl(address.url) : currentUrl !== null ? parseHttpUrl(currentUrl) : null;
   const isLocalPreview =
     address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
   const isLocalPreviewRef = useRef(isLocalPreview);
   isLocalPreviewRef.current = isLocalPreview;
   const normalizedHost = parsedAddressUrl !== null ? parsedAddressUrl.host.replace(/^www\./, '') : null;
-  const webAllowKey = siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web');
+  const webAllowKey = `${previewGrantId}:${siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web')}`;
   const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
   const maskAddressField = broadcastMode && !isLocalPreview;
   // A local preview's bar is the real address while it is edited; otherwise Broadcast mode shows its values as dots.
@@ -1171,41 +1173,53 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         onLayout={(event) => setContentBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
       >
         <View testID="preview-content" style={[styles.contentArea, contentInset > 0 && { marginBottom: contentInset }]}>
-          {source !== null && !webCovered ? (
-            <WebView<object>
-              ref={webviewRef}
-              key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
-              source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
-              originWhitelist={['http://*', 'https://*', 'about:blank']}
+          {/*
+            CDXC:ScreenshotMode 2026-12-19 WHY: the cover used to unmount the page, and allowing it then loaded the
+            first address again, losing where the user had gone (CodeRabbit review). The page stays under the opaque
+            cover, out of reach of touches and the screen reader.
+          */}
+          {source !== null ? (
+            <View
               style={styles.webview}
-              onNavigationStateChange={handleNavigationStateChange}
-              onShouldStartLoadWithRequest={handleShouldStartLoad}
-              onMessage={handleMessage}
-              onError={handleLoadError}
-              renderError={renderLoadFailure}
-              // Android runs the before-content script at navigation start, ahead of the new document,
-              // so the viewport is also set once the page has loaded; WebKit runs it at document start.
-              injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
-              // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
-              // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
-              // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
-              userAgent={desktopMode ? desktopUserAgent() : undefined}
-              contentMode={desktopMode ? 'desktop' : 'recommended'}
-              injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
-              onLoadStart={() => {
-                setPageLoading(true);
-                setLoadProgress(0);
-              }}
-              onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
-              onLoadEnd={() => setPageLoading(false)}
-              // Every `target=_blank` link has to reach the handler above instead of
-              // asking for a window this screen has nowhere to put.
-              setSupportMultipleWindows={false}
-              allowsLinkPreview={false}
-              webviewDebuggingEnabled={__DEV__}
-              contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustContentInsets={false}
-            />
+              pointerEvents={webCovered ? 'none' : 'auto'}
+              accessibilityElementsHidden={webCovered}
+              importantForAccessibility={webCovered ? 'no-hide-descendants' : 'auto'}
+            >
+              <WebView<object>
+                ref={webviewRef}
+                key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
+                source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
+                originWhitelist={['http://*', 'https://*', 'about:blank']}
+                style={styles.webview}
+                onNavigationStateChange={handleNavigationStateChange}
+                onShouldStartLoadWithRequest={handleShouldStartLoad}
+                onMessage={handleMessage}
+                onError={handleLoadError}
+                renderError={renderLoadFailure}
+                // Android runs the before-content script at navigation start, ahead of the new document,
+                // so the viewport is also set once the page has loaded; WebKit runs it at document start.
+                injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
+                // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
+                // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
+                // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
+                userAgent={desktopMode ? desktopUserAgent() : undefined}
+                contentMode={desktopMode ? 'desktop' : 'recommended'}
+                injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
+                onLoadStart={() => {
+                  setPageLoading(true);
+                  setLoadProgress(0);
+                }}
+                onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
+                onLoadEnd={() => setPageLoading(false)}
+                // Every `target=_blank` link has to reach the handler above instead of
+                // asking for a window this screen has nowhere to put.
+                setSupportMultipleWindows={false}
+                allowsLinkPreview={false}
+                webviewDebuggingEnabled={__DEV__}
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+              />
+            </View>
           ) : null}
           {/*
             A forward that never opened has no failed page load behind it, so

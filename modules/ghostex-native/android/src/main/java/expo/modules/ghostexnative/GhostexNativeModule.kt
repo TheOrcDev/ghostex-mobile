@@ -182,6 +182,7 @@ class GhostexNativeModule : Module() {
       mainHandler.post {
         val observer = screenCaptureObserver
         val captured = if (observer != null) {
+          observer.refresh()
           observer.isCapturedNow()
         } else {
           val temp = safeContext?.let {
@@ -592,13 +593,15 @@ class GhostexNativeModule : Module() {
 
     AsyncFunction("setTerminalSettings") { settings: TerminalRuntimeSettingsRecord, promise: Promise ->
       terminalSettings = settings
-      TerminalBroadcastMasker.configure(
-        settings.broadcastMode,
-        settings.broadcastKnownHosts,
-        settings.broadcastKnownUsernames,
-        settings.broadcastKnownEmails,
-      )
+      // Configured on the main thread, where terminals draw, so no frame reads Broadcast mode on with the saved
+      // hosts not yet installed (CodeRabbit review).
       mainHandler.post {
+        TerminalBroadcastMasker.configure(
+          settings.broadcastMode,
+          settings.broadcastKnownHosts,
+          settings.broadcastKnownUsernames,
+          settings.broadcastKnownEmails,
+        )
         for (sessionKey in terminalRegistry.keys()) {
           terminalRegistry.get(sessionKey)?.let { applyTerminalSettingsToEntry(it) }
         }

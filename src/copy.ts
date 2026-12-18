@@ -154,6 +154,7 @@ export const ScanCopy = localized({
  */
 export const PairingCopy = localized({
   checkTitle: 'Check your computer',
+  checkPinLede: (computer: string) => `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
   checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
@@ -163,13 +164,13 @@ export const PairingCopy = localized({
     title: 'The computer shows nothing?',
     steps: [
       {
-        title: 'Look for the words on the computer',
+        title: 'Look for the PIN on the computer',
         detail:
-          'They show in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
+          'It shows in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
       },
       {
         title: 'Open Settings > Devices there',
-        detail: 'A phone that waits for approval is listed there, with its words and Approve.',
+        detail: 'A phone that waits for approval is listed there, with its PIN and Approve.',
       },
       {
         title: 'Still nothing? Start again',
@@ -195,7 +196,7 @@ export const PairingCopy = localized({
     },
     expired: {
       title: 'That code is used up',
-      body: 'A code works once, for 5 minutes. On the computer, click Connect a Phone again, then scan the new code.',
+      body: 'A code works once, for 3 minutes. On the computer, click Connect a Phone again, then scan the new code.',
     },
     denied: {
       title: 'The computer said no',
@@ -207,7 +208,7 @@ export const PairingCopy = localized({
       body: 'It was copied while the Connect a device window was closed. Open that window on the computer and scan the code it shows.',
     },
     wordsMismatch: {
-      title: 'The words did not match',
+      title: 'The PIN did not match',
       body: 'So pairing stopped, to keep this phone safe. On the computer, click Connect a Phone again, then scan the new code.',
     },
     needsUpdate: { title: 'Update Ghostex on this phone' },
@@ -1104,6 +1105,9 @@ export const ComputerLoadCopy = localized({
   diskLeftWithMemory: (free: string) => `Only ${free} of disk left, and memory is low.`,
   memoryLow: 'This computer is running low on memory, which slows the agents.',
   fix: 'Fix it',
+  inspectMemory: 'Inspect memory',
+  snoozed: 'Memory alerts snoozed for 2 hours.',
+  actionFailed: 'Action failed. Try again.',
   fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
   fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
   roomAgain: (name: string) => `${name} has room again.`,
@@ -2222,8 +2226,6 @@ export const NotificationsCopy = localized({
   /** The Notifications list in the desktop panel's words (`titlebar_notifications_panel.rs`). */
   feed: {
     deviceId: 'Device ID',
-    showFullText: 'Show full text',
-    showLess: 'Show less',
     /** The card's kind word (`GpuiNotificationFeedKind::label`). */
     kind: {
       finished: 'Finished',
@@ -2526,11 +2528,11 @@ export const SshPairingCopy = localized({
   approveTitle: (computer: string) => `Approve this phone on ${computer}`,
   approveTitleMany: (count: number) => `Approve this phone on ${plural(count, 'computer', 'computers')}`,
   pendingSteps: (computer: string) =>
-    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there.`,
+    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there.`,
   pendingStepsEasyConnect: (computer: string) =>
-    `Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
+    `Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
   pendingStepsMany:
-    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the words next to its name. If they match, choose Approve there.",
+    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the PIN next to its name. If it matches, choose Approve there.",
   lapsedSteps: (computer: string) =>
     `This phone isn't approved on ${computer} yet, and nobody approved its last request in time. Tap Ask again, then approve it in Ghostex on ${computer}.`,
   lapsedRow: 'Not approved in time',
@@ -2546,7 +2548,7 @@ export const SshPairingCopy = localized({
   failedTitle: "Couldn't ask to pair this phone",
   askAgain: 'Ask again',
   hide: 'Hide',
-  mismatch: 'The computer named different words from this phone, so pairing stopped. Try again.',
+  mismatch: 'The computer showed a different PIN from this phone, so pairing stopped. Try again.',
   actionDenied: (computer: string) => `You denied this on ${computer}.`,
   actionLapsed: (computer: string) =>
     `This wasn't approved on ${computer} in time. Approve this phone on ${computer} once and it won't have to be.`,
@@ -2732,6 +2734,8 @@ export const AutomationsCopy = localized({
 /** The remote screen viewer (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
 export const RemoteScreenCopy = localized({
   close: 'Close',
+  /** The monitor button in a chat's pill strip, read out (it shows no words). */
+  controlScreen: (computer: string) => `Control ${computer} screen`,
   starting: (computer: string) => (computer === '' ? 'Opening the screen…' : `Opening ${computer}'s screen…`),
   /** While the computer's ask-once prompt holds the start (`/api/remoteScreenStart` waits up to 60 s). */
   waitingTitle: 'Waiting for approval',
@@ -2764,6 +2768,14 @@ export const RemoteScreenCopy = localized({
     }
   },
   tryAgain: 'Try again',
+  /** Copies the computer's fix steps and details, for an agent on that computer or a bug report. */
+  copyFixSteps: 'Copy fix steps',
+  /** Under Open screen while that Mac hasn't allowed GhostexScreen yet. */
+  permissionHint: (computer: string, missing: string, canSee: boolean) =>
+    `${computer} still needs ${missing} turned on for GhostexScreen, in System Settings > Privacy & Security on ${computer}. Until then ${canSee ? 'you can see it but not control it' : "you can't see its screen"}.`,
+  copied: 'Copied',
+  /** Hides the "watch but not control" notice over an open screen. */
+  hide: 'Hide',
   /** Over the viewer while the computer's lock screen is up; it goes by itself on unlock. */
   lockedTitle: 'This computer is locked',
   lockedBody: 'Unlock it to keep viewing. The screen comes back on its own.',

@@ -33,9 +33,12 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+import { markdownSpans } from '../../../broadcast/markup';
 import {
   fixedMaskWithin,
+  readingSpans,
   screenSpans,
+  tokenSpans,
   useScreenKnownValues,
   type ScreenKnownValue,
 } from '../../../broadcast/screenSpans';
@@ -376,7 +379,9 @@ export function ReplySheet({
     ? preview
     : masksHeld
       ? ''
-      : maskedQuote(quoteSource ?? preview, preview, known);
+      : quoteSource !== undefined
+        ? maskedQuote(quoteSource, preview, known, true)
+        : maskedQuote(preview, preview, known, false);
   const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
   // Masked whole, then cut (`cutReplyName`), so a cut never splits a value before the mask sees it.
   const shownQuestion =
@@ -783,7 +788,18 @@ const useStyles = themedStyles((P) => ({
   mentionDetail: { color: P.muted, fontSize: 12, flex: 1 },
 }));
 
-/** The quoted words as they read in their message (`screenSpans` holds each mask to one shell word). */
-function maskedQuote(source: string, words: string, known: readonly ScreenKnownValue[]): string {
-  return fixedMaskWithin(source, words, screenSpans(source, known));
+/**
+ * The quoted words as they read in their message: its Markdown source read as Markdown (`markdownSpans`), since the
+ * plain reader left `abc123` of `password: **abc123**` readable (CodeRabbit review), or plain text read as prose
+ * (`screenSpans`, each mask held to one shell word).
+ */
+function maskedQuote(source: string, words: string, known: readonly ScreenKnownValue[], markdown: boolean): string {
+  if (!markdown) return fixedMaskWithin(source, words, screenSpans(source, known));
+  // Other spaces read as spaces, as the drawn mask reads them (src/broadcast/drawnMask.ts `OTHER_SPACES`).
+  const spaced = (text: string) => text.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g, ' ');
+  const spans = markdownSpans(source, {
+    reading: (text, runnable) => readingSpans(spaced(text), known, true, runnable),
+    tokens: (text) => tokenSpans(spaced(text), known),
+  });
+  return fixedMaskWithin(source, words, spans);
 }

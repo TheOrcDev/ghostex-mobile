@@ -24,10 +24,7 @@ import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 
 import Animated, { FadeIn } from 'react-native-reanimated';
 
-import {
-  NestedVerticalScroll,
-  useHorizontalSwipeGesture,
-} from '../../../components/common/HorizontalSwipe';
+import { NestedVerticalScroll, useHorizontalSwipeGesture } from '../../../components/common/HorizontalSwipe';
 
 import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../../../components/common/verticalBar/VerticalBarArea';
@@ -38,6 +35,7 @@ import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../..
 import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
+import { useReaderPlace } from './readerPlace';
 import { QuestionReplyHost } from './QuestionReply';
 import {
   ChatImagesProvider,
@@ -167,7 +165,20 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
       uploadFiles: chat.uploadFiles,
       queryAsync: chat.queryAsync,
     }),
-    [dispatch, chat.uploadFiles, chat.queryAsync, collapsePageCards, filePreviews, main, mutedThinking, simple, theme, workOpen, working, toolLines],
+    [
+      dispatch,
+      chat.uploadFiles,
+      chat.queryAsync,
+      collapsePageCards,
+      filePreviews,
+      main,
+      mutedThinking,
+      simple,
+      theme,
+      workOpen,
+      working,
+      toolLines,
+    ],
   );
   // The document is parsed afresh per frame, so the flags are keyed by their content.
   const flagsSignature =
@@ -432,22 +443,8 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
   const listOffset = useRef(0);
   const revealFocusedField = useTranscriptFieldReveal(listRef, listOffset);
 
-  const onScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset } = event.nativeEvent;
-      // Inverted: the offset is the distance from the bottom.
-      const offset = contentOffset.y;
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
-      listOffset.current = offset;
-      if (!main) return;
-      // Following the newest turn again opens a collapsed box (desktop's scroll handler).
-      if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
-    },
-    [collapsed, dispatch, main],
-  );
-
   const answerHeld = useAnswerHold((hold) => hold.held);
-  const { fadeKey, newestKey, newestRowRef, onNewestLayout, releaseReplyHold } = useReplyArrival({
+  const { fadeKey, newestKey, newestRowRef, onNewestLayout, releaseReplyHold, replyHeld } = useReplyArrival({
     rows,
     enabled: main,
     listRef,
@@ -457,10 +454,39 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
     margin: QUESTION_PILL.jumpMargin,
     held: answerHeld,
   });
+  // A reader scrolled up keeps their place when rows are replaced (`readerPlace.ts`).
+  const rowKeys = useMemo(() => rows.map(transcriptItemKey), [rows]);
+  const place = useReaderPlace({
+    enabled: main,
+    rowKeys,
+    listRef,
+    listOffset,
+    rootRef,
+    edge: SCROLL_BOTTOM.edgeThreshold,
+    replyHeld,
+  });
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset } = event.nativeEvent;
+      // Inverted: the offset is the distance from the bottom.
+      const offset = contentOffset.y;
+      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      listOffset.current = offset;
+      place.onScroll();
+      if (!main) return;
+      // Following the newest turn again opens a collapsed box (desktop's scroll handler).
+      if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
+    },
+    [collapsed, dispatch, main, place],
+  );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
     releaseReplyHold();
   }, [releaseReplyHold]);
+  const onScrollBeginDrag = useCallback(() => {
+    releaseHolds();
+    place.onDragStart();
+  }, [place, releaseHolds]);
   const jumpToBottom = useCallback(() => {
     releaseHolds();
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
@@ -494,7 +520,9 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
         item={row.item}
         index={row.index}
         fadeIn={fadeKey !== null && transcriptItemKey(row.item) === fadeKey}
-        newest={main && transcriptItemKey(row.item) === newestKey ? { ref: newestRowRef, onLayout: onNewestLayout } : null}
+        newest={
+          main && transcriptItemKey(row.item) === newestKey ? { ref: newestRowRef, onLayout: onNewestLayout } : null
+        }
         first={row.index === 0}
         findNeedle={searchItems.has(row.index) ? searchNeedle : ''}
         findActive={activeItem === row.index ? activeInRow : null}
@@ -502,6 +530,7 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
         findActiveLabelOccurrence={activeLabelOccurrence ?? 0}
         widthPercent={rowWidth}
         rowGap={rowGap}
+        placeRef={place.rowRef(transcriptItemKey(row.item))}
       />
     ),
     [
@@ -514,6 +543,7 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
       newestKey,
       newestRowRef,
       onNewestLayout,
+      place.rowRef,
       rowGap,
       rowWidth,
       searchItems,
@@ -602,7 +632,13 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
             ? { minIndexForVisible: 0 }
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
-        onScrollBeginDrag={releaseHolds}
+        onScrollBeginDrag={onScrollBeginDrag}
+        onScrollEndDrag={place.onDragEnd}
+        onMomentumScrollBegin={place.onCoastStart}
+        onMomentumScrollEnd={place.onCoastEnd}
+        onContentSizeChange={place.onContentSizeChange}
+        onViewableItemsChanged={place.onViewableItemsChanged}
+        viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"
         // Android's scroll-into-view for a focused field is mirrored in an inverted list; the
         // question form's fields reveal themselves instead (`fieldReveal.ts`).
@@ -721,6 +757,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   findActiveLabelOccurrence,
   widthPercent,
   rowGap,
+  placeRef,
 }: {
   item: TranscriptItem;
   /** The row's place in the transcript list, which Quiet View's lines name (`quietView.tsx`). */
@@ -741,6 +778,8 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   widthPercent: number | null;
   /** The space the row ends with (Message spacing, `messageSpacing.ts`). */
   rowGap: number;
+  /** Where the row sits, for keeping a reader's place (`readerPlace.ts`). */
+  placeRef: (view: ViewInstance | null) => void;
 }) {
   const theme = useTranscriptTheme();
   // Quiet View: a shut line draws nothing for the rows under it, not even their gap.
@@ -769,11 +808,8 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
       style={[styles.rowOuter, first && styles.rowFirst]}
     >
       <View
-        style={[
-          styles.rowInner,
-          bottom !== ROW_GAP && { paddingBottom: bottom },
-          columnPercentStyle(widthPercent),
-        ]}
+        ref={placeRef}
+        style={[styles.rowInner, bottom !== ROW_GAP && { paddingBottom: bottom }, columnPercentStyle(widthPercent)]}
       >
         <RowFindContext.Provider value={find}>
           {quiet !== null ? (
@@ -800,17 +836,16 @@ function StatusTailFrame({
   return (
     <View style={styles.rowOuter}>
       <View
-        style={[
-          styles.rowInner,
-          rowGap !== ROW_GAP && { paddingBottom: rowGap },
-          columnPercentStyle(widthPercent),
-        ]}
+        style={[styles.rowInner, rowGap !== ROW_GAP && { paddingBottom: rowGap }, columnPercentStyle(widthPercent)]}
       >
         <StatusTail document={document} />
       </View>
     </View>
   );
 }
+
+/** Any row with a point on screen counts as on screen (`readerPlace.ts`). */
+const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0 },

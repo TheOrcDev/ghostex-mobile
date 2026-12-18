@@ -30,8 +30,9 @@ import { appBuildLine, scrubLogText } from '../feedback/logExport';
 
 let installed = false;
 
-export function handleAppBecameActive(): void {
-  recoverConnections();
+/** Back in front after `awayMs` in the background (null when unknown). */
+export function handleAppBecameActive(awayMs: number | null = null): void {
+  recoverConnections('back in front', undefined, awayMs);
 }
 
 export function initAppLifecycle(): void {
@@ -55,7 +56,7 @@ export function initAppLifecycle(): void {
           : 'App: in the background',
       );
     last = next;
-    if (next === 'active' && cameFromBackground) handleAppBecameActive();
+    if (next === 'active' && cameFromBackground) handleAppBecameActive(away);
   });
   if (networkChangesHeard(Platform.OS, GhostexNative)) {
     GhostexNative.addListener('onNetworkChanged', () => {

@@ -101,8 +101,10 @@ export function ImageUnavailable({
   const copyPath = typeof image.copyPath === 'string' ? image.copyPath : '';
   const path = copyPath.length > 0 ? copyPath : typeof image.path === 'string' ? image.path : '';
   const shownPath = useWasmMaskedText(path);
+  // The label is masked too: it named the file while the path's mask was still pending (CodeRabbit review).
+  const shownLabel = useWasmMaskedText(image.label ?? '');
   const { folder, file } = splitPath(shownPath);
-  const name = file.length > 0 ? file : (image.label ?? '');
+  const name = file.length > 0 ? file : shownLabel;
   const shortened = shortFolder(folder);
   return (
     <View style={styles.card} onStartShouldSetResponder={() => true}>

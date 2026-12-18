@@ -11,34 +11,35 @@
  */
 import { Pressable, StyleSheet, Text } from 'react-native';
 
+import { RemoteScreenCopy } from '../copy';
 import { ComputerPageCopy } from '../copy/machines';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useAppearance } from '../theme/useAppearance';
-import { useRemoteScreenEnabled } from './api';
+import { useRemoteScreenAvailability } from './api';
 
-export function OpenScreenMenuRow({
-  machine,
-  onOpen,
-}: {
-  machine: MachineConnectionTarget;
-  onOpen: () => void;
-}) {
+export function OpenScreenMenuRow({ machine, onOpen }: { machine: MachineConnectionTarget; onOpen: () => void }) {
   const appearance = useAppearance();
-  const enabled = useRemoteScreenEnabled(machine);
+  const { enabled, missing, canSee } = useRemoteScreenAvailability(machine);
   if (!enabled) return null;
-  return (
+  const row = (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={ComputerPageCopy.rows.screen}
       accessibilityHint={ComputerPageCopy.rows.screenDetail}
       onPress={onOpen}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: appearance.foreground, opacity: pressed ? 0.85 : 1 },
-      ]}
+      style={({ pressed }) => [styles.row, { backgroundColor: appearance.foreground, opacity: pressed ? 0.85 : 1 }]}
     >
       <Text style={[styles.label, { color: appearance.card }]}>{ComputerPageCopy.rows.screen}</Text>
     </Pressable>
+  );
+  if (missing === null) return row;
+  return (
+    <>
+      {row}
+      <Text style={[styles.hint, { color: appearance.muted }]}>
+        {RemoteScreenCopy.permissionHint(computerName(machine), missing, canSee)}
+      </Text>
+    </>
   );
 }
 
@@ -54,4 +55,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   label: { fontSize: 16, fontWeight: '600' },
+  hint: { marginHorizontal: 12, marginBottom: 8, fontSize: 13, lineHeight: 18 },
 });
+
+/** The menu gets a connection target; a saved record also carries the name the user sees. */
+function computerName(machine: MachineConnectionTarget): string {
+  const name = (machine as { name?: unknown }).name;
+  return typeof name === 'string' && name.length > 0 ? name : machine.host;
+}

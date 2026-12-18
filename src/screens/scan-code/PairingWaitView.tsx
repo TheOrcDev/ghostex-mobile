@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { MASK_SHORT_DOTS } from '../../broadcast/mask';
 import SetupStepsSheet from '../../components/onboarding/SetupStepsSheet';
@@ -18,6 +18,7 @@ const MINUTE_TICK_MS = 15_000;
 
 export type PairingWaitViewProps = {
   computer: string;
+  pin?: string;
   words: string[];
   giveUpAtMs?: number;
   onCancel: () => void;
@@ -27,7 +28,7 @@ function minutesLeft(giveUpAtMs: number): number {
   return Math.max(1, Math.ceil((giveUpAtMs - Date.now()) / 60_000));
 }
 
-export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel }: PairingWaitViewProps) {
+export default function PairingWaitView({ computer, pin, words, giveUpAtMs, onCancel }: PairingWaitViewProps) {
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -41,6 +42,8 @@ export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel 
     return () => clearInterval(timer);
   }, [giveUpAtMs]);
 
+  const pinChars = pin !== undefined && pin.trim().length > 0 ? pin.trim().toUpperCase().split('') : null;
+
   return (
     <View style={styles.container}>
       <View style={styles.body}>
@@ -48,19 +51,35 @@ export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel 
           <Text style={[setupText.titleLg, setupText.center]} accessibilityRole="header">
             {PairingCopy.checkTitle}
           </Text>
-          <Text style={[setupText.lede, setupText.center]}>{PairingCopy.checkLede(computer)}</Text>
+          <Text style={[setupText.lede, setupText.center]}>
+            {pinChars !== null ? PairingCopy.checkPinLede(computer) : PairingCopy.checkLede(computer)}
+          </Text>
         </View>
-        <View
-          style={styles.wordsCard}
-          accessible
-          accessibilityLabel={broadcastMode ? 'Pairing words hidden in Broadcast mode' : words.join(', ')}
-        >
-          {words.map((word, index) => (
-            <Text key={`${index}:${word}`} style={styles.word}>
-              {broadcastMode ? MASK_SHORT_DOTS : word}
-            </Text>
-          ))}
-        </View>
+        {pinChars !== null ? (
+          <View
+            style={styles.pinRow}
+            accessible
+            accessibilityLabel={broadcastMode ? 'PIN hidden in Broadcast mode' : `PIN ${pinChars.join(' ')}`}
+          >
+            {pinChars.map((ch, idx) => (
+              <View key={idx} style={styles.pinBox}>
+                <Text style={styles.pinChar}>{broadcastMode ? '•' : ch}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View
+            style={styles.wordsCard}
+            accessible
+            accessibilityLabel={broadcastMode ? 'Pairing words hidden in Broadcast mode' : words.join(', ')}
+          >
+            {words.map((word, index) => (
+              <Text key={`${index}:${word}`} style={styles.word}>
+                {broadcastMode ? MASK_SHORT_DOTS : word}
+              </Text>
+            ))}
+          </View>
+        )}
         <View style={styles.status}>
           <View style={styles.statusRow}>
             <ActivityIndicator size="small" color={appearance.muted} />
@@ -98,6 +117,28 @@ const createStyles = (appearance: Appearance) =>
     },
     intro: {
       gap: 10,
+    },
+    pinRow: {
+      flexDirection: 'row',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    pinBox: {
+      width: 62,
+      height: 68,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: GhostexRadii.section,
+      borderWidth: GhostexStrokeWidth,
+      borderColor: appearance.border,
+      backgroundColor: appearance.card,
+    },
+    pinChar: {
+      color: appearance.foreground,
+      fontSize: 32,
+      lineHeight: 38,
+      fontWeight: '700',
+      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
     },
     wordsCard: {
       flexDirection: 'row',

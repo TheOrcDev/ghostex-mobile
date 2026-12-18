@@ -115,21 +115,33 @@ public final class TerminalBroadcastMasker {
         List<String> knownUsernames,
         List<String> knownEmails
     ) {
-        sEnabled = enabled;
+        // The values before the switch, so a draw that sees Broadcast mode on also sees what it hides.
         sKnownHosts = knownHosts == null ? new String[0] : knownHosts.toArray(new String[0]);
         sKnownUsernames = knownUsernames == null ? new String[0] : knownUsernames.toArray(new String[0]);
         sKnownEmails = knownEmails == null ? new String[0] : knownEmails.toArray(new String[0]);
         sGeneration++;
+        sEnabled = enabled;
     }
 
     public static boolean isEnabled() {
         return sEnabled;
     }
 
+    /** How far a wrapped line is followed past the visible rows, each way, to read it whole. */
+    private static final int MAX_WRAP_ROWS = 64;
+    /** How far above the visible rows a private key block's header is looked for. */
+    private static final int KEY_LOOKBACK_ROWS = 400;
+
     /**
      * Masks all visible rows `[topRow, endRow)` in one pass, joining wrapped rows before scanning.
      * Returns an array of length `endRow - topRow` where each entry is either null (row unchanged)
      * or a `char[]` copy with secret cells replaced while preserving exact cell widths.
+     *
+     * CDXC:ScreenshotMode 2026-12-19 WHY: only the visible rows were read, so a key whose prefix had scrolled above
+     * the top (`sk-ant-` on the row above, its body still visible) and a private key's body once its BEGIN line had
+     * scrolled away were drawn as they are (CodeRabbit review). A wrapped line is read whole, also the rows of it off
+     * screen, and a block is known open when its BEGIN line is above the visible rows with no END after it; only the
+     * visible rows are drawn masked.
      */
     static char[][] maskVisibleRows(TerminalBuffer screen, int topRow, int endRow) {
         if (!sEnabled || endRow <= topRow) return null;
@@ -139,23 +151,31 @@ public final class TerminalBroadcastMasker {
             sCacheGeneration = gen;
         }
 
-        final int count = endRow - topRow;
-        final char[][] overrides = new char[count][];
+        final int firstRow = -screen.getActiveTranscriptRows();
+        final int screenRows = screen.getActiveRows() - screen.getActiveTranscriptRows();
+        int scanTop = topRow;
+        while (scanTop > firstRow && topRow - scanTop < MAX_WRAP_ROWS && screen.getLineWrap(scanTop - 1)) scanTop--;
+        int scanEnd = endRow;
+        while (scanEnd < screenRows && scanEnd - endRow < MAX_WRAP_ROWS && screen.getLineWrap(scanEnd - 1)) scanEnd++;
+
+        final int visible = endRow - topRow;
+        final int count = scanEnd - scanTop;
+        final char[][] overrides = new char[visible][];
         final TerminalRow[] rows = new TerminalRow[count];
         final int[] lengths = new int[count];
 
         for (int i = 0; i < count; i++) {
-            TerminalRow rowObj = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(topRow + i));
+            TerminalRow rowObj = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(scanTop + i));
             rows[i] = rowObj;
             lengths[i] = rowObj.getSpaceUsed();
         }
 
-        boolean inPrivateKeyBlock = false;
+        boolean inPrivateKeyBlock = privateKeyBlockOpenAbove(screen, scanTop, firstRow);
         int i = 0;
         while (i < count) {
             int groupStart = i;
             int totalChars = lengths[i];
-            while (i + 1 < count && screen.getLineWrap(topRow + i)) {
+            while (i + 1 < count && screen.getLineWrap(scanTop + i)) {
                 i++;
                 totalChars += lengths[i];
             }
@@ -186,20 +206,41 @@ public final class TerminalBroadcastMasker {
             int offset = 0;
             for (int r = groupStart; r <= groupEnd; r++) {
                 int len = lengths[r];
-                boolean rowDirty = false;
-                for (int c = 0; c < len; c++) {
-                    if (mask[offset + c]) {
-                        rowDirty = true;
-                        break;
+                int shown = scanTop + r - topRow;
+                if (shown >= 0 && shown < visible) {
+                    boolean rowDirty = false;
+                    for (int c = 0; c < len; c++) {
+                        if (mask[offset + c]) {
+                            rowDirty = true;
+                            break;
+                        }
                     }
-                }
-                if (rowDirty) {
-                    overrides[r] = applyCellPreservingMask(rows[r].mText, len, mask, offset);
+                    if (rowDirty) {
+                        overrides[shown] = applyCellPreservingMask(rows[r].mText, len, mask, offset);
+                    }
                 }
                 offset += len;
             }
         }
         return overrides;
+    }
+
+    /**
+     * Whether a private key block is open at `row`: the nearest BEGIN or END PRIVATE KEY line above it (within
+     * {@link #KEY_LOOKBACK_ROWS}) is a BEGIN line.
+     */
+    private static boolean privateKeyBlockOpenAbove(TerminalBuffer screen, int row, int firstRow) {
+        int stop = Math.max(firstRow, row - KEY_LOOKBACK_ROWS);
+        for (int r = row - 1; r >= stop; r--) {
+            TerminalRow line = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(r));
+            int len = line.getSpaceUsed();
+            if (len < 16) continue;
+            String text = new String(line.mText, 0, len);
+            if (!text.contains("PRIVATE KEY-----")) continue;
+            if (text.contains("-----END ")) return false;
+            if (text.contains("-----BEGIN ")) return true;
+        }
+        return false;
     }
 
     private static boolean[] getOrComputeMask(String text) {
@@ -506,11 +547,20 @@ public final class TerminalBroadcastMasker {
             if (!endsWithAnyIgnoreCase(text, keyStart, keyEnd, ENV_SECRET_SUFFIXES)) continue;
             int p = i + 1;
             while (p < len && (text.charAt(p) == ' ' || text.charAt(p) == '\t')) p++;
-            if (p < len && (text.charAt(p) == '"' || text.charAt(p) == '\'')) p++;
+            // A quoted value runs to its closing quote, spaces included (`PASSWORD="ab cd ef"` showed whole when its
+            // first word was too short: CodeRabbit review); an unquoted one to the first space or stop.
+            char quote = p < len && (text.charAt(p) == '"' || text.charAt(p) == '\'') ? text.charAt(p) : 0;
+            int close = quote != 0 ? text.indexOf(quote, p + 1) : -1;
+            if (quote != 0) p++;
             int valStart = p;
-            while (p < len && !isEnvValueStop(text.charAt(p))) p++;
-            int valEnd = p;
-            if (valEnd - valStart < 6) continue;
+            int valEnd;
+            if (close > valStart) {
+                valEnd = close;
+            } else {
+                while (p < len && !isEnvValueStop(text.charAt(p))) p++;
+                valEnd = p;
+                if (valEnd - valStart < 6) continue;
+            }
             String val = text.substring(valStart, valEnd);
             if (isAllMaskChars(val)) continue;
             int keepPrefix = matchKeyPrefixLength(val);

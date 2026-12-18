@@ -870,6 +870,17 @@ export function WorkDock({
                       </Pressable>
                     </View>
                   ) : null}
+                  {/* CDXC:Coordinators 2026-12-18 DECISION: Q1941 A, an All caught up line where the pings were once
+                      nothing is left to answer or read (gx-chat-core `inbox_fold::caught_up`; desktop
+                      `work_dock_caught_up` in inbox_statuses.rs). */}
+                  {rows.length === 0 && statuses === null && obj(dock?.caughtUp) !== null ? (
+                    <View style={styles.dockCaughtUp}>
+                      <Glyph name="check" size={13} color={P.muted} />
+                      <Text style={styles.dockCaughtUpText} numberOfLines={1}>
+                        {str(obj(dock?.caughtUp), 'label')}
+                      </Text>
+                    </View>
+                  ) : null}
                   {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
                   {statusSections.flatMap((section) => [
                     <DockStick key={`status-head:${str(section, 'id')}`}>
@@ -1688,12 +1699,15 @@ function DockRow({
   // pink color)"); a page its page, everything else its status's mark.
   const questionForm = !page && kind === 'form' && str(row, 'status') === 'needs';
   const markStatus = page && str(row, 'status') === 'needs' ? 'page' : questionForm ? 'form' : str(row, 'status');
+  const threadWaitSecret = isThreadWait && waitKind === 'secret';
   const threadWaitApproval =
     isThreadWait &&
-    (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
+    (waitKind === 'approval' ||
+      (waitKind !== 'secret' && waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
-    str(row, 'openLabel') || (threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
+    str(row, 'openLabel') ||
+    (threadWaitSecret ? 'Open secret card' : threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
   // CDXC:Coordinators 2026-12-05 DECISION:
   // User (Q479): a thread-wait row answers in the coordinator's chat instead of opening the thread:
   // while the thread's relayed card waits, its own buttons take "Open approval"'s place, as on the
@@ -1783,7 +1797,9 @@ function DockRow({
       >
         <View style={styles.dockRow}>
           <View style={styles.dockIcon}>
-            {kind === 'approval' || threadWaitApproval ? (
+            {threadWaitSecret ? (
+              <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />
+            ) : kind === 'approval' || threadWaitApproval ? (
               <Glyph name="shield-alert" size={14} color={SidebarPalette.ROW_APPROVAL} />
             ) : kind === 'approvalSettled' ? (
               str(row, 'status') === 'denied' || str(row, 'status') === 'dropped' ? (
@@ -3339,6 +3355,8 @@ const useStyles = themedStyles((P) => ({
   itemNameText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
   itemDot: { flexShrink: 0, fontSize: PROSE_SIZE, color: P.muted, opacity: 0.6 },
   itemWords: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
+  dockCaughtUp: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  dockCaughtUpText: { flexShrink: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.muted },
   dockMore: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   dockFoot: {
     flexDirection: 'row',

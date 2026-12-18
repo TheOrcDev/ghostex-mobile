@@ -201,9 +201,15 @@ export function pushedCloudBoxes(machineId: string): unknown {
   return stream.cloudBoxes;
 }
 
-/** Closes every stream: the app left the foreground or the poll stopped. */
+/**
+ * Closes every stream: the app left the foreground or the poll stopped. Clears the error-reopen cooldown
+ * so a quick return to the foreground (< 5 s) reopens the pushed stream instead of falling back to SSH CLI polls.
+ */
 export function closePushedLists(): void {
-  for (const [machineId, stream] of [...streams.entries()]) close(machineId, stream);
+  for (const [machineId, stream] of [...streams.entries()]) {
+    close(machineId, stream);
+    closedAt.delete(machineId);
+  }
 }
 
 /** Closes one computer's stream (removed, re-paired). */

@@ -32,8 +32,8 @@ import { readScan } from './readScan';
 
 export type ScanPhase =
   | { kind: 'scanning' }
-  /** `words`: the phone is Pending and these three words must match the computer's (pairing v2). */
-  | { kind: 'pairing'; code: EasyConnectCode; words?: string[]; giveUpAtMs?: number }
+  /** `pin` (or legacy `words`): the phone is Pending and this PIN must match the computer's. */
+  | { kind: 'pairing'; code: EasyConnectCode; pin?: string; words?: string[]; giveUpAtMs?: number }
   | { kind: 'tailscale'; code: TailscaleCode }
   /** A pairing that did not finish: its screen stays until Scan again or Paste a code. */
   | { kind: 'failed'; failure: ScanFailure };
@@ -106,8 +106,8 @@ export function useScanController(
         result = await pairEasyConnect(code, {
           rePairMachineId: rePairMachineId ?? undefined,
           signal: abort.signal,
-          onPending: ({ words, giveUpAtMs }) => {
-            if (mounted.current && !abort.signal.aborted) movePhase({ kind: 'pairing', code, words, giveUpAtMs });
+          onPending: ({ pin, words, giveUpAtMs }) => {
+            if (mounted.current && !abort.signal.aborted) movePhase({ kind: 'pairing', code, pin, words, giveUpAtMs });
           },
         });
       } catch (error) {

@@ -25,6 +25,8 @@
 type Transfer = { until: number; startedAt: number };
 
 const transfers = new Map<string, Set<Transfer>>();
+/** Bumped whenever a heavy transfer starts on a machine, so passive RTT probes can discard overlapped samples. */
+const transferVersions = new Map<string, number>();
 const lastProgressAt = new Map<string, number>();
 const progressListeners = new Map<string, Set<() => void>>();
 const idleListeners = new Map<string, Set<() => void>>();
@@ -71,6 +73,11 @@ export function linkTransferring(machineId: string): boolean {
   return liveTransfers(machineId) !== undefined;
 }
 
+/** Monotonic count of heavy transfers started on `machineId`; changes if any transfer began during a probe. */
+export function linkTransferVersion(machineId: string): number {
+  return transferVersions.get(machineId) ?? 0;
+}
+
 /**
  * How long a heavy transfer keeps a liveness check waiting after the link last delivered anything (or the newest
  * transfer began).
@@ -100,6 +107,7 @@ export function transferDefers(machineId: string, now = Date.now()): boolean {
  * `Infinity` gives it no deadline of its own: it lasts until its caller ends it.
  */
 export function beginLinkTransfer(machineId: string, maxMs: number): (delivered: boolean) => void {
+  transferVersions.set(machineId, (transferVersions.get(machineId) ?? 0) + 1);
   const transfer: Transfer = { until: Date.now() + maxMs, startedAt: Date.now() };
   let set = transfers.get(machineId);
   if (set === undefined) {

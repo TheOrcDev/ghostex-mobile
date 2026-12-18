@@ -29,6 +29,7 @@ import {
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import PromptDialog from '../../components/common/PromptDialog';
 import CoordinatorPlaybookSheet from '../sessions-screen/CoordinatorPlaybookSheet';
+import { CoordinatorCopyFromMain } from './CoordinatorCopyFromMain';
 import { CoordinatorWorkPickRows, type WorkPickLabels } from './CoordinatorWorkPickRows';
 import { SettingsSection } from './SectionBoundary';
 import {
@@ -275,6 +276,14 @@ export default function CoordinatorsPage() {
             onChange={setPickedId}
           />
         </SettingsSection>
+      ) : null}
+      {machines.length > 1 ? (
+        <CoordinatorCopyFromMain
+          key={machine.id}
+          machine={machine}
+          machines={machines}
+          onChanged={() => void send('readCoordinatorSettings', {})}
+        />
       ) : null}
       {outdated ? (
         <NoticeCard

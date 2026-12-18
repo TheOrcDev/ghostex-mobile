@@ -47,11 +47,15 @@ export default function ApprovalAlerts() {
         <Text style={styles.body}>
           <Masked text={ask?.question ?? alert.request.summary} />
         </Text>
-        {ask !== null && ask.words.length > 0 && (
+        {ask?.pin !== undefined ? (
+          <Text style={styles.words}>
+            <Masked text={`PIN: ${ask.pin}`} />
+          </Text>
+        ) : ask !== null && ask.words.length > 0 ? (
           <Text style={styles.words}>
             <Masked text={ask.words.join(' · ')} />
           </Text>
-        )}
+        ) : null}
         {live.length > 1 && <Text style={styles.more}>{ApprovalAlertCopy.more(live.length - 1)}</Text>}
         <View style={styles.buttons}>
           <Pressable

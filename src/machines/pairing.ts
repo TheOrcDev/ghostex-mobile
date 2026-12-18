@@ -41,7 +41,7 @@ import { decodeSavedAddresses, encodeSavedAddresses, readEasyConnectAddresses } 
 import { saveEasyConnectAddresses } from './easyConnectDial';
 import { saveEasyConnectRoute, setFallbackChoice } from './easyConnectRoute';
 import type { EasyConnectCode } from './pairingCodes';
-import { matchWords, pairingStatusPayload, sameWords } from './pairingWords';
+import { matchPin, matchWords, pairingStatusPayload, samePin, sameWords } from './pairingWords';
 import { loadProvenServerKeys } from './provenComputer';
 import { tailcatSyntheticHost, useMachinesStore, type MachineRecord } from './store';
 import { forgetEasyConnectLinkKey } from './easyConnectLinkKeyState';
@@ -88,6 +88,8 @@ export type PairDeviceRequest = {
   tailcatClientKey?: string;
   /** Pairing v2: this phone's own device key. */
   deviceKey: { algorithm: typeof DEVICE_KEY_ALGORITHM; publicKey: string };
+  /** This phone understands 4-character verification PINs (replaces word codes). */
+  supportsPin?: boolean;
   /**
    * This phone's Face ID / fingerprint approver key: approving the pairing also lets the phone
    * approve the computer's requests, with no second approval. Absent from an app build without one.
@@ -108,7 +110,7 @@ export type PairDeviceResponse = {
 };
 
 /** What the Scan screen shows while the phone waits as Pending; `giveUpAtMs`: when this phone stops waiting. */
-export type PairingPending = { words: string[]; computerName: string; giveUpAtMs: number };
+export type PairingPending = { pin?: string; words: string[]; computerName: string; giveUpAtMs: number };
 
 export type EasyConnectPairingFailure =
   /** The one-time secret was already used or is past `expiresAt`. */
@@ -235,15 +237,17 @@ async function postPairingRpc(
   return readRpcResult(body);
 }
 
-/** `/api/pairDevice`'s answer: Pending, with the words the computer shows. */
+/** `/api/pairDevice`'s answer: Pending, with the 4-char PIN (and/or legacy words) the computer shows. */
 export function readPairingStarted(result: Record<string, unknown>): {
   pendingId: string;
+  pin?: string;
   words: string[];
   expiresAtMs: number;
   computerName: string;
 } {
+  const pin = typeof result.pin === 'string' && result.pin.trim().length > 0 ? result.pin.trim().toUpperCase() : undefined;
   const words = Array.isArray(result.words) ? result.words.filter((word) => typeof word === 'string') : [];
-  if (result.status !== 'pending' || typeof result.pendingId !== 'string' || words.length !== 3) {
+  if (result.status !== 'pending' || typeof result.pendingId !== 'string' || (pin === undefined && words.length !== 3)) {
     // A computer whose Ghostex predates pairing v2 answers without a Pending step.
     throw new PairDeviceError(
       'computerTooOld',
@@ -252,6 +256,7 @@ export function readPairingStarted(result: Record<string, unknown>): {
   }
   return {
     pendingId: result.pendingId,
+    pin,
     words,
     expiresAtMs: typeof result.expiresAtMs === 'number' ? result.expiresAtMs : Date.now() + PAIRING_WAIT_MAX_MS,
     computerName: typeof result.computerName === 'string' ? result.computerName : '',
@@ -509,6 +514,7 @@ export async function pairEasyConnect(
         sshPublicKey: key.publicKey,
         tailcatClientKey,
         deviceKey: { algorithm: DEVICE_KEY_ALGORITHM, publicKey: devicePublicKey },
+        supportsPin: true,
       };
       // Making the approver key shows no prompt; only signing with it does.
       const approverPublicKey = hasApproverKey() ? await approverKeyPublic().catch(() => null) : null;
@@ -516,22 +522,28 @@ export async function pairEasyConnect(
         request.approverKey = { algorithm: APPROVER_KEY_ALGORITHM, publicKey: approverPublicKey, presence: 'biometric' };
       }
       const started = readPairingStarted(await postPairingRpc(localPort, PAIR_DEVICE_PATH, request));
-      /*
-      CDXC:RemotePairing 2026-11-08 DECISION:
-      User (GitHub #495, Q1721): the phone shows three words the owner compares with the
-      computer's before approving. The phone works them out itself from the QR's nonce and its own
-      device key; a computer that names other words isn't the one in this QR (or something between
-      changed the key), so the phone stops instead of asking the owner to approve a mismatch.
-      */
+      const expectedPin = matchPin(secret, devicePublicKey);
       const words = matchWords(secret, devicePublicKey);
-      if (!sameWords(words, started.words)) {
+      if (started.pin !== undefined) {
+        if (!samePin(expectedPin, started.pin)) {
+          throw new PairDeviceError(
+            'wordsMismatch',
+            'The computer showed a different PIN from this phone, so pairing stopped. Show a new code on the computer and scan again.',
+          );
+        }
+      } else if (!sameWords(words, started.words)) {
         throw new PairDeviceError(
           'wordsMismatch',
           'The computer showed different words from this phone, so pairing stopped. Show a new code on the computer and scan again.',
         );
       }
       const giveUpAtMs = pairingGiveUpAt(started.expiresAtMs);
-      options.onPending?.({ words, computerName: started.computerName || code.name, giveUpAtMs });
+      options.onPending?.({
+        pin: started.pin !== undefined ? expectedPin : undefined,
+        words,
+        computerName: started.computerName || code.name,
+        giveUpAtMs,
+      });
       const registration = await waitForApproval(localPort, started.pendingId, giveUpAtMs, options.signal);
       // When scanning a computer already saved over Tailscale/SSH, attach Easy Connect as its
       // fallback route instead of adding a duplicate Easy Connect record (issue #722).

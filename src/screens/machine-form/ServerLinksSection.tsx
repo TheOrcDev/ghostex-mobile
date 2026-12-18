@@ -40,6 +40,7 @@ export type ServerLinkRow = {
   incoming: boolean;
   agentAccess: boolean;
   error: string | null;
+  pin?: string;
   words: string[];
 };
 
@@ -60,6 +61,7 @@ export function readServerLinks(result: unknown): ServerLinkRow[] | null {
             incoming: row.incoming === true,
             agentAccess: row.agentAccess !== false,
             error: typeof row.error === 'string' && row.error !== '' ? row.error : null,
+            pin: typeof row.pin === 'string' && row.pin.trim().length > 0 ? row.pin.trim().toUpperCase() : undefined,
             words: Array.isArray(row.words) ? row.words.filter((word): word is string => typeof word === 'string') : [],
           },
         ]
@@ -79,6 +81,7 @@ export function serverLinkLine(
 ): string {
   const copy = EditMachineCopy.serverLinks;
   if (row.state === 'pairing') {
+    if (row.pin !== undefined) return copy.waitingPin(row.name, broadcastMode ? MASK_SHORT_DOTS : row.pin);
     const words = broadcastMode
       ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
       : row.words.join(' · ');

@@ -44,10 +44,36 @@ export type ServerDictation = {
   error: { code: string; message: string; provider?: string | null } | null;
   /** What made the text ("Local, Parakeet v3"); absent on computers before the local engine. */
   engine?: { engine: string; label: string } | null;
+  /** Whether the audio file is there; absent on older computers. */
+  audioKept?: boolean;
+  /** The computer transcribes it by itself once Hex is ready; absent on older computers. */
+  waitingForHex?: boolean;
 };
 
 /** Where a recording without text is: on the computer, or still only on the phone. */
 export type Kept = { kind: 'server'; id: string } | { kind: 'local'; recording: LocalDictation };
+
+/**
+ * Why a transcription failed. `onComputer`: the computer has the recording (Past recordings).
+ * `waitsForHex`: it transcribes the recording by itself once Hex is ready there.
+ */
+export type DictationFailure = {
+  kept: Kept;
+  message: string;
+  code: string | null;
+  onComputer: boolean;
+  waitsForHex: boolean;
+};
+
+/**
+ * What became of a failed dictation's recording, for the end of its sentence; null when there is
+ * no recording left to speak of (the desktop's `kept_sentence` in native_chat/dictation.rs).
+ */
+export function keptSentence(failure: DictationFailure): string | null {
+  if (failure.waitsForHex) return 'Your recording is safe, and your computer transcribes it by itself once Hex is ready.';
+  if (failure.onComputer) return 'Your recording is safe in Past recordings.';
+  return failure.kept.kind === 'local' ? 'Your recording is safe on this phone.' : null;
+}
 
 /**
  * What a transcription came to. `id` is the recording's (the phone's id is the computer's too).
@@ -56,7 +82,7 @@ export type Kept = { kind: 'server'; id: string } | { kind: 'local'; recording: 
 export type Transcription =
   | { kind: 'text'; id: string; text: string }
   | { kind: 'nothing'; id: string; message: string }
-  | { kind: 'failed'; kept: Kept; message: string; code: string | null };
+  | ({ kind: 'failed' } & DictationFailure);
 
 /** Recordings a transcription is working on now; the chat box doesn't offer them as waiting. */
 const handling = new Set<string>();
@@ -363,8 +389,29 @@ export async function waitingRecordings(): Promise<LocalDictation[]> {
   }
 }
 
+/** A recording the computer answered without words. */
+export function failureOf(dictation: ServerDictation | undefined, kept: Kept): DictationFailure {
+  return {
+    kept,
+    message: dictation?.error?.message ?? 'The transcription failed.',
+    code: dictation?.error?.code ?? null,
+    onComputer: dictation !== undefined && dictation.audioKept !== false,
+    waitsForHex: dictation?.waitingForHex === true,
+  };
+}
+
+/** Recording `id` as the computer has it now; null when it didn't answer or no longer has it. */
+export async function readDictation(machine: MachineConnectionTarget, id: string): Promise<ServerDictation | null> {
+  const answer = await rpc(machine, 'listDictations', { id, limit: 1 }, SHORT_TIMEOUT_MS);
+  if ('error' in answer) return null;
+  return ((answer.result.dictations ?? []) as ServerDictation[]).find((dictation) => dictation.id === id) ?? null;
+}
+
 function outcome(answer: { result: Record<string, unknown> } | { error: string }, kept: Kept, id: string): Transcription {
-  if ('error' in answer) return { kind: 'failed', kept, message: answer.error, code: null };
+  if ('error' in answer) {
+    const onComputer = kept.kind === 'server';
+    return { kind: 'failed', kept, message: answer.error, code: null, onComputer, waitsForHex: false };
+  }
   const dictation = answer.result.dictation as ServerDictation | undefined;
   if (dictation?.status === 'transcribed') {
     const text = (dictation.text ?? '').trim();
@@ -376,12 +423,7 @@ function outcome(answer: { result: Record<string, unknown> } | { error: string }
           message: 'No words were heard in the recording. It is kept on your computer in Settings > Dictation > Past recordings.',
         };
   }
-  return {
-    kind: 'failed',
-    kept,
-    message: dictation?.error?.message ?? 'The transcription failed.',
-    code: dictation?.error?.code ?? null,
-  };
+  return { kind: 'failed', ...failureOf(dictation, kept) };
 }
 
 /**
@@ -407,6 +449,8 @@ export async function saveAndTranscribe(
           kept,
           message: `Couldn't send the recording to your computer (${saved.error.replace(/\.$/, '')}).`,
           code: null,
+          onComputer: false,
+          waitsForHex: false,
         };
       }
     }

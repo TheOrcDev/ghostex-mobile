@@ -16,7 +16,7 @@ import { AppState } from 'react-native';
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
 import { useInventoryStore } from '../inventory/store';
-import { chatLinkKeptInBackground, onChatLinkCutOff } from '../chat/rust/machine-link';
+import { chatLinkKeptInBackground, onChatLinkCutOff, onChatLinkStuck } from '../chat/rust/machine-link';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { cancelConnectionAttempt, ensureConnected } from '../remote/connection';
@@ -32,7 +32,7 @@ import {
   offerConnectionReset,
   startStuckCloseChecks,
 } from '../remote/channelPressure';
-import { installStallWatch, resetStallWatch } from '../remote/stallWatch';
+import { installStallWatch, plainShellsOpen, resetStallWatch } from '../remote/stallWatch';
 import { clearDialBackoff, dialWaitMs } from '../remote/dialBackoff';
 import { noteConnectionEnded, startChannelSnapshots } from '../remote/connectionTrace';
 import {
@@ -208,10 +208,7 @@ export function redialAfterServerStop(machineId: string): void {
   const target = machineTarget(machineId);
   if (target === undefined || !canRecover(machineId)) return;
   // A Tailscale computer on its Easy Connect route rides the same helper (`easyConnectRoute.ts`).
-  const onTunnel =
-    target.transport === 'tailcat' ||
-    (hasEasyConnectRoute(target) && useMachineRoutes.getState().active[machineId] === 'easyConnect');
-  if (!onTunnel) return;
+  if (!onTunnel(target)) return;
   cancelRetry(machineId);
   const redial = (attempt: number): void => {
     const delay = RESTART_REDIAL_DELAYS_MS[attempt];
@@ -241,13 +238,97 @@ export function redialAfterServerStop(machineId: string): void {
   redial(0);
 }
 
+/** Whether `target` is reached through its Easy Connect tunnel now (an Easy Connect computer, or a Tailscale one on its Easy Connect route). */
+function onTunnel(target: NonNullable<ReturnType<typeof machineTarget>>): boolean {
+  return (
+    target.transport === 'tailcat' ||
+    (hasEasyConnectRoute(target) && useMachineRoutes.getState().active[target.id] === 'easyConnect')
+  );
+}
+
+const freshDials = new Map<string, Promise<void>>();
+
+/**
+ * Ends `machineId`'s connection (and its Easy Connect tunnel) and dials it again from nothing, as a cold start does,
+ * then restores its tabs and sessions list. `asked` is the person's own Retry: it dials even when the automatic rules
+ * would wait.
+ *
+ * CDXC:RemoteMachines 2026-12-17 WHY:
+ * Issue #1163 (reopened): back from the background the iPhone sat on "Reconnecting…" until a force-quit, while the
+ * computer's log showed the phone never dialled again; every dial it did make reached the computer in 3 s. A check
+ * of the old connection can come back `busy` or `unknown`, which keeps it, and a recovery stuck on the old attempt
+ * held the next one back. A fresh dial replaces the attempt (`reset`), so nothing the old one still waits on can hold
+ * it, and the recovery that follows does not wait for the old one either.
+ */
+export function redialFresh(machineId: string, reason: string, asked = false): Promise<void> {
+  const running = freshDials.get(machineId);
+  if (running) return running;
+  const target = machineTarget(machineId);
+  if (target === undefined || isDemoMachineId(machineId)) return Promise.resolve();
+  if (!asked && !canRecover(machineId)) return Promise.resolve();
+  if (asked) {
+    manualDisconnects.delete(machineId);
+    permanentFailures.delete(machineId);
+  }
+  logAppEvent(`Connection: ${machineId} dialled fresh (${reason})`);
+  cancelRetry(machineId);
+  const stale = recovering.get(machineId);
+  const request = (async () => {
+    try {
+      if (onTunnel(target)) await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
+      await ensureConnected(target, { reset: true, reason });
+      attemptsByMachineId.delete(machineId);
+      // A recovery begun on the old connection may still wait on it: this one does not wait for it.
+      if (stale !== undefined && recovering.get(machineId) === stale) recovering.delete(machineId);
+      await recoverMachine(machineId, false, reason);
+    } catch (error) {
+      if (isTailscaleOffError(error)) watchForTailscale();
+      else scheduleReconnect(machineId);
+    }
+  })();
+  freshDials.set(machineId, request);
+  const clear = () => {
+    if (freshDials.get(machineId) === request) freshDials.delete(machineId);
+  };
+  void request.then(clear, clear);
+  return request;
+}
+
+/**
+ * Back in front after this long, a computer reached through Easy Connect is dialled fresh instead of checked.
+ *
+ * CDXC:RemoteMachines 2026-12-17 WHY:
+ * gxserver ends a phone's chat link that has said nothing for 120 s (`PHONE_SILENT_LIMIT`, server/src/server/
+ * phone_link_log.rs), and iOS suspends the app well before that, so after about two minutes away the tunnel under
+ * the connection is dead whatever the phone's SSH still reports (issue #1163: 29 of 35 links ended `noAnswer` at
+ * 120 s). Checking it first only waited out the check before dialling, or kept it. Over Tailscale or SSH the
+ * connection can outlive the background, so those are still checked first.
+ */
+const AWAY_FRESH_DIAL_MS = 100_000;
+
 /** Validate existing sockets after resume or route changes, then resume bounded retries. */
-export function recoverConnections(reason = 'back in front', machineIds?: readonly string[]): void {
+export function recoverConnections(
+  reason = 'back in front',
+  machineIds?: readonly string[],
+  awayMs: number | null = null,
+): void {
   const filter = machineIds === undefined ? null : new Set(machineIds);
   for (const machine of enabledMachines(useMachinesStore.getState())) {
     if (filter !== null && !filter.has(machine.id)) continue;
     // Back in front, a network change or a new start may reach a computer that did not answer before.
     clearDialBackoff(machine.id, reason);
+    const target = machineTarget(machine.id);
+    if (
+      awayMs !== null &&
+      awayMs >= AWAY_FRESH_DIAL_MS &&
+      target !== undefined &&
+      onTunnel(target) &&
+      // Voice mode kept this one alive in the background.
+      !chatLinkKeptInBackground(machine.id)
+    ) {
+      void redialFresh(machine.id, `${reason} after ${Math.round(awayMs / 1000)} s away`);
+      continue;
+    }
     void recoverMachine(machine.id, true, reason);
   }
 }
@@ -372,6 +453,14 @@ export function initAutoReconnect(): void {
   // chat/rust/machine-link.ts): check and replace the connection now, as the Sessions poll's failure would later.
   onChatLinkCutOff((machineId) => {
     if (canRecover(machineId)) void recoverMachine(machineId, true, 'chat went silent');
+  });
+  // An open chat still reconnecting after a while: give up on the old connection and dial again from nothing
+  // (`onChatLinkStuck`). A plain terminal over Tailscale or SSH would end with it, so that one keeps its Retry.
+  onChatLinkStuck((machineId) => {
+    const target = machineTarget(machineId);
+    if (target === undefined || !canRecover(machineId)) return;
+    if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
+    void redialFresh(machineId, 'the chat kept reconnecting');
   });
 }
 

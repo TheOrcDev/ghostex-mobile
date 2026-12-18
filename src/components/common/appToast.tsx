@@ -34,6 +34,13 @@ export function showToast(
   return id;
 }
 
+/** Puts `message` in the notice `showToast` returned `id` for, if it is still the one shown, without announcing it again. */
+export function replaceToastMessage(id: number, message: string): void {
+  if (notice === null || notice.id !== id || message.length === 0) return;
+  notice = { ...notice, message, announce: false };
+  for (const listener of listeners) listener();
+}
+
 /** Takes the notice `showToast` returned `id` for away, if it is still the one shown. */
 export function clearToast(id: number): void {
   if (notice === null || notice.id !== id) return;

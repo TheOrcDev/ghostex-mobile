@@ -21,6 +21,7 @@ export const SERVER_LINK_KNOWN_AS = 'already knows the server it names as "';
 export type PlainAsk = {
   question: string;
   body: string | null;
+  pin?: string;
   words: string[];
   check: string | null;
 };
@@ -28,19 +29,29 @@ export type PlainAsk = {
 /** `request` as one plain question, for the computer it waits on, named `computer`. */
 export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk | null {
   const summary = request.summary.trim();
+  const pin =
+    typeof request.pin === 'string' && /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/.test(request.pin.trim().toUpperCase())
+      ? request.pin.trim().toUpperCase()
+      : undefined;
   switch (request.action) {
     case 'pairingApproveDevice': {
       const name = quotedName(summary);
       if (name === null) return null;
-      const words = detailWords(request.detail);
+      const words = pin !== undefined ? [] : detailWords(request.detail);
       if (summary.startsWith('Pair ')) {
         return {
           question: `Add ${name} to ${computer}?`,
           body: summary.includes('signs in over SSH')
             ? `It already reads and replies on ${computer} over SSH; adding it also lets it approve asks like this one.`
             : `It can then use Ghostex on ${computer} from anywhere, and approve asks like this one.`,
+          pin,
           words,
-          check: words.length > 0 ? 'Approve only if your phone shows the same words.' : null,
+          check:
+            pin !== undefined
+              ? 'Approve only if your phone shows the same PIN.'
+              : words.length > 0
+                ? 'Approve only if your phone shows the same words.'
+                : null,
         };
       }
       // A server link (GitHub #674): gxserver ends its summary with SERVER_LINK_SUMMARY_TAIL, after
@@ -53,15 +64,27 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
         return {
           question: `Let ${name} link its agents with ${computer}?`,
           body: `Agents on ${name} can then start, message and read agents on ${computer}, and the two keep your synced settings the same. It gets no sign-in to ${computer}.${known ? ` Ghostex on ${computer} already knows that server as ${known}.` : ''}`,
+          pin,
           words,
-          check: words.length > 0 ? `Approve only if ${name} shows the same words.` : null,
+          check:
+            pin !== undefined
+              ? `Approve only if ${name} shows the same PIN.`
+              : words.length > 0
+                ? `Approve only if ${name} shows the same words.`
+                : null,
         };
       }
       return {
         question: `Let ${name} connect to ${computer}?`,
         body: `It can then open your chats and terminals on ${computer}.`,
+        pin,
         words,
-        check: words.length > 0 ? `Approve only if ${name} shows the same words.` : null,
+        check:
+          pin !== undefined
+            ? `Approve only if ${name} shows the same PIN.`
+            : words.length > 0
+              ? `Approve only if ${name} shows the same words.`
+              : null,
       };
     }
     case 'pairingShowCode':
@@ -86,15 +109,19 @@ export function plainAsk(request: ApprovalRequest, computer: string): PlainAsk |
         return null;
       }
       const asker = label.replace(/\(Ghostex app\)\s*$/, '').replace(/\(approvals\)\s*$/, '').trim();
-      const words = keyWords(summary);
-      if (asker === '' || words.length === 0) return null;
+      const words = pin !== undefined ? [] : keyWords(summary);
+      if (asker === '' || (pin === undefined && words.length === 0)) return null;
       return {
         question: `Let ${asker} manage ${computer}?`,
         body: everything
           ? `${asker} can then do everything you can do on ${computer}.`
           : `${asker} can then show ${computer}'s pairing code and add phones and computers to it.`,
+        pin,
         words,
-        check: `Approve only if ${asker} shows the same words.`,
+        check:
+          pin !== undefined
+            ? `Approve only if ${asker} shows the same PIN.`
+            : `Approve only if ${asker} shows the same words.`,
       };
     }
     default:

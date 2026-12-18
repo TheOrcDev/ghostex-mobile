@@ -43,6 +43,7 @@ import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../
 import { isCloudBoxMachineId } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
+import type { ChatRpcProblem } from './core-types';
 import { beginLinkTransfer, linkProgressAt, linkTransferring, noteLinkProgress } from '../../remote/linkActivity';
 import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { FrameInflater } from '../../remote/inflate';
@@ -284,6 +285,27 @@ export function onChatLinkCutOff(listener: (machineId: string) => void): () => v
   return () => cutOffListeners.delete(listener);
 }
 
+const stuckListeners = new Set<(machineId: string) => void>();
+
+/**
+ * How long after an open chat went silent it is called stuck, a step at a time while it stays silent: the
+ * "Reconnecting to …" card shows at 5 s (`ConnectionLostNotice.tsx`), so the first step is 10 s of it.
+ */
+export const STUCK_AFTER_MS = [15_000, 45_000, 105_000] as const;
+
+/**
+ * Hears a computer whose open chat is still silent `STUCK_AFTER_MS` after it went silent, in front.
+ *
+ * CDXC:RemoteMachines 2026-12-17 WHY: issue #1163 (reopened): "Reconnecting…" spun for minutes after a return to the
+ * front and only a force-quit dialled again. A chat that is still reconnecting after 10 s gives up on its connection
+ * and dials again from nothing (`redialFresh` in src/app/autoReconnect.ts), twice more on later steps, and the card
+ * shows Retry for the person to do the same.
+ */
+export function onChatLinkStuck(listener: (machineId: string) => void): () => void {
+  stuckListeners.add(listener);
+  return () => stuckListeners.delete(listener);
+}
+
 /**
  * Hooks for pairing over SSH (`machines/sshPairing.ts`, GitHub #495), which registers them when the
  * app loads it, so this module stays free of it: a finished handshake (with the computer's
@@ -338,6 +360,11 @@ class ChatMachineLink {
   private silence: number | null = null;
   private readonly silenceListeners = new Set<() => void>();
   private quietTimer: ReturnType<typeof setInterval> | null = null;
+  /** The next `STUCK_AFTER_MS` step of this silence, and which step it is. */
+  private stuckTimer: ReturnType<typeof setTimeout> | null = null;
+  private stuckStep = 0;
+  /** When the app last came to the front: a silence counts toward `STUCK_AFTER_MS` only from then. */
+  private frontSince = Date.now();
   private probing = false;
   /** Ends the heavy transfer of a snapshot the socket asked for, once its first frame arrives. */
   private owedSnapshot: ((delivered: boolean) => void) | null = null;
@@ -345,6 +372,8 @@ class ChatMachineLink {
   constructor(private machine: MachineConnectionTarget) {
     AppState.addEventListener('change', (next: AppStateStatus) => {
       if (next === 'background') this.wasBackgrounded = true;
+      if (next === 'active' && this.wasBackgrounded) this.frontSince = Date.now();
+      this.armStuck();
       if (next !== 'active') return;
       const resumed = this.wasBackgrounded;
       this.wasBackgrounded = false;
@@ -496,8 +525,10 @@ class ChatMachineLink {
   watchSilence(listener: () => void): () => void {
     this.silenceListeners.add(listener);
     this.quietTimer ??= setInterval(() => this.checkQuiet(), QUIET_CHECK_MS);
+    this.armStuck();
     return () => {
       this.silenceListeners.delete(listener);
+      this.armStuck();
       if (this.silenceListeners.size > 0 || this.quietTimer === null) return;
       clearInterval(this.quietTimer);
       this.quietTimer = null;
@@ -507,7 +538,33 @@ class ChatMachineLink {
   private setSilence(since: number | null): void {
     if (this.silence === since) return;
     this.silence = since;
+    if (since === null) this.stuckStep = 0;
+    this.armStuck();
     for (const listener of this.silenceListeners) listener();
+  }
+
+  /** Times this silence's next `STUCK_AFTER_MS` step while a chat on this computer is on screen, in front. */
+  private armStuck(): void {
+    if (this.stuckTimer !== null) clearTimeout(this.stuckTimer);
+    this.stuckTimer = null;
+    const since = this.silence;
+    const step = STUCK_AFTER_MS[this.stuckStep];
+    if (since === null || step === undefined || this.silenceListeners.size === 0 || !foreground()) return;
+    // Time in the background does not count: the return to the front checks or dials first (`recoverConnections`).
+    const from = Math.max(since, this.frontSince);
+    this.stuckTimer = setTimeout(
+      () => {
+        this.stuckTimer = null;
+        if (this.silence !== since || this.silenceListeners.size === 0 || !foreground()) return;
+        this.stuckStep += 1;
+        logAppEvent(
+          `Chat link: ${this.machine.id} still reconnecting after ${Math.round((Date.now() - from) / 1000)} s in front`,
+        );
+        for (const listener of stuckListeners) listener(this.machine.id);
+        this.armStuck();
+      },
+      Math.max(0, from + step - Date.now()),
+    );
   }
 
   /** gxserver answered something. Until the socket is open the chat is not live, so it stays silent. */
@@ -623,6 +680,32 @@ class ChatMachineLink {
     if (state.kind !== 'socket') return null;
     const localPort = await this.forward(state.endpoint);
     return { localPort, authToken: state.endpoint.authToken, capabilities: state.endpoint.capabilities };
+  }
+
+  /**
+   * Loopback port to this computer's gxserver for passive round-trip checks when the socket route and
+   * SSH connection are already up, or null otherwise. Never dials SSH or runs the handshake, so a
+   * disconnected or reconnecting computer cannot stall passive health checks.
+   */
+  async healthLocalPort(timeoutMs: number): Promise<number | null> {
+    const state = this.state;
+    if (state.kind !== 'socket' || state.endpoint.box !== undefined) return null;
+    if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const forward = GhostexNative.startPortForward(this.machine.id, state.endpoint.port, GXSERVER_FORWARD_HOST)
+      .then(({ localPort }) => {
+        if (this.state === state) state.endpoint.localPort = localPort;
+        return localPort;
+      })
+      .catch(() => null);
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, timeoutMs));
+    });
+    try {
+      return await Promise.race([forward, late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---- the handshake -----------------------------------------------------------------------------
@@ -964,6 +1047,7 @@ class ChatMachineLink {
             typeof envelope.approval === 'object' && envelope.approval !== null
               ? (envelope.approval as { id?: string; summary?: string; status?: string })
               : null,
+          problem: readRpcProblem(envelope),
         };
         const startingRetryAfterMs =
           response.status === 503 && envelope.product === 'gxserver' && envelope.error === 'serverStarting'
@@ -1329,6 +1413,14 @@ const links = new Map<string, ChatMachineLink>();
 onPairingChanged((machineId) => links.get(machineId)?.forgetEndpoint());
 
 /** The one chat link for a computer, created on first use and kept for the life of the app. */
+/** A refusal's `title`, `steps` and `fixSteps` (a remote screen that did not start); `null` without a title. */
+export function readRpcProblem(value: Record<string, unknown>): ChatRpcProblem | null {
+  const text = (key: string) => (typeof value[key] === 'string' ? (value[key] as string).trim() : '');
+  const title = text('title');
+  if (title === '') return null;
+  return { title, steps: text('steps'), fixSteps: text('fixSteps') };
+}
+
 export function chatMachineLink(machine: MachineConnectionTarget): ChatMachineLink {
   let link = links.get(machine.id);
   if (link === undefined) {

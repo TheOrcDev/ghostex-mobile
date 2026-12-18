@@ -109,7 +109,7 @@ export default function SshPairingNotices() {
                     : SshPairingCopy.pendingSteps(single.computer)}
                 </Text>
                 <Text style={styles.words} testID="ssh-pairing-words">
-                  {words(single.words)}
+                  {single.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(single.pin) : single.pin}` : words(single.words)}
                 </Text>
               </>
             )}
@@ -133,7 +133,7 @@ export default function SshPairingNotices() {
                 </Text>
                 {pairing.phase === 'pending' ? (
                   <Text style={styles.rowWords} testID="ssh-pairing-words">
-                    {words(pairing.words)}
+                    {pairing.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(pairing.pin) : pairing.pin}` : words(pairing.words)}
                   </Text>
                 ) : (
                   <View style={styles.rowStatus}>

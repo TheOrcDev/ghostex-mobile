@@ -35,7 +35,12 @@ export type ChatRpcError = {
   endpoint?: string | null;
   /** The approval request of an `approvalRequired` refusal (GitHub #495): the call waits for the owner's signed approval. */
   approval?: { id?: string; summary?: string; status?: string } | null;
+  /** Why a remote screen did not start, in the computer's words (server/src/remote_screen/diagnose.rs). */
+  problem?: ChatRpcProblem | null;
 };
+
+/** A computer's own reason and steps, with the text Copy fix steps copies. */
+export type ChatRpcProblem = { title: string; steps: string; fixSteps: string };
 
 /** Everything that can reach the core. `type` picks the variant. */
 export type ChatCoreEvent =

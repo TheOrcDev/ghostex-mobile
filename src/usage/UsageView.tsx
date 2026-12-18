@@ -618,7 +618,7 @@ function AccountSection({
         <Text style={styles.paragraph}>{UsageCopy.unavailable}</Text>
       )}
       {detailLine.length > 0 ? <Text style={styles.paragraph}>{detailLine}</Text> : null}
-      {!broadcastMode && account.resets !== null ? (
+      {account.resets !== null ? (
         <ResetsFooter
           count={account.resets}
           resets={account.limitResets}
@@ -773,6 +773,9 @@ function ResetsFooter({
       },
     );
   };
+  // Hidden in Broadcast mode but kept mounted: a claim still under way keeps its key, so a retry never spends a second
+  // reset.
+  if (broadcastMode) return null;
   return (
     <View style={[styles.foot, { borderTopColor: appearance.border }]}>
       <Pressable

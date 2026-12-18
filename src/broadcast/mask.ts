@@ -641,12 +641,20 @@ function findScreenSecretSpans(text: string, known?: KnownMaskValues): ScreenSec
     });
   }
 
-  // 9. Home directory paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`).
+  // 9. Home directory paths (`/Users/<name>`, `/home/<name>`, `C:\Users\<name>`): the home-folder reader first, so
+  // a Windows name with a space (`C:\Users\Alice Smith\repo`) is hidden whole, not as `~ Smith\repo` (CodeRabbit
+  // review); the plain pattern adds a home folder inside a longer path (`file:///home/alice`).
+  const homes = homePathSpans(text);
+  for (const home of homes) {
+    raw.push({ start: home.start, end: home.end, kind: 'homePath', replacement: '~', prefixLength: 0 });
+  }
   for (const match of text.matchAll(HOME_PATH_PATTERN)) {
     const start = match.index ?? 0;
+    const end = start + match[0].length;
+    if (homes.some((home) => home.start < end && start < home.end)) continue;
     raw.push({
       start,
-      end: start + match[0].length,
+      end,
       kind: 'homePath',
       replacement: '~',
       prefixLength: 0,

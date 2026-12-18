@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
 import { maskHomePath, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import BottomSheet from '../components/common/BottomSheet';
 import { CheckGlyph } from '../components/onboarding/SetupIcons';
 import { FindPromptsCopy } from '../copy';
@@ -120,6 +121,19 @@ export function FindProjectFilterSheet({
       (facet) => facet.name.toLowerCase().includes(needle) || facet.path.toLowerCase().includes(needle),
     );
   }, [filter, projects]);
+  // A saved host inside a project's path or name (`/srv/buildbox/repo`) is masked too, not only the home folder.
+  const homeMasked = (value: string) => maskHomePath(value, known.usernames);
+  const maskInputs = useMemo(
+    () =>
+      broadcastMode
+        ? shown.flatMap((facet) => [
+            maskHomePath(facet.path, known.usernames),
+            maskHomePath(facet.name, known.usernames),
+          ])
+        : [],
+    [broadcastMode, known.usernames, shown],
+  );
+  const maskText = useWasmMaskedTexts(maskInputs);
   return (
     <BottomSheet visible={visible} onClose={close}>
       <Text style={styles.sheetTitle}>{FindPromptsCopy.projectsTitle}</Text>
@@ -139,13 +153,9 @@ export function FindProjectFilterSheet({
         <SheetRow checked={selected === null} label={FindPromptsCopy.allProjects} onPress={() => pick(null)} />
       ) : null}
       {shown.map((facet) => {
-        const maskedPath = broadcastMode ? maskHomePath(facet.path, known.usernames) : facet.path;
+        const maskedPath = broadcastMode ? maskText(homeMasked(facet.path)) : facet.path;
         const maskedName =
-          facet.name.length > 0
-            ? broadcastMode
-              ? maskHomePath(facet.name, known.usernames)
-              : facet.name
-            : maskedPath;
+          facet.name.length > 0 ? (broadcastMode ? maskText(homeMasked(facet.name)) : facet.name) : maskedPath;
         return (
           <SheetRow
             key={facet.path}

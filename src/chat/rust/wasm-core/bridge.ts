@@ -40,6 +40,8 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: ChatCoreErro
 
 /** How long a chat waits for the page to start before it gives up on this brain. */
 const READY_TIMEOUT_MS = 20_000;
+/** How long `callOnPage` waits for its answer, a slow start included. */
+const PAGE_CALL_TIMEOUT_MS = READY_TIMEOUT_MS + 10_000;
 /**
  * WebAssembly memory only grows. When the last chat closes and the page holds more than this, it
  * reloads, so a phone that once opened a huge chat gets the memory back.
@@ -226,13 +228,46 @@ class WasmCoreBridge {
    * One request, with the generation of the page it was posted to (`pageGeneration`). State set on a page (the
    * private values) holds only for that page, so a caller that relies on it checks the answer came from the same one.
    */
-  async callOnPage(request: WasmCoreRequest): Promise<{ value: unknown; page: number }> {
-    const sent = await this.send([request]);
-    if (sent === null) throw new ChatCoreError('unavailable', 'The chat core page did not take the request.');
-    const [answer] = await Promise.all(sent.answers);
-    if (answer === undefined) throw new ChatCoreError('unavailable', 'The chat core page did not answer.');
-    if (!answer.ok) throw answer.error;
-    return { value: answer.value, page: sent.page };
+  async callOnPage(
+    request: WasmCoreRequest,
+    options: { timeoutMs?: number } = {},
+  ): Promise<{ value: unknown; page: number }> {
+    /*
+     * CDXC:ScreenshotMode 2026-12-19 WHY: a ready page that never answered kept the request, and every mask waiting on
+     * the private values it was to set, waiting for good (CodeRabbit review). Past the deadline the request is
+     * forgotten, as `call` forgets one, so a late reply is dropped and the next mask asks again.
+     */
+    const timeoutMs = options.timeoutMs ?? PAGE_CALL_TIMEOUT_MS;
+    return new Promise((resolve, reject) => {
+      let abandoned = false;
+      let sentIds: number[] = [];
+      const timer = setTimeout(() => {
+        abandoned = true;
+        for (const id of sentIds) this.pending.delete(id);
+        reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
+      }, timeoutMs);
+      this.send([request], () => abandoned)
+        .then(async (sent) => {
+          if (abandoned) return;
+          if (sent === null) {
+            clearTimeout(timer);
+            reject(new ChatCoreError('unavailable', 'The chat core page did not take the request.'));
+            return;
+          }
+          sentIds = sent.ids;
+          const [answer] = await Promise.all(sent.answers);
+          if (abandoned) return;
+          clearTimeout(timer);
+          if (answer === undefined) reject(new ChatCoreError('unavailable', 'The chat core page did not answer.'));
+          else if (!answer.ok) reject(answer.error);
+          else resolve({ value: answer.value, page: sent.page });
+        })
+        .catch((error: unknown) => {
+          if (abandoned) return;
+          clearTimeout(timer);
+          reject(error);
+        });
+    });
   }
 
   // ---- the chats' side (wasmChatCore.ts) ------------------------------------------------------

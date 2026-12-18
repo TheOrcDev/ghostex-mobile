@@ -23,7 +23,7 @@ import { readStartupKey } from '../app/startupStorage';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { pairingDeviceName } from '../machines/pairing';
-import { useMachinesStore } from '../machines/store';
+import { isMachineEnabled, useMachinesStore } from '../machines/store';
 import { useInventoryStore } from '../inventory/store';
 import { useSettingsStore, type GhostexSettings } from '../settings/store';
 import {
@@ -147,7 +147,7 @@ function saveStored(state: Stored): Promise<void> {
   return entriesKnown ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve();
 }
 let running = false;
-let inflightRound: Promise<void> | null = null;
+let inflightRound: Promise<boolean> | null = null;
 let started = false;
 
 function newPhoneId(): string {
@@ -156,15 +156,38 @@ function newPhoneId(): string {
   return id;
 }
 
-async function load(): Promise<Stored> {
-  if (stored !== null) return stored;
+let loading: Promise<Stored> | null = null;
+
+/**
+ * The saved entries, read once: calls made while the read is under way share it (the capture check at start loads
+ * them alongside `initSettingsSync`; a second read replaced the first one's state, CodeRabbit review).
+ */
+function load(): Promise<Stored> {
+  if (stored !== null) return Promise.resolve(stored);
+  if (loading === null) {
+    loading = readStored().finally(() => {
+      loading = null;
+    });
+  }
+  return loading;
+}
+
+async function readStored(): Promise<Stored> {
   let parsed: Partial<Stored> = {};
   try {
     const raw = await readStartupKey(STORAGE_KEY);
-    if (raw !== null) parsed = JSON.parse(raw) as Partial<Stored>;
+    if (raw !== null) {
+      // A saved value that is not a record (`null`, a list, damaged entries) is a damaged read, not a fresh install.
+      const value: unknown = JSON.parse(raw);
+      const record = (item: unknown) => item !== null && typeof item === 'object' && !Array.isArray(item);
+      if (!record(value)) throw new Error('settingsSync.v1 is not a record');
+      parsed = value as Partial<Stored>;
+      if (parsed.entries !== undefined && !record(parsed.entries)) throw new Error('settingsSync.v1 entries damaged');
+    }
     entriesKnown = true;
   } catch {
     // A failed or damaged read starts empty and not known (`entriesKnown`); the computers hold everything it had.
+    parsed = {};
   }
   stored = {
     phoneId: typeof parsed.phoneId === 'string' && parsed.phoneId.length >= 4 ? parsed.phoneId : newPhoneId(),
@@ -196,19 +219,44 @@ function categoryOf(key: string): string {
   return key.split('/')[0] ?? '';
 }
 
-/** One exchange with each connected computer. */
-function round(): Promise<void> {
+/**
+ * Whether `machineId` is a computer that has exchanged settings with this phone before and still takes its edits, so
+ * it may hold a synced value this phone has not seen yet.
+ */
+function isSyncedPeer(state: Stored, machineId: string): boolean {
+  return state.lastSyncAt[machineId] !== undefined && state.refused[machineId] === undefined;
+}
+
+function hasSyncedPeers(state: Stored | null): boolean {
+  if (state === null) return false;
+  return useMachinesStore
+    .getState()
+    .machines.some(
+      (machine) => !isCloudBoxMachineId(machine.id) && isMachineEnabled(machine) && isSyncedPeer(state, machine.id),
+    );
+}
+
+/**
+ * One exchange with each connected computer. Resolves to whether every computer that has synced with this phone
+ * before was reached: an edit made there meanwhile is then known here.
+ */
+function round(): Promise<boolean> {
   if (inflightRound !== null) return inflightRound;
-  if (running || AppState.currentState !== 'active') return Promise.resolve();
-  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return Promise.resolve();
+  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return Promise.resolve(true);
+  if (running || AppState.currentState !== 'active') return Promise.resolve(!hasSyncedPeers(stored));
   running = true;
   const run = (async () => {
+    let reachedAll = true;
     try {
       const state = await load();
       for (const machine of useMachinesStore.getState().machines) {
         if (isCloudBoxMachineId(machine.id)) continue;
+        const peer = isMachineEnabled(machine) && isSyncedPeer(state, machine.id);
         const link = chatMachineLink(machine);
-        if (link.current() !== 'socket') continue;
+        if (link.current() !== 'socket') {
+          if (peer) reachedAll = false;
+          continue;
+        }
         const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
         const answer = await link.rpc(
           'settingsSyncExchange',
@@ -218,6 +266,7 @@ function round(): Promise<void> {
         if (answer.error !== null) {
           // A computer that removed this phone says so; an older Ghostex has no settings sync.
           if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
+          else if (peer) reachedAll = false;
           continue;
         }
         const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
@@ -252,6 +301,7 @@ function round(): Promise<void> {
       await saveStored(state);
       useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
       publishEntries(state);
+      return reachedAll;
     } finally {
       running = false;
       inflightRound = null;
@@ -266,9 +316,9 @@ function round(): Promise<void> {
 }
 
 /** Runs or joins a settings sync round now so callers can read fresh merged entries before writing. */
-export async function syncNow(): Promise<void> {
+export async function syncNow(): Promise<boolean> {
   await load();
-  await round();
+  return round();
 }
 
 let againAfterRound = false;
