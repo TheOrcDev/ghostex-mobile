@@ -81,13 +81,15 @@ export const ONE_LINE_CARD_HAT_ANCHOR = ds(20 / 2 + 7 + 2);
 export const SLIM_HAT_ANCHOR = ds(34 / 2 + 1);
 
 /**
- * A coordinator's hat at the start of its card or slim row, and the chevron beside it that folds its threads
- * (CDXC:Sidebar 2026-11-11 in packages/gx-core/src/unified_sidebar/tree.rs). Nothing for any other session.
+ * A coordinator's hat at the start of its card or slim row, and the chevron beside it that folds its threads;
+ * for a Lead (non-coordinator with linked workers), renders only the fold chevron without any coordinator crown.
  */
 function CardHat({ row, onToggleCrew }: { row: UnifiedRow<GhostexSession>; onToggleCrew: (key: string) => void }) {
   const session = row.session.source!;
   const crew = row.crew;
-  if (session.isCoordinator !== true) return null;
+  if (session.isCoordinator !== true) {
+    return crew === null ? null : <CoordinatorFold collapsed={!crew.open} onToggle={() => onToggleCrew(crew.key)} />;
+  }
   const hat = (
     <CoordinatorHat
       chief={session.isChief === true}
