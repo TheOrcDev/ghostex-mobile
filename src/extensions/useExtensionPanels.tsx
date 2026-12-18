@@ -33,6 +33,7 @@ import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { createAgentCommand } from '../commands/ghostexCli';
+import { addToChatDraftWhenReady } from './coordinatorDraft';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import PromptDialog from '../components/common/PromptDialog';
 import SegmentedStrip from '../components/common/SegmentedStrip';
@@ -46,6 +47,7 @@ import {
   blocksOfTab,
   extensionModes,
   extensionSections,
+  panelProjectCoordinator,
   permissionLabel,
   requiredPermission,
   resolvePanelProject,
@@ -314,6 +316,26 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             target,
             createAgentCommand(agent.agentId, header.projectId, action.draft, false, true),
             ProgressCopy.startingAgent(name, header.title),
+          );
+          return;
+        }
+        case 'messageCoordinator': {
+          const projectId = projectIdOf(place.machineId, action.project);
+          if (projectId === null || summary === null) {
+            deps.notify('Project not found', `${action.project} isn't a project on ${machineName(target)}.`);
+            return;
+          }
+          const coordinator = panelProjectCoordinator(projectId, summary.sessions);
+          if (coordinator === null) {
+            deps.notify(
+              'No coordinator here',
+              `${action.project} has no coordinator. Start one in that project first.`,
+            );
+            return;
+          }
+          void deps.attach(target, coordinator);
+          addToChatDraftWhenReady(target.id, projectId, coordinator.sessionId, action.draft, () =>
+            deps.notify("Text wasn't added", 'Open the coordinator in Chat view and try again.'),
           );
           return;
         }
