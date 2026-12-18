@@ -29,7 +29,7 @@ import { hydrateServerEndpointCache } from './src/chat/rust/serverEndpoint';
 import { initRouteMoveBack } from './src/app/routeMoveBack';
 import { initSettingsSync } from './src/settingsSync/settingsSync';
 import { useBroadcastMode } from './src/settingsSync/broadcastMode';
-import { initBroadcastScreenCapture } from './src/settingsSync/broadcastMode';
+import { initBroadcastScreenCapture, useBroadcastCaptureChecked } from './src/settingsSync/broadcastMode';
 import { initBroadcastWasmKnownValues } from './src/broadcast/wasmMask';
 import { useSyncedEntriesStore } from './src/settingsSync/syncedEntries';
 import { initLiveActivity } from './src/notifications/liveActivity';
@@ -204,6 +204,7 @@ export default function App() {
   }, [appearance]);
   const hydrated = useMachinesStore((state) => state.hydrated);
   const syncLoaded = useSyncedEntriesStore((state) => state.loaded);
+  const captureChecked = useBroadcastCaptureChecked();
   const hasMachines = useMachinesStore((state) => state.machines.length > 0);
 
   useEffect(() => {
@@ -294,7 +295,7 @@ export default function App() {
             Mounted immediately (never gated behind `hydrated`) so the hidden WebView and WASM warm
             in parallel with startup hydration, keeping the exact same fiber position across renders. */}
         <ChatCoreWebViewHost />
-        {!hydrated || !syncLoaded ? (
+        {!hydrated || !syncLoaded || !captureChecked ? (
           <View style={[styles.splash, { backgroundColor: appearance.background }]} />
         ) : (
           <>

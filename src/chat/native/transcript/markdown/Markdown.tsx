@@ -253,8 +253,8 @@ function sourceRanges(markdown: string, source: string): { start: number; end: n
  * Maps each drawn link in `shownLinks` to its real address by source position (Rust's `real_link`
  * in `packages/gx-chat-core/src/transcript/real_selection.rs`): every place a drawn link's source
  * sits in `shownText` is mapped into `realText`, and the link of `realLinks` (the twin parsed whole)
- * whose source sits exactly there gives the address. Two drawn links with the same masked address
- * but different real addresses, or a place no real link sits at, stay unmapped (open as drawn).
+ * whose source sits exactly there gives the address. A source written more than once that maps to
+ * different real addresses, or a place no real link sits at, stays unmapped.
  *
  * CDXC:ScreenshotMode 2026-12-19 WHY: the ninth-review version re-parsed the mapped piece of the
  * twin on its own, which lost links wrapped over quoted lines (tenth review); the twin is parsed
@@ -293,43 +293,32 @@ function mapLinksByPosition(
     const href = realLinks.find((link) => link.source === source)!.href;
     for (const range of ranges) twins.set(`${range.start}:${range.end}`, href);
   }
-  const byDrawnHref = new Map<string, Extract<Inline, { t: 'link' }>[]>();
+  // Each link resolves from its own source, so two links whose addresses differ only in a masked value
+  // (`?token=abc` and `?token=xyz`, both drawn `?token=••••••••`) each open their own (CodeRabbit review).
+  const bySource = new Map<string, Extract<Inline, { t: 'link' }>[]>();
   for (const link of [...shownLinks, ...shownCopies]) {
-    const list = byDrawnHref.get(link.href);
+    if (typeof link.source !== 'string' || link.source.length === 0) continue;
+    const list = bySource.get(link.source);
     if (list !== undefined) list.push(link);
-    else byDrawnHref.set(link.href, [link]);
+    else bySource.set(link.source, [link]);
   }
-  for (const [drawnHref, group] of byDrawnHref) {
-    const sources = new Set<string>();
-    let missingSource = false;
-    for (const link of group) {
-      if (typeof link.source !== 'string' || link.source.length === 0) {
-        missingSource = true;
-        break;
-      }
-      sources.add(link.source);
-    }
-    if (missingSource) continue;
+  for (const [source, group] of bySource) {
+    const ranges = sourceRanges(shownText, source);
+    if (ranges.length === 0 || ranges.length !== shownCounts.get(source)) continue;
     let resolved: string | null = null;
     let unsure = false;
-    for (const source of sources) {
-      const ranges = sourceRanges(shownText, source);
-      if (ranges.length === 0 || ranges.length !== shownCounts.get(source)) unsure = true;
-      for (const range of ranges) {
-        const start = realAt(masks, range.start);
-        const end = realAt(masks, range.end);
-        const twin = start === null || end === null ? undefined : twins.get(`${start}:${end}`);
-        if (twin === undefined || (resolved !== null && resolved !== twin)) {
-          unsure = true;
-          break;
-        }
-        resolved = twin;
+    for (const range of ranges) {
+      const start = realAt(masks, range.start);
+      const end = realAt(masks, range.end);
+      const twin = start === null || end === null ? undefined : twins.get(`${start}:${end}`);
+      if (twin === undefined || (resolved !== null && resolved !== twin)) {
+        unsure = true;
+        break;
       }
-      if (unsure) break;
+      resolved = twin;
     }
-    if (!unsure && resolved !== null && resolved !== drawnHref) {
-      for (const link of group) out.set(link, resolved);
-    }
+    if (unsure || resolved === null) continue;
+    for (const link of group) if (resolved !== link.href) out.set(link, resolved);
   }
   return out;
 }
@@ -558,7 +547,12 @@ function renderInlines(
             </Text>
           );
         }
-        const actionHref = context.realLinks?.get(inline) ?? inline.href;
+        const realHref = context.realLinks?.get(inline);
+        // CDXC:ScreenshotMode 2026-12-19 WHY: a drawn address holding a mask is not where the link goes, and Open,
+        // the long press and Copy acted on it before (or without) the real address (CodeRabbit review): until the
+        // real address is known such a link does nothing.
+        const withheld = realHref === undefined && inline.href.includes('\u2022');
+        const actionHref = realHref ?? inline.href;
         const reference =
           context.references.get(`${actionHref}\u0000${inline.label}`) ??
           context.references.get(`${inline.href}\u0000${inline.label}`);
@@ -599,8 +593,8 @@ function renderInlines(
             key={key}
             style={[style, { color }]}
             suppressHighlighting={false}
-            onPress={() => context.openLink(actionHref)}
-            {...(context.longPressLink !== undefined
+            {...(withheld ? {} : { onPress: () => context.openLink(actionHref) })}
+            {...(context.longPressLink !== undefined && !withheld
               ? { onLongPress: () => context.longPressLink?.(actionHref) }
               : {})}
             accessibilityRole="link"

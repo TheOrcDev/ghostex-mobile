@@ -13,7 +13,9 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewInstance } from 'react-native';
 
 import { Masked } from '../broadcast/Masked';
+import { fixedMask, screenSpans, useScreenKnownValues, type ScreenKnownValue } from '../broadcast/screenSpans';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { CircleCheckGlyph, PlusGlyph } from '../components/sessions/icons';
@@ -532,9 +534,39 @@ function PanelText({
   );
 }
 
+/**
+ * A line's styled runs masked as one text, then cut back into the runs: a mask is drawn in the run where it starts and
+ * the rest of it drawn in no run. CDXC:ScreenshotMode 2026-12-19 WHY: each run was masked alone, so a value split by
+ * styling (`**alice**@example.com`) was no value in either run and stayed readable (CodeRabbit review).
+ */
+function maskedRuns(texts: readonly string[], known: readonly ScreenKnownValue[]): string[] {
+  const joined = texts.join('');
+  const spans = screenSpans(joined, known);
+  if (spans.length === 0) return [...texts];
+  const out: string[] = [];
+  let start = 0;
+  for (const text of texts) {
+    const end = start + text.length;
+    let piece = '';
+    let cursor = start;
+    for (const span of spans) {
+      if (span.end <= start || span.start >= end) continue;
+      piece += joined.slice(cursor, Math.max(span.start, start));
+      if (span.start >= start) piece += fixedMask(joined.slice(span.start, span.end), span);
+      cursor = Math.min(span.end, end);
+    }
+    out.push(piece + joined.slice(cursor, end));
+    start = end;
+  }
+  return out;
+}
+
 function TextLineView({ line, ink }: { line: TextLine; ink: SidebarInk }): ReactElement {
   const styles = blockInkStyles(ink);
+  const broadcastMode = useBroadcastMode();
+  const known = useScreenKnownValues();
   if (line.kind === 'gap') return <View style={styles.gap} />;
+  const shown = broadcastMode ? maskedRuns(line.spans.map((span) => span.text), known) : null;
   const spans = line.spans.map((span, index) => (
     <Text
       key={index}
@@ -546,7 +578,7 @@ function TextLineView({ line, ink }: { line: TextLine; ink: SidebarInk }): React
       ]}
       onPress={span.link === undefined ? undefined : () => void Linking.openURL(span.link!).catch(() => {})}
     >
-      <Masked text={span.text} />
+      {shown !== null ? shown[index] : span.text}
     </Text>
   ));
   if (line.kind === 'bullet') {

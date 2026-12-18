@@ -67,6 +67,22 @@ internal class GhostexScreenCaptureObserver(
     unregisterAndroid15ScreenRecordingCallback()
   }
 
+  /**
+   * Reads the recording state afresh (registering the callback again returns it) and reports a change. Called when
+   * Ghostex asks, which it does each time it comes back to the screen, so a recording that ended while Ghostex was
+   * off screen turns Broadcast mode off then.
+   */
+  fun refresh() {
+    if (recordingCallbackConsumer != null) {
+      unregisterAndroid15ScreenRecordingCallback()
+      registerAndroid15ScreenRecordingCallback()
+    }
+    evaluate()
+  }
+
+  /** Whether Ghostex's window is the one in front, so a recording that leaves it out has stopped. */
+  private fun ghostexHasScreen(): Boolean = activityProvider()?.hasWindowFocus() == true
+
   private fun evaluate() {
     val captured = isCapturedNow()
     if (lastReported == captured) return
@@ -85,9 +101,18 @@ internal class GhostexScreenCaptureObserver(
         Executor::class.java,
         Consumer::class.java,
       )
+      /*
+       * CDXC:ScreenshotMode 2026-12-19 WHY: NOT_VISIBLE says only that Ghostex is not in the recording, and leaving
+       * Ghostex says so too while the recording goes on: it used to turn Broadcast mode off then (CodeRabbit review).
+       * It counts as stopped only while Ghostex has the screen; otherwise the last state stays until `refresh`.
+       */
       val consumer = Consumer<Int> { state ->
         // WindowManager.SCREEN_RECORDING_STATE_VISIBLE == 1
-        recordingCallbackActive = state == 1
+        if (state == 1) {
+          recordingCallbackActive = true
+        } else if (ghostexHasScreen()) {
+          recordingCallbackActive = false
+        }
         evaluate()
       }
       val initial = method.invoke(wm, mainExecutor, consumer)

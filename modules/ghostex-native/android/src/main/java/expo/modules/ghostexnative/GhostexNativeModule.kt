@@ -182,6 +182,7 @@ class GhostexNativeModule : Module() {
       mainHandler.post {
         val observer = screenCaptureObserver
         val captured = if (observer != null) {
+          observer.refresh()
           observer.isCapturedNow()
         } else {
           val temp = safeContext?.let {

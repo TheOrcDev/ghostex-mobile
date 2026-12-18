@@ -1171,41 +1171,53 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         onLayout={(event) => setContentBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
       >
         <View testID="preview-content" style={[styles.contentArea, contentInset > 0 && { marginBottom: contentInset }]}>
-          {source !== null && !webCovered ? (
-            <WebView<object>
-              ref={webviewRef}
-              key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
-              source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
-              originWhitelist={['http://*', 'https://*', 'about:blank']}
+          {/*
+            CDXC:ScreenshotMode 2026-12-19 WHY: the cover used to unmount the page, and allowing it then loaded the
+            first address again, losing where the user had gone (CodeRabbit review). The page stays under the opaque
+            cover, out of reach of touches and the screen reader.
+          */}
+          {source !== null ? (
+            <View
               style={styles.webview}
-              onNavigationStateChange={handleNavigationStateChange}
-              onShouldStartLoadWithRequest={handleShouldStartLoad}
-              onMessage={handleMessage}
-              onError={handleLoadError}
-              renderError={renderLoadFailure}
-              // Android runs the before-content script at navigation start, ahead of the new document,
-              // so the viewport is also set once the page has loaded; WebKit runs it at document start.
-              injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
-              // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
-              // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
-              // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
-              userAgent={desktopMode ? desktopUserAgent() : undefined}
-              contentMode={desktopMode ? 'desktop' : 'recommended'}
-              injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
-              onLoadStart={() => {
-                setPageLoading(true);
-                setLoadProgress(0);
-              }}
-              onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
-              onLoadEnd={() => setPageLoading(false)}
-              // Every `target=_blank` link has to reach the handler above instead of
-              // asking for a window this screen has nowhere to put.
-              setSupportMultipleWindows={false}
-              allowsLinkPreview={false}
-              webviewDebuggingEnabled={__DEV__}
-              contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustContentInsets={false}
-            />
+              pointerEvents={webCovered ? 'none' : 'auto'}
+              accessibilityElementsHidden={webCovered}
+              importantForAccessibility={webCovered ? 'no-hide-descendants' : 'auto'}
+            >
+              <WebView<object>
+                ref={webviewRef}
+                key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
+                source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
+                originWhitelist={['http://*', 'https://*', 'about:blank']}
+                style={styles.webview}
+                onNavigationStateChange={handleNavigationStateChange}
+                onShouldStartLoadWithRequest={handleShouldStartLoad}
+                onMessage={handleMessage}
+                onError={handleLoadError}
+                renderError={renderLoadFailure}
+                // Android runs the before-content script at navigation start, ahead of the new document,
+                // so the viewport is also set once the page has loaded; WebKit runs it at document start.
+                injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
+                // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
+                // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
+                // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
+                userAgent={desktopMode ? desktopUserAgent() : undefined}
+                contentMode={desktopMode ? 'desktop' : 'recommended'}
+                injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
+                onLoadStart={() => {
+                  setPageLoading(true);
+                  setLoadProgress(0);
+                }}
+                onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
+                onLoadEnd={() => setPageLoading(false)}
+                // Every `target=_blank` link has to reach the handler above instead of
+                // asking for a window this screen has nowhere to put.
+                setSupportMultipleWindows={false}
+                allowsLinkPreview={false}
+                webviewDebuggingEnabled={__DEV__}
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+              />
+            </View>
           ) : null}
           {/*
             A forward that never opened has no failed page load behind it, so

@@ -17,6 +17,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
+import { create } from 'zustand';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { showToast } from '../components/common/appToast';
@@ -107,7 +108,24 @@ export async function setBroadcastModeByHand(enabled: boolean): Promise<void> {
 }
 
 let captureInitDone = false;
-let captureQueue: Promise<void> = Promise.resolve();
+/** Writes of the capture state, one at a time; a stop's wait for the computers happens before it joins. */
+let captureWrites: Promise<void> = Promise.resolve();
+/** Bumped by every capture state the phone learns (an event or a poll's answer). */
+let captureEventSeq = 0;
+
+/** Whether the phone's capture state has been read once since start (the screens wait for it). */
+const useCaptureChecked = create<{ checked: boolean }>(() => ({ checked: false }));
+
+/** Whether the first screen-capture check has been applied, so a recording at start is masked before screens draw. */
+export function useBroadcastCaptureChecked(): boolean {
+  return useCaptureChecked((state) => state.checked);
+}
+
+function queueCaptureWrite(write: () => Promise<void>): Promise<void> {
+  const run = captureWrites.then(write);
+  captureWrites = run.catch(() => undefined);
+  return run;
+}
 
 /**
  * Applies a phone screen-capture state change (screen recording or mirroring) following
@@ -116,34 +134,61 @@ let captureQueue: Promise<void> = Promise.resolve();
  *   `screenshotModeAuto = "phoneCapture:<phoneId>"` in one edit. If already true, write nothing.
  * - Auto off: only if `screenshotMode === true` and `screenshotModeAuto === "phoneCapture:<phoneId>"`,
  *   write `screenshotMode = false` and `screenshotModeAuto = ""` in one edit and show a toast.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a start used to queue behind a stop that waited up to 20 seconds per computer
+ * for the exchange, leaving a recording unmasked meanwhile, and that stop then wrote off and toasted "stopped" while
+ * recording (CodeRabbit review). A start writes at once; a stop waits for the computers first, then writes only if no
+ * newer capture state arrived meanwhile.
  */
 export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void> {
-  const run = captureQueue.then(async () => {
-    await ensureSettingsSyncLoaded();
-    const phoneId = await getSettingsSyncPhoneId();
-    const source = `${PHONE_CAPTURE_PREFIX}${phoneId}`;
-
-    if (captured) {
-      const values = useSyncedEntriesStore.getState().values;
-      const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
+  captureEventSeq += 1;
+  const seq = captureEventSeq;
+  if (captured) {
+    return queueCaptureWrite(async () => {
+      await ensureSettingsSyncLoaded();
+      const phoneId = await getSettingsSyncPhoneId();
+      const isOn = useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_SYNC_KEY] === true;
       if (!isOn) {
         await editSyncedEntries([
           [SCREENSHOT_MODE_SYNC_KEY, true],
-          [SCREENSHOT_MODE_AUTO_SYNC_KEY, source],
+          [SCREENSHOT_MODE_AUTO_SYNC_KEY, `${PHONE_CAPTURE_PREFIX}${phoneId}`],
         ]);
       }
-      return;
-    }
+    });
+  }
+  return stopAfterSync(seq);
+}
 
-    // Wait for an exchange with connected computers before any auto-off write so a manual
-    // takeover on another computer while this phone was backgrounded is never overwritten.
-    await syncNow().catch(() => undefined);
+/** How long a stop waits before it asks the computers again when one that syncs could not be reached. */
+const STOP_RETRY_MS = 15_000;
+
+/**
+ * The stop side of `handlePhoneScreenCaptureChange`. CDXC:ScreenshotMode 2026-12-19 WHY: the auto-off write waited for
+ * an exchange with the computers, but an exchange that skipped a reconnecting computer (or failed) counted as done, so
+ * the phone's off overwrote Broadcast mode a computer had turned on by hand meanwhile, and turned it off there once it
+ * reconnected (CodeRabbit review). Until every computer that syncs with this phone has been reached, Broadcast mode
+ * stays on and the stop asks again; a phone with no such computer turns it off at once.
+ */
+async function stopAfterSync(seq: number): Promise<void> {
+  await ensureSettingsSyncLoaded();
+  // Wait for an exchange with connected computers before any auto-off write so a manual
+  // takeover on another computer while this phone was backgrounded is never overwritten.
+  const reachedAll = await syncNow().catch(() => false);
+  if (seq !== captureEventSeq) return;
+  if (!reachedAll) {
+    setTimeout(() => {
+      if (seq === captureEventSeq) void stopAfterSync(seq);
+    }, STOP_RETRY_MS);
+    return;
+  }
+  await queueCaptureWrite(async () => {
+    if (seq !== captureEventSeq) return;
+    const source = `${PHONE_CAPTURE_PREFIX}${await getSettingsSyncPhoneId()}`;
     const values = useSyncedEntriesStore.getState().values;
     const isOn = values[SCREENSHOT_MODE_SYNC_KEY] === true;
     const currentAuto =
       typeof values[SCREENSHOT_MODE_AUTO_SYNC_KEY] === 'string' ? values[SCREENSHOT_MODE_AUTO_SYNC_KEY] : '';
-
-    if (isOn && currentAuto === source) {
+    if (isOn && currentAuto === source && seq === captureEventSeq) {
       await editSyncedEntries([
         [SCREENSHOT_MODE_SYNC_KEY, false],
         [SCREENSHOT_MODE_AUTO_SYNC_KEY, ''],
@@ -151,14 +196,18 @@ export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void>
       showToast('Broadcast mode is off: screen recording stopped');
     }
   });
-  captureQueue = run.catch(() => undefined);
-  return run;
 }
 
-function pollNativeScreenCapture(): void {
-  if (typeof GhostexNative.isScreenCaptured !== 'function') return;
-  void GhostexNative.isScreenCaptured()
-    .then((captured) => handlePhoneScreenCaptureChange(Boolean(captured)))
+/**
+ * Asks native whether the screen is captured now and applies the answer, unless a capture event arrived while it was
+ * asked: on iOS the answer and the event come by different paths, so a stale "not captured" could land after a
+ * "captured" event and turn masking off while recording.
+ */
+function pollNativeScreenCapture(): Promise<void> {
+  if (typeof GhostexNative.isScreenCaptured !== 'function') return Promise.resolve();
+  const askedAt = captureEventSeq;
+  return GhostexNative.isScreenCaptured()
+    .then((captured) => (askedAt === captureEventSeq ? handlePhoneScreenCaptureChange(Boolean(captured)) : undefined))
     .catch(() => undefined);
 }
 
@@ -178,11 +227,21 @@ export function initBroadcastScreenCapture(): void {
     });
   }
 
-  pollNativeScreenCapture();
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: the screens drew as soon as the settings had loaded, before a recording already
+   * under way had turned Broadcast mode on, so they could show unmasked text for a moment (CodeRabbit review). They
+   * wait for this first check; a native call that never answers lets them draw after 3 seconds.
+   */
+  const checked = () => useCaptureChecked.setState({ checked: true });
+  const firstCheck = setTimeout(checked, 3_000);
+  void pollNativeScreenCapture().finally(() => {
+    clearTimeout(firstCheck);
+    checked();
+  });
 
   AppState.addEventListener('change', (next) => {
     if (next === 'active') {
-      pollNativeScreenCapture();
+      void pollNativeScreenCapture();
     }
   });
 }
