@@ -289,6 +289,14 @@ export const ComposerInput = forwardRef<
 
   const live = parsedFor === draft ? references : parse(draft);
   const broadcastMode = useBroadcastMode();
+  // A report from before Broadcast mode turned on or off describes a field drawn the other way: edits made meanwhile
+  // never updated it, so it is dropped (CodeRabbit review).
+  const reportedIn = useRef(broadcastMode);
+  if (reportedIn.current !== broadcastMode) {
+    reportedIn.current = broadcastMode;
+    fieldReported.current = null;
+    fieldModel.current = null;
+  }
   const knownMaskValues = useScreenKnownValues();
   const shownReferences = useMemo(
     () => (broadcastMode ? withBroadcastMasks(draft, live, knownMaskValues) : live),
@@ -330,6 +338,10 @@ export const ComposerInput = forwardRef<
   useEffect(() => {
     if (model.replaceSequence === seenSequence.current) return;
     seenSequence.current = model.replaceSequence;
+    // What the field reported was about the text replaced: the next edit is read against the new one (a paste after
+    // a send lost the words the sent draft had in common with it, CodeRabbit review).
+    fieldReported.current = null;
+    fieldModel.current = null;
     setDraft(model.text);
     onTextChange(model.text);
     if (model.caret !== null) {
