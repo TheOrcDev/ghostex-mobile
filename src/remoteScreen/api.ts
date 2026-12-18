@@ -42,7 +42,7 @@ const DISPLAYS_TIMEOUT_MS = 15_000;
  * src/app/window/remote_screen/window.rs in the main repo).
  */
 export type RemoteScreenStart =
-  | { kind: 'ready'; uri: string; problem: ChatRpcProblem | null }
+  | { kind: 'ready'; uri: string; problem: ChatRpcProblem | null; startedAtMs: number | null }
   | { kind: 'failed'; code: string; message: string; problem: ChatRpcProblem | null };
 
 /** What the computer's `/api/remoteScreenStatus` says, as far as the viewer cares. */
@@ -51,7 +51,29 @@ export type RemoteScreenStatus = {
   locked: boolean;
   /** Screen requests that wait on the computer's ask-once prompt (any device's). */
   pendingApprovals: number;
+  /** When the running stream started (the start's `startedAtMs`); null while none runs. */
+  startedAtMs: number | null;
+  /**
+   * What works only in part on the running stream now (the first one), or null when nothing
+   * does; `undefined` from a computer that doesn't say. CDXC:RemoteScreen 2026-12-18 in the main
+   * repo's server/src/remote_screen/watch.rs: the computer takes the Accessibility problem off once
+   * it is allowed, and the open screen drops its notice.
+   */
+  problem: ChatRpcProblem | null | undefined;
 };
+
+/** The first problem that still lets the screen show (watch without control) of a `problems` list. */
+function readPartialProblem(value: unknown): ChatRpcProblem | null {
+  if (!Array.isArray(value)) return null;
+  for (const entry of value as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (record.blocking === true) continue;
+    const problem = readRpcProblem(record);
+    if (problem !== null) return problem;
+  }
+  return null;
+}
 
 export type RemoteScreenDisplay = { id: number; name: string };
 export type RemoteScreenDisplays = { selected: number | null; available: RemoteScreenDisplay[] };
@@ -131,7 +153,7 @@ export async function startRemoteScreen(machine: MachineConnectionTarget): Promi
     logAppEvent(`Remote screen did not open: ${code}: ${answer.error.message}`);
     return { kind: 'failed', code, message: answer.error.message, problem: answer.error.problem ?? null };
   }
-  const result = (answer.result ?? {}) as { path?: unknown; problems?: unknown };
+  const result = (answer.result ?? {}) as { path?: unknown; problems?: unknown; startedAtMs?: unknown };
   const path = result.path;
   if (typeof path !== 'string' || !path.startsWith('/api/remoteScreen/')) {
     return { kind: 'failed', code: 'badAnswer', message: '', problem: null };
@@ -139,7 +161,8 @@ export async function startRemoteScreen(machine: MachineConnectionTarget): Promi
   const first = Array.isArray(result.problems) ? (result.problems[0] as unknown) : null;
   const problem = typeof first === 'object' && first !== null ? readRpcProblem(first as Record<string, unknown>) : null;
   if (problem !== null) logAppEvent(`Remote screen opened in part: ${problem.title}`);
-  return { kind: 'ready', uri: `http://127.0.0.1:${gxserver.localPort}${path}`, problem };
+  const startedAtMs = typeof result.startedAtMs === 'number' ? result.startedAtMs : null;
+  return { kind: 'ready', uri: `http://127.0.0.1:${gxserver.localPort}${path}`, problem, startedAtMs };
 }
 
 /** Ends the computer's screen session; the stream stops for every viewer. */
@@ -151,10 +174,17 @@ export async function stopRemoteScreen(machine: MachineConnectionTarget): Promis
 export async function readRemoteScreenStatus(machine: MachineConnectionTarget): Promise<RemoteScreenStatus | null> {
   const answer = await chatMachineLink(machine).rpc('remoteScreenStatus', {}, STATUS_TIMEOUT_MS);
   if (answer.error !== null) return null;
-  const result = (answer.result ?? {}) as { locked?: unknown; pendingApprovals?: unknown };
+  const result = (answer.result ?? {}) as {
+    locked?: unknown;
+    pendingApprovals?: unknown;
+    startedAtMs?: unknown;
+    problems?: unknown;
+  };
   return {
     locked: result.locked === true,
     pendingApprovals: Array.isArray(result.pendingApprovals) ? result.pendingApprovals.length : 0,
+    startedAtMs: typeof result.startedAtMs === 'number' ? result.startedAtMs : null,
+    problem: Array.isArray(result.problems) ? readPartialProblem(result.problems) : undefined,
   };
 }
 

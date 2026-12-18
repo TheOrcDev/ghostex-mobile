@@ -107,7 +107,21 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     const poll = () => {
       void readRemoteScreenStatus(machine).then((status) => {
         if (!live) return;
-        if (status !== null) setLocked(status.locked);
+        if (status !== null) {
+          setLocked(status.locked);
+          // The computer says what still works only in part on this stream: Accessibility allowed
+          // while watching takes the notice away.
+          if (status.problem !== undefined && status.startedAtMs !== null) {
+            const problem = status.problem;
+            setState((current) =>
+              current.kind === 'ready' &&
+              current.startedAtMs === status.startedAtMs &&
+              (current.problem?.title !== problem?.title || current.problem?.steps !== problem?.steps)
+                ? { ...current, problem }
+                : current,
+            );
+          }
+        }
         timer = setTimeout(poll, STATUS_POLL_MS);
       });
     };
