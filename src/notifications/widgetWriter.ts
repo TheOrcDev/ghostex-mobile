@@ -91,6 +91,8 @@ const REMOVED = 'removed';
 export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
   /** The last written state (`REMOVED` after a delete); null before the first write or after a failed one. */
   let lastShown: string | null = null;
+  /** The last state a native call finished writing (`REMOVED` after a delete); null before one or after a failure. */
+  let lastCommitted: string | null = null;
   /** Native calls run one after another. */
   let queue: Promise<void> = Promise.resolve();
   /** Per computer: its last usage reading and its last read, so switching back within 2 minutes reads nothing. */
@@ -112,11 +114,15 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     queue = queue
       .then(() => (names && deps.host.namesRecord() !== 'names' ? deps.host.rememberNames(true) : undefined))
       .then(call)
+      .then(() => {
+        lastCommitted = shown;
+      })
       .then(() => deps.host.reloadTimelines())
       .then(() => (!names && deps.host.namesRecord() !== 'none' ? deps.host.rememberNames(false) : undefined))
       .catch((error: unknown) => {
         // The next refresh writes again.
         lastShown = null;
+        lastCommitted = null;
         deps.onError(`widgets: ${error instanceof Error ? error.message : String(error)}`);
       });
     return queue;
@@ -136,9 +142,12 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
        * re-review). It goes unless this writer itself wrote it masked with the current private values (a snapshot
        * masked before a new computer's SSH user was known would still show it, Astra sixth check).
        */
+      // A write still queued is not written yet, and one that failed left the file as it was (CodeRabbit review): only
+      // what a native call finished writing counts.
       const writtenMasked =
-        lastShown !== null &&
-        lastShown.endsWith(`"maskGeneration":${inputs.maskGeneration ?? 0},"broadcastMode":true}`);
+        lastShown === lastCommitted &&
+        lastCommitted !== null &&
+        lastCommitted.endsWith(`"maskGeneration":${inputs.maskGeneration ?? 0},"broadcastMode":true}`);
       if (inputs.broadcastMode === true && !writtenMasked) return remove();
       return !inputs.showSessionNames && (namesQueued || deps.host.namesRecord() !== 'none') ? remove() : queue;
     }

@@ -115,11 +115,12 @@ public final class TerminalBroadcastMasker {
         List<String> knownUsernames,
         List<String> knownEmails
     ) {
-        sEnabled = enabled;
+        // The values before the switch, so a draw that sees Broadcast mode on also sees what it hides.
         sKnownHosts = knownHosts == null ? new String[0] : knownHosts.toArray(new String[0]);
         sKnownUsernames = knownUsernames == null ? new String[0] : knownUsernames.toArray(new String[0]);
         sKnownEmails = knownEmails == null ? new String[0] : knownEmails.toArray(new String[0]);
         sGeneration++;
+        sEnabled = enabled;
     }
 
     public static boolean isEnabled() {
@@ -546,11 +547,20 @@ public final class TerminalBroadcastMasker {
             if (!endsWithAnyIgnoreCase(text, keyStart, keyEnd, ENV_SECRET_SUFFIXES)) continue;
             int p = i + 1;
             while (p < len && (text.charAt(p) == ' ' || text.charAt(p) == '\t')) p++;
-            if (p < len && (text.charAt(p) == '"' || text.charAt(p) == '\'')) p++;
+            // A quoted value runs to its closing quote, spaces included (`PASSWORD="ab cd ef"` showed whole when its
+            // first word was too short: CodeRabbit review); an unquoted one to the first space or stop.
+            char quote = p < len && (text.charAt(p) == '"' || text.charAt(p) == '\'') ? text.charAt(p) : 0;
+            int close = quote != 0 ? text.indexOf(quote, p + 1) : -1;
+            if (quote != 0) p++;
             int valStart = p;
-            while (p < len && !isEnvValueStop(text.charAt(p))) p++;
-            int valEnd = p;
-            if (valEnd - valStart < 6) continue;
+            int valEnd;
+            if (close > valStart) {
+                valEnd = close;
+            } else {
+                while (p < len && !isEnvValueStop(text.charAt(p))) p++;
+                valEnd = p;
+                if (valEnd - valStart < 6) continue;
+            }
             String val = text.substring(valStart, valEnd);
             if (isAllMaskChars(val)) continue;
             int keepPrefix = matchKeyPrefixLength(val);

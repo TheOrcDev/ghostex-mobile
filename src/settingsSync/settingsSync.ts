@@ -156,8 +156,23 @@ function newPhoneId(): string {
   return id;
 }
 
-async function load(): Promise<Stored> {
-  if (stored !== null) return stored;
+let loading: Promise<Stored> | null = null;
+
+/**
+ * The saved entries, read once: calls made while the read is under way share it (the capture check at start loads
+ * them alongside `initSettingsSync`; a second read replaced the first one's state, CodeRabbit review).
+ */
+function load(): Promise<Stored> {
+  if (stored !== null) return Promise.resolve(stored);
+  if (loading === null) {
+    loading = readStored().finally(() => {
+      loading = null;
+    });
+  }
+  return loading;
+}
+
+async function readStored(): Promise<Stored> {
   let parsed: Partial<Stored> = {};
   try {
     const raw = await readStartupKey(STORAGE_KEY);

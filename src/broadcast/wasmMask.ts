@@ -277,11 +277,20 @@ export function currentMaskAck(): number | null {
  */
 function ensureKnownValues(): Promise<boolean> {
   const json = wantedKnownJson;
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: one update at a time. Values A acknowledged, then B sent and A wanted again
+   * before B answered, used to count A as held although the page was about to take B, which it then kept (CodeRabbit
+   * review). A different update under way is waited for first, and after each answer the latest wanted values are
+   * sent if they changed meanwhile.
+   */
+  if (applyingKnown !== null) {
+    if (applyingKnown.json === json) return applyingKnown.promise;
+    return applyingKnown.promise.then(() => ensureKnownValues());
+  }
   const page = wasmCoreBridge.currentPage();
   if (page !== null && appliedKnown !== null && appliedKnown.json === json && appliedKnown.page === page) {
     return Promise.resolve(true);
   }
-  if (applyingKnown !== null && applyingKnown.json === json) return applyingKnown.promise;
   const promise = (async (): Promise<boolean> => {
     try {
       const answer = await wasmCoreBridge.callOnPage({ op: 'setKnownValues', args: [json] });
@@ -296,8 +305,9 @@ function ensureKnownValues(): Promise<boolean> {
     }
   })();
   applyingKnown = { json, promise };
-  void promise.then(() => {
+  void promise.then((ok) => {
     if (applyingKnown?.promise === promise) applyingKnown = null;
+    if (ok && wantedKnownJson !== json) void ensureKnownValues();
   });
   return promise;
 }

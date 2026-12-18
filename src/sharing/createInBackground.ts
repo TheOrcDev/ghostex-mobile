@@ -8,9 +8,10 @@
 import * as Clipboard from 'expo-clipboard';
 
 import { maskScreenTextsAsync } from '../broadcast/wasmMask';
-import { clearToast, showToast } from '../components/common/appToast';
+import { clearToast, replaceToastMessage, showToast } from '../components/common/appToast';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { isBroadcastModeOn, SCREENSHOT_MODE_SYNC_KEY } from '../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
 import { sharingRpc, type ShareItem, type SharingState } from './api';
 
 /** A link made in this time shows no "Creating share link" notice, so a quick one doesn't flash. */
@@ -60,7 +61,8 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
   }
   const passcode = answer.result?.share?.passcode;
   // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/mask.ts (drop share passcodes from toasts while broadcasting; Copy still copies the real link).
-  showToast(sentences(safeSubject, passcode && !broadcastMode ? `Passcode ${passcode}.` : ''), {
+  const showsPasscode = Boolean(passcode) && !broadcastMode;
+  const ready = showToast(sentences(safeSubject, showsPasscode ? `Passcode ${passcode}.` : ''), {
     title: 'Share link ready',
     lasting: true,
     action: {
@@ -71,4 +73,13 @@ async function create(machine: MachineConnectionTarget, subject: string, payload
       },
     },
   });
+  if (showsPasscode) {
+    // The toast stays until dismissed: Broadcast mode turned on meanwhile takes the passcode out of it (CodeRabbit
+    // review).
+    const stop = useSyncedEntriesStore.subscribe((now) => {
+      if (now.values[SCREENSHOT_MODE_SYNC_KEY] !== true) return;
+      stop();
+      replaceToastMessage(ready, sentences(safeSubject, 'Passcode hidden in Broadcast mode.'));
+    });
+  }
 }

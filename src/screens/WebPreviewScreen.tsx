@@ -337,6 +337,9 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const broadcastMode = useBroadcastMode();
   const allowedWebKeys = useBroadcastAllowStore((state) => state.allowedWebKeys);
   const allowWebKey = useBroadcastAllowStore((state) => state.allowWebKey);
+  // CDXC:ScreenshotMode 2026-12-19 WHY: an Allow holds for the preview it was given in (Q30, "that tab"): keyed by
+  // site alone, a site allowed in one preview opened uncovered in the next (CodeRabbit review).
+  const [previewGrantId] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
   const [editingAddress, setEditingAddress] = useState(false);
   const [broadcastAddressInput, setBroadcastAddressInput] = useState('');
   // Keeps an already-allowed tab uncovered across redirects (e.g. www.x.com -> x.com -> app.x.com)
@@ -962,18 +965,17 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
 
   // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/allowList.ts (Q30: covered until allowed; localhost shown).
+  // An external address is judged by what is being opened (`address`, set when it is submitted and on every
+  // navigation), not by the page still shown: a local page's `currentUrl` left a submitted website uncovered until it
+  // had loaded (CodeRabbit review).
   const parsedAddressUrl =
-    currentUrl !== null
-      ? parseHttpUrl(currentUrl)
-      : address.kind === 'external'
-        ? parseHttpUrl(address.url)
-        : null;
+    address.kind === 'external' ? parseHttpUrl(address.url) : currentUrl !== null ? parseHttpUrl(currentUrl) : null;
   const isLocalPreview =
     address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
   const isLocalPreviewRef = useRef(isLocalPreview);
   isLocalPreviewRef.current = isLocalPreview;
   const normalizedHost = parsedAddressUrl !== null ? parsedAddressUrl.host.replace(/^www\./, '') : null;
-  const webAllowKey = siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web');
+  const webAllowKey = `${previewGrantId}:${siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web')}`;
   const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
   const maskAddressField = broadcastMode && !isLocalPreview;
   // A local preview's bar is the real address while it is edited; otherwise Broadcast mode shows its values as dots.
