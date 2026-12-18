@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
@@ -149,7 +149,20 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
           // The question the computer's own card asks (`security/plainAsk.ts`); a request it
           // doesn't know keeps gxserver's sentence, who asked and its words.
           const ask = plainAsk(request, computer);
-          const words = ask !== null ? (ask.words.length > 0 ? ask.words : null) : pairingWords(request.detail);
+          const pinChars =
+            ask?.pin !== undefined
+              ? ask.pin.split('')
+              : typeof request.pin === 'string' && request.pin.trim().length > 0
+                ? request.pin.trim().toUpperCase().split('')
+                : null;
+          const words =
+            pinChars !== null
+              ? null
+              : ask !== null
+                ? ask.words.length > 0
+                  ? ask.words
+                  : null
+                : pairingWords(request.detail);
           return (
           <View key={request.id} style={styles.card}>
             <Text style={styles.summary}>{maskText(ask?.question ?? request.summary)}</Text>
@@ -160,7 +173,15 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             ) : ask.body !== null ? (
               <Text style={styles.meta}>{maskText(ask.body)}</Text>
             ) : null}
-            {words !== null ? (
+            {pinChars !== null ? (
+              <View style={styles.pinRow}>
+                {pinChars.map((ch, idx) => (
+                  <View key={idx} style={styles.pinBox}>
+                    <Text style={styles.pinChar}>{ch}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : words !== null ? (
               <View style={styles.words}>
                 {words.map((word) => (
                   <View key={word} style={styles.word}>
@@ -203,6 +224,22 @@ const createStyles = (appearance: Appearance) =>
     card: { borderRadius: 12, padding: 14, gap: 6, backgroundColor: appearance.card },
     summary: { fontSize: 16, fontWeight: '600', color: appearance.foreground },
     meta: { fontSize: 13, color: appearance.muted },
+    pinRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 6 },
+    pinBox: {
+      width: 52,
+      height: 56,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: appearance.muted,
+    },
+    pinChar: {
+      fontSize: 24,
+      fontWeight: '700',
+      color: appearance.foreground,
+      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    },
     words: { flexDirection: 'row', gap: 8, marginVertical: 6 },
     word: {
       flex: 1,

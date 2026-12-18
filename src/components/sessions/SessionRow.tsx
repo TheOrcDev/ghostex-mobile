@@ -67,6 +67,7 @@ import {
 import CloudBoxBadge from './CloudBoxBadge';
 import { CoordinatorFold } from './CoordinatorFold';
 import { BranchGlyph } from './unified/glyphs';
+import { Glyph as TranscriptGlyph } from '../../chat/native/transcript/icons';
 import StatusDotStack from './StatusDotStack';
 import { CoordinatorBadgeView, FoldedStatusIndicator } from './CoordinatorBadgeView';
 import {
@@ -880,9 +881,11 @@ export default function SessionRow({
                   accessibilityLabel={
                     linksBadge.suggested
                       ? plural(linksBadge.count, 'suggested link', 'suggested links')
-                      : linksBadge.more > 0
-                        ? `Links: ${shownLinksBadgeLabel} and ${linksBadge.more} more`
-                        : `Link: ${shownLinksBadgeLabel}`
+                      : `${
+                          linksBadge.more > 0
+                            ? `Links: ${shownLinksBadgeLabel} and ${linksBadge.more} more`
+                            : `Link: ${shownLinksBadgeLabel}`
+                        }${linksBadge.watched === true ? ', watched' : ''}`
                   }
                   style={
                     linksBadge.suggested
@@ -892,6 +895,8 @@ export default function SessionRow({
                 >
                   {/* CDXC:SessionLinks 2026-10-29: a linked badge is bare text like the crew count beside it; suggestions keep the icon and dashed pill (desktop link_chips.rs has the user's words). */}
                   {linksBadge.suggested ? <ChipGlyph glyph="link" color={linksBadge.color} size={ds(10)} /> : null}
+                  {/* A watched link here: the links sheet's small eye before the number so it stays put (#1736; desktop link_chips.rs). */}
+                  {linksBadge.watched === true ? <TranscriptGlyph name="eye" size={ds(10)} color={linksBadge.color} /> : null}
                   <Text
                     style={[
                       linksBadge.suggested ? styles.linksBadgeSuggestedText : styles.linksBadgeText,
@@ -1029,6 +1034,7 @@ const styles = StyleSheet.create({
   linksBadge: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: ds(2),
   },
   linksBadgeText: {
     fontSize: ds(13.55),

@@ -105,6 +105,8 @@ import {
   HOME_LABEL,
   homeProjectIdIn,
   MAIN_HUB_EXPLANATION,
+  CHIEF_CHANGE_AGENT_BODY,
+  CHIEF_CHANGE_AGENT_TITLE,
   parseChiefAgents,
   parseChiefDefaultAgent,
   parseChiefEarlierChats,
@@ -1171,6 +1173,10 @@ export default function SessionsScreen({ navigation }: Props) {
     [chiefAgentItems, runChief, setTransientStatus],
   );
 
+  /** `openChiefMenu`, for its own Try again row. */
+  const openChiefMenuAgain = useRef<
+    ((target: MachineRecord, row: ChiefRowModel, more?: () => void) => Promise<void>) | null
+  >(null);
   /** Chief of Staff's long press: New Chat, Earlier Chats, Change Agent's agents, then (`more`) session options. */
   const openChiefMenu = useCallback(
     async (target: MachineRecord, row: ChiefRowModel, more?: () => void): Promise<void> => {
@@ -1193,6 +1199,19 @@ export default function SessionsScreen({ navigation }: Props) {
         }
       } catch {
         // New Chat and Earlier Chats still open (Earlier Chats retries on open when initialChats is null).
+        if (row.session !== null) {
+          agents = [
+            {
+              kind: 'item',
+              key: 'chief-agents-retry',
+              label: "The agents didn't load. Try again",
+              onPress: () => {
+                setChiefMenu(null);
+                void openChiefMenuAgain.current?.(target, row, more);
+              },
+            },
+          ];
+        }
       }
       const heading: ContextMenuItem = { kind: 'heading', key: 'chief-agent-heading', label: 'Change Agent' };
       const historyIcon = sessionMenuIcon('history', { size: 14, color: sidebarAppearance.foreground });
@@ -1251,6 +1270,8 @@ export default function SessionsScreen({ navigation }: Props) {
     },
     [machine?.id, runChiefAsking, sidebarAppearance.foreground],
   );
+
+  openChiefMenuAgain.current = openChiefMenu;
 
   /** Opens an earlier Ask Ghostex AI chat (asleep, still open) from the Earlier Chats sheet. */
   const openChiefEarlierChat = useCallback(
@@ -1947,11 +1968,11 @@ export default function SessionsScreen({ navigation }: Props) {
         <ConfirmDialog
           visible
           title={
-            chiefConfirm.changeAgent ? `Move ${CHIEF_NAME} to another agent?` : `Start a new chat with ${CHIEF_NAME}?`
+            chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`
           }
           body={
             chiefConfirm.changeAgent
-              ? `A new chat starts on that agent. This chat stays under ${CHIEF_NAME} as an earlier chat, and its goal, memory and threads carry over.`
+              ? CHIEF_CHANGE_AGENT_BODY
               : `This chat stays under ${CHIEF_NAME} as an earlier chat. Its goal, memory and threads carry over to the new one.`
           }
           confirmLabel={chiefConfirm.changeAgent ? 'Change Agent' : 'New Chat'}

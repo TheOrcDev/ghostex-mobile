@@ -110,6 +110,7 @@ import SwitchRequestToast from './src/components/common/SwitchRequestToast';
 import BroadcastIndicator from './src/components/common/BroadcastIndicator';
 import { ToastHost } from './src/components/common/appToast';
 import { AlertHost } from './src/components/common/dialog/AlertHost';
+import { ComputerResourcesSheet } from './src/components/sessions/ComputerResourcesSheet';
 import TestFlightNotice from './src/components/common/TestFlightNotice';
 import { useWebPreviewStore } from './src/webPreview/store';
 import {
@@ -512,6 +513,8 @@ export default function App() {
         <SwitchRequestToast />
         {/* TestFlight installs only: switch to the App Store version (src/updates/testFlightNotice.ts). */}
         <TestFlightNotice />
+        {/* Live computer memory breakdown and relief actions (src/components/sessions/ComputerResourcesSheet.tsx). */}
+        <ComputerResourcesSheet />
         {/* Always-visible indicator while Broadcast mode is active (never masked). */}
         <BroadcastIndicator />
         {/* Short notices (src/components/common/appToast.tsx). */}

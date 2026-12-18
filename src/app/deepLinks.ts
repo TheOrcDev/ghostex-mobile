@@ -183,8 +183,8 @@ const appDeps: DeepLinkDeps = {
     }),
   // Loaded on the first fix: it pulls in the chat's session start, which this module does not otherwise need.
   fixComputerLoad: (machineId) => {
-    const { startComputerLoadFix } = require('../machines/computerLoadFix') as typeof ComputerLoadFixModule;
-    void startComputerLoadFix(machineId);
+    const { activateComputerLoad } = require('../machines/computerLoadFix') as typeof ComputerLoadFixModule;
+    void activateComputerLoad(machineId);
   },
   later: (retry) => setTimeout(retry, 250),
   markOpened: (machineId, sessionId) => markOpenedHandler(machineId, sessionId),

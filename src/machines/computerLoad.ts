@@ -33,6 +33,15 @@ const POLL_MS = 60_000;
 const FRESH_MS = 50_000;
 const READ_TIMEOUT_MS = 10_000;
 
+export type ComputerLoadMemorySummary = {
+  usedMb: number;
+  totalMb: number;
+  swapUsedMb: number;
+  tmpfsMb: number;
+  topItemLabel: string | null;
+  topItemMb: number | null;
+};
+
 export type ComputerLoad = {
   lowMemory: boolean;
   lowDisk: boolean;
@@ -44,6 +53,10 @@ export type ComputerLoad = {
   fixDraft: string | null;
   /** The fix chat Fix it already started while the computer is short, which a second Fix it opens; null when none (or an older computer). */
   fixSession: { projectId: string; sessionId: string } | null;
+  /** Optional click action hint (`"resources"` when only memory is low on newer gxserver). */
+  memoryAction: 'resources' | 'fixAgent' | null;
+  /** Optional memory breakdown summary for the notice detail line. */
+  memorySummary: ComputerLoadMemorySummary | null;
 };
 
 type Entry = { load: ComputerLoad | null; readAt: number; unsupported: boolean };
@@ -75,6 +88,25 @@ export function parseComputerLoad(value: unknown): ComputerLoad | null {
     computerName: text(raw.computerName)?.trim() ?? null,
     fixDraft: text(raw.fixDraft),
     fixSession: parseFixSession(raw.fixSession),
+    memoryAction: raw.memoryAction === 'resources' ? 'resources' : raw.memoryAction === 'fixAgent' ? 'fixAgent' : null,
+    memorySummary: parseMemorySummary(raw.memorySummary),
+  };
+}
+
+function parseMemorySummary(value: unknown): ComputerLoadMemorySummary | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+  const usedMb = num(raw.usedMb);
+  const totalMb = num(raw.totalMb);
+  if (usedMb === null || totalMb === null || totalMb <= 0) return null;
+  return {
+    usedMb,
+    totalMb,
+    swapUsedMb: num(raw.swapUsedMb) ?? 0,
+    tmpfsMb: num(raw.tmpfsMb) ?? 0,
+    topItemLabel: text(raw.topItemLabel)?.trim() ?? null,
+    topItemMb: num(raw.topItemMb),
   };
 }
 
@@ -169,6 +201,29 @@ export async function dismissComputerLoad(machineId: string, name: string): Prom
   if (answer.error != null) return;
   const next = parseComputerLoad(answer.result);
   if (next !== null) keepReading(machineId, next, false);
+}
+
+/** Snoozes memory-low notices and pushes on `machineId` for `minutes` (default 120 = 2 hours). */
+export async function snoozeComputerLoad(machineId: string, name: string, minutes = 120): Promise<void> {
+  const state = useComputerLoadStore.getState();
+  const before = state.hiddenByMachineId[machineId];
+  setHidden(machineId, { disk: before?.disk ?? false, memory: true });
+  const target = lookupMachineTarget(machineId);
+  if (target === null) return;
+  try {
+    const answer = await chatMachineLink(target).rpc(
+      DISMISS_COMPUTER_LOAD_METHOD,
+      { snoozeMinutes: minutes },
+      READ_TIMEOUT_MS,
+    );
+    if (answer.error == null) {
+      const next = parseComputerLoad(answer.result);
+      if (next !== null) keepReading(machineId, next, false);
+    }
+  } catch {
+    setHidden(machineId, before);
+    showToast(ComputerLoadCopy.hideFailed(name), { error: true });
+  }
 }
 
 /** Free disk as the desktop writes it (`gigabytes` in computer_load_warning.rs): "4.2 GB", "12 GB". */

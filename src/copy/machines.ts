@@ -342,6 +342,10 @@ export const EditMachineCopy = localized({
     /** The plain question, as the computer's own card asks it (`security/plainAsk.ts`). */
     waiting: (name: string, phone: boolean, computer: string) =>
       phone ? `Add ${name} to ${computer}?` : `Let ${name} connect to ${computer}?`,
+    waitingPinDetail: (name: string, phone: boolean) =>
+      phone
+        ? 'Approve only if your phone shows the same PIN. Deny it if you aren’t adding one right now.'
+        : `Approve only if ${name} shows the same PIN. Deny it if you aren’t connecting it right now.`,
     waitingDetail: (name: string, phone: boolean) =>
       phone
         ? 'Approve only if your phone shows the same words. Deny it if you aren’t adding one right now.'
@@ -364,6 +368,7 @@ export const EditMachineCopy = localized({
     title: 'Paired computers',
     footer: (computer: string) =>
       `Computers linked with ${computer} as servers: their agents and ${computer}'s reach each other with no app open.`,
+    waitingPin: (name: string, pin: string) => `Waiting for approval on ${name}. PIN: ${pin}`,
     waiting: (name: string, words: string) => `Waiting for approval on ${name}. Words: ${words}`,
     ended: (why: string | null) => `Not linked: ${why ?? 'it ended.'}`,
     accessOff: 'Agent access is off: neither computer’s agents use the other.',

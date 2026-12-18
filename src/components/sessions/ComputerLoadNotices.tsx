@@ -19,6 +19,7 @@ import {
   type ComputerLoad,
 } from '../../machines/computerLoad';
 import { startComputerLoadFix, useComputerLoadFixStore } from '../../machines/computerLoadFix';
+import { formatMbCompact, openComputerResourcesSheet } from '../../machines/computerResources';
 import { useMachinesStore } from '../../machines/store';
 import { NoticeCard } from '../common/NoticeCard';
 import { machineShortName } from './machineNotice';
@@ -26,16 +27,30 @@ import { machineShortName } from './machineNotice';
 /** The card's title and sentence for a short computer's reading. */
 export function computerLoadNotice(load: ComputerLoad, name: string): { title: string; detail: string } {
   const free = load.freeDiskBytes === null ? null : freeDiskLabel(load.freeDiskBytes);
+  const memDetail = formatMemoryNoticeDetail(load);
   if (load.lowDisk && load.lowMemory) {
     return {
       title: ComputerLoadCopy.bothTitle(name),
-      detail: free === null ? ComputerLoadCopy.memoryLow : ComputerLoadCopy.diskLeftWithMemory(free),
+      detail: free === null ? memDetail : ComputerLoadCopy.diskLeftWithMemory(free),
     };
   }
   if (load.lowDisk) {
     return { title: ComputerLoadCopy.diskTitle(name), detail: free === null ? '' : ComputerLoadCopy.diskLeft(free) };
   }
-  return { title: ComputerLoadCopy.memoryTitle(name), detail: ComputerLoadCopy.memoryLow };
+  return { title: ComputerLoadCopy.memoryTitle(name), detail: memDetail };
+}
+
+function formatMemoryNoticeDetail(load: ComputerLoad): string {
+  const s = load.memorySummary;
+  if (s != null && s.totalMb >= 1024 && s.usedMb > 0) {
+    const used = formatMbCompact(s.usedMb);
+    const total = formatMbCompact(s.totalMb);
+    if (s.topItemLabel && s.topItemMb != null && s.topItemMb >= 256) {
+      return `${used} / ${total} used · ${s.topItemLabel} ${formatMbCompact(s.topItemMb)}`;
+    }
+    return `${used} / ${total} used`;
+  }
+  return ComputerLoadCopy.memoryLow;
 }
 
 export function ComputerLoadNotices({ active }: { active: boolean }) {
@@ -55,6 +70,7 @@ export function ComputerLoadNotices({ active }: { active: boolean }) {
     const name = shortName.length > 0 ? shortName : (load.computerName ?? shortName);
     const { title, detail } = computerLoadNotice(load, name);
     const busy = starting[machineId] === true;
+    const memoryOnlyResources = load.lowMemory && !load.lowDisk && load.memoryAction === 'resources';
     return [
       <NoticeCard
         key={machineId}
@@ -64,9 +80,14 @@ export function ComputerLoadNotices({ active }: { active: boolean }) {
         detail={detail.length > 0 ? detail : null}
         dismiss={{ label: ComputerLoadCopy.hide, onPress: () => void dismissComputerLoad(machineId, name) }}
         action={
-          load.fixDraft === null
-            ? null
-            : { label: ComputerLoadCopy.fix, onPress: () => void startComputerLoadFix(machineId), busy, disabled: busy }
+          memoryOnlyResources
+            ? {
+                label: ComputerLoadCopy.inspectMemory,
+                onPress: () => openComputerResourcesSheet(machineId, name),
+              }
+            : load.fixDraft === null
+              ? null
+              : { label: ComputerLoadCopy.fix, onPress: () => void startComputerLoadFix(machineId), busy, disabled: busy }
         }
       />,
     ];

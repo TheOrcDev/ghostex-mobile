@@ -20,6 +20,8 @@ export type PanelAction =
   | { kind: 'openProject'; project: string }
   | { kind: 'focusSession'; session: string }
   | { kind: 'newAgent'; project: string; draft?: string; agent?: string }
+  /** Opens the project's main coordinator with `draft` added to its chat box, not sent. */
+  | { kind: 'messageCoordinator'; project: string; draft: string }
   | { kind: 'openUrl'; url: string }
   | { kind: 'openView'; view: string }
   | { kind: 'extension'; name: string; data?: unknown };
@@ -66,7 +68,9 @@ export type PanelBlockBody =
 
 export type PanelBlock = { id: string; tab?: string; title?: string; body: PanelBlockBody };
 export type PanelTab = { id: string; title: string; icon?: string };
-export type PanelDocument = { title?: string; tabs: PanelTab[]; blocks: PanelBlock[] };
+/** What the mode button shows: a count (`99+` past 99) or, when `count` is null, a dot. */
+export type PanelBadge = { count: string | null; urgent: boolean };
+export type PanelDocument = { title?: string; tabs: PanelTab[]; badge: PanelBadge | null; blocks: PanelBlock[] };
 
 export type ExtensionSidebarPanel = {
   mode: { title: string; icon?: string } | null;
@@ -116,6 +120,12 @@ export function parsePanelAction(value: unknown): PanelAction | null {
     const target = text(value.newAgent.project);
     if (target === undefined) return null;
     return { kind: 'newAgent', project: target, draft: text(value.newAgent.draft), agent: text(value.newAgent.agent) };
+  }
+  if (isObject(value.messageCoordinator)) {
+    const target = text(value.messageCoordinator.project);
+    const draft = text(value.messageCoordinator.draft);
+    if (target === undefined || draft === undefined) return null;
+    return { kind: 'messageCoordinator', project: target, draft };
   }
   const url = text(value.openUrl);
   if (url !== undefined) return { kind: 'openUrl', url };
@@ -268,6 +278,16 @@ function parseBlock(value: unknown): PanelBlock | null {
   }
 }
 
+/** gx-protocol `PanelBadge::mark`: a count of 0, or a badge this phone cannot read, draws nothing. */
+function parseBadge(value: unknown): PanelBadge | null {
+  if (!isObject(value)) return null;
+  const urgent = value.tone === 'urgent';
+  if (value.count === undefined || value.count === null) return { count: null, urgent };
+  const count = finite(value.count);
+  if (count === undefined || !Number.isInteger(count) || count < 1) return null;
+  return { count: count > 99 ? '99+' : String(count), urgent };
+}
+
 function parseDocument(value: unknown): PanelDocument | null {
   if (!isObject(value) || !Array.isArray(value.blocks)) return null;
   return {
@@ -278,6 +298,7 @@ function parseDocument(value: unknown): PanelDocument | null {
       const title = text(entry.title);
       return id === undefined || title === undefined ? null : { id, title, icon: text(entry.icon) };
     }),
+    badge: parseBadge(value.badge),
     blocks: list(value.blocks, parseBlock),
   };
 }
@@ -372,6 +393,7 @@ export function requiredPermission(action: PanelAction): string | null {
   switch (action.kind) {
     case 'openProject':
     case 'focusSession':
+    case 'messageCoordinator':
       return 'sessions.open';
     case 'newAgent':
       return 'agents.start';
@@ -403,6 +425,23 @@ export function permissionLabel(permission: string): string {
 
 /** A computer's home folder at the start of a project path (`/Users/me`, `/home/me`, `/root`). */
 const HOME_PREFIX = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/u;
+
+/**
+ * The session a `messageCoordinator` action opens (gx-core `panel_project_coordinator`): the project's main
+ * coordinator, or, from a computer older than that flag, its most recently active coordinator.
+ */
+export function panelProjectCoordinator<
+  T extends { projectId: string; isCoordinator: boolean; isMainCoordinator: boolean; lastActiveAt: string },
+>(projectId: string, sessions: readonly T[]): T | null {
+  const coordinators = sessions.filter((session) => session.projectId === projectId && session.isCoordinator);
+  return (
+    coordinators.find((session) => session.isMainCoordinator) ??
+    coordinators.reduce<T | null>(
+      (newest, session) => (newest === null || session.lastActiveAt > newest.lastActiveAt ? session : newest),
+      null,
+    )
+  );
+}
 
 function normalizePath(path: string): string {
   const trimmed = path.trim().replace(/\/+$/u, '');

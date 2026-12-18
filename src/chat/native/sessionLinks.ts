@@ -123,6 +123,42 @@ export function sessionLinkDetailLine(link: GhostexSessionLink): string {
   return [checks, conflicts, review, closedBy].filter((part) => part.length > 0).join(' · ');
 }
 
+/** "just now", "4 min ago", "2 h ago", "yesterday", "3 days ago" (gx-core `relative_ago`). */
+function relativeAgo(atMs: number, nowMs: number): string {
+  const age = Math.max(0, nowMs - atMs);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (age < minute) return 'just now';
+  if (age < hour) return `${Math.floor(age / minute)} min ago`;
+  if (age < day) return `${Math.floor(age / hour)} h ago`;
+  const days = Math.floor(age / day);
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+/**
+ * The watch line under a PR's row (gx-core `SessionLink::watch_line`, whose CDXC:SessionLinks
+ * 2026-12-17 WHY has issue #1736): "Watching · told the agent 5 min ago", why checking it fails
+ * (`bad`: drawn red), or for a PR this session does not watch, which session does. Null for none.
+ */
+export function sessionLinkWatchLine(link: GhostexSessionLink, nowMs: number): { text: string; bad: boolean } | null {
+  if (link.watched) {
+    const error = link.watchError ?? '';
+    if (error.length > 0) return { text: `Watch can't check it: ${error}`, bad: true };
+    const head = link.watchAuto === true ? 'Watching automatically' : 'Watching';
+    const sentAt = Date.parse(link.watchSentAt ?? '');
+    const sent = Number.isFinite(sentAt) ? `told the agent ${relativeAgo(sentAt, nowMs)}` : 'nothing to tell the agent yet';
+    return { text: `${head} · ${sent}`, bad: false };
+  }
+  const others = link.watchedIn ?? [];
+  return others.length > 0 && !link.finished ? { text: `Watched in ${others.join(', ')}`, bad: false } : null;
+}
+
+/** Whether a session watches any of its open links: the badge and the Links pill show an eye (gx-core `watches_open_link`). */
+export function sessionLinksWatchOpen(links: readonly GhostexSessionLink[]): boolean {
+  return links.some((link) => link.watched && !link.finished);
+}
+
 /** Whether the second line is something to fix (failing checks or a conflict), drawn red (gx-core `detail_is_bad`). */
 export function sessionLinkDetailIsBad(link: GhostexSessionLink): boolean {
   return !link.finished && (link.checks === 'failing' || link.conflicts);
@@ -210,7 +246,7 @@ export type SessionLinksRow = {
   /** The Badge option's badge: one link's ID (`label`) and "+N" (`more`) for the others, coloured by
    * the most pressing link; with `suggested`, the count of a session's suggestions while it has no
    * links, drawn muted and dashed. */
-  badge: { count: number; color: string; suggested: boolean; label: string; more: number } | null;
+  badge: { count: number; color: string; suggested: boolean; label: string; more: number; watched?: boolean } | null;
 };
 
 /**
@@ -317,6 +353,8 @@ export type SessionLinksChatPill = {
   /** Only suggestions: drawn quietly (muted, dashed), like the sidebar's suggestions badge. */
   suggested: boolean;
   accessibilityLabel: string;
+  /** An open link here is watched: the pill draws a small eye after its text (#1736). */
+  watched: boolean;
 };
 
 /**
@@ -356,18 +394,22 @@ export function sessionLinksChatPill(
       color: muted,
       suggested: true,
       accessibilityLabel: `Links, ${suggested.length} suggested`,
+      watched: false,
     };
   }
   const text = sessionLinksBadgeLabel(items);
   const named = sessionLinksBadgeLink(items);
   if (text === null || named === undefined) return null;
   const summary = sessionLinkSummary(named);
+  const watched = sessionLinksWatchOpen(items);
+  const base = text.more > 0 ? `Links, ${summary} and ${text.more} more` : `Links, ${summary}`;
   return {
     label: text.label,
     more: text.more,
     color: linkBadgeColor(mostPressingLinkColor(items), light),
     suggested: false,
-    accessibilityLabel: text.more > 0 ? `Links, ${summary} and ${text.more} more` : `Links, ${summary}`,
+    accessibilityLabel: watched ? `${base}, watched` : base,
+    watched,
   };
 }
 
@@ -458,6 +500,7 @@ export function sessionLinksRow(
                 suggested: false,
                 label: text.label,
                 more: text.more,
+                watched: sessionLinksWatchOpen(links),
               },
       };
     }

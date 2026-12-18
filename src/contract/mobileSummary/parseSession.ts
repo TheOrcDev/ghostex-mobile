@@ -92,6 +92,12 @@ function parseSessionLink(item: unknown): GhostexSessionLink | null {
     base: trimmedValue(item, 'base'),
     conflicts: item.conflicts === true,
     watched: item.watched === true,
+    watchAuto: item.watchAuto === true,
+    watchSentAt: trimmedValue(item, 'watchSentAt'),
+    watchError: trimmedValue(item, 'watchError'),
+    watchedIn: Array.isArray(item.watchedIn)
+      ? item.watchedIn.filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+      : [],
   };
 }
 
