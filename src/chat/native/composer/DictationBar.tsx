@@ -106,7 +106,7 @@ export function DictationBar({
   phase,
   elapsedMs,
   failure,
-  failureCode = null,
+  kept = null,
   engine,
   fix,
   problem,
@@ -122,8 +122,8 @@ export function DictationBar({
   /** The recording's clock (recording), or its length (waiting). */
   elapsedMs: number;
   failure: string | null;
-  /** gxserver's code for `failure`; null when the computer never answered. */
-  failureCode?: string | null;
+  /** What became of the failed recording (`keptSentence`); null when nothing is left of it. */
+  kept?: string | null;
   engine: string | null;
   fix: DictationFix | null;
   /** Why the engine can't transcribe (`unavailable`). */
@@ -184,9 +184,6 @@ export function DictationBar({
   }
 
   if (phase === 'failed') {
-    // A failure gxserver named (it keeps the recording, listed in Past recordings), or a send that
-    // never reached the computer (the recording is still only on this phone).
-    const kept = failureCode !== null ? 'Your recording is safe in Past recordings.' : 'Your recording is safe on this phone.';
     return (
       <DictationCard
         icon={retrying ? 'clock' : 'microphone'}
@@ -195,7 +192,7 @@ export function DictationBar({
         text={
           retrying
             ? `${failure ?? ''} Your recording is safe on this phone and goes again on its own.`.trim()
-            : `${cardSentence(failure ?? 'The transcription failed.')} ${kept}`
+            : `${cardSentence(failure ?? 'The transcription failed.')} ${kept ?? ''}`.trim()
         }
         onDismiss={onCancel}
         dismissLabel="Dismiss (the recording is kept)"

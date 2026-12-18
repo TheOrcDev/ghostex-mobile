@@ -1402,7 +1402,7 @@ export function NativeComposer({
             problem={unavailableProblem(dictation.unavailable, machineLabel)}
             recordingId={dictation.recordingId}
             notice={dictation.notice}
-            failureCode={dictation.failureCode}
+            kept={dictation.kept}
             onCancel={() => void dictation.cancel()}
             onRetry={() => void dictation.retry()}
             onFix={() => {
