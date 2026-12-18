@@ -40,7 +40,7 @@
  */
 
 import { CODE_CLOSE, CODE_OPEN } from './drawnRegistry';
-import { mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
+import { afterSecretFlag, curlyQuoteAt, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
 import { escapedChar, Shell } from './shell';
 
 /**
@@ -573,8 +573,13 @@ function walk(words: Words, text: string, range: Range, runnable: boolean, depth
         continue;
       }
       // A single-quoted word holding a space may be a command another program runs (`ssh host '…'`): its substitutions
-      // run. A quoted value (`API_KEY='…'`) is data.
-      const body = runnable && c === "'" && opensWord && /[ \t\n\f\r]/.test(text.slice(at + 1, closing));
+      // run. A quoted value (`API_KEY='…'`) and a secret flag's argument (`--password '…'`) are data.
+      const body =
+        runnable &&
+        c === "'" &&
+        opensWord &&
+        /[ \t\n\f\r]/.test(text.slice(at + 1, closing)) &&
+        !afterSecretFlag(text, at);
       let cursor = at + 1;
       while (cursor < closing) {
         const inner = text[cursor]!;
@@ -624,6 +629,10 @@ function proseWords(text: string, code: readonly CodeRange[]): Words {
   };
   let at = 0;
   const nextCode = { index: 0 };
+  // Per closing mark (`”`, `’`, `'`, `"`), the last search that found none on its line: where it started and the line's
+  // end. A later search on that line with no backslash or code since then finds none either, so a run of unclosed quotes
+  // reads the line once.
+  const unclosed: ({ from: number; line: number } | null)[] = [null, null, null, null];
   // Past the code range starting at `at`, if one does.
   const skipCode = (from: number, cursor: { index: number }): number | null => {
     while (cursor.index < code.length && code[cursor.index]!.end <= from && code[cursor.index]!.start < from) {
@@ -659,22 +668,36 @@ function proseWords(text: string, code: readonly CodeRange[]): Words {
       word ??= at;
       const closer = curly ?? c;
       const inside = at + 1;
-      let cursor = inside;
+      const kind = closer === '\u201d' ? 0 : closer === '\u2019' ? 1 : closer === "'" ? 2 : 3;
+      const last = unclosed[kind];
+      const known =
+        last !== null &&
+        last.from <= inside &&
+        inside <= last.line &&
+        !text.slice(last.from, inside).includes('\\') &&
+        (code[partitionPoint(code.length, (index) => code[index]!.start < last.from)]?.start ?? inside) >= inside;
       let closed: number | null = null;
-      const codeAt = { index: nextCode.index };
-      while (cursor < text.length && text[cursor] !== '\n' && text[cursor] !== '\r') {
-        const skipped = skipCode(cursor, codeAt);
-        if (skipped !== null) {
-          cursor = skipped;
-          continue;
+      if (known) {
+        unclosed[kind] = { from: inside, line: last.line };
+      } else {
+        let cursor = inside;
+        const codeAt = { index: nextCode.index };
+        while (cursor < text.length && text[cursor] !== '\n' && text[cursor] !== '\r') {
+          const skipped = skipCode(cursor, codeAt);
+          if (skipped !== null) {
+            cursor = skipped;
+            continue;
+          }
+          // An apostrophe inside a word (`‘abc’def’`) closes nothing.
+          if (text[cursor] === closer && (kind !== 1 || curlyQuoteAt(text, cursor))) {
+            closed = cursor;
+            break;
+          }
+          const escape =
+            text[cursor] === '\\' && closer !== "'" && text[cursor + 1] !== '\n' && text[cursor + 1] !== '\r';
+          cursor += escape ? 2 : 1;
         }
-        if (text[cursor] === closer) {
-          closed = cursor;
-          break;
-        }
-        const escape =
-          text[cursor] === '\\' && closer !== "'" && text[cursor + 1] !== '\n' && text[cursor + 1] !== '\r';
-        cursor += escape ? 2 : 1;
+        if (closed === null) unclosed[kind] = { from: inside, line: cursor };
       }
       if (closed !== null) {
         words.quotes.push([at, inside, closed]);
@@ -727,10 +750,22 @@ function quotedParts(words: Words, text: string, piece: Range, kept: Range): Ran
     return [];
   }
   if (region.start > kept.start || kept.end > region.end) return [];
+  // Looked up around the region only, so a script with many quoted values reads each quote once per mask near it: the
+  // quotes opening inside it, and those around its start (which enclose the last quote opening before it).
   const marks = new Set<number>();
-  for (const [open, , closing] of words.quotes) {
-    if (open >= region.start && open < region.end) marks.add(open);
-    if (closing >= region.start && closing < region.end) marks.add(closing);
+  const inRegion = (at: number) => at >= region.start && at < region.end;
+  const first = partitionPoint(words.quotes.length, (index) => words.quotes[index]![0] < region.start);
+  const past = partitionPoint(words.quotes.length, (index) => words.quotes[index]![0] < region.end);
+  for (let index = first; index < past; index++) {
+    const [open, , closing] = words.quotes[index]!;
+    if (inRegion(open)) marks.add(open);
+    if (inRegion(closing)) marks.add(closing);
+  }
+  let outer: number | null = first > 0 ? first - 1 : null;
+  while (outer !== null) {
+    const closing = words.quotes[outer]![2];
+    if (inRegion(closing)) marks.add(closing);
+    outer = words.quoteParents[outer] ?? null;
   }
   const boundary = (at: number) =>
     isOperator(text[at]) || (text[at] === '\\' && isOperator(text[at + 1])) || marks.has(at);

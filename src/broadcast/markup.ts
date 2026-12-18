@@ -174,7 +174,7 @@ function referenceGroups(text: string, labels: readonly Label[], spans: ScreenMa
   for (const ranges of members.values()) {
     if (!ranges.some(touched)) continue;
     for (const range of ranges) if (range.end > range.start && range.end <= text.length) covers.push({ range, group });
-    group = Math.min(group + 1, 0xffff);
+    group = Math.min(group + 1, 0xffffffff);
   }
   if (covers.length === 0) return spans;
   covers.sort((a, b) => a.range.start - b.range.start);
@@ -289,7 +289,14 @@ type Drawn = {
    */
   readonly runLabels: readonly CodeRange[];
   reading(reading: Reading): Read;
-  /** Where code spans and blocks and links start and end, in order. */
+  /**
+   * Where code spans and blocks start and end, and where links end (and a run link starts), in order.
+   *
+   * CDXC:ScreenshotMode 2026-12-19 WHY: a value cut at a link's start drew the link's label as written right after it
+   * (`Password: abc123[def456](https://…)xyz` drew `def456`, which main hid; CodeRabbit review of maddada/Ghostex#1771).
+   * A value runs on into a link's label as drawn, and still ends at the link's end and at code; a run link's label is a
+   * command, so the value never runs into it.
+   */
   boundaries(): number[];
 };
 
@@ -519,8 +526,14 @@ function drawnOf(source: string): Drawn {
     code,
     runLabels,
     boundaries() {
+      const runStarts = runLabels.map((label) => label.start).sort((a, b) => a - b);
       const at: number[] = [];
-      for (const range of [...code, ...links]) at.push(range.start, range.end);
+      for (const range of code) at.push(range.start, range.end);
+      for (const link of links) {
+        const label = partitionPoint(runStarts.length, (index) => runStarts[index]! <= link.start);
+        if (label < runStarts.length && runStarts[label]! < link.end) at.push(link.start);
+        at.push(link.end);
+      }
       at.sort((a, b) => a - b);
       return at.filter((value, index) => index === 0 || value !== at[index - 1]);
     },
