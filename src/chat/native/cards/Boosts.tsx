@@ -57,6 +57,7 @@ function boostGlyph(iconPath: string): GlyphName {
     case 'user':
     case 'world':
     case 'photo':
+    case 'movie':
     case 'wand':
     case 'bolt':
     case 'inbox':
