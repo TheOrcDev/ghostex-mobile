@@ -1852,6 +1852,18 @@ export function useSessionsScreenMenus({
           navigation.navigate('Automations', { machineId: automationsTarget.id });
         },
       },
+      {
+        kind: 'item',
+        key: 'media-gen',
+        label: 'Media Gen',
+        icon: <PaletteGlyph size={14} color={menuIconColor} />,
+        disabled: automationsTarget === null,
+        onPress: () => {
+          if (automationsTarget === null) return;
+          setOverlay(NONE);
+          navigation.navigate('MediaGen', { machineId: automationsTarget.id });
+        },
+      },
     ];
     // CDXC:ChatImport 2026-12-06 DECISION: Import from computer is in the ☰ menu's More (Q669 B, chosen knowingly over
     // its place after Recent Projects, Q6017), shown only while a computer is picked, since the import runs on that computer.

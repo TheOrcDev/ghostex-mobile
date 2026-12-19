@@ -395,6 +395,11 @@ export default function App() {
                     options={{ title: AutomationsCopy.title }}
                   />
                   <Stack.Screen
+                    name="MediaGen"
+                    getComponent={() => require('./src/screens/MediaGenScreen').default}
+                    options={{ title: 'Media Gen' }}
+                  />
+                  <Stack.Screen
                     name="AttentionList"
                     component={AttentionListScreen}
                     options={{ title: NotificationsCopy.title }}

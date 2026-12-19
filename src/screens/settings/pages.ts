@@ -35,6 +35,7 @@ export type SettingsPageId =
   | 'connection'
   | 'sync'
   | 'backgroundModel'
+  | 'mediaGen'
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
@@ -88,6 +89,10 @@ export const SETTINGS_PAGES: Readonly<
   backgroundModel: {
     title: 'Background model',
     description: "Small, fast model for Ghostex's automatic and on-demand jobs.",
+  },
+  mediaGen: {
+    title: 'Media Gen',
+    description: 'Image, image-edit, and video models, API keys, spending caps, and main computer gallery.',
   },
   coordinators: {
     title: 'Coordinators',
@@ -143,6 +148,7 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   'connection',
   'sync',
   'backgroundModel',
+  'mediaGen',
   'coordinators',
   'permissions',
   'autopilot',

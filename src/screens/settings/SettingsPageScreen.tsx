@@ -6,6 +6,7 @@ import AdvancedPage from './AdvancedPage';
 import AllowedFoldersPage from './AllowedFoldersPage';
 import AutopilotPage from './AutopilotPage';
 import BackgroundModelPage from './BackgroundModelPage';
+import MediaGenPage from './MediaGenPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
@@ -98,6 +99,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <SyncPage />;
     case 'backgroundModel':
       return <BackgroundModelPage />;
+    case 'mediaGen':
+      return <MediaGenPage />;
     case 'coordinators':
       return <CoordinatorsPage />;
     case 'permissions':

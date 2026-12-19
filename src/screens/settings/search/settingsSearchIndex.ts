@@ -1116,6 +1116,33 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'backgroundModelCommitMessages',
   },
 
+  // Media Gen
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:providers',
+    group: 'Providers & API keys',
+    title: 'Media Gen providers & API keys',
+    description:
+      'Configure OpenRouter, Google AI Studio (Gemini / Nano Banana / Veo), fal.ai, Antigravity worker, and Codex worker.',
+    keywords: ['media', 'image', 'video', 'openrouter', 'gemini', 'fal', 'nano banana', 'veo', 'flux', 'kling'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:defaults',
+    group: 'Default models',
+    title: 'Main & secondary fallback models',
+    description: 'Pick primary and secondary fallback models for image generation, image editing, and video.',
+    keywords: ['fallback', 'default model', 'video model', 'image generation'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:spending',
+    group: 'Spending guardrails',
+    title: 'Paid media spending cap',
+    description: 'Per-call confirmation threshold ($0.25) and daily spending cap ($5.00) on your main computer.',
+    keywords: ['spend cap', 'spending limit', 'budget', 'daily cap'],
+  },
+
   // Coordinators
   {
     page: 'coordinators',
