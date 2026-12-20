@@ -184,15 +184,29 @@ async function feedRpc(machine: MachineRecord): Promise<FeedRpc> {
   };
 }
 
+type PendingFeedOpKind =
+  | { type: 'markRead'; ids: readonly string[] }
+  | { type: 'markUnread'; id: string }
+  | { type: 'dismiss'; id: string }
+  | { type: 'markAllRead'; ids: readonly string[] }
+  | { type: 'clearAll'; ids: readonly string[] }
+  | { type: 'markFinishedSeen'; ids: readonly string[] };
+
+type PendingFeedOp = { id: number; kind: PendingFeedOpKind };
+
 /** Per-computer monotonic epoch bumped on local optimistic edits so stale reads/markAllSeen never overwrite them. */
 const feedEpochs = new Map<string, number>();
 
 /** Per-computer rows (`${id}\n${kind}`) already seen in the Notifications list (cleared on explicit markUnread). */
 const optimisticallySeen = new Map<string, Set<string>>();
 
-/** Per-computer row ids currently being marked read by `markShownFeedRowsRead` (including per-row fallback). */
-const pendingMarkRead = new Map<string, Set<string>>();
-const inFlightMarkRead = new Map<string, number>();
+/** Per-computer last raw server rows, used to re-overlay active ops and roll back failed ops instantly. */
+const rawFeedRows = new Map<string, readonly FeedRow[]>();
+
+/** Per-computer ordered in-flight optimistic operations, replayed on top of every incoming snapshot. */
+const pendingFeedOps = new Map<string, PendingFeedOp[]>();
+const lastAppliedFeedOpId = new Map<string, number>();
+let nextFeedOpId = 0;
 
 function seenRowStamp(row: Pick<FeedRow, 'id' | 'kind'>): string {
   return `${row.id}\n${row.kind}`;
@@ -206,6 +220,54 @@ function bumpFeedEpoch(machineId: string): number {
   const next = feedEpoch(machineId) + 1;
   feedEpochs.set(machineId, next);
   return next;
+}
+
+function sameOpKind(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
+  if (a.type !== b.type) return false;
+  if ('id' in a && 'id' in b) return a.id === b.id;
+  if ('ids' in a && 'ids' in b) {
+    return a.ids.length === b.ids.length && a.ids.every((id, index) => id === b.ids[index]);
+  }
+  return false;
+}
+
+function beginFeedOp(machineId: string, kind: PendingFeedOpKind): { opId: number; epoch: number } | null {
+  const existing = pendingFeedOps.get(machineId);
+  if (existing !== undefined && existing.some((op) => sameOpKind(op.kind, kind))) {
+    return null;
+  }
+  nextFeedOpId += 1;
+  const opId = nextFeedOpId;
+  const epoch = bumpFeedEpoch(machineId);
+  if (existing === undefined) pendingFeedOps.set(machineId, [{ id: opId, kind }]);
+  else existing.push({ id: opId, kind });
+  republishFeedFromRaw(machineId);
+  return { opId, epoch };
+}
+
+function finishFeedOp(machineId: string, opId: number, snapshot: FeedSnapshot | null): void {
+  const ops = pendingFeedOps.get(machineId);
+  if (ops !== undefined) {
+    const remaining = ops.filter((op) => op.id !== opId);
+    if (remaining.length === 0) pendingFeedOps.delete(machineId);
+    else pendingFeedOps.set(machineId, remaining);
+  }
+  if (snapshot !== null) {
+    const last = lastAppliedFeedOpId.get(machineId) ?? 0;
+    if (opId >= last) {
+      lastAppliedFeedOpId.set(machineId, opId);
+      applySnapshot(machineId, snapshot);
+      return;
+    }
+  }
+  republishFeedFromRaw(machineId);
+}
+
+function republishFeedFromRaw(machineId: string): void {
+  const feed = useAttentionFeedStore.getState().feeds[machineId];
+  const raw = rawFeedRows.get(machineId) ?? feed?.rows;
+  if (raw === undefined || feed === undefined) return;
+  setFeed(machineId, { ...feed, rows: overlayOptimisticRows(machineId, raw) });
 }
 
 function noteRowsSeen(machineId: string, rows: readonly Pick<FeedRow, 'id' | 'kind'>[]): void {
@@ -227,37 +289,11 @@ function clearRowSeen(machineId: string, notificationId: string): void {
     }
     if (seen.size === 0) optimisticallySeen.delete(machineId);
   }
-  const pending = pendingMarkRead.get(machineId);
-  if (pending !== undefined) {
-    pending.delete(notificationId);
-    if (pending.size === 0) pendingMarkRead.delete(machineId);
-  }
-}
-
-function beginMarkRowsRead(machineId: string, ids: readonly string[]): number {
-  const epoch = bumpFeedEpoch(machineId);
-  let pending = pendingMarkRead.get(machineId);
-  if (pending === undefined) {
-    pending = new Set();
-    pendingMarkRead.set(machineId, pending);
-  }
-  for (const id of ids) pending.add(id);
-  inFlightMarkRead.set(machineId, (inFlightMarkRead.get(machineId) ?? 0) + 1);
-  return epoch;
-}
-
-function finishMarkRowsRead(machineId: string): void {
-  const remaining = Math.max(0, (inFlightMarkRead.get(machineId) ?? 0) - 1);
-  if (remaining === 0) {
-    inFlightMarkRead.delete(machineId);
-    pendingMarkRead.delete(machineId);
-  } else {
-    inFlightMarkRead.set(machineId, remaining);
-  }
 }
 
 function overlayOptimisticRows(machineId: string, rows: readonly FeedRow[]): readonly FeedRow[] {
-  const inFlight = (inFlightMarkRead.get(machineId) ?? 0) > 0;
+  const ops = pendingFeedOps.get(machineId);
+  const inFlight = ops !== undefined && ops.length > 0;
   const seen = optimisticallySeen.get(machineId);
   if (seen !== undefined) {
     const liveStamps = new Set<string>();
@@ -270,19 +306,49 @@ function overlayOptimisticRows(machineId: string, rows: readonly FeedRow[]): rea
     if (seen.size === 0) optimisticallySeen.delete(machineId);
   }
   const activeSeen = optimisticallySeen.get(machineId);
-  const activePending = pendingMarkRead.get(machineId);
-  if ((activeSeen === undefined || activeSeen.size === 0) && (activePending === undefined || activePending.size === 0)) {
+  if ((activeSeen === undefined || activeSeen.size === 0) && !inFlight) {
     return rows;
   }
-  return rows.map((row) => {
-    if (row.awaitingApproval !== true && activePending?.has(row.id) === true) {
-      return row.read && row.seen === true ? row : { ...row, read: true, seen: true };
+  let next: FeedRow[] = rows.map((row) =>
+    activeSeen?.has(seenRowStamp(row)) === true && row.seen !== true ? { ...row, seen: true } : row,
+  );
+  if (ops !== undefined) {
+    for (const op of ops) {
+      switch (op.kind.type) {
+        case 'markRead':
+        case 'markAllRead':
+        case 'markFinishedSeen': {
+          const ids = new Set(op.kind.ids);
+          next = next.map((row) =>
+            row.awaitingApproval !== true && ids.has(row.id)
+              ? row.read && row.seen === true
+                ? row
+                : { ...row, read: true, seen: true }
+              : row,
+          );
+          break;
+        }
+        case 'markUnread': {
+          const id = op.kind.id;
+          next = next.map((row) =>
+            row.id === id ? { ...row, read: false, seen: false } : row,
+          );
+          break;
+        }
+        case 'dismiss': {
+          const id = op.kind.id;
+          next = next.filter((row) => row.awaitingApproval === true || row.id !== id);
+          break;
+        }
+        case 'clearAll': {
+          const ids = new Set(op.kind.ids);
+          next = next.filter((row) => row.awaitingApproval === true || !ids.has(row.id));
+          break;
+        }
+      }
     }
-    if (activeSeen?.has(seenRowStamp(row)) === true && row.seen !== true) {
-      return { ...row, seen: true };
-    }
-    return row;
-  });
+  }
+  return next;
 }
 
 function setFeed(machineId: string, feed: MachineFeedState): void {
@@ -291,6 +357,7 @@ function setFeed(machineId: string, feed: MachineFeedState): void {
 
 /** The computer's feed as just read or changed: the list shows it, the event record keeps its rows. */
 function applySnapshot(machineId: string, snapshot: FeedSnapshot): void {
+  rawFeedRows.set(machineId, snapshot.rows);
   const rows = overlayOptimisticRows(machineId, snapshot.rows);
   setFeed(machineId, { status: 'ready', rows });
   announcedEvents.retainFeed(machineId, rows);
@@ -947,25 +1014,34 @@ export async function removeFeedRowDevice(machineId: string, notificationId: str
  * the computer did not take it, its feed is read again so the row comes back as it is there; false then.
  */
 export async function changeFeedRow(machineId: string, update: FeedUpdate): Promise<boolean> {
-  bumpFeedEpoch(machineId);
+  const opKind: PendingFeedOpKind =
+    update.action === 'dismiss'
+      ? { type: 'dismiss', id: update.notificationId }
+      : update.action === 'markUnread'
+        ? { type: 'markUnread', id: update.notificationId }
+        : { type: 'markRead', ids: [update.notificationId] };
+  const started = beginFeedOp(machineId, opKind);
+  if (started === null) return true;
   if (update.action === 'markUnread') {
     clearRowSeen(machineId, update.notificationId);
   } else {
     const existing = useAttentionFeedStore.getState().feeds[machineId]?.rows.find((row) => row.id === update.notificationId);
     if (existing !== undefined) noteRowsSeen(machineId, [existing]);
   }
-  editFeed(machineId, (rows) =>
-    update.action === 'dismiss'
-      ? rows.filter((row) => row.id !== update.notificationId || row.awaitingApproval === true)
-      : rows.map((row) =>
-          row.id !== update.notificationId || row.awaitingApproval === true
-            ? row
-            : { ...row, read: update.action === 'markRead', seen: update.action === 'markRead' },
-        ),
-  );
-  const ok = await updateAttentionFeed(machineId, update);
-  if (!ok) void source.refresh(machineId);
-  return ok;
+  const machine = machineById(machineId);
+  if (machine === undefined) {
+    finishFeedOp(machineId, started.opId, null);
+    return false;
+  }
+  try {
+    const snapshot = await updateFeed(await feedRpc(machine), update);
+    finishFeedOp(machineId, started.opId, snapshot);
+    return true;
+  } catch (error) {
+    finishFeedOp(machineId, started.opId, null);
+    logAppEvent(`${machineDisplayLabel(machine)}: notification ${update.action} failed (${failureCategory(error)})`);
+    return false;
+  }
 }
 
 /**
@@ -1027,34 +1103,24 @@ export async function markShownFeedRowsRead(
         machineId,
         currentRows.filter((row) => idSet.has(row.id)),
       );
-      const startedEpoch = beginMarkRowsRead(machineId, ids);
-      editFeed(machineId, (rows) =>
-        rows.map((row) =>
-          idSet.has(row.id) && row.awaitingApproval !== true ? { ...row, read: true, seen: true } : row,
-        ),
-      );
+      const started = beginFeedOp(machineId, { type: 'markRead', ids });
+      if (started === null) return true;
       const machine = machineById(machineId);
       if (machine === undefined) {
-        finishMarkRowsRead(machineId);
+        finishFeedOp(machineId, started.opId, null);
         return false;
       }
       try {
         const snapshot = await markShownRowsRead(await feedRpc(machine), ids);
-        finishMarkRowsRead(machineId);
-        if (feedEpoch(machineId) === startedEpoch) {
-          applySnapshot(machineId, snapshot);
-        }
+        finishFeedOp(machineId, started.opId, snapshot);
         return true;
       } catch {
         try {
           const snapshot = await markRowsRead(await feedRpc(machine), ids);
-          finishMarkRowsRead(machineId);
-          if (snapshot !== null && feedEpoch(machineId) === startedEpoch) {
-            applySnapshot(machineId, snapshot);
-          }
+          finishFeedOp(machineId, started.opId, snapshot);
           return true;
         } catch (error) {
-          finishMarkRowsRead(machineId);
+          finishFeedOp(machineId, started.opId, null);
           logAppEvent(`${machineDisplayLabel(machine)}: notification markRead failed (${failureCategory(error)})`);
           return false;
         }
@@ -1072,7 +1138,6 @@ export async function markShownFeedRowsRead(
 export async function changeEveryFeed(machineIds: readonly string[], action: 'markAllRead' | 'markFinishedSeen' | 'clearAll'): Promise<boolean> {
   const results = await Promise.all(
     machineIds.map(async (machineId) => {
-      bumpFeedEpoch(machineId);
       const currentRows = useAttentionFeedStore.getState().feeds[machineId]?.rows ?? [];
       noteRowsSeen(machineId, currentRows);
       // A computer on an older gxserver refuses markFinishedSeen: its unread "finished" rows are then marked read one
@@ -1083,22 +1148,41 @@ export async function changeEveryFeed(machineIds: readonly string[], action: 'ma
               .filter((row) => row.kind === 'finished' && !row.read && row.awaitingApproval !== true)
               .map((row) => row.id)
           : [];
-      editFeed(machineId, (rows) =>
+      const targetIds =
+        action === 'markFinishedSeen'
+          ? finishedIds
+          : currentRows.filter((row) => row.awaitingApproval !== true).map((row) => row.id);
+      const opKind: PendingFeedOpKind =
         action === 'clearAll'
-          ? rows.filter((row) => row.awaitingApproval === true)
+          ? { type: 'clearAll', ids: targetIds }
           : action === 'markFinishedSeen'
-            ? rows.map((row) => (row.kind === 'finished' && row.awaitingApproval !== true ? { ...row, read: true, seen: true } : row))
-            : rows.map((row) => (row.awaitingApproval === true ? row : { ...row, read: true, seen: true })),
-      );
+            ? { type: 'markFinishedSeen', ids: targetIds }
+            : { type: 'markAllRead', ids: targetIds };
+      const started = beginFeedOp(machineId, opKind);
+      if (started === null) return true;
       const machine = machineById(machineId);
-      if (machine === undefined) return false;
+      if (machine === undefined) {
+        finishFeedOp(machineId, started.opId, null);
+        return false;
+      }
       try {
-        applySnapshot(machineId, await updateWholeFeed(await feedRpc(machine), action));
+        const snapshot = await updateWholeFeed(await feedRpc(machine), action);
+        finishFeedOp(machineId, started.opId, snapshot);
         return true;
       } catch (error) {
-        if (action === 'markFinishedSeen') return markAttentionRowsRead(machineId, finishedIds);
+        if (action === 'markFinishedSeen') {
+          try {
+            const snapshot = await markRowsRead(await feedRpc(machine), finishedIds);
+            finishFeedOp(machineId, started.opId, snapshot);
+            return true;
+          } catch (fallbackError) {
+            finishFeedOp(machineId, started.opId, null);
+            logAppEvent(`${machineDisplayLabel(machine)}: notification ${action} failed (${failureCategory(fallbackError)})`);
+            return false;
+          }
+        }
+        finishFeedOp(machineId, started.opId, null);
         logAppEvent(`${machineDisplayLabel(machine)}: notification ${action} failed (${failureCategory(error)})`);
-        void source.refresh(machineId);
         return false;
       }
     }),

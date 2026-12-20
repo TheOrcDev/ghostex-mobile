@@ -1918,7 +1918,25 @@ export class RustChatHost {
 
 // ---- one host per chat ---------------------------------------------------------------------------
 
-const hosts = new Map<string, { host: RustChatHost; references: number }>();
+const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string }>();
+const hostStartedListeners = new Set<(machineId: string, host: RustChatHost) => void>();
+
+/** Registers a listener invoked whenever a new `RustChatHost` starts (e.g. to replay in-flight Live page submits). */
+export function onRustChatHostStarted(listener: (machineId: string, host: RustChatHost) => void): () => void {
+  hostStartedListeners.add(listener);
+  return () => {
+    hostStartedListeners.delete(listener);
+  };
+}
+
+/** Every open `RustChatHost` currently mounted for `machineId`. */
+export function openRustChatHostsForMachine(machineId: string): RustChatHost[] {
+  const result: RustChatHost[] = [];
+  for (const entry of hosts.values()) {
+    if (entry.machineId === machineId) result.push(entry.host);
+  }
+  return result;
+}
 
 function hostKey(machineId: string, projectId: string, sessionId: string): string {
   return JSON.stringify([machineId, projectId, sessionId]);
@@ -1936,9 +1954,16 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
   const key = hostKey(target.machine.id, target.projectId, target.sessionId);
   let entry = hosts.get(key);
   if (entry === undefined) {
-    entry = { host: new RustChatHost(target), references: 0 };
+    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id };
     hosts.set(key, entry);
     entry.host.start();
+    for (const listener of hostStartedListeners) {
+      try {
+        listener(target.machine.id, entry.host);
+      } catch {
+        // Keep chat startup isolated from listeners.
+      }
+    }
   }
   entry.references += 1;
   const held = entry;
@@ -1985,6 +2010,7 @@ export function retargetRustChatHost(from: RustChatTarget, to: RustChatTarget): 
     if (existing !== undefined && existing !== entry) {
       existing.host.dispose();
     }
+    entry.machineId = to.machine.id;
     hosts.set(newKey, entry);
   }
   entry.host.retarget(to);

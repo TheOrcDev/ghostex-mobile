@@ -274,6 +274,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             type: 'questionsReply',
             id: target.questions,
             text: to.length > 0 ? `${to}: ${text}` : text,
+            reply: text,
           } as never);
           return;
         }

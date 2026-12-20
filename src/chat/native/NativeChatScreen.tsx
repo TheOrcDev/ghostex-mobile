@@ -78,6 +78,7 @@ import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
+import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import { num, obj, str } from './cards/json';
@@ -1348,6 +1349,13 @@ function useChatViewRequests(
             show('Saved to Markdown', false);
             return;
           case 'hostAction': {
+            if (request.action === 'workReplyFailed') {
+              const failedText = (request.params as { text?: unknown } | null)?.text;
+              if (typeof failedText === 'string' && failedText.length > 0) {
+                keepReplyDraft({ machine, projectId, sessionId }, SESSION_REPLY_ROW, failedText);
+              }
+              return;
+            }
             if (request.action === 'terminalView') onSwitchToTerminal();
             else if (request.action === 'switchToTerminal') onCoreSwitchToTerminal();
             // A page's Export (gx-chat-core `questions/page_export.rs`): shared on the iPhone, saved on Android.
