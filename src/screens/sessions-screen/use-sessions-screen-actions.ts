@@ -5,6 +5,7 @@
  * stay there and in ./use-sessions-screen-menus.tsx.
  */
 
+import { createdLaunchOptions } from '../../components/sessions/launchOptions';
 import { useCallback } from 'react';
 import { Linking } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -195,7 +196,7 @@ export function useSessionsScreenActions({
         title: string;
         trackUntouchedDraft?: boolean;
       },
-      options?: { chatSearchQuery?: string | null; projectId?: string },
+      options?: { chatSearchQuery?: string | null; projectId?: string; launchOptions?: unknown },
     ): Promise<void> => {
       const summary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary;
       const created = summary?.sessions.find((session) => session.sessionId === sessionId);
@@ -242,29 +243,7 @@ export function useSessionsScreenActions({
         if (matched?.nonCliMode === true) {
           presentation.nonCliMode = true;
         }
-        if (matched?.defaultModel !== undefined && matched.defaultModel.length > 0) {
-          const selectedOptions: Record<string, unknown> = {
-            model: {
-              value: matched.defaultModel,
-              label:
-                matched.defaultModelLabel !== undefined && matched.defaultModelLabel.length > 0
-                  ? matched.defaultModelLabel
-                  : matched.defaultModel,
-              source: 'launch',
-            },
-          };
-          if (matched.defaultEffort !== undefined && matched.defaultEffort.length > 0) {
-            selectedOptions.effort = {
-              value: matched.defaultEffort,
-              label:
-                matched.defaultEffortLabel !== undefined && matched.defaultEffortLabel.length > 0
-                  ? matched.defaultEffortLabel
-                  : matched.defaultEffort,
-              source: 'launch',
-            };
-          }
-          presentation.selectedOptions = selectedOptions;
-        }
+        if (options?.launchOptions) presentation.selectedOptions = options.launchOptions;
         if (chatLaunch.trackUntouchedDraft === true && agents.length > 0) {
           presentation.availableAgents = agents.map((entry) => ({
             agentId: entry.agentId,
@@ -449,10 +428,10 @@ export function useSessionsScreenActions({
         setOverlay(NONE);
         setProgress(message);
       }
-      const open = async (sessionId: string): Promise<void> => {
+      const open = async (sessionId: string, launchOptions?: unknown): Promise<void> => {
         if (!chatLaunch) await refreshMachine(target);
         setProgress(null);
-        await attachCreated(target, sessionId, chatLaunch);
+        await attachCreated(target, sessionId, chatLaunch, { launchOptions });
         if (chatLaunch)
           void refreshMachine(target).catch((error: unknown) => {
             setTransientStatus(error instanceof Error ? error.message : String(error));
@@ -501,7 +480,7 @@ export function useSessionsScreenActions({
         const sessionId = createdSessionId(result);
         if (sessionId !== null) {
           if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
-          await open(sessionId);
+          await open(sessionId, createdLaunchOptions(result.json));
         } else {
           if (!chatLaunch) await refreshMachine(target);
           setProgress(null);
