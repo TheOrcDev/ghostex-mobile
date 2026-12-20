@@ -192,7 +192,13 @@ type PendingFeedOpKind =
   | { type: 'clearAll'; ids: readonly string[] }
   | { type: 'markFinishedSeen'; ids: readonly string[] };
 
-type PendingFeedOp = { id: number; kind: PendingFeedOpKind };
+type PendingFeedOp = {
+  id: number;
+  epoch: number;
+  kind: PendingFeedOpKind;
+  superseded: boolean;
+  seenOnSuccess: readonly Pick<FeedRow, 'id' | 'kind'>[];
+};
 
 /** Per-computer monotonic epoch bumped on local optimistic edits so stale reads/markAllSeen never overwrite them. */
 const feedEpochs = new Map<string, number>();
@@ -205,7 +211,7 @@ const rawFeedRows = new Map<string, readonly FeedRow[]>();
 
 /** Per-computer ordered in-flight optimistic operations, replayed on top of every incoming snapshot. */
 const pendingFeedOps = new Map<string, PendingFeedOp[]>();
-const lastAppliedFeedOpId = new Map<string, number>();
+const lastAppliedFeedEpoch = new Map<string, number>();
 let nextFeedOpId = 0;
 
 function seenRowStamp(row: Pick<FeedRow, 'id' | 'kind'>): string {
@@ -222,6 +228,11 @@ function bumpFeedEpoch(machineId: string): number {
   return next;
 }
 
+function noteAppliedFeedEpoch(machineId: string, epoch: number): void {
+  const prev = lastAppliedFeedEpoch.get(machineId) ?? 0;
+  if (epoch > prev) lastAppliedFeedEpoch.set(machineId, epoch);
+}
+
 function sameOpKind(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
   if (a.type !== b.type) return false;
   if ('id' in a && 'id' in b) return a.id === b.id;
@@ -231,31 +242,85 @@ function sameOpKind(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
   return false;
 }
 
-function beginFeedOp(machineId: string, kind: PendingFeedOpKind): { opId: number; epoch: number } | null {
+function opAffectsId(kind: PendingFeedOpKind, id: string): boolean {
+  return 'id' in kind ? kind.id === id : kind.ids.includes(id);
+}
+
+function isBulkOp(kind: PendingFeedOpKind): boolean {
+  return kind.type === 'markAllRead' || kind.type === 'clearAll' || kind.type === 'markFinishedSeen';
+}
+
+function opsOverlap(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
+  if (isBulkOp(a) || isBulkOp(b)) return true;
+  if ('id' in a) return opAffectsId(b, a.id);
+  return a.ids.some((id) => opAffectsId(b, id));
+}
+
+function stripSupersededTargets(older: PendingFeedOp, newer: PendingFeedOpKind): void {
+  if ('id' in older.kind) {
+    if (opAffectsId(newer, older.kind.id)) older.superseded = true;
+    return;
+  }
+  const remaining = older.kind.ids.filter((id) => !opAffectsId(newer, id));
+  if (remaining.length === 0) {
+    older.superseded = true;
+  } else {
+    older.kind = { ...older.kind, ids: remaining };
+  }
+}
+
+function beginFeedOp(
+  machineId: string,
+  kind: PendingFeedOpKind,
+  seenOnSuccess: readonly Pick<FeedRow, 'id' | 'kind'>[] = [],
+): { opId: number; epoch: number } | null {
   const existing = pendingFeedOps.get(machineId);
-  if (existing !== undefined && existing.some((op) => sameOpKind(op.kind, kind))) {
-    return null;
+  if (existing !== undefined) {
+    for (let i = existing.length - 1; i >= 0; i -= 1) {
+      const candidate = existing[i];
+      if (!candidate.superseded && opsOverlap(candidate.kind, kind)) {
+        if (sameOpKind(candidate.kind, kind)) return null;
+        break;
+      }
+    }
   }
   nextFeedOpId += 1;
   const opId = nextFeedOpId;
   const epoch = bumpFeedEpoch(machineId);
-  if (existing === undefined) pendingFeedOps.set(machineId, [{ id: opId, kind }]);
-  else existing.push({ id: opId, kind });
+  const entry: PendingFeedOp = { id: opId, epoch, kind, superseded: false, seenOnSuccess };
+  if (existing === undefined) pendingFeedOps.set(machineId, [entry]);
+  else existing.push(entry);
   republishFeedFromRaw(machineId);
   return { opId, epoch };
 }
 
 function finishFeedOp(machineId: string, opId: number, snapshot: FeedSnapshot | null): void {
   const ops = pendingFeedOps.get(machineId);
+  let completed: PendingFeedOp | undefined;
   if (ops !== undefined) {
-    const remaining = ops.filter((op) => op.id !== opId);
+    const remaining: PendingFeedOp[] = [];
+    for (const op of ops) {
+      if (op.id === opId) completed = op;
+      else remaining.push(op);
+    }
+    if (completed !== undefined && snapshot !== null) {
+      for (const older of remaining) {
+        if (older.id < completed.id && !older.superseded) {
+          stripSupersededTargets(older, completed.kind);
+        }
+      }
+    }
     if (remaining.length === 0) pendingFeedOps.delete(machineId);
     else pendingFeedOps.set(machineId, remaining);
   }
   if (snapshot !== null) {
-    const last = lastAppliedFeedOpId.get(machineId) ?? 0;
-    if (opId >= last) {
-      lastAppliedFeedOpId.set(machineId, opId);
+    if (completed !== undefined && completed.seenOnSuccess.length > 0) {
+      noteRowsSeen(machineId, completed.seenOnSuccess);
+    }
+    const opEpoch = completed?.epoch ?? 0;
+    const last = lastAppliedFeedEpoch.get(machineId) ?? 0;
+    if (opEpoch >= last) {
+      lastAppliedFeedEpoch.set(machineId, opEpoch);
       applySnapshot(machineId, snapshot);
       return;
     }
@@ -314,6 +379,11 @@ function overlayOptimisticRows(machineId: string, rows: readonly FeedRow[]): rea
   );
   if (ops !== undefined) {
     for (const op of ops) {
+      if (op.superseded) continue;
+      if (op.seenOnSuccess.length > 0) {
+        const opSeen = new Set(op.seenOnSuccess.map(seenRowStamp));
+        next = next.map((row) => (opSeen.has(seenRowStamp(row)) && row.seen !== true ? { ...row, seen: true } : row));
+      }
       switch (op.kind.type) {
         case 'markRead':
         case 'markAllRead':
@@ -1020,13 +1090,14 @@ export async function changeFeedRow(machineId: string, update: FeedUpdate): Prom
       : update.action === 'markUnread'
         ? { type: 'markUnread', id: update.notificationId }
         : { type: 'markRead', ids: [update.notificationId] };
-  const started = beginFeedOp(machineId, opKind);
+  const existing =
+    update.action === 'markRead'
+      ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((row) => row.id === update.notificationId)
+      : undefined;
+  const started = beginFeedOp(machineId, opKind, existing !== undefined ? [existing] : []);
   if (started === null) return true;
   if (update.action === 'markUnread') {
     clearRowSeen(machineId, update.notificationId);
-  } else {
-    const existing = useAttentionFeedStore.getState().feeds[machineId]?.rows.find((row) => row.id === update.notificationId);
-    if (existing !== undefined) noteRowsSeen(machineId, [existing]);
   }
   const machine = machineById(machineId);
   if (machine === undefined) {
@@ -1064,6 +1135,7 @@ export async function markEveryFeedSeen(machineIds: readonly string[]): Promise<
         const snapshot = await updateWholeFeed(await feedRpc(machine), 'markAllSeen');
         // Ignore a late `markAllSeen` answer if a newer local mutation (such as closing the list) already started.
         if (feedEpoch(machineId) === startedEpoch) {
+          noteAppliedFeedEpoch(machineId, startedEpoch);
           applySnapshot(machineId, snapshot);
         }
         return true;
@@ -1099,11 +1171,11 @@ export async function markShownFeedRowsRead(
     entries.map(async ([machineId, ids]) => {
       const idSet = new Set(ids);
       const currentRows = useAttentionFeedStore.getState().feeds[machineId]?.rows ?? [];
-      noteRowsSeen(
+      const started = beginFeedOp(
         machineId,
+        { type: 'markRead', ids },
         currentRows.filter((row) => idSet.has(row.id)),
       );
-      const started = beginFeedOp(machineId, { type: 'markRead', ids });
       if (started === null) return true;
       const machine = machineById(machineId);
       if (machine === undefined) {
@@ -1139,7 +1211,7 @@ export async function changeEveryFeed(machineIds: readonly string[], action: 'ma
   const results = await Promise.all(
     machineIds.map(async (machineId) => {
       const currentRows = useAttentionFeedStore.getState().feeds[machineId]?.rows ?? [];
-      noteRowsSeen(machineId, currentRows);
+      const approvalRows = currentRows.filter((row) => row.awaitingApproval === true);
       // A computer on an older gxserver refuses markFinishedSeen: its unread "finished" rows are then marked read one
       // by one (taken before the optimistic edit below reads them here).
       const finishedIds =
@@ -1158,7 +1230,7 @@ export async function changeEveryFeed(machineIds: readonly string[], action: 'ma
           : action === 'markFinishedSeen'
             ? { type: 'markFinishedSeen', ids: targetIds }
             : { type: 'markAllRead', ids: targetIds };
-      const started = beginFeedOp(machineId, opKind);
+      const started = beginFeedOp(machineId, opKind, action === 'markFinishedSeen' ? [] : approvalRows);
       if (started === null) return true;
       const machine = machineById(machineId);
       if (machine === undefined) {
