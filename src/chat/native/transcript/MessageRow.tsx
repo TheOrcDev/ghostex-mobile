@@ -64,6 +64,7 @@ import { SideQuestionRow } from './SideQuestionRow';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from './ToolRows';
 import { fileNames, QuietEditLine } from './quietWork';
+import { SecretAttachment } from '../composer/SecretAttachment';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
 import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
 import { ReplySenderLine, YouSenderLine } from './senderLine';
@@ -226,8 +227,21 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     );
   // Pictures still being saved show as loading tiles where they will land (core `composer/attaching.rs`).
   const loading = attaching.get(message.id)?.pictures ?? 0;
-  const content = <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>;
-  const hasBody = body.length > 0 || loading > 0;
+  const secrets = message.secretAttachments ?? [];
+  const content = (
+    <>
+      {body.length > 0 || loading > 0 ? (
+        <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>
+      ) : null}
+      {secrets.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: body.length > 0 ? 6 : 0,
+          justifyContent: chatLook.messageLayout === 'left' ? 'flex-start' : 'flex-end' }}>
+          {secrets.map((row, index) => <SecretAttachment key={index} name={row.name} path={row.path} />)}
+        </View>
+      ) : null}
+    </>
+  );
+  const hasBody = body.length > 0 || loading > 0 || secrets.length > 0;
   // Show who sent each message: "You" above your message, on its side (`senderLine.tsx`).
   const you = chatLook.senderNames === true;
   // Message layout Left aligned, or any Your messages style (`userMessageLook.tsx`).

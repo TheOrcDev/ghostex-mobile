@@ -476,6 +476,7 @@ export type UnknownItem = { kind: string } & JsonObject;
  * backfill); draw it as a skeleton of its role.
  */
 export type ProjectedMessage = {
+  secretAttachments?: { name: string; path: string }[];
   /** The transcript row id. Also the key every per-message action carries (`messageId`). */
   id: string;
   /** `user`, `assistant`, `reasoning`, `tool`, `system`. */
