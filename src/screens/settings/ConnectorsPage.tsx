@@ -152,6 +152,15 @@ export default function ConnectorsPage() {
           <Caption>{ConnectorsCopy.mainThere(main.name)}</Caption>
         ) : null}
       </SettingsSection>
+      {hub && hub.codexMcpFailures.length > 0 ? (
+        <SettingsSection name="settings:connectors:codex-mcp">
+          <SectionHeader title="Codex MCP servers" />
+          <Caption>Last startup failures on this computer. Each clears when the server starts successfully.</Caption>
+          {hub.codexMcpFailures.map(({ name, reason }) => (
+            <Caption key={name}>{name} — {reason}</Caption>
+          ))}
+        </SettingsSection>
+      ) : null}
       {main !== null && main.state === 'paused' && main.message !== null ? (
         <NoticeCard title={ConnectorsCopy.mainPaused} detail={main.message} />
       ) : null}
