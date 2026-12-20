@@ -28,6 +28,35 @@ const UNMEASURED: ChatColumnFrame = { height: -1, transcriptTop: -1, between: -1
 
 const settled = (was: number, now: number): boolean => was >= 0 && Math.abs(was - now) <= 1;
 
+/** Read the live views now, before React schedules the state update. */
+export function measureChatColumn(
+  column: Pick<ViewInstance, 'offsetHeight'>,
+  transcript: Pick<ViewInstance, 'offsetTop' | 'offsetHeight'>,
+  composer: Pick<ViewInstance, 'offsetTop' | 'offsetHeight'> | null,
+) {
+  const height = column.offsetHeight;
+  const transcriptTop = transcript.offsetTop;
+  const transcriptBottom = transcriptTop + transcript.offsetHeight;
+  // Without a composer (a question card in its place) its last numbers stand.
+  const box =
+    composer === null
+      ? null
+      : {
+          // React Native rounds each offset separately. Touching rows can read as a -1 gap,
+          // which would collide with UNMEASURED and make every layout event replace the frame.
+          between: Math.max(0, composer.offsetTop - transcriptBottom),
+          composerHeight: composer.offsetHeight,
+        };
+  return (was: ChatColumnFrame): ChatColumnFrame => {
+    const next = { ...was, height, transcriptTop, ...box };
+    return settled(was.height, next.height) &&
+      settled(was.transcriptTop, next.transcriptTop) &&
+      (box === null || (settled(was.between, next.between) && settled(was.composerHeight, next.composerHeight)))
+      ? was
+      : next;
+  };
+}
+
 export function useChatColumn() {
   const column = useRef<ViewInstance>(null);
   const transcript = useRef<ViewInstance>(null);
@@ -36,25 +65,7 @@ export function useChatColumn() {
   /** For the `onLayout` of each of the three. */
   const measure = useCallback((): void => {
     if (column.current === null || transcript.current === null) return;
-    const height = column.current.offsetHeight;
-    const transcriptTop = transcript.current.offsetTop;
-    const transcriptBottom = transcriptTop + transcript.current.offsetHeight;
-    // Without a composer (a question card in its place) its last numbers stand.
-    const box =
-      composer.current === null
-        ? null
-        : {
-            between: composer.current.offsetTop - transcriptBottom,
-            composerHeight: composer.current.offsetHeight,
-          };
-    setFrame((was) => {
-      const next = { ...was, height, transcriptTop, ...box };
-      return settled(was.height, next.height) &&
-        settled(was.transcriptTop, next.transcriptTop) &&
-        (box === null || (settled(was.between, next.between) && settled(was.composerHeight, next.composerHeight)))
-        ? was
-        : next;
-    });
+    setFrame(measureChatColumn(column.current, transcript.current, composer.current));
   }, []);
   return { column, transcript, composer, frame, measure };
 }
