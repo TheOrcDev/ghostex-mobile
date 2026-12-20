@@ -74,7 +74,8 @@ import { CompactPromptCard } from '../cards/CompactPromptCard';
 import type { DraftStripToggles } from '../cards/PillsStrip';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
 import { FilesLinksCard } from '../cards/FilesLinksCard';
-import { secretRequestOpen } from '../cards/SecretRequestCard';
+import { privatePaste } from '../../rust/secretLike';
+import { secretRequestOpen, usePrivatePaste } from '../cards/SecretRequestCard';
 import { SecretSendWarning } from './SecretSendWarning';
 import { OptionPills, modeInModelPill, modeLook, optionPillsLeadIn, type PillKind } from './OptionPills';
 import { RunLocationRow } from './RunLocationRow';
@@ -345,6 +346,7 @@ export function NativeComposer({
   const state = chat.state;
   const document = state?.document ?? null;
   const input = chat.composer;
+  const offerPrivatePaste = usePrivatePaste(chat);
   const model = state?.composer ?? null;
   const dispatch = chat.dispatch;
   const [projectChoices, setProjectChoices] = useState<UnifiedProjectChoice[] | null>(null);
@@ -449,7 +451,8 @@ export function NativeComposer({
           isMainHub: false,
         };
       }
-      const targetHome = homeProjectId ?? mainHubMachineChoice()?.machines.find((entry) => entry.connected)?.projectId ?? null;
+      const targetHome =
+        homeProjectId ?? mainHubMachineChoice()?.machines.find((entry) => entry.connected)?.projectId ?? null;
       const targetMachine =
         homeProjectId !== null
           ? effectiveMachineId
@@ -536,7 +539,7 @@ export function NativeComposer({
     const content = contentRef.current.offsetHeight;
     const fieldHeight = fieldRef.current.offsetHeight;
     setFrame((now) =>
-      now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight },
+      now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight }
     );
   }, []);
   const requestedCollapsed = document?.composerCollapsed === true;
@@ -730,6 +733,15 @@ export function NativeComposer({
       pasteImage: hasImage && pasteControlAvailable,
       rows: [
         ...pasteRows,
+        ...(document?.canAttachSecret
+          ? [
+              {
+                label: 'Secret',
+                iconPath: 'titlebar/lock.svg',
+                command: { type: 'answerSecretRequest', requestId: 'composer-secret', open: true },
+              },
+            ]
+          : []),
         {
           label: 'Photo library',
           iconPath: 'titlebar/photo.svg',
@@ -743,7 +755,7 @@ export function NativeComposer({
         { label: 'Files', iconPath: 'titlebar/folder.svg', command: { type: 'pickAttachments', source: 'files' } },
       ],
     });
-  }, []);
+  }, [document?.canAttachSecret]);
 
   const performComposerAction = useCallback(
     (action: string) => {
@@ -1680,6 +1692,15 @@ export function NativeComposer({
                             }}
                             onCaret={setCaret}
                             onHoldQuote={holdQuote}
+                            onPrivatePaste={
+                              document?.canAttachSecret
+                                ? (value) => {
+                                    if (!privatePaste(value)) return false;
+                                    offerPrivatePaste(value, (text) => field.current?.insertAtCaret(text));
+                                    return true;
+                                  }
+                                : undefined
+                            }
                             onLongPaste={(pasted, before, start, end) => {
                               if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               chat.attachLongPaste(pasted, before, start, end);

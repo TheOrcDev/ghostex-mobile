@@ -96,6 +96,7 @@ import {
   chatCardsShown,
   chatErrorCardsShown,
 } from './cards/NativeChatCards';
+import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
 import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
 import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
@@ -920,6 +921,7 @@ export default function NativeChatScreen({
       <ForkFromMessageProvider value={forkFromMessage}>
         <OpenAutopilotSettingsProvider value={openAutopilotSettings}>
           <DictatedFormBoxes chat={chat} />
+          <PrivatePasteProvider key={JSON.stringify([machine?.id,projectId,sessionId])}>
           <ChatPlacementProvider value={placement}>
             {/* An Expo view takes no `pointerEvents`, so the preloading chat's stays on the view inside. */}
             <GhostexImageIntakeView
@@ -1192,6 +1194,7 @@ export default function NativeChatScreen({
               </View>
             </GhostexImageIntakeView>
           </ChatPlacementProvider>
+          </PrivatePasteProvider>
         </OpenAutopilotSettingsProvider>
       </ForkFromMessageProvider>
     </NativeChatUiProvider>

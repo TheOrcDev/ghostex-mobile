@@ -52,6 +52,14 @@ const PREFIXES: ReadonlyArray<readonly [prefix: string, body: number, separators
   ['gxd_', 20, true, false],
 ];
 
+export function privatePaste(text: string): boolean {
+  const token = text.trim();
+  return (
+    (token.startsWith('-----BEGIN ') && token.includes('PRIVATE KEY-----')) ||
+    (/^[a-zA-Z0-9_-]+$/.test(token) && (knownPrefix(token) || awsKeyId(token)))
+  );
+}
+
 export function looksLikeSecret(text: string): boolean {
   if (text.includes('PRIVATE KEY-----')) return true;
   return tokens(text).some((token) => knownKey(token) || randomToken(token));

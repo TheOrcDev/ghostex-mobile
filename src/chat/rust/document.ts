@@ -476,6 +476,7 @@ export type UnknownItem = { kind: string } & JsonObject;
  * backfill); draw it as a skeleton of its role.
  */
 export type ProjectedMessage = {
+  secretAttachments?: { name: string; path: string }[];
   /** The transcript row id. Also the key every per-message action carries (`messageId`). */
   id: string;
   /** `user`, `assistant`, `reasoning`, `tool`, `system`. */
@@ -944,6 +945,7 @@ export type ChatDocument = {
   /** A side chat's own bar: `{ parentSessionId, parentTitle }`, or null for any other chat. */
   sideChatOf?: Json;
   /** The private secret request cards (gx-chat-core `extras/secret_requests.rs`), empty when none. Desktop: `secret_request.rs`. */
+  canAttachSecret?: boolean;
   secretRequests?: Json;
   /** The cards above the chat box the core makes itself, Agent not responding and Branch changed (gx-chat-core `extras/composer_cards.rs`), empty when none. Desktop: `composer_cards.rs`. */
   composerCards?: Json;

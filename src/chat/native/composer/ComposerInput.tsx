@@ -160,6 +160,7 @@ export const ComposerInput = forwardRef<
      * One edit put in text past the long-paste limit (`longPaste.ts`): `text` replaced `[start, end)` of `before`,
      * the draft before it. The host takes it out again and attaches it as a file.
      */
+    onPrivatePaste?: (text: string) => boolean;
     onLongPaste?: (text: string, before: string, start: number, end: number) => void;
   }
 >(function ComposerInput(
@@ -181,6 +182,7 @@ export const ComposerInput = forwardRef<
     onHardwareSend,
     autoList = false,
     onHoldQuote,
+    onPrivatePaste,
     onLongPaste,
   },
   ref,
@@ -365,6 +367,21 @@ export const ComposerInput = forwardRef<
   const onChangeText = (next: string): void => {
     const before = textRef.current;
     if (next === before.shown) return;
+    // Take an entire inserted key before any draft event, chip edit or file upload.
+    if (onPrivatePaste && next.length >= 14) {
+      const selection = shownSelection.current;
+      const run =
+        selection &&
+        next.startsWith(before.shown.slice(0, selection.start)) &&
+        next.endsWith(before.shown.slice(selection.end))
+          ? next.slice(selection.start, next.length - (before.shown.length - selection.end))
+          : insertedRun(before.shown, next)?.inserted;
+      if (run && onPrivatePaste(run)) {
+        pushNext.current = true;
+        force(selection ?? { start: before.shown.length, end: before.shown.length });
+        return;
+      }
+    }
     // The user typed: the caret is theirs now.
     hostCaret.current = null;
     caretRequested.current = false;
