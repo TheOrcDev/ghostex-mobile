@@ -191,6 +191,11 @@ export type GhostexAgentLauncher = {
   agentId: string;
   icon?: string;
   name?: string;
+  defaultModel?: string;
+  defaultModelLabel?: string;
+  defaultEffort?: string;
+  defaultEffortLabel?: string;
+  nonCliMode?: boolean;
 };
 
 export type GhostexQuickAction = {

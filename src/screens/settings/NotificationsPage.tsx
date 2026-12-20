@@ -6,7 +6,7 @@
  * sound with the Agent finished and Agent needs you sounds. When the master switch is off, the per-kind controls
  * stay hidden (while keeping their stored choices). When iOS blocks notifications the page says so and leads to
  * iOS Settings, because iOS asks only once.
- * Agent notifications are iOS only; on Android the page keeps the sound.
+ * Agent notifications are iOS only; Android also controls which chats the ongoing notification lists.
  *
  * The delivery text follows what the app knows: while an enabled computer confirmed it accepted this phone's push
  * registration, and while the stored record that says so is not read yet, it says a computer that accepted this
@@ -17,7 +17,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { SwitchRow as RowToggle } from '../../components/common/SwitchRow';
 import type { RootStackParamList } from '../../navigation/types';
@@ -50,6 +50,7 @@ import {
   SectionHeader,
   SegmentedRow,
   SettingsScreenLayout,
+  SettingBoolChoice,
   SettingToggle,
   useRowFrame,
   useRowStyle,
@@ -425,6 +426,16 @@ export default function NotificationsPage() {
       <SettingToggle settingKey="doneNotificationSound" label={copy.sound} />
       <SoundRows />
       <AlertsFor />
+      {Platform.OS === 'android' ? (
+        <SettingBoolChoice
+          settingKey="ongoingNeedsYouOnly"
+          label={copy.ongoingNotification}
+          choices={[
+            [copy.fullList, false],
+            [copy.alertsForNeedsYou, true],
+          ]}
+        />
+      ) : null}
     </SettingsScreenLayout>
   );
 }

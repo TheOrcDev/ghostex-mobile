@@ -189,6 +189,23 @@ const STORING_EFFECTS: ReadonlySet<ChatCoreEffect['type']> = new Set([
  */
 const presentationCache = new Map<string, unknown>();
 
+/**
+ * Seeds `initialPresentation` for a newly created chat before its screen mounts so frame 1 shows
+ * the exact launch model, effort, Native mode and draft agent tabs without waiting for the first
+ * `readSessionChat` round trip. Does not overwrite an existing presentation entry.
+ */
+export function seedInitialPresentation(
+  machineId: string,
+  projectId: string,
+  sessionId: string,
+  presentation: Record<string, unknown>,
+): void {
+  const key = JSON.stringify([machineId, projectId, sessionId]);
+  if (!presentationCache.has(key)) {
+    presentationCache.set(key, presentation);
+  }
+}
+
 function emptyStats(): RustChatStats {
   return {
     eventsHandled: 0,

@@ -30,7 +30,10 @@ function collectRows(): NotificationSessionRow[] {
     if (inventory.summary !== null && !inventory.fromCache) sources.push({ machineId, summary: inventory.summary });
   }
   // The bell's inbox states and orders the rows, so the two clear together (persistentNotificationRows.ts).
-  return notificationRows(sources, currentAttentionInbox());
+  const rows = notificationRows(sources, currentAttentionInbox());
+  return useSettingsStore.getState().settings.ongoingNeedsYouOnly
+    ? rows.filter((row) => row.status === 'attention')
+    : rows;
 }
 
 function sync(): void {

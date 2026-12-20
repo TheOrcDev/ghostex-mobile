@@ -106,9 +106,9 @@ export function OptionPills({
   const modelMenu = obj(document.modelMenu);
   const merged = modelMenu !== null;
   const optionsOverflowed = document.composerOverflow?.optionsOverflowed === true;
-  const loadingModel = str(labels, 'model').length === 0;
   const modelLabel =
     (merged ? str(obj(modelMenu?.pill), 'label') : '') || str(labels, 'modelDisplay') || str(labels, 'model');
+  const loadingModel = modelLabel.length === 0;
   const suffix = merged && !loadingModel ? str(obj(modelMenu?.pill), 'suffix') : '';
   const agentIcon = str(labels, 'agentIcon');
   const AgentIcon = agentIcon.length > 0 ? AGENT_ICONS[agentIcon] : undefined;

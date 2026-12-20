@@ -11,6 +11,8 @@
  * Kept free of React Native components: the lists below are plain data.
  */
 
+import { Platform } from 'react-native';
+
 import {
   AutomationsCopy,
   CommandPadCopy,
@@ -855,6 +857,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
 
   // Notifications
+  ...(Platform.OS === 'android'
+    ? [
+        {
+          page: 'notifications',
+          section: '',
+          title: NotificationsCopy.settings.ongoingNotification,
+          options: [NotificationsCopy.settings.fullList, NotificationsCopy.settings.alertsForNeedsYou],
+        } as const,
+      ]
+    : []),
   ...(NOTIFICATIONS_SUPPORTED
     ? [
         {

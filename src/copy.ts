@@ -2342,6 +2342,8 @@ export const NotificationsCopy = localized({
     rules:
       'Only main sessions notify, not their subagents. Starting, ending or working never notifies. At most one notification per session every 20 seconds, and 8 per minute.',
     sectionSound: 'Sound',
+    ongoingNotification: 'Ongoing notification',
+    fullList: 'Full list',
     alertsFor: 'Alert me for',
     alertsForAll: 'All',
     alertsForNeedsYou: 'Needs you only',
