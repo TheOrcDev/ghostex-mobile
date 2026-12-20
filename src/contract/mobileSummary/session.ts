@@ -429,6 +429,11 @@ export type GhostexMobileSummary = {
    */
   newSessionAgentScope?: 'space' | 'everywhere';
   /**
+   * The computer's Settings > Agents > Default agent; absent until one is picked there, and on an
+   * older computer (src/components/sessions/agentChoice.ts).
+   */
+  defaultAgentId?: string;
+  /**
    * The computer's Settings > Sidebar > Sidebar: `unified` draws the session list as the
    * Unified sidebar (contract/unified/); absent means the Project sidebar, the default.
    */
