@@ -23,7 +23,7 @@ import { onPairingChanged } from '../../machines/pairingEpoch';
 import { noteGxserverVersion } from '../../remote/connectionTrace';
 import { readStartupKey } from '../../app/startupStorage';
 
-const ENDPOINT_TIMEOUT_MS = 20_000;
+export const ENDPOINT_TIMEOUT_MS = 20_000;
 const FAST_PATH_PROBE_TIMEOUT_MS = 3_000;
 const PROTOCOL_VERSION = 1;
 const PROTOCOL_HEADER = 'x-gxserver-protocol-version';
@@ -324,7 +324,7 @@ export async function readServerEndpoint(machine: MachineConnectionTarget): Prom
   */
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const command = storedDeviceToken ? 'ghostex server endpoint --no-token' : 'ghostex server endpoint';
-  const exec = await execRemoteCommand(machine.id, command, ENDPOINT_TIMEOUT_MS);
+  const exec = await execRemoteCommand(machine.id, command, ENDPOINT_TIMEOUT_MS, 'handshake');
   const answer = lastJsonObject(exec.stdout);
   const port = typeof answer?.port === 'number' ? answer.port : null;
   // A pairing v2 token is renewed with the device key before it lapses (`deviceToken.ts`).
