@@ -359,7 +359,7 @@ function MachineActions({
               </Text>
               <Text style={styles.linkDescription}>
                 2 On this phone, reopen Settings → Connection. Under Devices, tap Open screen for {entry.name},
-                then approve the request on the computer.
+                then approve the request on the computer if prompted.
               </Text>
             </>
           ) : (
