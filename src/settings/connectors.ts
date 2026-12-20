@@ -87,6 +87,7 @@ export type ConnectorsMain = { name: string; thisComputer: boolean; state: strin
 /** Read the computer's own recommendations. Older builds may not send a catalog. */
 export type ConnectorGuide = { id: string; name: string; path: string; why: string; composioApp: string };
 export type ConnectorsHub = {
+  codexMcpFailures: { name: string; reason: string }[];
   catalog: ConnectorGuide[];
   composio: Record<string, ComposioState>;
   main: ConnectorsMain | null;
@@ -222,6 +223,9 @@ export async function readConnectorsHub(
     const main = record(result.connectorsMain);
     return {
       composio,
+      codexMcpFailures: list(result.codexMcpFailures)
+        .map((row) => ({ name: text(row.name), reason: text(row.reason) }))
+        .filter((row) => row.name && row.reason),
       catalog: list(result.serverCatalog)
         .map((entry) => ({
           id: text(entry.id),
