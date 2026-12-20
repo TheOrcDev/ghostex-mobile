@@ -1926,13 +1926,13 @@ export function useSessionsScreenMenus({
   // Desktop agent split-button + actions button menus -----------------------
 
   /**
-   * The agent a project's button starts: its remembered pick while offered, else the last pick, else the computer's
-   * default agent, then Claude (src/agents/agentDefaults.ts).
+   * The agent a project's button starts: its remembered pick while offered, else the computer's Default
+   * agent, else the last pick, else the computer's fallback, then Claude (src/agents/agentDefaults.ts).
    */
   const resolvePrimaryAgent = useCallback(
     (header: ProjectHeaderItem): GhostexAgentLauncher | null => {
-      const { scope, place } = agentChoiceContext(header.machineId, header.projectId);
-      return resolveAgentChoice(header.agents, agentChoices, scope, place, agentDefaultsFor(header.machineId));
+      const context = agentChoiceContext(header.machineId, header.projectId);
+      return resolveAgentChoice(header.agents, agentChoices, context, agentDefaultsFor(header.machineId));
     },
     [agentChoiceContext, agentChoices],
   );
@@ -1944,9 +1944,8 @@ export function useSessionsScreenMenus({
         return;
       }
       // Every launch from a project (its button or its agent menu) becomes that project's pick, as on the desktop.
-      useLauncherStore
-        .getState()
-        .rememberAgent(agent.agentId, agentChoiceContext(header.machineId, header.projectId).place);
+      const { place, defaultAgentId } = agentChoiceContext(header.machineId, header.projectId);
+      useLauncherStore.getState().rememberAgent(agent.agentId, place, defaultAgentId);
       // CDXC:Sidebar 2026-11-03 SEE-ALSO: new-session-place.ts; the project's machine and Recent, and a Unified filter that would hide the session gains it (gx-core `widen_filter_for_new_session`).
       noteNewSessionIn(target.id, header.projectId);
       const agentName = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;

@@ -1571,10 +1571,10 @@ export const FeedbackCopy = localized({
   agentPickLabel: 'Agent',
   agentInfoLabel: 'Where the agent comes from',
   agentInfo:
-    'Start Agent runs your Default Prompt Agent from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
+    'Start Agent runs the agent for Ghostex’s own prompts from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
   agentPillLabel: 'Agent for bug reports',
   agentPicked: 'Picked for bug reports.',
-  agentUseDefault: 'Use Default Prompt Agent',
+  agentUseDefault: 'Use the agent from Settings',
   agentSheetTitle: 'Agent for bug reports',
   agentModelsTitle: (agent: string) => `${agent} model`,
   agentDefault: 'Default',

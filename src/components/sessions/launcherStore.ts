@@ -26,6 +26,7 @@ type PersistedLauncher = {
   primaryAgentId?: string;
   agentByProject?: Record<string, string>;
   agentBySpace?: Record<string, string>;
+  agentPickedOver?: string;
   lastActionByProject?: Record<string, PersistedLastAction>;
 };
 
@@ -37,12 +38,14 @@ type LauncherState = {
   agentByProject: Record<string, string>;
   /** The agent picked in each Space, keyed `${machineId}:${spaceId}`. */
   agentBySpace: Record<string, string>;
+  /** The computer's Default agent when `primaryAgentId` was picked ('' = none). */
+  agentPickedOver: string;
   /** Last-run quick action, keyed `${machineId}:${projectId}`. */
   lastActionByProject: Record<string, QuickActionRef>;
 
   hydrate: () => Promise<void>;
   /** Remembers a launched agent for its project, its Space and as the last pick. */
-  rememberAgent: (agentId: string, place: AgentChoicePlace) => void;
+  rememberAgent: (agentId: string, place: AgentChoicePlace, defaultAgentId: string) => void;
   setLastAction: (machineId: string, projectId: string, action: QuickActionRef) => void;
 };
 
@@ -61,13 +64,19 @@ function readLastAction(value: unknown): QuickActionRef | null {
 
 export const useLauncherStore = create<LauncherState>()((set, get) => {
   const persist = (): void => {
-    const { primaryAgentId, agentByProject, agentBySpace } = get();
+    const { primaryAgentId, agentByProject, agentBySpace, agentPickedOver } = get();
     const lastActionByProject: Record<string, PersistedLastAction> = {};
     for (const [key, action] of Object.entries(get().lastActionByProject)) {
       lastActionByProject[key] =
         action.scope === 'project' ? action.commandId : { scope: 'global', commandId: action.commandId };
     }
-    const payload: PersistedLauncher = { primaryAgentId, agentByProject, agentBySpace, lastActionByProject };
+    const payload: PersistedLauncher = {
+      primaryAgentId,
+      agentByProject,
+      agentBySpace,
+      agentPickedOver,
+      lastActionByProject,
+    };
     void AsyncStorage.setItem(LAUNCHER_STORAGE_KEY, JSON.stringify(payload));
   };
 
@@ -76,6 +85,7 @@ export const useLauncherStore = create<LauncherState>()((set, get) => {
     primaryAgentId: '',
     agentByProject: {},
     agentBySpace: {},
+    agentPickedOver: '',
     lastActionByProject: {},
 
     hydrate: async () => {
@@ -83,6 +93,7 @@ export const useLauncherStore = create<LauncherState>()((set, get) => {
       let primaryAgentId = '';
       let agentByProject: Record<string, string> = {};
       let agentBySpace: Record<string, string> = {};
+      let agentPickedOver = '';
       const lastActionByProject: Record<string, QuickActionRef> = {};
       try {
         const raw = await AsyncStorage.getItem(LAUNCHER_STORAGE_KEY);
@@ -93,6 +104,7 @@ export const useLauncherStore = create<LauncherState>()((set, get) => {
             if (typeof record.primaryAgentId === 'string') primaryAgentId = record.primaryAgentId;
             agentByProject = readAgentChoiceMap(record.agentByProject);
             agentBySpace = readAgentChoiceMap(record.agentBySpace);
+            if (typeof record.agentPickedOver === 'string') agentPickedOver = record.agentPickedOver;
             if (typeof record.lastActionByProject === 'object' && record.lastActionByProject !== null) {
               for (const [key, value] of Object.entries(record.lastActionByProject)) {
                 const action = readLastAction(value);
@@ -104,17 +116,23 @@ export const useLauncherStore = create<LauncherState>()((set, get) => {
       } catch {
         // Corrupt launcher state falls back to defaults.
       }
-      set({ hydrated: true, primaryAgentId, agentByProject, agentBySpace, lastActionByProject });
+      set({ hydrated: true, primaryAgentId, agentByProject, agentBySpace, agentPickedOver, lastActionByProject });
     },
 
-    rememberAgent: (agentId, place) => {
-      const { primaryAgentId, agentByProject, agentBySpace } = get();
+    rememberAgent: (agentId, place, defaultAgentId) => {
+      const { primaryAgentId, agentByProject, agentBySpace, agentPickedOver } = get();
       const next = rememberAgentChoice(
-        { last: primaryAgentId, byProject: agentByProject, bySpace: agentBySpace },
+        { last: primaryAgentId, byProject: agentByProject, bySpace: agentBySpace, pickedOver: agentPickedOver },
         agentId,
         place,
+        defaultAgentId,
       );
-      set({ primaryAgentId: next.last, agentByProject: next.byProject, agentBySpace: next.bySpace });
+      set({
+        primaryAgentId: next.last,
+        agentByProject: next.byProject,
+        agentBySpace: next.bySpace,
+        agentPickedOver: next.pickedOver,
+      });
       persist();
     },
 

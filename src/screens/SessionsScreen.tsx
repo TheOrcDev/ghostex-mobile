@@ -288,9 +288,15 @@ export default function SessionsScreen({ navigation }: Props) {
   const primaryAgentId = useLauncherStore((state) => state.primaryAgentId);
   const agentByProject = useLauncherStore((state) => state.agentByProject);
   const agentBySpace = useLauncherStore((state) => state.agentBySpace);
+  const agentPickedOver = useLauncherStore((state) => state.agentPickedOver);
   const agentChoices = useMemo(
-    () => ({ last: primaryAgentId, byProject: agentByProject, bySpace: agentBySpace }),
-    [primaryAgentId, agentByProject, agentBySpace],
+    () => ({
+      last: primaryAgentId,
+      byProject: agentByProject,
+      bySpace: agentBySpace,
+      pickedOver: agentPickedOver,
+    }),
+    [primaryAgentId, agentByProject, agentBySpace, agentPickedOver],
   );
   const lastActionByProject = useLauncherStore((state) => state.lastActionByProject);
   const selectedSessionKey = useTerminalStore((state) => state.selectedSessionKey);
@@ -575,6 +581,7 @@ export default function SessionsScreen({ navigation }: Props) {
       return {
         scope: parseAgentChoiceScope(whole?.newSessionAgentScope),
         place: agentChoicePlace(machineId, projectId, worktreeParent, spaceId),
+        defaultAgentId: whole?.defaultAgentId ?? '',
       };
     },
     [machine?.id, inventoriesByMachineId, selectedSpaceId, selectedSpaceIdByMachine, selectedWorkspaceIdByMachine],

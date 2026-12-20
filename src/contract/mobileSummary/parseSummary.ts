@@ -605,6 +605,10 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
       root.newSessionAgentScope === 'space' || root.newSessionAgentScope === 'everywhere'
         ? root.newSessionAgentScope
         : undefined,
+    defaultAgentId:
+      typeof root.defaultAgentId === 'string' && root.defaultAgentId.trim().length > 0
+        ? root.defaultAgentId.trim()
+        : undefined,
     sidebarView: root.sidebarView === 'unified' ? 'unified' : 'project',
     unifiedWorkingSection: root.unifiedWorkingSection !== false,
     unifiedGroupByProject: root.unifiedGroupByProject === true,
