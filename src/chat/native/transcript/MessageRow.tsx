@@ -311,13 +311,15 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const find = useRowFind();
   let lead = null;
   let toolsRendered = false;
+  let railThought = false;
   if (body.length > 0) {
     // The running turn's thought is one closed line, and so is every thought in Simple mode that
     // owns no calls; a running thought folds the calls it made behind its line, as a reply's
     // sentence does (`thinkingCard.calls`), and any other leaves them to the run below (desktop
     // `thinking_card.rs`, gx-chat-core `thinking_card.rs`).
     if (reasoning && (message.thinkingCard !== undefined || (simple && !hasTools))) {
-      lead = <ThinkingLine id={id} body={body} message={message} />;
+      railThought = boxedTools && !inWorkFold && quietSteps !== true;
+      lead = <ThinkingLine id={id} body={body} message={message} onRail={railThought} />;
       toolsRendered = message.thinkingCard?.calls !== undefined;
     } else if (reasoning && hasTools) {
       // A reasoning headline owns the tools that followed it (React's ReasoningRow).
@@ -469,10 +471,16 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
         </>
       ) : (
         <>
-          {filesCard ? <MessageFiles message={message} /> : null}
+          {filesCard && railThought ? (
+            <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
+              <MessageFiles message={message} />
+            </View>
+          ) : filesCard ? (
+            <MessageFiles message={message} />
+          ) : null}
           {/* On an opened Quiet View line the files card and the calls' card sit the rail's gap
               apart, as every other card there (desktop `transcript.rs`, `RAIL_ROW_GAP`). */}
-          {toolsRendered ? null : filesCard && boxedRows ? (
+          {toolsRendered ? null : (filesCard || railThought) && boxedRows ? (
             <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
               <ToolRows message={message} />
             </View>
@@ -610,13 +618,14 @@ const THOUGHT_FADE_CURVE = Easing.bezier(0.4, 0, 0.2, 1);
  * "Thought" after, and its line (the newest finished one while it streams). Inside an opened Quiet
  * View Working line it renders as `BoxedThinkingCard` matching plain tool-call cards.
  */
-function ThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+type ThoughtProps = { id: string; body: string; message: ProjectedMessage; onRail: boolean };
+
+function ThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const inWorkingLine = useContext(InWorkingLine);
-  const { inWorkFold, quietSteps } = useFoldPlace();
-  if (message.thinkingCard !== undefined && inWorkingLine && !inWorkFold && quietSteps !== true) {
+  if (message.thinkingCard !== undefined && inWorkingLine && onRail) {
     return <BoxedThinkingCard id={id} body={body} message={message} />;
   }
-  return <SlimThinkingLine id={id} body={body} message={message} />;
+  return <SlimThinkingLine id={id} body={body} message={message} onRail={onRail} />;
 }
 
 /**
@@ -707,7 +716,7 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
   );
 }
 
-function SlimThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+function SlimThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const { theme, mutedThinking, workOpen } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, `thinking-card:${id}`);
@@ -727,7 +736,7 @@ function SlimThinkingLine({ id, body, message }: { id: string; body: string; mes
   const expandable = live || message.thinkingRow?.expandable !== false;
   const title = live ? 'Thinking\u2026' : 'Thought';
   return (
-    <View style={styles.thinkingLine}>
+    <View style={[styles.thinkingLine, !onRail && styles.thinkingSpace]}>
       <Pressable
         disabled={!expandable}
         onPress={toggle}
@@ -829,7 +838,8 @@ const styles = chatTextSheet({
   thinkingColumn: { flex: 1, minWidth: 0, gap: 4 },
   capped: { maxHeight: THINKING_CAP, overflow: 'hidden' },
   // The tool row's shape (`ToolRows.tsx`: ROW_PAD_X 8, TILE 22).
-  thinkingLine: { gap: 4, minWidth: 0, marginBottom: 6 },
+  thinkingLine: { gap: 4, minWidth: 0 },
+  thinkingSpace: { marginBottom: 6 },
   thinkingTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
