@@ -788,7 +788,7 @@ export default function SessionRow({
             leading icon, which sits 5dp in from the desktop card's edge. Each is a
             SIBLING of the absolutely-placed icon, never a wrapper around it, so it
             keeps its own full opacity (the icon slot sits at 48%) and cannot move
-            the row. Painted in the desktop's order: note, draft, queue.
+            the row.
 
             The note dot: 4dp, white, at the row's left edge, level with the icon.
           */}
@@ -796,37 +796,16 @@ export default function SessionRow({
             <View pointerEvents="none" style={[styles.noteDot, inkStyle.noteDot, { left: iconLeft - ds(5) }]} />
           ) : null}
           {/*
-            The unsent-draft dot: 6dp #b9d8fa at the icon's top right, raised and
-            pushed right past the queue badge when one is shown.
+            The unsent-draft dot: 6dp #b9d8fa at the icon's top right.
           */}
           {session.hasComposerDraft === true ? (
             <View
               pointerEvents="none"
               style={[
                 styles.composerDraftDot,
-                session.queuedPromptCount > 0
-                  ? { left: iconLeft + ds(14), top: ds(4.5) + LINE_SHIFT }
-                  : { left: iconLeft + ds(10), top: ds(8.5) + LINE_SHIFT },
+                { left: iconLeft + ds(10), top: ds(8.5) + LINE_SHIFT },
               ]}
             />
-          ) : null}
-          {/*
-            Prompts waiting in this session's Ghostex queue (plan 016 §6): a 10dp
-            badge over the icon's top right, capped at 99+. Hidden at zero.
-          */}
-          {session.queuedPromptCount > 0 ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.queueBadge,
-                session.queuedPromptFailedCount > 0 ? styles.queueBadgeFailed : null,
-                { left: iconLeft + ds(8) },
-              ]}
-            >
-              <Text style={styles.queueBadgeCount} numberOfLines={1}>
-                {session.queuedPromptCount > 99 ? '99+' : String(session.queuedPromptCount)}
-              </Text>
-            </View>
           ) : null}
           <Animated.Text
             style={[
@@ -842,6 +821,19 @@ export default function SessionRow({
           >
             {title}
           </Animated.Text>
+          {session.queuedPromptCount > 0 || session.queuedPromptFailedCount > 0 ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.queueBadge,
+                session.queuedPromptFailedCount > 0 ? styles.queueBadgeFailed : null,
+              ]}
+            >
+              <Text style={styles.queueBadgeCount} numberOfLines={1}>
+                {session.queuedPromptCount === 0 ? '!' : session.queuedPromptCount > 99 ? '99+' : String(session.queuedPromptCount)}
+              </Text>
+            </View>
+          ) : null}
           {/* sessions.rs: the status dot, then the time, each 6dp after the one before; or the question indicator alone. */}
           {question ||
           foldedStatus !== undefined ||
@@ -1158,11 +1150,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#B9D8FA',
   },
   queueBadge: {
-    position: 'absolute',
-    top: ds(6.5) + LINE_SHIFT,
-    minWidth: ds(10),
-    height: ds(10),
-    paddingHorizontal: ds(2),
+    flexShrink: 0,
+    marginStart: ds(6),
+    minWidth: ds(14),
+    height: ds(14),
+    paddingHorizontal: ds(3),
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1179,9 +1171,9 @@ const styles = StyleSheet.create({
   },
   queueBadgeCount: {
     color: '#1D1704',
-    fontSize: ds(7),
+    fontSize: ds(10),
     fontWeight: '700',
-    lineHeight: ds(10),
+    lineHeight: ds(14),
   },
   title: {
     flex: 1,
