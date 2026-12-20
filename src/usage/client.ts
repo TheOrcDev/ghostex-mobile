@@ -109,6 +109,20 @@ export async function readAccountUsage(machine: MachineConnectionTarget, refresh
   // The computer's CLIProxyAPI hub accounts and usage-only accounts (Cursor, Copilot, etc.)
   // show under its Claude and Codex accounts (`withHubAccounts`, `withUsageAccounts`).
   const answer = withUsageAccounts(withHubAccounts(await readAccountsAnswer(machine, refresh)));
+  return projectLimits(answer);
+}
+
+/** The same visible meters the desktop gets from a connected computer. */
+export async function readClaudeMeters(machine: MachineConnectionTarget): Promise<LimitsAccount[]> {
+  const reply = await sessionChatRpc(machine, 'agentAccounts', { operation: 'titlebar' }, ACCOUNTS_TIMEOUT_MS);
+  if (reply.error !== null) throw new Error(reply.error.message);
+  const rows = await projectLimits(reply.result);
+  return rows.accounts.filter((row) =>
+    row.provider === 'claude' && row.id.length > 0 && !row.hub && row.limits.length > 0
+  );
+}
+
+async function projectLimits(answer: unknown): Promise<LimitsReading> {
   const nowMs = Date.now();
   const columns = await wasmCoreBridge.call({
     op: 'accountUsageColumns',

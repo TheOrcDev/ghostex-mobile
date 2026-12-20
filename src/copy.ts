@@ -1698,6 +1698,11 @@ export const PanesCopy = localized({
  * (`AccountsPanel.tsx`), and the computer it is for.
  */
 export const UsageCopy = localized({
+  readingFrom: (computer: string) => `From ${computer}`,
+  readingOffline: (computer: string) => `${computer} offline`,
+  readingAge: (minutes: number) => minutes < 1 ? 'Just now' : `${minutes} min ago`,
+  readingUnknown: 'Age unknown',
+  lastReading: 'Last reading',
   /** The strip at the top of Usage: today's limits, then the computer's Cost and Tokens. */
   tabs: { limits: 'Limits', cost: 'Cost', tokens: 'Tokens' },
   tabsLabel: 'Usage view',

@@ -43,6 +43,8 @@ export type UsageAccount = {
   readonly email: string;
   /** What the computer says about reading this account's usage; empty when nothing. */
   readonly usageError: string;
+  readonly readAt?: number;
+  readonly stale?: boolean;
   /** One per usage window, in the answer's order. */
   readonly meters: readonly UsageColumn[];
   /** The login reports no usage window: the pane says "Usage is unavailable for this login." instead of bars. */
@@ -116,6 +118,8 @@ export type LimitReset = {
 
 /** An account on the Limits tab: its limits, every one the same row, and the resets it can use. */
 export type LimitsAccount = UsageAccount & {
+  readonly readingFrom?: string;
+  readonly readingOffline?: boolean;
   /** In the order the computer lists them; empty when none could be read. */
   readonly limits: readonly LimitBar[];
   /** Soonest expiring first; empty when the computer sent no details. */
@@ -477,6 +481,8 @@ export function buildUsageMeters(answer: unknown, columns: unknown, nowMs: numbe
       name,
       email: email === name ? '' : email,
       usageError: str(row, 'usageError'),
+      readAt: num(row, 'usageUpdatedAt') ?? (Date.parse(str(row, 'usageUpdatedAt')) || 0),
+      stale: isTrue(row, 'usageStale'),
       meters,
       unavailable: meters.length === 0,
       hub: str(row, 'hubLabel'),
