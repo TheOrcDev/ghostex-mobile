@@ -19,7 +19,15 @@ import { NewSessionButton, newSessionEmptyList } from './sessions-screen/new-ses
 import { UpdateButton } from './sessions-screen/UpdateButton';
 import { useAgentDefaultsRefresh } from '../agents/agentDefaults';
 import { ComputerLoadNotices } from '../components/sessions/ComputerLoadNotices';
-import { AppState, BackHandler, Platform, Pressable, Text, View, type ViewInstance } from 'react-native';
+import {
+  AppState,
+  BackHandler,
+  Platform,
+  Pressable,
+  Text,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { RefreshControl } from 'react-native-gesture-handler';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -319,7 +327,9 @@ export default function SessionsScreen({ navigation }: Props) {
    */
   const afterSessionMenu = useRef<(() => void) | null>(null);
   const sessionMenuDismissLimit = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [closingSessionMenu, setClosingSessionMenu] = useState<Extract<Overlay, { kind: 'sessionMenu' }> | null>(null);
+  const [closingSessionMenu, setClosingSessionMenu] = useState<Extract<Overlay, { kind: 'sessionMenu' }> | null>(
+    null,
+  );
   const setOverlay = useCallback((next: Overlay): void => {
     if (next.kind === 'sessionMenu' && afterSessionMenu.current !== null) return;
     setOverlayState(next);
@@ -515,7 +525,9 @@ export default function SessionsScreen({ navigation }: Props) {
    * panel, whose own headers stand where it does. A tap goes where `workspaceSwitchTarget` says.
    */
   const showWorkspaceTile =
-    selectedWorkspace !== null && machineWorkspaces !== null && machineWorkspaces.order.length > 1;
+    selectedWorkspace !== null &&
+    machineWorkspaces !== null &&
+    machineWorkspaces.order.length > 1;
   const workspaceSwitchTo =
     machineWorkspaces === null || selectedWorkspaceId === null
       ? null
@@ -873,7 +885,11 @@ export default function SessionsScreen({ navigation }: Props) {
     focused: isFocused,
     setOverlay,
     openChiefMenu: (target, session, more) =>
-      void openChiefMenu(target, { machineId: target.id, machineLabel: machineDisplayLabel(target), session }, more),
+      void openChiefMenu(
+        target,
+        { machineId: target.id, machineLabel: machineDisplayLabel(target), session },
+        more,
+      ),
     attach: (target, session) => attach(target, session),
     runBulkSessionActions,
     snoozeSession,
@@ -1178,13 +1194,15 @@ export default function SessionsScreen({ navigation }: Props) {
         earlierChats = parseChiefEarlierChats(status.json);
         if (row.session !== null) {
           const current = row.session.agent;
-          agents = parseChiefAgents(status.json).map((agent): ContextMenuItem => ({
-            kind: 'item',
-            key: `chief-agent-${agent.agentId}`,
-            label: agent.name,
-            selected: agent.agentId === current,
-            onPress: () => runChiefAsking(target, chiefSetAgentCommand(agent.agentId), true),
-          }));
+          agents = parseChiefAgents(status.json).map(
+            (agent): ContextMenuItem => ({
+              kind: 'item',
+              key: `chief-agent-${agent.agentId}`,
+              label: agent.name,
+              selected: agent.agentId === current,
+              onPress: () => runChiefAsking(target, chiefSetAgentCommand(agent.agentId), true),
+            }),
+          );
         }
       } catch {
         // New Chat and Earlier Chats still open (Earlier Chats retries on open when initialChats is null).
@@ -1699,11 +1717,7 @@ export default function SessionsScreen({ navigation }: Props) {
       // the bottom screen edge, and the bar floats just above the gesture handle or home indicator.
       edges={inRail ? [] : ['top']}
     >
-      <ScreenArtBackdrop
-        baseColor={sidebarAppearance.background}
-        area="sidebar"
-        lightOverride={sidebarAppearance.light}
-      />
+      <ScreenArtBackdrop baseColor={sidebarAppearance.background} area="sidebar" lightOverride={sidebarAppearance.light} />
       <View
         style={[
           styles.headerRow,
@@ -1846,7 +1860,9 @@ export default function SessionsScreen({ navigation }: Props) {
                 workspace={selectedWorkspace}
                 height={SPACE_CHIP_HEIGHT}
                 onSwitch={
-                  workspaceSwitchTo === null ? null : () => selectWorkspace(machine.id, workspaceSwitchTo.workspaceId)
+                  workspaceSwitchTo === null
+                    ? null
+                    : () => selectWorkspace(machine.id, workspaceSwitchTo.workspaceId)
                 }
                 onOpenMenu={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -1958,7 +1974,9 @@ export default function SessionsScreen({ navigation }: Props) {
       {chiefConfirm !== null ? (
         <ConfirmDialog
           visible
-          title={chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`}
+          title={
+            chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`
+          }
           body={
             chiefConfirm.changeAgent
               ? CHIEF_CHANGE_AGENT_BODY
@@ -2243,7 +2261,9 @@ export default function SessionsScreen({ navigation }: Props) {
         machineName={selectedComputer !== null ? machineDisplayLabel(selectedComputer) : ''}
         canPresent={isFocused && overlay.kind === 'none' && !levelSheetOpen}
         onEnabled={(summary) => setTransientStatus(summary, { title: 'Native mode is on' })}
-        onError={(message) => setTransientStatus(message, { title: 'Could not turn on Native mode', error: true })}
+        onError={(message) =>
+          setTransientStatus(message, { title: 'Could not turn on Native mode', error: true })
+        }
       />
       <CoordinatorsV2AnnounceSheet
         machine={selectedComputer}
@@ -2256,7 +2276,9 @@ export default function SessionsScreen({ navigation }: Props) {
             scheme: page.scheme,
           });
         }}
-        onError={(message) => setTransientStatus(message, { title: 'Coordinators v2', error: true })}
+        onError={(message) =>
+          setTransientStatus(message, { title: 'Coordinators v2', error: true })
+        }
       />
     </SafeAreaView>
   );

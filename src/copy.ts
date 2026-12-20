@@ -154,8 +154,7 @@ export const ScanCopy = localized({
  */
 export const PairingCopy = localized({
   checkTitle: 'Check your computer',
-  checkPinLede: (computer: string) =>
-    `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
+  checkPinLede: (computer: string) => `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
   checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
