@@ -302,7 +302,7 @@ export function WorkDescription({
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>
-        <Markdown text={text} color={color} breaks selectable={false} />
+        <Markdown text={text} color={color} breaks wrapCode selectable={false} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
         <View>
