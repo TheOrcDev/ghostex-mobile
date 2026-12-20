@@ -269,14 +269,26 @@ export type SessionsScreenMenusDeps = {
   attachCreated: (
     target: MachineRecord,
     sessionId: string,
-    chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
+    chatLaunch?: {
+      agentId: string;
+      sessionAgentId?: string;
+      projectId: string;
+      title: string;
+      trackUntouchedDraft?: boolean;
+    },
   ) => Promise<void>;
   runBulkSessionActions: (target: MachineRecord, actions: readonly BulkSessionAction[]) => Promise<void>;
   runCreationFlow: (
     target: MachineRecord,
     command: string,
     message: string,
-    chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
+    chatLaunch?: {
+      agentId: string;
+      sessionAgentId?: string;
+      projectId: string;
+      title: string;
+      trackUntouchedDraft?: boolean;
+    },
     options?: {
       keepOverlay?: boolean;
       stillOpen?: () => boolean;
@@ -1946,7 +1958,13 @@ export function useSessionsScreenMenus({
         createAgentCommand(agent.agentId, header.projectId, undefined, chatFirst, true),
         ProgressCopy.startingAgent(agentName, header.title),
         chatFirst
-          ? { agentId: iconId, projectId: header.projectId, title: agentName, trackUntouchedDraft: true }
+          ? {
+              agentId: iconId,
+              sessionAgentId: agent.agentId,
+              projectId: header.projectId,
+              title: agentName,
+              trackUntouchedDraft: true,
+            }
           : undefined,
       );
     },

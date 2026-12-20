@@ -194,7 +194,21 @@ function parseAgents(value: unknown): GhostexAgentLauncher[] {
     if (!isObject(entry)) continue;
     const agentId = trimmedValue(entry, 'agentId');
     if (agentId.length === 0) continue;
-    agents.push({ agentId, icon: trimmedValue(entry, 'icon'), name: trimmedValue(entry, 'name') });
+    const defaultModel = trimmedValue(entry, 'defaultModel');
+    const defaultModelLabel = trimmedValue(entry, 'defaultModelLabel');
+    const defaultEffort = trimmedValue(entry, 'defaultEffort');
+    const defaultEffortLabel = trimmedValue(entry, 'defaultEffortLabel');
+    const nonCliMode = entry.nonCliMode === true;
+    agents.push({
+      agentId,
+      icon: trimmedValue(entry, 'icon'),
+      name: trimmedValue(entry, 'name'),
+      ...(defaultModel.length > 0 ? { defaultModel } : {}),
+      ...(defaultModelLabel.length > 0 ? { defaultModelLabel } : {}),
+      ...(defaultEffort.length > 0 ? { defaultEffort } : {}),
+      ...(defaultEffortLabel.length > 0 ? { defaultEffortLabel } : {}),
+      ...(nonCliMode ? { nonCliMode: true } : {}),
+    });
   }
   return agents;
 }
