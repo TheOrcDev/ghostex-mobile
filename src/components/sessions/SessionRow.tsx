@@ -1171,7 +1171,7 @@ const styles = StyleSheet.create({
   },
   queueBadgeCount: {
     color: '#1D1704',
-    fontSize: ds(10),
+    fontSize: ds(11),
     fontWeight: '700',
     lineHeight: ds(14),
   },
