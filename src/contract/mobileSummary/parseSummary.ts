@@ -169,7 +169,7 @@ function normalizedHexColor(value: string): string {
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value) ? value : '';
 }
 
-function parseRecentProjects(value: unknown): GhostexRecentProject[] {
+export function parseRecentProjects(value: unknown): GhostexRecentProject[] {
   if (!Array.isArray(value)) return [];
   const projects: GhostexRecentProject[] = [];
   for (const entry of value) {
@@ -579,6 +579,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     sessions,
     projects: parseProjects(root.projects),
     recentProjects: parseRecentProjects(root.recentProjects),
+    ...(root.moreRecentProjects === true ? { moreRecentProjects: true } : {}),
     agents: parseAgents(root.agents),
     quickActionsByProject: parseQuickActionsByProject(root.quickActionsByProject),
     globalQuickActions: globalQuickActionsSupported ? parseQuickActions(root.globalQuickActions) : [],

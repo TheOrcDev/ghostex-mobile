@@ -346,6 +346,7 @@ export type GhostexMobileSummary = {
   sessions: GhostexSession[];
   projects: GhostexProject[];
   recentProjects: GhostexRecentProject[];
+  moreRecentProjects?: boolean;
   agents: GhostexAgentLauncher[];
   quickActionsByProject: Record<string, GhostexQuickAction[]>;
   /**
