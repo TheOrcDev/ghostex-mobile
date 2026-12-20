@@ -12,7 +12,7 @@
  * the same laid-out tree, and a change of a point or less (whole-point rounding) is no change.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewInstance } from 'react-native';
 
 export type ChatColumnFrame = {
@@ -57,15 +57,42 @@ export function measureChatColumn(
   };
 }
 
+// CDXC:SessionChat 2026-12-20 WHY: On iOS, rotating during a reconnect can deliver enough
+// transcript and box events in one React update to hit the nested update limit (#1898).
+// Read the latest layout once on the next frame, outside that commit, even during a long resize.
+export function columnMeasurements(
+  read: () => void,
+  frames: Pick<typeof globalThis, 'requestAnimationFrame' | 'cancelAnimationFrame'> = globalThis,
+) {
+  let pending: number | null = null;
+  return {
+    measure() {
+      if (pending !== null) return;
+      pending = frames.requestAnimationFrame(() => {
+        pending = null;
+        read();
+      });
+    },
+    cancel() {
+      if (pending !== null) frames.cancelAnimationFrame(pending);
+      pending = null;
+    },
+  };
+}
+
 export function useChatColumn() {
   const column = useRef<ViewInstance>(null);
   const transcript = useRef<ViewInstance>(null);
   const composer = useRef<ViewInstance>(null);
   const [frame, setFrame] = useState(UNMEASURED);
-  /** For the `onLayout` of each of the three. */
-  const measure = useCallback((): void => {
-    if (column.current === null || transcript.current === null) return;
-    setFrame(measureChatColumn(column.current, transcript.current, composer.current));
-  }, []);
-  return { column, transcript, composer, frame, measure };
+  const measurements = useMemo(
+    () =>
+      columnMeasurements(() => {
+        if (column.current === null || transcript.current === null) return;
+        setFrame(measureChatColumn(column.current, transcript.current, composer.current));
+      }),
+    [],
+  );
+  useEffect(() => measurements.cancel, [measurements]);
+  return { column, transcript, composer, frame, measure: measurements.measure };
 }

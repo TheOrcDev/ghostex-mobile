@@ -1,4 +1,4 @@
-import { measureChatColumn } from './chatColumn';
+import { columnMeasurements, measureChatColumn } from './chatColumn';
 
 declare const test: (name: string, body: () => void) => void;
 declare const expect: (value: unknown) => { toBe(expected: unknown): void };
@@ -36,4 +36,33 @@ test('separate layout events use one snapshot as the box grows and a notice appe
   const third = notice(second);
   expect(third.between).toBe(40);
   expect(measure()(third)).toBe(third);
+});
+
+test('a burst of layout events during rotation reads the final geometry once, outside the commit', () => {
+  const queue = new Map<number, (time: number) => void>();
+  let height = 0;
+  const reads: number[] = [];
+  const measurements = columnMeasurements(() => reads.push(height), {
+    requestAnimationFrame(callback) {
+      const id = queue.size;
+      queue.set(id, callback);
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      if (id != null) queue.delete(id);
+    },
+  });
+  for (let i = 1; i <= 100; i++) {
+    height = i;
+    measurements.measure();
+  }
+  expect(reads.length).toBe(0);
+  expect(queue.size).toBe(1);
+  queue.get(0)!(0);
+  queue.clear();
+  expect(reads[0]).toBe(100);
+  measurements.measure();
+  expect(queue.size).toBe(1);
+  measurements.cancel();
+  expect(queue.size).toBe(0);
 });
