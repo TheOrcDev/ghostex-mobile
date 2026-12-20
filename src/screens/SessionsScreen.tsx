@@ -128,7 +128,6 @@ import { expandedGroupBackground, inkWash, sidebarInk } from '../components/sess
 import SessionSearchSheet, { type ProjectHistoryScope } from '../components/sessions/SessionSearchSheet';
 import DrawerBlockView, { type DrawerBlockActions } from './sessions-screen/DrawerBlockView';
 import { useGbots } from './sessions-screen/use-gbots';
-import { recentProjectsWithoutGbots } from '../contract/gbotsFilter';
 import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../contract/gbots';
 import GbotsList from '../components/sessions/GbotsList';
 import { GbotsMainCard, GbotsMainPill, useGbotsMain } from '../components/sessions/GbotsMainCard';
@@ -823,8 +822,6 @@ export default function SessionsScreen({ navigation }: Props) {
     },
     [machineTabs],
   );
-
-  const recentProjects = recentProjectsWithoutGbots(selectedInventory?.summary);
 
   // -------------------------------------------------------------------------
   // Actions.
@@ -2246,7 +2243,6 @@ export default function SessionsScreen({ navigation }: Props) {
         phoneBoxStart={phoneBoxStart}
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
-        recentProjects={recentProjects}
         sortedConnectionEntries={sortedConnectionEntries}
       />
 

@@ -1806,7 +1806,8 @@ export function useSessionsScreenMenus({
         },
       });
     }
-    if (target !== null && recentProjectsWithoutGbots(summaryFor(target.id)).length > 0) {
+    const recentSummary = target === null ? null : summaryFor(target.id);
+    if (target !== null && (recentSummary?.moreRecentProjects || recentProjectsWithoutGbots(recentSummary).length > 0)) {
       items.push({
         kind: 'item',
         key: 'recent-projects',
