@@ -51,6 +51,7 @@ import { GhostexRadii } from '../theme/palette';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
 import { readAccountUsage, readAccountUsageNow, redeemLimitReset, setLimitsOrder, setSignInIgnored } from './client';
+import { useClaudeReadings } from './useClaudeReadings';
 import { onMeterChange } from './meterChanges';
 import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
@@ -222,7 +223,13 @@ export default function UsageView({
   const edges = useScrollToBarEdges(styles.content, inPane ? NO_BAR_INSETS : null);
   const inset = inPane ? placement.controlInset : NO_BAR_INSETS;
   const error = known ? reading.error : unreachableMessage(record === null ? 'the computer' : machineName(record));
-  const { accounts, busy } = reading;
+  const { busy } = reading;
+  const { accounts, others, refreshPeers } = useClaudeReadings(
+    machineId,
+    limits && known,
+    reading.accounts,
+    READ_EVERY_MS,
+  );
 
   const strip = (
     <View style={[styles.tabs, { paddingLeft: inset.left, paddingRight: inset.right }]}>
@@ -269,7 +276,10 @@ export default function UsageView({
             accessibilityState={{ busy, disabled: busy || !known }}
             disabled={busy || !known}
             hitSlop={4}
-            onPress={() => read(true)}
+            onPress={() => {
+              read(true);
+              refreshPeers.current();
+            }}
             style={({ pressed }) => [styles.refresh, pressed && styles.pressed, (busy || !known) && styles.dim]}
           >
             <COMMAND_ICONS.refresh size={17} color={appearance.foreground} />
@@ -285,7 +295,7 @@ export default function UsageView({
             <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={UsageCopy.loading} />
           </View>
         ) : null}
-        {accounts !== null && accounts.length === 0 ? (
+        {accounts !== null && accounts.length === 0 && others.length === 0 ? (
           <Text style={styles.paragraph}>{UsageCopy.noAccounts(computer)}</Text>
         ) : null}
         {/* The cards' frame is the cards and nothing else, which a drop's place (limitsDrag.ts) relies on. */}
@@ -348,6 +358,18 @@ export default function UsageView({
         ))}
         </View>
         ) : null}
+        {others.map((account) => (
+          <AccountSection
+            key={account.id}
+            account={account}
+            computer={account.readingFrom ?? computer}
+            refreshing={false}
+            onRefresh={null}
+            onIgnore={null}
+            onSignIn={null}
+            onUseReset={null}
+          />
+        ))}
         {known ? (
           <View style={styles.footerRow}>
             <Pressable
@@ -545,7 +567,7 @@ function AccountSection({
           {subtitle}
         </Text>
         {/* A hub account is read by the computer through its hub on its own schedule: it has no Refresh now. */}
-        {account.hub.length > 0 || tryAgain ? null : refreshing ? (
+        {account.readingFrom || account.hub.length > 0 || tryAgain ? null : refreshing ? (
           <ActivityIndicator size="small" color={appearance.muted} style={styles.accountRefresh} />
         ) : (
           <Pressable
@@ -565,6 +587,14 @@ function AccountSection({
           </Pressable>
         )}
       </View>
+      {account.readingFrom ? (
+        <Text style={styles.paragraph}>
+          {account.readingOffline ? UsageCopy.readingOffline(account.readingFrom) : UsageCopy.readingFrom(account.readingFrom)}
+          {account.stale ? ` · ${UsageCopy.lastReading}` : ''}
+          {' · '}
+          {account.readAt ? UsageCopy.readingAge(Math.max(0, Math.floor((Date.now() - account.readAt) / 60000))) : UsageCopy.readingUnknown}
+        </Text>
+      ) : null}
       {account.usageError.length > 0 && !unread ? <Text style={styles.paragraph}>{account.usageError}</Text> : null}
       {account.limits.length > 0 ? (
         <LimitsList limits={account.limits} />
