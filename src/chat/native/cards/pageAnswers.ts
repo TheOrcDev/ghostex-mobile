@@ -21,6 +21,7 @@ import { showToast } from '../../../components/common/appToast';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { openComputerForward, type ComputerAddress } from '../../../webPreview/machineLinks';
 import { localPreviewUrl } from '../../../webPreview/urls';
+import { onRustChatHostStarted, openRustChatHostsForMachine } from '../../rust/host';
 
 type PendingAnswers = {
   machine: MachineConnectionTarget;
@@ -49,6 +50,49 @@ const storageKey = (machineId: string, pageId: string): string =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Whether a Live page's posted body only marks it seen (`{"answers": {"seen": true}}`), matching `page_action_kind`. */
+function isSeenOnlyBody(body: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    if (!isRecord(parsed) || !isRecord(parsed.answers)) return false;
+    const answers = parsed.answers;
+    if (answers.seen !== true) return false;
+    for (const [key, value] of Object.entries(answers)) {
+      if (key === 'seen') continue;
+      if (value === null) continue;
+      if (typeof value === 'string' && value.trim().length === 0) continue;
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function notifyPageSubmit(
+  machineId: string,
+  action:
+    | { type: 'pageSubmitPending'; pageId: string; seenOnly: boolean; atMs: number }
+    | { type: 'pageSubmitSettled'; pageId: string; seenOnly: boolean }
+    | { type: 'pageSubmitFailed'; pageId: string; error: string },
+): void {
+  for (const host of openRustChatHostsForMachine(machineId)) {
+    host.dispatch(action);
+  }
+}
+
+onRustChatHostStarted((machineId, host) => {
+  for (const entry of pending.values()) {
+    if (entry.machine.id !== machineId) continue;
+    host.dispatch({
+      type: 'pageSubmitPending',
+      pageId: entry.pageId,
+      seenOnly: isSeenOnlyBody(entry.body),
+      atMs: entry.queuedAt,
+    });
+  }
+});
 
 function answersFromValue(value: unknown): PendingAnswers | null {
   if (!isRecord(value) || !isRecord(value.machine) || !isRecord(value.page)) return null;
@@ -100,9 +144,19 @@ async function deliver(id: string): Promise<void> {
   if (posting.has(id)) return;
   posting.add(id);
   try {
+    let lastError = '';
     for (let tries = 1; tries <= TRIES; tries++) {
       const entry = pending.get(id);
       if (entry === undefined) return;
+      const seenOnly = isSeenOnlyBody(entry.body);
+      if (tries === 1) {
+        notifyPageSubmit(entry.machine.id, {
+          type: 'pageSubmitPending',
+          pageId: entry.pageId,
+          seenOnly,
+          atMs: entry.queuedAt,
+        });
+      }
       let status: number | null = null;
       let error = '';
       try {
@@ -120,18 +174,54 @@ async function deliver(id: string): Promise<void> {
         tries = 0;
         continue;
       }
-      // Taken, taken before (409), or the page is gone (404): nothing is left to send.
-      if (status !== null && ((status >= 200 && status < 300) || status === 409 || status === 404)) {
+      // Taken or taken before (409): settle optimistically so the row stays cleared.
+      if (status !== null && ((status >= 200 && status < 300) || status === 409)) {
         remove(entry);
+        notifyPageSubmit(entry.machine.id, {
+          type: 'pageSubmitSettled',
+          pageId: entry.pageId,
+          seenOnly,
+        });
+        return;
+      }
+      if (status === 404) {
+        remove(entry);
+        notifyPageSubmit(entry.machine.id, {
+          type: 'pageSubmitFailed',
+          pageId: entry.pageId,
+          error: '',
+        });
+        showToast(
+          entry.title ? `${entry.title}. The page is no longer on its computer.` : 'The page is no longer on its computer.',
+          { error: true, title: 'Answers not sent' },
+        );
         return;
       }
       if (status !== null && status < 500 && status !== 408 && status !== 429) {
         remove(entry);
+        notifyPageSubmit(entry.machine.id, {
+          type: 'pageSubmitFailed',
+          pageId: entry.pageId,
+          error: '',
+        });
         const why = error || 'Open the page again to send them.';
         showToast(entry.title ? `${entry.title}. ${why}` : why, { error: true, title: 'Answers not sent' });
         return;
       }
+      lastError = error || (status === null ? 'Could not reach the computer.' : 'Ghostex was busy.');
       if (tries < TRIES) await wait(retryDelay(tries));
+    }
+    const exhausted = pending.get(id);
+    if (exhausted !== undefined) {
+      notifyPageSubmit(exhausted.machine.id, {
+        type: 'pageSubmitFailed',
+        pageId: exhausted.pageId,
+        error: '',
+      });
+      showToast(
+        exhausted.title ? `${exhausted.title}. ${lastError}` : lastError,
+        { error: true, title: 'Answers not sent yet' },
+      );
     }
   } finally {
     posting.delete(id);
@@ -177,9 +267,17 @@ export function queuePageAnswers(
   body: string,
   title: string,
 ): void {
-  const entry: PendingAnswers = { machine, page, pageId, body, title, queuedAt: Date.now() };
   const id = answersKey(machine.id, pageId);
+  // Deduplicate rapid double-taps while the exact same page submission is already posting.
+  if (posting.has(id) && pending.get(id)?.body === body) return;
+  const entry: PendingAnswers = { machine, page, pageId, body, title, queuedAt: Date.now() };
   pending.set(id, entry);
+  notifyPageSubmit(machine.id, {
+    type: 'pageSubmitPending',
+    pageId,
+    seenOnly: isSeenOnlyBody(body),
+    atMs: entry.queuedAt,
+  });
   const key = storageKey(machine.id, pageId);
   const raw = JSON.stringify(entry);
   queueStorage(key, () => AsyncStorage.setItem(key, raw));

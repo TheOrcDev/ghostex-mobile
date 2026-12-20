@@ -42,6 +42,10 @@ export type ActionFields = {
   /** One of a board card's answers, sent to the coordinator ("B4: Yes"). A pick-several ask's Send
    * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). */
   coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[] };
+  /** Optimistic Live page submission lifecycle synced from `pageAnswers.ts` into `gx-chat-core`. */
+  pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
+  pageSubmitSettled: { pageId: string; seenOnly?: boolean };
+  pageSubmitFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
@@ -328,7 +332,7 @@ export type ActionFields = {
   inlineAnswerText: { form?: string; tag?: string; text: string };
   /** The reader's own words on a whole form or page (its dock row's Reply), sent as one message
    * already tagged with the questions it still asks ("Q12 Q13: words"). Desktop: `reply_popover.rs`. */
-  questionsReply: { id: string; text: string };
+  questionsReply: { id: string; text: string; reply?: string };
   asyncQuestionToggle: {};
   asyncQuestionNavigate: { direction: string };
   asyncQuestionText: { key: string; text: string };
