@@ -111,6 +111,22 @@ export function draftProjectChoices(currentMachineId: string): UnifiedProjectCho
   return projectChoicesNow(currentMachineId);
 }
 
+// CDXC:Drafts 2026-12-21 WHY: Only a missing method on an older computer needs create + close.
+// A refused move or lost response must not send on a second draft's default model (#2001).
+// Matches is_move_draft_unsupported_error in the desktop's unified_new_session.rs.
+async function moveInPlace(machine: MachineConnectionTarget, params: unknown) {
+  const moved = await sessionChatRpc(machine, 'moveDraftSession', params);
+  const error = moved.error;
+  if (
+    error &&
+    !['unsupportedClient', 'unsupportedOperation', 'unknownEndpoint'].includes(error.code ?? '') &&
+    !/no gxserver endpoint for post \/api\/moveDraftSession|unknown endpoint/iu.test(error.message)
+  ) {
+    throw new Error(error.message);
+  }
+  return moved;
+}
+
 export async function moveDraftToProject(input: {
   from: MachineConnectionTarget;
   fromProjectId: string;
@@ -126,14 +142,14 @@ export async function moveDraftToProject(input: {
   // Moving a draft is a deliberate change; do not treat leaving the old tab as an untouched discard.
   markDraftTouched(attachSessionKey(from.id, input.fromSessionId));
   if (from.id === to.id) {
-    const moved = await sessionChatRpc(from, 'moveDraftSession', {
+    const moved = await moveInPlace(from, {
       projectId: input.fromProjectId,
       sessionId: input.fromSessionId,
       targetProjectId: input.toProjectId,
       text: input.text,
       ...(input.agentModel ? { agentModel: input.agentModel } : {}),
       ...(input.agentEffort ? { agentEffort: input.agentEffort } : {}),
-    }).catch(() => ({ result: null, error: { message: 'unsupported' } }));
+    });
     if (moved.error === null) {
       const payload = (moved.result ?? {}) as { sessionId?: unknown; projectId?: unknown };
       const nextSessionId =
@@ -193,7 +209,7 @@ export async function commitPendingDraftSend(input: {
   markDraftTouched(fromSessionKey);
 
   if (from.id === to.id) {
-    const moved = await sessionChatRpc(from, 'moveDraftSession', {
+    const moved = await moveInPlace(from, {
       projectId: input.fromProjectId,
       sessionId: input.fromSessionId,
       targetProjectId: input.toProjectId,
@@ -208,7 +224,7 @@ export async function commitPendingDraftSend(input: {
             },
           }
         : {}),
-    }).catch(() => ({ result: null, error: { message: 'unsupported' } }));
+    });
 
     if (moved.error === null) {
       const payload = (moved.result ?? {}) as { sessionId?: unknown; projectId?: unknown };
