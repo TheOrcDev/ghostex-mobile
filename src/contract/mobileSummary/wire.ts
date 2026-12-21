@@ -56,6 +56,8 @@ export type MobileSummaryWireSession = {
   sortOrder?: number;
   /** gxserver's `sidebarOrder`: where a pinned session was dragged to, one number across projects. */
   sidebarOrder?: number;
+  /** When gxserver lifted the session to the top of the Manual order on its first message (ISO); newer computers only. */
+  sidebarOrderAt?: string;
   /** Prompts held in this session's Ghostex queue; absent/0 hides the badge. */
   queuedPromptCount?: number;
   /** How many of those failed to deliver; absent/0 keeps the badge yellow. */

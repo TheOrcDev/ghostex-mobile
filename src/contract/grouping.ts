@@ -615,6 +615,9 @@ export function compareForSidebarOrder(
   // only Recent activity keeps the 10-minute New bucket and the activity order; Alphabetical goes by title A to Z,
   // Created newest first, and Manual by the dragged `sidebarOrder` with a session that has none first. Snoozed
   // sessions keep their own order, as Pinned, Drafts, Autopilot and Parked do above.
+  // CDXC:Sidebar 2026-12-22 SEE-ALSO: gx-core sidebar_view/ordering.rs `manual_session_cmp` and gxserver's
+  // domain/repository/session_manual_order.rs: a session's first message puts it at `sidebarOrder` 0 with
+  // `sidebarOrderAt`, and rows at the same number sort by that moment, newest first, else by `createdAt`.
   if (sessionOrder !== 'recent' && !isSnoozedSession(left, nowMs) && !isSnoozedSession(right, nowMs)) {
     const created = parseTimestamp(right.createdAt) - parseTimestamp(left.createdAt);
     const id = compareCodePoints(left.sessionId, right.sessionId);
@@ -622,7 +625,8 @@ export function compareForSidebarOrder(
       return compareCodePoints(left.displayTitle.toLowerCase(), right.displayTitle.toLowerCase()) || id;
     }
     if (sessionOrder === 'created') return created || id;
-    return (left.sidebarOrder ?? 0) - (right.sidebarOrder ?? 0) || created || id;
+    const placed = (session: GhostexSession) => parseTimestamp(session.sidebarOrderAt || session.createdAt);
+    return (left.sidebarOrder ?? 0) - (right.sidebarOrder ?? 0) || placed(right) - placed(left) || id;
   }
   const leftNew = sessionKindRank(left) !== 0 && isNewSidebarSession(left, nowMs);
   const rightNew = sessionKindRank(right) !== 0 && isNewSidebarSession(right, nowMs);

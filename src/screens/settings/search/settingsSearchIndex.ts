@@ -336,9 +336,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     formerGroup: 'Sidebar',
     title: 'Session order',
     description:
-      'Project sidebar: recent activity, alphabetical by title, newest first, or the order you dragged them into on a computer.',
+      'Project sidebar: the order you dragged them into on a computer (new sessions go to the top when you send their first message), recent activity, alphabetical by title, or newest first.',
     catalog: 'projectSessionOrder',
-    options: ['Recent', 'A to Z', 'Created', 'Manual'],
+    options: ['Manual', 'Recent', 'A to Z', 'Created'],
   },
   {
     page: 'sessionsList',
