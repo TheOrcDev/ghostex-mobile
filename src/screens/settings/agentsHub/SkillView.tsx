@@ -146,7 +146,8 @@ export function SkillView({ name }: { name: string }) {
 
   const { skill, files, cannotTurnOff } = page.value;
   const varies = skill.mode === 'varies';
-  const copies = skill.agents;
+  // A copy that differs comes first, so its Compare never hides behind the "more agents" fold.
+  const copies = [...skill.agents.filter((copy) => copy.differs), ...skill.agents.filter((copy) => !copy.differs)];
   const shownCopies = allAgents || copies.length <= AGENTS_SHOWN + 1 ? copies : copies.slice(0, AGENTS_SHOWN);
   // Off reaches only agents with their own switch; the rest keep the skill. Said once: after Off, or while it is off.
   const keepIt =
