@@ -28,6 +28,7 @@ import { Glyph } from '../composer/icons';
 import { isTrue, obj, str } from './json';
 import { useSaveMarkdownSource } from './saveMarkdownStore';
 import { useTranscriptTheme } from './theme';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 const DESCRIPTION = 'Save this final response in the project Docs folder. Its full path will be copied after saving.';
 
@@ -53,6 +54,7 @@ export function SaveMarkdownDialog({ chat }: { chat: RustChat }) {
   const theme = useTranscriptTheme();
   const markdown = useSaveMarkdownSource((store) => store.markdown);
   const state = obj(chat.state?.document?.saveMarkdown);
+  useHoldAutoReload(state !== null, 'save-markdown');
   // Every open is a new sheet: the echo bookkeeping restarts with it.
   const generation = useRef(0);
   const wasOpen = useRef(false);

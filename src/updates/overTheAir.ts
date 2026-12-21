@@ -26,7 +26,7 @@ import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { logAppEvent } from '../app/appLog';
 import { formatDuration } from '../app/foregroundClock';
 import {
-  isSafeToAutoReload,
+  autoReloadBlockReason,
   reloadThemeBackgroundColor,
   saveReloadRestoreSnapshot,
 } from './reloadRestore';
@@ -128,8 +128,9 @@ export async function restartToApplyUpdate(): Promise<void> {
 async function tryAutoApplyPendingUpdate(awayMs: number): Promise<boolean> {
   const updateId = pendingUpdateId;
   if (updateId === null || autoApplying) return false;
-  if (!isSafeToAutoReload()) {
-    logAppEvent('OTA: deferred silent update on return because an active session is busy');
+  const blocked = autoReloadBlockReason();
+  if (blocked !== null) {
+    logAppEvent(`OTA: deferred silent update on return (${blocked})`);
     return false;
   }
   autoApplying = true;
@@ -140,7 +141,11 @@ async function tryAutoApplyPendingUpdate(awayMs: number): Promise<boolean> {
       return false;
     }
     // Re-check after AsyncStorage read in case the user started voice/navigation meanwhile.
-    if (!isSafeToAutoReload()) return false;
+    const blockedAfterRead = autoReloadBlockReason();
+    if (blockedAfterRead !== null) {
+      logAppEvent(`OTA: deferred silent update on return (${blockedAfterRead})`);
+      return false;
+    }
     await AsyncStorage.setItem(LAST_AUTO_APPLIED_KEY, updateId).catch(() => undefined);
     logAppEvent(`OTA: applying update ${updateId.slice(0, 8)} silently after ${formatDuration(awayMs)} in the background`);
     await restartToApplyUpdate();

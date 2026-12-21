@@ -25,6 +25,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
 import { isTrue, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { ChatButton } from './primitives';
 
 export type TranscriptItemRenderer = (item: TranscriptItem, index: number) => ReactNode;
@@ -44,6 +45,7 @@ export function SubagentViewer({
   const safe = useModalSafeArea();
   const foldTop = useFoldSheetTop();
   const state = obj(chat.state?.document?.subagent);
+  useHoldAutoReload(state !== null, 'subagent-viewer');
   const items = chat.state?.subagentItems ?? [];
   if (state === null) return null;
   const { dispatch } = chat;

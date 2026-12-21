@@ -74,6 +74,7 @@ import {
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** How long the first back press keeps the sheet armed for a second one to close it. */
 const CLOSE_ARMED_FOR_MS = 2_000;
@@ -202,6 +203,7 @@ export type PageSheetProps = {
 };
 
 export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
+  useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();

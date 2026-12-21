@@ -21,6 +21,7 @@ import { useModalSafeArea } from '../common/modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type ExportTranscriptSheetProps = {
   visible: boolean;
@@ -51,6 +52,7 @@ export default function ExportTranscriptSheet({
   onClose,
 }: ExportTranscriptSheetProps) {
   const appearance = useAppearance();
+  useHoldAutoReload(visible, 'export-transcript');
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });

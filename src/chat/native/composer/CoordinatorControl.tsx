@@ -17,6 +17,7 @@ import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { useTranscriptTheme } from '../transcript/theme';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 type Rule = { when: string; agent: string; model: string; effort: string; computer: string };
 const checks = {
@@ -132,6 +133,7 @@ export function CoordinatorControl({
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
     [tryCase, setTry] = useState<number | null>(null);
+  useHoldAutoReload(open, 'coordinator-control');
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [open, tab, review, edit, error]);
