@@ -500,11 +500,14 @@ function WorkspaceConnectors({
         {own.length ? (
           <SettingsSection name="settings:connectors:own-settings">
             <SectionHeader title={ConnectorsCopy.inItsSettings} />
+            {agent.settingsPath ? <Caption>{ConnectorsCopy.fromFile(agent.settingsPath)}</Caption> : null}
             {own.map((entry) => (
               <LinkRow
                 key={entry.server}
                 title={entry.server || entry.serviceName}
-                description={[entry.address, entry.path].filter(Boolean).join(' · ')}
+                description={[entry.address, entry.path === agent.settingsPath ? '' : entry.path]
+                  .filter(Boolean)
+                  .join(' · ')}
                 onPress={() => onView({ kind: 'app', service: entry.service })}
               />
             ))}

@@ -70,6 +70,7 @@ export const ConnectorsCopy = localized({
   manageOnComputer: 'Disconnect or remove it on your computer, in Settings › Connectors.',
   inOwnSettings: "In agents' own settings",
   inItsSettings: 'In its own settings',
+  fromFile: (path: string) => `From ${path}. Ghostex never edits it.`,
   ownConnectors: 'Its own connectors',
   onClaudeAi: 'On claude.ai',
   onClaudeAiShared: 'On claude.ai · also shared by Ghostex',

@@ -46,6 +46,8 @@ export type ConnectorsMapAgent = {
   hubIn: 'all' | 'native' | null;
   /** A saved Claude login (its label is the account's name). */
   savedLogin: boolean;
+  /** The settings file its own servers are read from; empty from a computer that doesn't send it. */
+  settingsPath: string;
 };
 
 /** How one agent reaches one service; an agent may reach it several ways at once (both copies load). */
@@ -171,6 +173,7 @@ function parseWorkspace(value: JsonRecord): ConnectorsMapWorkspace {
       getsHub: agent.getsHub === true,
       hubIn: agent.hubIn === 'all' || agent.hubIn === 'native' ? agent.hubIn : null,
       savedLogin: agent.savedLogin === true,
+      settingsPath: text(agent.settingsPath),
     })),
     rows: list(value.rows).map((row) => ({
       service: text(row.service),
