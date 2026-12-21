@@ -117,7 +117,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotSupervisor": {
     "title": "Supervisor model",
-    "subtitle": "The agent that wakes for judgment calls: any agent, model and effort from the new session's model picker (Claude Opus 5.5 at medium by default). It runs commands without asking and starts on an account with room.",
+    "subtitle": "The agent that wakes for judgment calls: any agent, model and effort from the new session's model picker (Claude Opus 5.6 at medium by default). It runs commands without asking and starts on an account with room.",
     "options": [],
     "keywords": []
   },
@@ -773,16 +773,16 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "projectSessionOrder": {
     "title": "Session order (Project sidebar)",
-    "subtitle": "Order the Project sidebar's Working and Sessions sections by recent activity (a session moves up when it needs you, starts working or you send it a message), alphabetically by title, or by when each was created, newest first. Alphabetical and Created never move a session when it works, finishes or you open it. Manual never moves one on its own either: drag sessions to arrange them, and a new session appears at the top. With Group working sessions on, a session still moves between Working and Sessions when it starts or stops working; the order within each section stays fixed. Pinned, Drafts, Parked and Snoozed sessions keep their own order. Applies to the phone too. Also in the sidebar's Sort & Filter menu. Shown while the Project sidebar is selected.",
+    "subtitle": "Manual, the default, keeps the Project sidebar's Working and Sessions sections in the order you drag sessions into: a new session goes to the top when you send its first message, and after that only dragging moves it. Or order them by recent activity (a session moves up when it needs you, starts working or you send it a message), alphabetically by title, or by when each was created, newest first. Alphabetical and Created never move a session when it works, finishes or you open it. Switching to Manual starts from the order the list shows at that moment. With Group working sessions on, a session still moves between Working and Sessions when it starts or stops working; the order within each section stays fixed. Pinned, Drafts, Parked and Snoozed sessions keep their own order. Applies to the phone too. Also in the sidebar's Sort & Filter menu. Shown while the Project sidebar is selected.",
     "options": [
+      "Manual (drag to rearrange)",
+      "manual",
       "Recent activity",
       "recent",
       "Alphabetical",
       "alphabetical",
       "Created (newest first)",
-      "created",
-      "Manual (drag to rearrange)",
-      "manual"
+      "created"
     ],
     "keywords": []
   },
