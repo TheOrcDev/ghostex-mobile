@@ -57,6 +57,14 @@ function WhereChoice({ where, onChange }: { where: Where; onChange: (where: Wher
   );
 }
 
+/** A SKILL.md without its front matter: the title above already shows the name and what it's for (the desktop's `skill_body`). */
+function skillBody(content: string): string {
+  if (!content.startsWith('---')) return content;
+  const end = content.indexOf('\n---', 3);
+  if (end < 0) return content;
+  return content.slice(end + 4).replace(/^[\r\n]+/, '');
+}
+
 function destinationLabel(where: Where, projectName: string | null): string {
   return where === 'project' && projectName !== null
     ? AgentsHubCopy.addToProject(projectName)
@@ -219,7 +227,7 @@ export function PreviewView({ source }: { source: HubSkillSource }) {
       <SettingsSection name="settings:agentsHub:preview:inside">
         <SectionHeader title={AgentsHubCopy.whatsInside} />
         <Caption>{AgentsHubCopy.fileCount(chosen.fileCount)}</Caption>
-        <TextBox label="SKILL.md" text={chosen.content} maxHeight={360} />
+        <TextBox label="SKILL.md" text={skillBody(chosen.content)} maxHeight={360} />
       </SettingsSection>
       <WhereChoice where={where} onChange={setWhere} />
       {addError !== null ? <NoticeCard tone="error" title={AgentsHubCopy.addFailed} detail={addError} /> : null}
