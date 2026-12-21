@@ -97,6 +97,7 @@ import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyD
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import {
   StatusActionButton,
   StatusAvailabilityPill,
@@ -1783,17 +1784,15 @@ function DockRow({
     ) : null;
   const showMenu = !settled && menuRows.length > 0 ? () => setMenu(true) : undefined;
   const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
-  // CDXC:Coordinators 2026-12-21 DECISION: Give the title its own full row below the
-  // icon, chips and time. Keep plain collapsed Inbox entries compact.
-  const stackTitle =
-    opened || (direct && count.length > 0) || duplicates.length > 0 || str(row, 'answeredBy').length > 0;
+  // The opened sheet keeps its full-width title. In the list, chips go below
+  // the title so neither a source count nor an answer can displace it.
+  const age = str(row, 'age');
   const titleLine = (
     <Pressable
       accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
       disabled={settled}
       onPress={tapRow ?? showMenu}
       {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
-      style={stackTitle ? undefined : styles.dockTitleFlex}
     >
       {hasApprovalSpans(row.titleDisplay) ? (
         <ApprovalSpansText
@@ -1802,10 +1801,6 @@ function DockRow({
           numberOfLines={opened ? undefined : 2}
           style={[styles.dockTitle, { color: titleColor }]}
         />
-      ) : direct && count.length > 0 ? (
-        <Text numberOfLines={1} style={[styles.dockTitle, { color: titleColor }]}>
-          {str(row, 'title')}
-        </Text>
       ) : opened ? (
         <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
       ) : (
@@ -1828,8 +1823,8 @@ function DockRow({
           pressed && !opened && { backgroundColor: P.ink(0.04) },
         ]}
       >
-        <View style={styles.dockRow}>
-          <View style={styles.dockIcon}>
+        <View style={inboxRow.line}>
+          <InboxRowIcon>
             {threadWaitSecret ? (
               <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />
             ) : kind === 'approval' || threadWaitApproval ? (
@@ -1863,10 +1858,10 @@ function DockRow({
             ) : (
               <StatusMarker status={markStatus} size={13} {...(grayIcon === true ? { tint: P.cardMuted } : {})} />
             )}
-          </View>
-          <View style={styles.dockMain}>
-            <View style={styles.dockTitleRow}>
-              {stackTitle ? null : titleLine}
+          </InboxRowIcon>
+          <View style={inboxRow.title}>
+            {opened ? null : titleLine}
+            <View style={styles.dockChips}>
               {opened && str(row, 'availability').trim().length > 0 ? (
                 <StatusAvailabilityPill text={str(row, 'availability')} inline />
               ) : null}
@@ -1922,11 +1917,9 @@ function DockRow({
               the age (desktop `dock_row_look`; CDXC:Coordinators 2026-11-20: the user wants it on
               the right side of the row, not after the title). */}
           {direct && count.length > 0 ? <Text style={styles.pageCount}>{count}</Text> : null}
-          <View style={styles.ageSlot}>
-            <Text style={styles.foldTime}>{str(row, 'age')}</Text>
-          </View>
+          {age.length > 0 ? <Text style={styles.dockAge}>{age}</Text> : null}
         </View>
-        {stackTitle ? titleLine : null}
+        {opened ? titleLine : null}
         {/* CDXC:Coordinators 2026-11-25 DECISION:
                 User, of Inbox rows above the composer drawing a second, dimmer preview line under
                 the title: "sir showing 2 lines here is NOT A THING. please only show the title line
@@ -3084,13 +3077,12 @@ const useStyles = themedStyles((P) => ({
   },
   dockCountNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
   dockCountName: { fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
-  dockTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  dockTitleFlex: { flex: 1, minWidth: 0 },
+  dockChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   sourcesChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    flexShrink: 0,
+    maxWidth: '100%',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 999,
@@ -3098,7 +3090,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.1),
     backgroundColor: P.ink(0.05),
   },
-  sourcesChipText: { fontSize: PROSE_SIZE - 2, color: P.cardMuted },
+  sourcesChipText: { flexShrink: 1, fontSize: PROSE_SIZE - 2, color: P.cardMuted },
   subRowsWrap: { paddingLeft: 22, paddingRight: 4, paddingBottom: 4, gap: 2 },
   subRow: {
     flexDirection: 'row',
@@ -3158,13 +3150,10 @@ const useStyles = themedStyles((P) => ({
   dockDetailArea: { paddingHorizontal: 8, paddingBottom: 6 },
   // The answers' line sits `OPENED_ROW_GAP` under the text.
   dockDetailAreaAnswers: { paddingBottom: OPENED_ROW_GAP },
-  dockRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   // An opened row is its own card, a little lighter than the dock (desktop `dock_row`).
   // A dock row's ask in its sheet (`DockRow` with `onClose`): the sheet's own panel is its card.
   askSheet: { flexGrow: 0 },
   askSheetContent: { paddingHorizontal: 8, paddingBottom: 8 },
-  dockIcon: { height: PROSE_LINE, justifyContent: 'center' },
-  dockMain: { flex: 1, minWidth: 0, gap: 2 },
   dockTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   dockNote: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: P.cardMuted, marginTop: 2 },
   dockError: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: SidebarPalette.ROW_APPROVAL, marginTop: 2 },
@@ -3299,7 +3288,7 @@ const useStyles = themedStyles((P) => ({
   approvalCommandMeta: { fontSize: CODE_SIZE, color: P.cardMuted },
   approvalMessageText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   pageCount: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
-  ageSlot: { flexDirection: 'row', alignItems: 'center', gap: 4, height: PROSE_LINE },
+  dockAge: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockAnswers: { paddingLeft: 31, paddingRight: 8, paddingBottom: 6 },
   dockAnswersOpen: { paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
   dockDetail: { gap: 4 },

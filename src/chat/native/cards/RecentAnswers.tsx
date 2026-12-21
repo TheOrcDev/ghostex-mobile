@@ -11,9 +11,10 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
-import { MONO_FONT, CODE_SIZE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
 import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
 
@@ -102,8 +103,10 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
         style={({ pressed }) => [styles.row, pressed && (pressable || held) && { backgroundColor: P.ink(0.04) }]}
       >
         {/* Gray as the Recent count (user: "color icons under Recent as gray please"; desktop work_cards.rs `recent_row_look`). */}
-        <Glyph name={glyph.name} size={13} color={P.cardMuted} />
-        <Text style={styles.rowTitle} numberOfLines={1}>
+        <InboxRowIcon>
+          <Glyph name={glyph.name} size={13} color={P.cardMuted} />
+        </InboxRowIcon>
+        <Text style={styles.rowTitle} numberOfLines={2}>
           {str(row, 'title')}
         </Text>
         {showOutcome ? (
@@ -138,7 +141,7 @@ export function RecentAllRow({ more, onPress }: { more: number; onPress: () => v
       accessibilityRole="button"
       accessibilityLabel={`See all answers, ${more} more`}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+      style={({ pressed }) => [styles.row, styles.allRow, pressed && { backgroundColor: P.ink(0.04) }]}
     >
       <Glyph name="chevron-right" size={13} color={P.cardMuted} />
       <Text style={styles.allTitle} numberOfLines={1}>
@@ -347,23 +350,24 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
 }
 
 const useStyles = themedStyles((P) => ({
+  allRow: { alignItems: 'center', paddingRight: 8 },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 8,
+    ...inboxRow.line,
+    paddingLeft: 8,
+    paddingRight: 8 + inboxRow.line.paddingRight,
     paddingVertical: 5,
     borderRadius: 8,
   },
-  rowTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 0.5, color: P.cardMuted },
+  rowTitle: { ...inboxRow.title, lineHeight: PROSE_LINE, fontSize: PROSE_SIZE - 0.5, color: P.cardMuted },
   allTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 0.5, color: P.muted },
   rowOutcome: {
     flexShrink: 0,
     maxWidth: '40%',
+    lineHeight: PROSE_LINE,
     fontSize: PROSE_SIZE - 1,
     color: P.muted,
   },
-  rowAge: { flexShrink: 0, fontSize: PROSE_SIZE - 1, color: P.muted },
+  rowAge: { flexShrink: 0, lineHeight: PROSE_LINE, fontSize: PROSE_SIZE - 1, color: P.muted },
   history: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
   /**
    * CDXC:Sidebar 2026-12-06 SEE-ALSO: the border is on this wrapper and the field inside is bare, because an Android

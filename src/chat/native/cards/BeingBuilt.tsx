@@ -33,6 +33,7 @@ import { MenuSheet } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { strengthenedText } from '../transcript/textStrength';
@@ -59,7 +60,7 @@ export function dockBeingBuilt(document: ChatDocument | null): JsonRecord | null
 }
 
 /** A row's icon and the gap after it: where a page's lines start, under its title. */
-const LEAD = 13 + 10;
+const LEAD = inboxRow.icon.width + inboxRow.line.gap;
 
 function stateGlyph(icon: string): GlyphName {
   if (icon === 'half') return 'circle-half';
@@ -182,17 +183,16 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         send(open);
       }}
     >
-      <View style={styles.entryTop}>
-        {dot !== null ? (
-          <View style={styles.dotSlot}>
+      <View style={inboxRow.line}>
+        <InboxRowIcon>
+          {dot !== null ? (
             <View style={[styles.dot, { backgroundColor: dotColor }]} />
-          </View>
-        ) : (
-          <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
-        )}
+          ) : (
+            <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
+          )}
+        </InboxRowIcon>
         <View style={styles.titleWrap}>
-          {/* One line each, as on the computer, so every row keeps one height; a tap opens the whole message. */}
-          <Text style={styles.entryTitle} numberOfLines={1}>
+          <Text style={styles.entryTitle} numberOfLines={2}>
             {str(entry, 'title')}
           </Text>
           {/* A coming Live page's "Page" tag (core `tag`; a core from before it sends none). */}
@@ -402,8 +402,7 @@ const useStyles = themedStyles((P) => ({
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
-  entryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  titleWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  titleWrap: { ...inboxRow.title, flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   entryTitle: {
     flexShrink: 1,
     minWidth: 0,
@@ -412,12 +411,11 @@ const useStyles = themedStyles((P) => ({
     color: P.foreground,
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stateLabel: { fontSize: 13, color: P.cardMuted },
-  tag: { paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
+  stateLabel: { fontSize: 13, lineHeight: PROSE_LINE, color: P.cardMuted },
+  tag: { marginTop: 2, paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
   tagText: { fontSize: 11, lineHeight: 16, color: P.cardMuted },
   age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  ageText: { fontSize: 12, color: P.cardMuted },
-  dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
+  ageText: { fontSize: 12, lineHeight: PROSE_LINE, color: P.cardMuted },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
   // User: the progress line under an In progress row "more dimmed" (as on the computer).
   progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted, opacity: 0.7 },
