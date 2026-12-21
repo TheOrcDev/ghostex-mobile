@@ -1107,6 +1107,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'export', command({ type: 'exportSessionTranscript', sessionId: id }))]
           : [];
       case 'linkTo': {
+        if (session.linksHidden) return [];
         const link = linkSubmenu(session, project, layout);
         return link === null ? [] : [link];
       }
@@ -1133,6 +1134,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'openTerminal', { type: 'claudeCloudTerminal', sessionId: id })]
           : [];
       case 'links': {
+        if (session.linksHidden) return [];
         /*
          * CDXC:SessionLinks 2026-10-24 DECISION:
          * User: "also didn't we agree to have a way to see these floating on the right of the sidebar when i hover somewhere?". The desktop shows a hovered row's links in a card beside the sidebar; the phone has no hover, so its long-press menu gets a Links row that opens the same sheet the chat strip's "+N" opens.
