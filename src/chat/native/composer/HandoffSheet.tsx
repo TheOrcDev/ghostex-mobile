@@ -740,9 +740,11 @@ function HistorySlider({
     if (turns !== undefined && turns !== history.turns) onChange(turns);
   };
   const { touchTrack } = useSliderTouch({
+    value: history.turns,
     progress,
     disabled,
-    onSlide: (ratio) => moveTo(Math.round(ratio * last)),
+    valueAt: (ratio) => HANDOFF_HISTORY_STOPS[Math.round(ratio * last)] ?? history.turns,
+    onChange,
   });
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>

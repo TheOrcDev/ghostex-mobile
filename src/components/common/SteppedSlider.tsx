@@ -46,13 +46,7 @@ export default function SteppedSlider({
     return Math.min(maximumValue, Math.max(minimumValue, next));
   };
 
-  const { touchTrack } = useSliderTouch({
-    progress,
-    onSlide: (ratio) => {
-      const next = valueForRatio(ratio);
-      if (next !== value) onValueChange(next);
-    },
-  });
+  const { touchTrack } = useSliderTouch({ value, progress, valueAt: valueForRatio, onChange: onValueChange });
 
   const adjust = (delta: -1 | 1): void => {
     onValueChange(Math.min(maximumValue, Math.max(minimumValue, value + delta * step)));

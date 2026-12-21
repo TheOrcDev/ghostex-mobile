@@ -14,9 +14,11 @@
  *   Places are therefore read as `pageX` against where the touch track was when the first finger came down on it.
  * - An event's own fields can be another finger's, so a finger is found by its `identifier` in `changedTouches`.
  * - Android hands the slider every finger of a gesture that began on it, also one that came down beside it.
+ * - Events can come before the slider is drawn with the values set by earlier ones, so a place whose value is the drawn
+ *   one can still be a change.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 
 /** The thumb's width and height, centred on the value and on the touch track's middle. */
@@ -41,32 +43,62 @@ type SliderTouch = {
 };
 
 type SliderTouchOptions = {
+  /** The value the slider is drawn with. */
+  value: number;
   /** Where the thumb is, from 0 (left end) to 1 (right end). */
   progress: number;
   /** While true, no finger takes the slider, and one holding it no longer moves it. */
   disabled?: boolean;
-  /** The finger's place along the touch track, from 0 to 1. */
-  onSlide: (ratio: number) => void;
+  /** The value of a place along the touch track, from 0 to 1. */
+  valueAt: (ratio: number) => number;
+  /** The finger set another value. */
+  onChange: (value: number) => void;
 };
 
-export function useSliderTouch({ progress, disabled = false, onSlide }: SliderTouchOptions) {
+/** Whether `at` lies in `size` points from `start` as React Native's hit testing counts it: the far edge is outside. */
+const isWithin = (at: number, start: number, size: number): boolean => at >= start && at < start + size;
+
+export function useSliderTouch({ value, progress, disabled = false, valueAt, onChange }: SliderTouchOptions) {
   const [trackWidth, setTrackWidth] = useState(0);
   const touches = useRef<SliderTouch[]>([]);
   /** The finger that took the slider. */
   const holder = useRef<SliderTouch | null>(null);
-  /** Where the holder was lifted, with the event that ended it, until that event is done. */
-  const lift = useRef<{ x: number; event: NativeTouch } | null>(null);
+  /** The value the holder's lift sets, if it changes it, with the event that ended the holder, until that is done. */
+  const lift = useRef<{ next: number | undefined; event: NativeTouch } | null>(null);
+  /** Stands for this drawing of the slider. */
+  const drawing = {};
+  /**
+   * The last value a finger set, with the drawing it was set on, until a later drawing shows it; `passed` are the values
+   * set or drawn on the way to it.
+   */
+  const sent = useRef<{ last: number; drawing: object; passed: Set<number> } | null>(null);
 
-  /** `x`: points from the touch track's left edge. */
-  const slideTo = (x: number): void => {
-    if (disabled || trackWidth <= 0) return;
-    onSlide(Math.min(1, Math.max(0, x / trackWidth)));
+  // Can run after the first events on this drawing: a value set on it is not shown by it, even if it is the same one.
+  useEffect(() => {
+    if (sent.current?.last === value && sent.current.drawing !== drawing) sent.current = null;
+  });
+
+  /** The value `x` points from the touch track's left edge, if the slider doesn't have it. */
+  const changeAt = (x: number): number | undefined => {
+    if (disabled || trackWidth <= 0) return undefined;
+    const next = valueAt(Math.min(1, Math.max(0, x / trackWidth)));
+    if (next !== value) return next;
+    // The drawn value is only on the way to the last one set, unless something else set it.
+    return sent.current !== null && sent.current.last !== next && sent.current.passed.has(next) ? next : undefined;
+  };
+
+  const change = (next: number | undefined): void => {
+    if (next === undefined) return;
+    const passed = sent.current?.passed ?? new Set<number>();
+    sent.current = { last: next, drawing, passed: passed.add(value).add(next) };
+    onChange(next);
   };
 
   const isOnSlider = (x: number, y: number): boolean => {
-    if (trackWidth <= 0 || (x >= 0 && x <= trackWidth)) return true;
-    const reach = SLIDER_THUMB_SIZE / 2;
-    return Math.abs(x - progress * trackWidth) <= reach && Math.abs(y - SLIDER_TOUCH_HEIGHT / 2) <= reach;
+    if (trackWidth <= 0 || isWithin(x, 0, trackWidth)) return true;
+    const thumbX = progress * trackWidth - SLIDER_THUMB_SIZE / 2;
+    const thumbY = (SLIDER_TOUCH_HEIGHT - SLIDER_THUMB_SIZE) / 2;
+    return isWithin(x, thumbX, SLIDER_THUMB_SIZE) && isWithin(y, thumbY, SLIDER_THUMB_SIZE);
   };
 
   const startOf = (event: GestureResponderEvent, identifier: number) => event.touchHistory.touchBank[identifier];
@@ -103,7 +135,7 @@ export function useSliderTouch({ progress, disabled = false, onSlide }: SliderTo
     const y = pageY - trackPageY;
     // Only Android asks about a finger beside the slider, and only while another one is down: a finger that is alone
     // hit the touch track.
-    const beside = Platform.OS === 'android' && down.length > 1 && (y < 0 || y > SLIDER_TOUCH_HEIGHT);
+    const beside = Platform.OS === 'android' && down.length > 1 && !isWithin(y, 0, SLIDER_TOUCH_HEIGHT);
     const onSlider = !beside && isOnSlider(pageX - trackPageX, y);
     const startedAt = startOf(event, identifier)?.startTimeStamp;
     touches.current = [...others, { identifier, startedAt, trackPageX, trackPageY, onSlider }];
@@ -117,7 +149,7 @@ export function useSliderTouch({ progress, disabled = false, onSlide }: SliderTo
 
   const handleMove = (event: GestureResponderEvent): void => {
     const x = holder.current === null ? undefined : placeOf(event, holder.current);
-    if (x !== undefined) slideTo(x);
+    if (x !== undefined) change(changeAt(x));
   };
 
   const handleGrant = (event: GestureResponderEvent): void => {
@@ -128,14 +160,15 @@ export function useSliderTouch({ progress, disabled = false, onSlide }: SliderTo
   const takeLift = (): void => {
     const lifted = lift.current;
     lift.current = null;
-    if (lifted !== null) slideTo(lifted.x);
+    if (lifted !== null) change(lifted.next);
   };
 
   const handleEnd = (event: GestureResponderEvent): void => {
     const x = holder.current === null ? undefined : placeOf(event, holder.current);
     if (x === undefined) return;
     holder.current = null;
-    lift.current = { x, event: event.nativeEvent };
+    // Whether it is a change is settled now: the slider can be drawn again before the lift counts.
+    lift.current = { next: changeAt(x), event: event.nativeEvent };
     // React Native ends a cancelled touch too and then terminates it within the same event; a cancelled touch was not
     // let go, so its place doesn't count. The release (no finger left on the slider) also comes within this event. With
     // another finger still on the slider neither does, and the lift counts once the event is done.
