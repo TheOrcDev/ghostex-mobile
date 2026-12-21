@@ -5,7 +5,7 @@
  * on an opened row), and one menu of what every item repeats: Show in chat, Dismiss, Snooze with its
  * lengths, Copy reference and Reference in chat. Port of desktop `native_chat/work_actions.rs` and the dock row's ⋯ menu
  * (`work_cards.rs` `row_menu`); the rows' words and commands are the chat core's
- * (gx-chat-core `extras/work_cards.rs` `dock` and `panel_actions`).
+ * (gx-chat-core `extras/work_cards/dock.rs` `dock` and `panel_actions`).
  *
  * CDXC:Coordinators 2026-11-11 DECISION:
  * User, of the desktop's opened row: "C. Answers and one menu" (only the answers stay buttons; Show

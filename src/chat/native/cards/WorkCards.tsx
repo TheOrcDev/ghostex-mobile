@@ -1,6 +1,6 @@
 /**
  * A coordinator's work item cards under its replies (`workCards` in the chat core's document,
- * `packages/gx-chat-core/src/extras/work_cards.rs`, which holds the user's decision): a card per item
+ * `packages/gx-chat-core/src/extras/work_cards/mod.rs`, which holds the user's decision): a card per item
  * the turn changed, with its status, where it stands, who has the ball and how long ago, and a card
  * per ask with its answer buttons; an item's earlier cards and settled asks fold to one quiet line.
  * Port of desktop `native_chat/work_cards.rs`.
