@@ -1431,6 +1431,7 @@ export function NativeComposer({
           />
           <ProjectPickerSheet
             visible={projectChoices !== null}
+            allComputers
             title="Choose a project"
             choices={projectChoices ?? []}
             computer={effectiveMachineId || null}

@@ -776,6 +776,7 @@ export function SessionsScreenOverlays({
       */}
       <ProjectPickerSheet
         visible={overlay.kind === 'newSessionProject'}
+        allComputers
         title="Choose a project"
         choices={newSessionSheet.projects}
         newChat={newSessionSheet.newChat}
