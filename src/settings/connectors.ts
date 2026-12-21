@@ -1,8 +1,8 @@
 /**
  * A computer's Connectors Hub, read and connected from the phone: the map of each workspace (`/api/readConnectorsMap`,
- * the computer's Settings > Connectors > By app), its Composio apps and main computer for connectors
- * (`/api/readConnectors`), and Connect for one app (`/api/connectComposioApp`, whose page opens in the phone's
- * browser and finishes with Composio; the computer notices the app on its own).
+ * the computer's Settings > Connectors), its Composio apps, connections, rules, sign-ins and main computer for
+ * connectors (`/api/readConnectors`), and Connect for one app (`/api/connectComposioApp`, whose page opens in the
+ * phone's browser and finishes with Composio; the computer notices the app on its own).
  *
  * CDXC:Connectors 2026-12-11 DECISION:
  * User (Connectors Hub, Q1103 A): the phone gets the map per workspace, the approval cards, and Connect / Sign in
@@ -44,9 +44,12 @@ export type ConnectorsMapAgent = {
   getsHub: boolean;
   /** `all` sessions, `native` chats only, or null. */
   hubIn: 'all' | 'native' | null;
+  /** A saved Claude login (its label is the account's name). */
+  savedLogin: boolean;
 };
 
-export type ConnectorsMapCell = { ways: ConnectorWay[]; leftOut: boolean; twoWays: boolean };
+/** How one agent reaches one service; an agent may reach it several ways at once (both copies load). */
+export type ConnectorsMapCell = { ways: ConnectorWay[] };
 
 export type ConnectorsMapRow = {
   service: string;
@@ -54,14 +57,20 @@ export type ConnectorsMapRow = {
   sources: string[];
   inHub: boolean;
   cells: Record<string, ConnectorsMapCell>;
-  twoWays: boolean;
 };
 
+/** A server in an agent's own settings. */
 export type ConnectorsMapFound = {
   agentId: string;
   agentLabel: string;
+  server: string;
   service: string;
   serviceName: string;
+  address: string;
+  /** The settings file it is in. */
+  path: string;
+  /** The hub has this service too. */
+  inHub: boolean;
   /** Composio can hold it: Connect adds it to the hub. */
   moveToHub: { app: string } | null;
 };
@@ -81,6 +90,25 @@ export type ComposioApp = { slug: string; name: string; connected: boolean };
 /** One workspace's Composio, from `/api/readConnectors`. */
 export type ComposioState = { signedIn: boolean; unreadable: boolean; apps: ComposioApp[] };
 
+/** A connection to a service's own MCP server in a workspace (`servers.connections` in `/api/readConnectors`). */
+export type ServerConnection = {
+  id: string;
+  name: string;
+  service: string;
+  signedIn: boolean;
+  toolCount: number | null;
+  error: string;
+};
+
+/** A workspace's rule for calls that change something, and how many tools have their own. */
+export type ConnectorRules = { default: 'ask' | 'allow' | 'never'; toolRules: number };
+
+/** A command-line tool's sign-in for a workspace (`cli.gh`, `cli.gws`). */
+export type CliSignIn = { installed: boolean; signedIn: boolean };
+
+/** The computer's Executor CLI (`executor` in `/api/readConnectors`). */
+export type ExecutorState = { installed: boolean; signedIn: boolean; local: boolean; hostLabel: string };
+
 /** The main computer for connectors (`connectorsMain`, newer computers only). */
 export type ConnectorsMain = { name: string; thisComputer: boolean; state: string; message: string | null };
 
@@ -89,7 +117,12 @@ export type ConnectorGuide = { id: string; name: string; path: string; why: stri
 export type ConnectorsHub = {
   codexMcpFailures: { name: string; reason: string }[];
   catalog: ConnectorGuide[];
+  /** Per workspace id. */
   composio: Record<string, ComposioState>;
+  servers: Record<string, ServerConnection[]>;
+  rules: Record<string, ConnectorRules>;
+  cli: Record<string, { gh: CliSignIn | null; gws: CliSignIn | null }>;
+  executor: ExecutorState | null;
   main: ConnectorsMain | null;
 };
 
@@ -123,8 +156,6 @@ function parseCell(value: unknown): ConnectorsMapCell {
   const cell = record(value) ?? {};
   return {
     ways: strings(cell.ways).filter((way): way is ConnectorWay => (WAYS as readonly string[]).includes(way)),
-    leftOut: cell.leftOut === true,
-    twoWays: cell.twoWays === true,
   };
 }
 
@@ -139,6 +170,7 @@ function parseWorkspace(value: JsonRecord): ConnectorsMapWorkspace {
       detail: text(agent.detail),
       getsHub: agent.getsHub === true,
       hubIn: agent.hubIn === 'all' || agent.hubIn === 'native' ? agent.hubIn : null,
+      savedLogin: agent.savedLogin === true,
     })),
     rows: list(value.rows).map((row) => ({
       service: text(row.service),
@@ -146,15 +178,18 @@ function parseWorkspace(value: JsonRecord): ConnectorsMapWorkspace {
       sources: strings(row.sources),
       inHub: row.inHub === true,
       cells: Object.fromEntries(Object.entries(record(row.cells) ?? {}).map(([id, cell]) => [id, parseCell(cell)])),
-      twoWays: row.twoWays === true,
     })),
     found: list(value.found).map((found) => {
       const move = record(found.moveToHub);
       return {
         agentId: text(found.agentId),
         agentLabel: text(found.agentLabel),
+        server: text(found.server),
         service: text(found.service),
         serviceName: text(found.serviceName) || text(found.server),
+        address: text(found.address),
+        path: text(found.path),
+        inHub: found.inHub === true,
         moveToHub: move !== null && text(move.app).length > 0 ? { app: text(move.app) } : null,
       };
     }),
@@ -205,10 +240,38 @@ export async function readConnectorsHub(
     const result = record(answer.result);
     if (answer.error !== null || result === null) return null;
     const composio: Record<string, ComposioState> = {};
+    const servers: Record<string, ServerConnection[]> = {};
+    const rules: Record<string, ConnectorRules> = {};
+    const cli: Record<string, { gh: CliSignIn | null; gws: CliSignIn | null }> = {};
     for (const workspace of list(result.workspaces)) {
+      const id = text(workspace.workspaceId);
+      servers[id] = list(record(workspace.servers)?.connections)
+        .map((connection) => ({
+          id: text(connection.id),
+          name: text(connection.name) || text(connection.serviceName),
+          service: text(connection.service),
+          signedIn: connection.signedIn === true,
+          toolCount: typeof connection.toolCount === 'number' ? connection.toolCount : null,
+          error: text(connection.error),
+        }))
+        .filter((connection) => connection.id.length > 0);
+      const workspaceRules = record(workspace.rules);
+      if (workspaceRules !== null) {
+        const rule = text(workspaceRules.default);
+        rules[id] = {
+          default: rule === 'allow' || rule === 'never' ? rule : 'ask',
+          toolRules: Object.keys(record(workspaceRules.tools) ?? {}).length,
+        };
+      }
+      const tools = record(workspace.cli);
+      const signIn = (value: unknown): CliSignIn | null => {
+        const tool = record(value);
+        return tool === null ? null : { installed: tool.installed !== false, signedIn: tool.signedIn === true };
+      };
+      if (tools !== null) cli[id] = { gh: signIn(tools.gh), gws: signIn(tools.gws) };
       const state = record(workspace.composio);
       if (state === null) continue;
-      composio[text(workspace.workspaceId)] = {
+      composio[id] = {
         signedIn: state.signedIn === true,
         unreadable: state.unreadable === true,
         apps: list(state.apps)
@@ -221,8 +284,21 @@ export async function readConnectorsHub(
       };
     }
     const main = record(result.connectorsMain);
+    const executor = record(result.executor);
     return {
       composio,
+      servers,
+      rules,
+      cli,
+      executor:
+        executor === null
+          ? null
+          : {
+              installed: executor.installed === true,
+              signedIn: executor.signedIn === true,
+              local: executor.local === true,
+              hostLabel: text(executor.hostLabel),
+            },
       codexMcpFailures: list(result.codexMcpFailures)
         .map((row) => ({ name: text(row.name), reason: text(row.reason) }))
         .filter((row) => row.name && row.reason),
