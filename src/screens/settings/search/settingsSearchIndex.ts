@@ -1701,6 +1701,7 @@ const PAGE_SEARCH_ALIASES: Partial<Record<SettingsPageId, readonly string[]>> = 
   theme: ['Interface', 'Appearance'],
   privacy: ['Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
   coordinators: ['Orchestrators', 'Playbook', 'Threads'],
+  agentsHub: ['Skills', 'AGENTS.md', 'CLAUDE.md', 'Instructions', 'Rules', 'Hooks', 'Subagents'],
 };
 
 /**

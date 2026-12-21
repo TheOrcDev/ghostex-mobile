@@ -880,12 +880,9 @@ export function NativeComposer({
           }
           return false;
         case 'openSkillsSettings':
-          // Skills install on the computer the agents run on, where desktop's row leads
-          // (Settings > Integrations > Agent skills); the phone says where, like Add account.
-          showAlert(
-            'Install skills on your computer',
-            'Open Ghostex on your computer and go to Settings > Integrations > Agent skills to install or remove Ghostex skills.',
-          );
+          // Settings › Agents Hub on this chat's computer and project, as the desktop's row opens its Agents Hub
+          // (CDXC:AgentLauncher 2026-12-21 in screens/settings/AgentsHubPage.tsx).
+          host('openAgentsHub');
           return false;
         case 'copyText':
           void Clipboard.setStringAsync(str(command, 'text'));
