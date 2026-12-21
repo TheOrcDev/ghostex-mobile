@@ -21,6 +21,7 @@ import KeyboardAwareScrollView from './keyboard/KeyboardAwareScrollView';
 import { AlertOutlet, closeOrCancelAlert } from './dialog/AlertHost';
 import { useGrabberDrag } from './useGrabberDrag';
 import { useSheetPresence } from './useSheetPresence';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type BottomSheetProps = {
   visible: boolean;
@@ -40,6 +41,7 @@ export default function BottomSheet({ visible, onClose, children, scrollRef }: B
   const drag = useGrabberDrag(visible, onClose);
   // The Modal outlives `visible` until the panel has slid away, showing what it showed last.
   const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  useHoldAutoReload(mounted, 'bottom-sheet');
   const lastChildren = useRef(children);
   if (visible) lastChildren.current = children;
   return (

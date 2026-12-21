@@ -16,6 +16,7 @@ import { Glyph } from './icons';
 import { useChatOverlayStore } from './overlayStore';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { fitTableColumns } from '../transcript/markdown/tableLayout';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** The 14pt cell text's average glyph width, for estimating column widths. */
 const GLYPH_WIDTH = 7.6;
@@ -28,6 +29,7 @@ export function TablePreview() {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const preview = useChatOverlayStore((state) => state.tablePreview);
+  useHoldAutoReload(preview !== null, 'table-preview');
   const safe = useModalSafeArea();
   const { width: screenWidth } = useWindowDimensions();
   const foldTop = useFoldSheetTop();

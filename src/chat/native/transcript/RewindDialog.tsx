@@ -13,12 +13,14 @@ import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import type { RustChat } from '../../rust/useRustChat';
 import { isTrue, obj, str } from './json';
 import { useTranscriptTheme } from './Transcript';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 export function RewindDialog({ chat }: { chat: RustChat }) {
   const theme = useTranscriptTheme();
   const safe = useModalSafeArea();
   const placement = useFoldCardPlacement({ avoidsKeyboard: false });
   const state = obj(chat.state?.document?.rewind);
+  useHoldAutoReload(state !== null, 'rewind-dialog');
   if (state === null) return null;
   const busy = isTrue(state, 'busy');
   const completed = isTrue(state, 'completed');

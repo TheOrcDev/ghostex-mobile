@@ -14,6 +14,7 @@ import { GBOT_ICON_CHOICES, GbotIcon } from '../../components/sessions/gbotIcons
 import { GBOT_COLORS, gbotColorHex } from '../../contract/gbots';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export function useGbotFormStyles(): { appearance: Appearance; styles: ReturnType<typeof createStyles> } {
   const appearance = useAppearance();
@@ -32,6 +33,7 @@ export function GbotSheetCard({
   footer: ReactNode;
 }): ReactElement {
   const { styles } = useGbotFormStyles();
+  useHoldAutoReload(true, 'gbot-form');
   const placement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>

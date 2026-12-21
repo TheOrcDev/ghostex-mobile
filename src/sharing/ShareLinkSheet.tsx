@@ -27,6 +27,7 @@ import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useAppearance } from '../theme/useAppearance';
+import { useHoldAutoReload } from '../updates/reloadRestore';
 import {
   formatShareRemaining,
   sharingRpc,
@@ -59,6 +60,7 @@ export function ShareLinkSheet({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
+  useHoldAutoReload(visible && target !== null, 'share-link');
   const safe = useModalSafeArea();
   const [state, setState] = useState<SharingState | null>(null);
   const [loading, setLoading] = useState(false);

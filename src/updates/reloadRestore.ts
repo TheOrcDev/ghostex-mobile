@@ -6,17 +6,19 @@
  * Routine over-the-air updates no longer show the Sessions header Update pill. Instead, once a
  * downloaded bundle is pending and the user returns after 30+ minutes in the background, Ghostex
  * applies it quietly with a themed fade and restores their open chat and scroll position — skipping
- * whenever a voice call, dictation, Remote Screen, Web Preview, upload, raw terminal, or unsent
- * terminal draft could be interrupted.
+ * whenever a voice call, dictation, streaming chat, open Live page or sheet, dirty form, Remote
+ * Screen, Web Preview, upload, raw terminal, shell tab, or unsent terminal draft could be interrupted.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useId } from 'react';
 import { Appearance as NativeAppearance } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
 import { navigationRef, personNavigations } from '../app/deepLinks';
 import { readStartupKey } from '../app/startupStorage';
-import { hasBusyChatHost } from '../chat/rust/host';
+import { busyChatHostReason, flushOpenChatDrafts } from '../chat/rust/host';
+import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useMachinesStore } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { useTerminalStore } from '../terminal/sessions';
@@ -31,24 +33,55 @@ export const RELOAD_RESTORE_STORAGE_KEY = 'updates.reloadRestore.v1';
 /** Ignore any snapshot older than 60s so an unrelated later launch never jumps to an old screen. */
 const RESTORE_TTL_MS = 60_000;
 /** Cap the pre-reload AsyncStorage write so a slow disk never hangs `reloadAsync`. */
-const SAVE_TIMEOUT_MS = 400;
+const SAVE_TIMEOUT_MS = 500;
 
-type ReloadRestoreSnapshot =
-  | {
-      savedAt: number;
-      route: 'Terminal';
-      machineId: string;
-      sessionKey: string;
-      sessionId: string;
-      projectId?: string;
-      title?: string;
-      scrollOffset: number;
-    };
+type ReloadRestoreSnapshot = {
+  savedAt: number;
+  route: 'Terminal';
+  machineId: string;
+  sessionKey: string;
+  sessionId: string;
+  projectId?: string;
+  title?: string;
+  scrollOffset: number;
+  /** Visible transcript row key nearest the viewport middle, for pixel-exact restore across FlatList measurement. */
+  anchorKey?: string;
+  /** That anchor row's top edge minus the transcript viewport's top edge (dp). */
+  anchorTop?: number;
+};
+
+export type PendingRestoreScroll = {
+  offset: number;
+  anchorKey?: string;
+  anchorTop?: number;
+};
+
+/** Active surfaces (open Live page sheets, bottom sheets, form modals) that block auto-reload. */
+const autoReloadHolds = new Map<string, string>();
+
+/** Blocks automatic OTA reload until the returned release function is called. */
+export function holdAutoReload(token: string, reason: string): () => void {
+  autoReloadHolds.set(token, reason);
+  return () => {
+    autoReloadHolds.delete(token);
+  };
+}
+
+/** React hook that blocks automatic OTA reload for as long as `active` is true. */
+export function useHoldAutoReload(active: boolean, reason: string): void {
+  const token = useId();
+  useEffect(() => {
+    if (!active) return undefined;
+    return holdAutoReload(token, reason);
+  }, [active, reason, token]);
+}
 
 /** Live scroll offset of the currently visible main chat transcript, keyed by sessionKey. */
 const activeTranscriptOffsets = new Map<string, number>();
-/** One-shot scroll offset restored by `Transcript.tsx` right after an OTA reload. */
-let pendingRestoreScroll: { sessionKey: string; offset: number; expiresAt: number } | null = null;
+/** Visible middle-row anchor of the currently visible main chat transcript, keyed by sessionKey. */
+const activeTranscriptAnchors = new Map<string, { key: string; topFromList: number }>();
+/** One-shot scroll target restored by `Transcript.tsx` right after an OTA reload. */
+let pendingRestoreScroll: (PendingRestoreScroll & { sessionKey: string; expiresAt: number }) | null = null;
 
 /** Records the current main transcript scroll offset for `sessionKey` (0 = bottom). */
 export function noteActiveTranscriptOffset(sessionKey: string, offset: number): void {
@@ -56,25 +89,41 @@ export function noteActiveTranscriptOffset(sessionKey: string, offset: number): 
   activeTranscriptOffsets.set(sessionKey, offset);
 }
 
-/** Clears the tracked offset when a transcript unmounts. */
+/** Records the visible middle row and its top offset relative to the transcript viewport. */
+export function noteActiveTranscriptAnchor(
+  sessionKey: string,
+  anchor: { key: string; topFromList: number } | null,
+): void {
+  if (anchor === null || !Number.isFinite(anchor.topFromList)) {
+    activeTranscriptAnchors.delete(sessionKey);
+    return;
+  }
+  activeTranscriptAnchors.set(sessionKey, anchor);
+}
+
+/** Clears the tracked offset and row anchor when a transcript unmounts. */
 export function clearActiveTranscriptOffset(sessionKey: string): void {
   activeTranscriptOffsets.delete(sessionKey);
+  activeTranscriptAnchors.delete(sessionKey);
 }
 
 /**
- * Returns and consumes the saved scroll offset for `sessionKey` right after an OTA reload,
+ * Returns and consumes the saved scroll target for `sessionKey` right after an OTA reload,
  * or null when there is none (or it expired).
  */
-export function takePendingRestoreScrollOffset(sessionKey: string): number | null {
+export function takePendingRestoreScroll(sessionKey: string): PendingRestoreScroll | null {
   if (pendingRestoreScroll === null) return null;
   if (Date.now() > pendingRestoreScroll.expiresAt) {
     pendingRestoreScroll = null;
     return null;
   }
   if (pendingRestoreScroll.sessionKey !== sessionKey) return null;
-  const offset = pendingRestoreScroll.offset;
+  const { offset, anchorKey, anchorTop } = pendingRestoreScroll;
   pendingRestoreScroll = null;
-  return offset;
+  return {
+    offset,
+    ...(anchorKey !== undefined && anchorTop !== undefined ? { anchorKey, anchorTop } : {}),
+  };
 }
 
 /** The active theme's solid background color for `Updates.reloadAsync({ reloadScreenOptions })`. */
@@ -86,40 +135,51 @@ export function reloadThemeBackgroundColor(): string {
 }
 
 /**
- * Whether it is safe to silently reload into a pending over-the-air update right now.
- * Defers whenever a live voice call, dictation, in-flight chat send/upload, interactive shell,
- * unsent terminal editor draft, or non-restorable screen (Remote Screen, Web Preview, forms,
- * Settings, scanner, modals) is active.
+ * Returns the reason an automatic OTA reload must be deferred right now, or `null` when safe.
+ * Blocks whenever a live voice call, dictation, open Live page or sheet, streaming/working chat,
+ * dirty inline form, in-flight send/upload, interactive shell, unsent terminal editor draft, raw
+ * terminal view, or non-restorable screen (Remote Screen, Web Preview, forms, Settings) is active.
  */
-export function isSafeToAutoReload(): boolean {
-  if (voiceActive(useVoiceStore.getState().phase)) return false;
-  if (isDictationBusy() || isPhoneRecognitionActive()) return false;
-  if (hasBusyChatHost()) return false;
+export function autoReloadBlockReason(): string | null {
+  if (autoReloadHolds.size > 0) {
+    const first = autoReloadHolds.values().next().value;
+    return first ?? 'open-overlay';
+  }
+  if (voiceActive(useVoiceStore.getState().phase)) return 'voice-call';
+  if (isDictationBusy() || isPhoneRecognitionActive()) return 'dictation';
+
+  const chatReason = busyChatHostReason();
+  if (chatReason !== null) return chatReason;
 
   const terminal = useTerminalStore.getState();
   for (const draft of Object.values(terminal.textEditorDraftBySessionKey)) {
-    if (draft.trim().length > 0) return false;
+    if (draft.trim().length > 0) return 'terminal-draft';
   }
   // Never kill a standalone interactive shell tab behind the user's back.
   for (const tab of terminal.tabs) {
-    if (tab.kind === 'shell' && tab.state !== 'closed') return false;
+    if (tab.kind === 'shell' && tab.state !== 'closed') return 'shell-tab';
   }
 
-  if (!navigationRef.isReady()) return false;
+  if (!navigationRef.isReady()) return 'navigation-unready';
   const route = navigationRef.getCurrentRoute();
-  if (route === undefined || route.name === 'Sessions') return true;
+  if (route === undefined || route.name === 'Sessions') return null;
 
   if (route.name === 'Terminal') {
     const params = route.params as { sessionKey?: unknown } | undefined;
     const sessionKey = typeof params?.sessionKey === 'string' ? params.sessionKey : terminal.selectedSessionKey;
-    if (sessionKey === null) return false;
+    if (sessionKey === null) return 'terminal-unknown-tab';
     const tab = terminal.tabs.find((entry) => entry.sessionKey === sessionKey);
-    if (tab === undefined || tab.kind !== 'attach' || !tab.ghostexSessionId) return false;
+    if (tab === undefined || tab.kind !== 'attach' || !tab.ghostexSessionId) return 'terminal-non-chat';
     // Chat view drafts and transcripts live on disk and restore cleanly; raw terminal view waits.
-    return terminal.chatModeArmed(sessionKey);
+    return terminal.chatModeArmed(sessionKey) ? null : 'raw-terminal';
   }
 
-  return false;
+  return `route:${route.name}`;
+}
+
+/** Whether it is safe to silently reload into a pending over-the-air update right now. */
+export function isSafeToAutoReload(): boolean {
+  return autoReloadBlockReason() === null;
 }
 
 function buildSnapshot(): ReloadRestoreSnapshot | null {
@@ -136,6 +196,7 @@ function buildSnapshot(): ReloadRestoreSnapshot | null {
   const machineId = typeof params?.machineId === 'string' ? params.machineId : tab.machineId;
   const title = typeof params?.title === 'string' && params.title.length > 0 ? params.title : tab.title;
   const scrollOffset = activeTranscriptOffsets.get(sessionKey) ?? 0;
+  const anchor = scrollOffset > 0 ? activeTranscriptAnchors.get(sessionKey) : undefined;
   return {
     savedAt: Date.now(),
     route: 'Terminal',
@@ -145,19 +206,23 @@ function buildSnapshot(): ReloadRestoreSnapshot | null {
     ...(tab.ghostexProjectId ? { projectId: tab.ghostexProjectId } : {}),
     ...(title ? { title } : {}),
     scrollOffset,
+    ...(anchor !== undefined ? { anchorKey: anchor.key, anchorTop: anchor.topFromList } : {}),
   };
 }
 
-/** Persists the open chat and scroll spot briefly before `Updates.reloadAsync()`. Never throws. */
+/** Flushes open chat drafts and persists the open chat + scroll spot before `Updates.reloadAsync()`. Never throws. */
 export async function saveReloadRestoreSnapshot(): Promise<void> {
   const snapshot = buildSnapshot();
-  if (snapshot === null) {
-    await AsyncStorage.removeItem(RELOAD_RESTORE_STORAGE_KEY).catch(() => undefined);
-    return;
-  }
-  const write = AsyncStorage.setItem(RELOAD_RESTORE_STORAGE_KEY, JSON.stringify(snapshot)).catch(() => undefined);
+  const work = (async () => {
+    await flushOpenChatDrafts();
+    if (snapshot === null) {
+      await AsyncStorage.removeItem(RELOAD_RESTORE_STORAGE_KEY).catch(() => undefined);
+    } else {
+      await AsyncStorage.setItem(RELOAD_RESTORE_STORAGE_KEY, JSON.stringify(snapshot)).catch(() => undefined);
+    }
+  })();
   await Promise.race([
-    write,
+    work,
     new Promise<void>((resolve) => {
       setTimeout(resolve, SAVE_TIMEOUT_MS);
     }),
@@ -189,6 +254,12 @@ function parseSnapshot(raw: string | null): ReloadRestoreSnapshot | null {
       ...(typeof parsed.projectId === 'string' && parsed.projectId.length > 0 ? { projectId: parsed.projectId } : {}),
       ...(typeof parsed.title === 'string' && parsed.title.length > 0 ? { title: parsed.title } : {}),
       scrollOffset: typeof parsed.scrollOffset === 'number' && parsed.scrollOffset >= 0 ? parsed.scrollOffset : 0,
+      ...(typeof parsed.anchorKey === 'string' &&
+      parsed.anchorKey.length > 0 &&
+      typeof parsed.anchorTop === 'number' &&
+      Number.isFinite(parsed.anchorTop)
+        ? { anchorKey: parsed.anchorKey, anchorTop: parsed.anchorTop }
+        : {}),
     };
   } catch {
     return null;
@@ -218,22 +289,20 @@ export async function restoreAfterReload(): Promise<void> {
 
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === snapshot.machineId);
   if (machine === undefined || machine.disabled === true) return;
+  const target = machineTargetFor(snapshot.machineId);
+  if (target === null) return;
 
   if (snapshot.scrollOffset > 0) {
     pendingRestoreScroll = {
       sessionKey: snapshot.sessionKey,
       offset: snapshot.scrollOffset,
+      ...(snapshot.anchorKey !== undefined && snapshot.anchorTop !== undefined
+        ? { anchorKey: snapshot.anchorKey, anchorTop: snapshot.anchorTop }
+        : {}),
       expiresAt: Date.now() + 15_000,
     };
   }
 
-  const target = {
-    id: machine.id,
-    host: machine.host,
-    username: machine.username,
-    port: machine.port,
-    transport: machine.transport === 'demo' ? undefined : machine.transport,
-  };
   useTerminalStore.getState().openChatTab(target, {
     sessionId: snapshot.sessionId,
     projectId: snapshot.projectId,
@@ -244,5 +313,5 @@ export async function restoreAfterReload(): Promise<void> {
     machineId: snapshot.machineId,
     ...(snapshot.title !== undefined ? { title: snapshot.title } : {}),
   });
-  logAppEvent(`OTA: restored open chat ${snapshot.sessionKey} after reload`);
+  logAppEvent(`OTA: restored open chat ${snapshot.sessionKey} (scroll=${Math.round(snapshot.scrollOffset)}) after reload`);
 }

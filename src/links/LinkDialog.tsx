@@ -17,6 +17,7 @@ import { WorldGlyph } from '../components/sessions/icons';
 import { LinksCopy } from '../copy';
 import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance } from '../theme/useAppearance';
+import { useHoldAutoReload } from '../updates/reloadRestore';
 import { isKnownLinkIcon, LINK_ICON_CHOICES, LinkIcon, linkIconLabel } from './linkIcons';
 import { isComputerLink, normalizeLinkUrl } from './links';
 
@@ -46,6 +47,7 @@ export default function LinkDialog({
   onCancel,
 }: LinkDialogProps) {
   const appearance = useAppearance();
+  useHoldAutoReload(visible, 'link-dialog');
   const styles = useMemo(() => createPromptDialogStyles(appearance), [appearance]);
   const placement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
   const [address, setAddress] = useState(initialUrl);

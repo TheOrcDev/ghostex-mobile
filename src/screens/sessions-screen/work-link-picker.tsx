@@ -30,6 +30,7 @@ import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
 import { useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
 import { gitHostTerms, type GitHostProvider } from '../../contract/gitProvider';
 import { GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type WorkLinkCandidate = {
   /** What `ghostex link-session` takes for the kind: a PR or issue number, a Linear ID or a project name. */
@@ -118,6 +119,7 @@ export default function WorkLinkPicker({
   onPick,
   onCancel,
 }: WorkLinkPickerProps) {
+  useHoldAutoReload(true, 'work-link-picker');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const safe = useModalSafeArea();

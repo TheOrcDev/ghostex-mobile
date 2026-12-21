@@ -20,6 +20,7 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -117,6 +118,7 @@ export function ImageViewerModal({
    * picture rather than calling the file damaged, because nothing here has read its bytes.
    */
   const [broken, setBroken] = useState(false);
+  useHoldAutoReload(viewer !== null && image !== null, 'image-viewer');
   // The unavailable card's place in the laptop pose; the stage it centres in covers the window.
   const unavailablePlacement = useFoldCardPlacement({ avoidsKeyboard: false });
   const uri = source.status === 'ready' && !broken ? source.uri : null;

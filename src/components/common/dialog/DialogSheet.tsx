@@ -32,6 +32,7 @@ import { useReduceMotion } from '../reduceMotion';
 import { useReduceTransparency } from '../reduceTransparency';
 import { useGrabberDrag } from '../useGrabberDrag';
 import { useSheetPresence } from '../useSheetPresence';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** From this window width up (an unfolded foldable, a landscape phone, a tablet) the sheet floats at `WIDE_MAX_WIDTH`. */
 export const WIDE_WINDOW_MIN_WIDTH = 560;
@@ -92,6 +93,7 @@ export default function DialogSheet({
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
   const { mounted, progress, translateY, onPanelLayout } = useSheetPresence(visible);
+  useHoldAutoReload(mounted, 'dialog');
   const drag = useGrabberDrag(visible, onDismiss);
   // What the panel shows: the live children, then the last ones while it slides away.
   const lastChildren = useRef(children);

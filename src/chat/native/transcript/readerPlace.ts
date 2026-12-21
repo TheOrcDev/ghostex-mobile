@@ -33,6 +33,7 @@ export function useReaderPlace({
   rootRef,
   edge,
   replyHeld,
+  onAnchorNoted,
 }: {
   enabled: boolean;
   /** The rows' keys in transcript order. */
@@ -45,6 +46,8 @@ export function useReaderPlace({
   edge: number;
   /** A long reply is held at its top: that hold moves the list, not this. */
   replyHeld: () => boolean;
+  /** Called when the middle visible row is measured relative to the list viewport top. */
+  onAnchorNoted?: (anchor: { key: string; topFromList: number } | null) => void;
 }) {
   const views = useRef(new Map<string, ViewInstance>()).current;
   const refs = useRef(new Map<string, (view: ViewInstance | null) => void>()).current;
@@ -62,13 +65,20 @@ export function useReaderPlace({
 
   const away = (): boolean => enabled && listOffset.current > edge && !replyHeld();
 
+  const onAnchorNotedRef = useRef(onAnchorNoted);
+  onAnchorNotedRef.current = onAnchorNoted;
+
   /** Notes the rows on screen and where they sit, nearest the screen's middle first. */
   const note = useCallback(() => {
-    if (!away() || Date.now() < settlingUntil.current) return;
+    if (!away() || Date.now() < settlingUntil.current) {
+      if (!away()) onAnchorNotedRef.current?.(null);
+      return;
+    }
     const root = rootRef.current;
     const keys = visible.current.filter((key) => views.has(key));
     if (root === null || keys.length === 0) {
       marks.current = [];
+      onAnchorNotedRef.current?.(null);
       return;
     }
     root.measureInWindow((_x, listTop, _width, listHeight) => {
@@ -78,7 +88,10 @@ export function useReaderPlace({
       const done = (): void => {
         left -= 1;
         if (left > 0) return;
-        marks.current = found.sort((a, b) => a.distance - b.distance).map(({ key, top }) => ({ key, top }));
+        const sorted = found.sort((a, b) => a.distance - b.distance);
+        marks.current = sorted.map(({ key, top }) => ({ key, top }));
+        const first = sorted[0];
+        onAnchorNotedRef.current?.(first ? { key: first.key, topFromList: first.top - listTop } : null);
       };
       for (const key of keys) {
         const view = views.get(key);
@@ -183,9 +196,12 @@ export function useReaderPlace({
     noteSoon();
   }, [noteSoon]);
 
+  const viewForKey = useCallback((key: string): ViewInstance | undefined => views.get(key), [views]);
+
   return useMemo(
     () => ({
       rowRef,
+      viewForKey,
       onViewableItemsChanged,
       /** The list moved (by the reader, a jump or the list keeping its rows still): note the rows again soon. */
       onScroll: noteSoon,
@@ -196,7 +212,7 @@ export function useReaderPlace({
       /** The list's content changed size: while rows that just changed are laid out, put the reader's row back. */
       onContentSizeChange: putBack,
     }),
-    [noteSoon, onCoastEnd, onCoastStart, onDragEnd, onDragStart, onViewableItemsChanged, putBack, rowRef],
+    [noteSoon, onCoastEnd, onCoastStart, onDragEnd, onDragStart, onViewableItemsChanged, putBack, rowRef, viewForKey],
   );
 }
 

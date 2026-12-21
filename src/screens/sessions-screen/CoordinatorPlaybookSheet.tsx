@@ -18,6 +18,7 @@ import { runGhostexCli } from '../../components/sessions/cli';
 import { coordinatorGuideCommand } from '../../commands/ghostexCli';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 /**
  * The playbook a project's coordinators read (`ghostex coordinator guide --project-id`, which every
@@ -41,6 +42,7 @@ export type CoordinatorPlaybookSheetProps = {
 };
 
 export default function CoordinatorPlaybookSheet({ load, computer, onClose }: CoordinatorPlaybookSheetProps) {
+  useHoldAutoReload(true, 'coordinator-playbook');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [guide, setGuide] = useState<string | null>(null);

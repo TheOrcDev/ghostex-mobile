@@ -25,6 +25,7 @@ import KeyboardAvoidingContainer from '../../../components/common/keyboard/Keybo
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { Glyph } from './icons';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 
@@ -111,6 +112,7 @@ export function Sheet(props: SheetProps) {
     [],
   );
   const modalVisible = Platform.OS === 'ios' ? mounted || held.size > 0 : mounted;
+  useHoldAutoReload(modalVisible, 'sheet');
   // iOS: the sheet this one sits in; `HoldOuterSheet` holds it while this sheet's Modal host is rendered.
   const outer = useContext(NestedSheetsContext);
   // What the panel shows: the live props, then the last ones while it slides away.
