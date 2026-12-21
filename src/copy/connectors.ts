@@ -24,6 +24,8 @@ export const ConnectorsCopy = localized({
   shared: 'Shared with all agents',
   sharedEmpty: 'Nothing shared yet. Choose Connect app to add one.',
   through: (sources: string) => `Through ${sources}`,
+  itsServer: 'its MCP server',
+  itsServerNamed: (label: string) => `its MCP server (${label})`,
   allAgents: 'All agents',
   someAgents: (count: number, total: number) => `${count} of ${total} agents`,
   builtIn: 'Built into your agents',

@@ -52,10 +52,7 @@ const RECHECK_AFTER_RETURN_MS = 4_000;
 const NAMES_SHOWN = 4;
 
 type ConnectorsView =
-  | { kind: 'home' }
-  | { kind: 'app'; service: string }
-  | { kind: 'agent'; agentId: string }
-  | { kind: 'connect' };
+  { kind: 'home' } | { kind: 'app'; service: string } | { kind: 'agent'; agentId: string } | { kind: 'connect' };
 
 export default function ConnectorsPage() {
   const { machine, machines, pick } = useConnectorsComputer();
@@ -233,6 +230,18 @@ function sourceName(source: string) {
   return source === 'gh' ? 'GitHub CLI' : source === 'gws' ? 'Google Workspace CLI' : source;
 }
 
+/** A hub source under its app's name: a server connection named "Linear" or "Linear · acme" would only repeat the app's name, so it reads "its MCP server (acme)". Matches the desktop's `source_under`. */
+function sourceUnder(row: ConnectorsMapRow, source: string) {
+  if (source === 'gh' || source === 'gws' || source === 'Composio' || source === 'Executor') return sourceName(source);
+  if (source === row.name) return ConnectorsCopy.itsServer;
+  const prefix = `${row.name} · `;
+  return source.startsWith(prefix) ? ConnectorsCopy.itsServerNamed(source.slice(prefix.length)) : source;
+}
+
+function throughAll(row: ConnectorsMapRow) {
+  return ConnectorsCopy.through(row.sources.map((source) => sourceUnder(row, source)).join(', '));
+}
+
 /** How `agent` reaches `row`: every way it has, since an agent's own copy and the shared one both load. */
 function route(row: ConnectorsMapRow, agent: ConnectorsMapAgent) {
   const ways = row.cells[agent.id]?.ways ?? [];
@@ -372,11 +381,7 @@ function WorkspaceConnectors({
         <BackRow onPress={home} />
         <SettingsSection name="settings:connectors:app">
           <SectionHeader title={row.name} />
-          <Caption>
-            {row.inHub
-              ? `${reach(row, agents)} · ${ConnectorsCopy.through(row.sources.map(sourceName).join(', '))}`
-              : reach(row, agents)}
-          </Caption>
+          <Caption>{row.inHub ? `${reach(row, agents)} · ${throughAll(row)}` : reach(row, agents)}</Caption>
         </SettingsSection>
         {!row.inHub && guide ? (
           <SettingsSection name="settings:connectors:share">
@@ -632,7 +637,7 @@ function WorkspaceConnectors({
           <LinkRow
             key={row.service}
             title={row.name}
-            description={`${reach(row, agents)} · ${ConnectorsCopy.through(row.sources.map(sourceName).join(', '))}`}
+            description={`${reach(row, agents)} · ${throughAll(row)}`}
             onPress={() => onView({ kind: 'app', service: row.service })}
           />
         ))}
