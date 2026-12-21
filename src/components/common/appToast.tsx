@@ -25,11 +25,12 @@ export function showToast(
     title,
     action,
     lasting,
-  }: { error?: boolean; title?: string; action?: Notice['action']; lasting?: boolean } = {},
+    kind,
+  }: { error?: boolean; title?: string; action?: Notice['action']; lasting?: boolean; kind?: Notice['kind'] } = {},
 ): number {
   if (message.length === 0) return 0;
   const id = nextId++;
-  notice = { id, title, message, error, announce: true, action, lasting };
+  notice = { id, title, message, error, kind, announce: true, action, lasting };
   for (const listener of listeners) listener();
   return id;
 }
