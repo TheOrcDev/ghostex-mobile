@@ -13,6 +13,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import DateTimeWheelSheet from './DateTimeWheelSheet';
 import DialogSheet, { type DialogSheetProps } from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogRow, DialogRows, DialogTitle } from './DialogParts';
 import {
@@ -135,6 +136,23 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
     // Only on mount: a sheet that was shown leaves through `onClosed`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (request.dateTime !== undefined) {
+    const { onSet, ...picker } = request.dateTime;
+    return (
+      <DateTimeWheelSheet
+        key={attempt}
+        {...picker}
+        visible={!leaving}
+        inline={inline}
+        onShow={() => {
+          presented.current = true;
+        }}
+        onSet={(picked) => answerAlert(request.id, { onPress: () => onSet(picked) })}
+        onCancel={() => dismissAlert(request.id)}
+        onClosed={() => alertClosed(request.id)}
+      />
+    );
+  }
   return (
     <DialogSheet
       key={attempt}

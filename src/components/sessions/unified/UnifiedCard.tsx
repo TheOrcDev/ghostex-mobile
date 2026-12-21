@@ -27,6 +27,7 @@ import {
   type GhostexSession,
 } from '../../../contract/mobileSummary';
 import { gitHostTerms, resolveGitHostProvider } from '../../../contract/gitProvider';
+import { isIndefinite } from '../../../contract/unified/snooze';
 import { SessionCopy } from '../../../copy';
 import { SidebarPalette } from '../../../theme/palette';
 import { useHasScreenArtBackdrop } from '../../../theme/ScreenArtBackdrop';
@@ -129,8 +130,9 @@ export function elapsedLabel(ms: number): string {
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
-/** `in 12m`, `in 3h`, `in 2d`: when a snoozed session wakes (shelves.rs `wake_label`). */
+/** `in 12m`, `in 3h`, `in 2d`: when a snoozed session wakes; `Indefinitely` when only the user wakes it (shelves.rs `wake_label`). */
 export function wakeLabel(wakeAtMs: number, nowMs: number): string {
+  if (isIndefinite(wakeAtMs)) return 'Indefinitely';
   const minutes = Math.max(1, Math.floor((wakeAtMs - nowMs) / 60_000));
   if (minutes < 60) return `in ${minutes}m`;
   if (minutes < 1440) return `in ${Math.floor(minutes / 60)}h`;

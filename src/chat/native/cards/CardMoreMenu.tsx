@@ -1,7 +1,7 @@
 /**
  * The ⋯ button of a Ghostex form card, a page card and the page sheet's bar, and the menu it opens
- * (`MenuSheet`): Snooze first (User: "put snooze as top option here"), with its lengths (the dock's 1 hour, 6 hours, 24 hours and 1 week, gx-chat-core
- * `questions/later.rs` `snooze`) and, for a page, Export page and Import answers (`pageExport.ts`),
+ * (`MenuSheet`): Snooze first (User: "put snooze as top option here"), with its lengths (`contract/unified/snooze.ts`, gx-chat-core
+ * `questions/later.rs` `snooze_at`) and, for a page, Export page and Import answers (`pageExport.ts`),
  * as the desktop page window's ⋯ menu holds them.
  *
  * CDXC:SessionChat 2026-11-16 DECISION:
@@ -18,30 +18,31 @@
  * (`pageMenuRows`). No title row (the page sheet's bar already shows the title) and no glass.
  *
  * CDXC:SessionChat 2026-11-13 DECISION:
- * User, asked whether the phone gets Snooze for forms and pages (Q2940): "on phone just a clock icon under the 3 dots". So no Snooze button on the card: a ⋯ on the form card, the page card and the page sheet's bar holds Snooze (a clock), which opens the four lengths; the page sheet closes once the page is snoozed. Export page and Import answers moved into the page's ⋯ too, as on the desktop (apps/desktop/src/app/window/visual_page_modal/more_menu.rs). A snoozed form or page leaves the dock and the unanswered counts until it comes back, and the agent is told nothing.
+ * User, asked whether the phone gets Snooze for forms and pages (Q2940): "on phone just a clock icon under the 3 dots". So no Snooze button on the card: a ⋯ on the form card, the page card and the page sheet's bar holds Snooze (a clock), which opens its lengths; the page sheet closes once the page is snoozed. Export page and Import answers moved into the page's ⋯ too, as on the desktop (apps/desktop/src/app/window/visual_page_modal/more_menu.rs). A snoozed form or page leaves the dock and the unanswered counts until it comes back, and the agent is told nothing.
  */
 
 import { useRef, useState } from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Platform, Pressable, StyleSheet } from 'react-native';
 
+import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, withSnoozeLength } from '../../../contract/unified/snooze';
 import type { UserAction } from '../../rust/actions';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import { Glyph } from '../composer/icons';
 import { pageIdOfUrl, pageLink } from '../referenceLabel';
 import { pickExportedAnswers } from './pageExport';
 
-/** The menu's Snooze row: opens the dock's four snooze lengths. */
+/** The menu's Snooze row: opens the app's Snooze lengths, with Custom… after a line. */
 export function snoozeRow(id: string): MenuRow {
+  const command = { type: 'snoozeQuestion', id };
   return {
     label: 'Snooze',
     iconPath: 'titlebar/moon.svg',
     children: [
-      { label: '1 hour', hours: 1 },
-      { label: '6 hours', hours: 6 },
-      { label: '24 hours', hours: 24 },
-      { label: '1 week', hours: 168 },
-    ].map(({ label, hours }) => ({ label, command: { type: 'snoozeQuestion', id, hours } })),
+      ...SNOOZE_CHOICES.map(({ length, label }) => ({ label, command: withSnoozeLength(command, length) })),
+      { separator: true },
+      { label: CUSTOM_SNOOZE_LABEL, custom: true, command },
+    ],
   };
 }
 
