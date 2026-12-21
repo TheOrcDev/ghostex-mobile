@@ -61,8 +61,8 @@ const UpdatesCopy = {
     version === null ? 'A newer update is ready' : `Ghostex ${version} is ready`,
   readyDetail: (current: string) =>
     current === ''
-      ? 'Downloaded over the air. It runs when you restart.'
-      : `Downloaded over the air. You're on ${current} until you restart.`,
+      ? 'Downloaded over the air. Applies automatically after a break, or restart now.'
+      : `Downloaded over the air. You're on ${current} until your next break or restart.`,
   newAppTitle: (version: string) => `Ghostex ${version} needs a new app`,
   newAppDetail: (current: string) =>
     current === ''
@@ -220,6 +220,7 @@ const JUST_DOWNLOADED: UpdateDetails = {
   mainSha: null,
   phoneSha: null,
   whatsNew: [],
+  urgent: false,
 };
 
 function Card({ children, style }: { children: ReactNode; style?: object }) {

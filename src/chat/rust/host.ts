@@ -1929,6 +1929,18 @@ export function onRustChatHostStarted(listener: (machineId: string, host: RustCh
   };
 }
 
+/** Whether any open chat currently has a send in flight or an attachment uploading. */
+export function hasBusyChatHost(): boolean {
+  for (const entry of hosts.values()) {
+    const composer = entry.host.getState().composer;
+    if (composer.pendingSend || composer.heldSend !== null) return true;
+    for (const token of Object.values(composer.uploadTokens)) {
+      if (token === 'uploading') return true;
+    }
+  }
+  return false;
+}
+
 /** Every open `RustChatHost` currently mounted for `machineId`. */
 export function openRustChatHostsForMachine(machineId: string): RustChatHost[] {
   const result: RustChatHost[] = [];

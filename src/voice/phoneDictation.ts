@@ -110,6 +110,11 @@ export type PhoneRecognition = {
 /** The one recognition running on the phone, so a second start ends the first. */
 let active: { cancel(): void } | null = null;
 
+/** Whether the phone's own speech recognizer is actively listening right now. */
+export function isPhoneRecognitionActive(): boolean {
+  return active !== null;
+}
+
 /**
  * Starts the phone's recognizer. `onEnded` hears when it stops by itself (a pause the recognizer took as the end, or an
  * error) with what it heard so far; Stop then answers the same words. Answers the recognition, or why it didn't start.

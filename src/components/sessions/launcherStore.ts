@@ -11,6 +11,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../../app/startupStorage';
+
 import type { QuickActionRef } from '../../actions/quickActions';
 import { readAgentChoiceMap, rememberAgentChoice, type AgentChoicePlace } from './agentChoice';
 
@@ -96,7 +98,7 @@ export const useLauncherStore = create<LauncherState>()((set, get) => {
       let agentPickedOver = '';
       const lastActionByProject: Record<string, QuickActionRef> = {};
       try {
-        const raw = await AsyncStorage.getItem(LAUNCHER_STORAGE_KEY);
+        const raw = await readStartupKey(LAUNCHER_STORAGE_KEY);
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw);
           if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {

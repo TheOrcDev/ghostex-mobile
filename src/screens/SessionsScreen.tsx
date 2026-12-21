@@ -83,7 +83,7 @@ import {
 import { EditGlyph } from '../components/sessions/unified/glyphs';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
-import { useVoiceStore, voiceActive } from '../voice/conversation';
+import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
 import MachineTabs, {
   MACHINE_TAB_ADD,
   type MachineTabItem,
@@ -2101,6 +2101,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <SessionsBottomBar>
         <VoiceButton
           machine={machine}
+          alwaysShow={VOICE_SUPPORTED && machine !== null && !isDemoMachine(machine)}
           style={styles.bottomItem}
           color={sidebarAppearance.foreground}
           size={20}

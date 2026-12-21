@@ -954,7 +954,7 @@ export default function NativeChatScreen({
                 <TranscriptSearchBar chat={chat} />
                 <View ref={transcript} style={styles.transcript} onLayout={measureColumn}>
                   <TabSwipeView swipe={tabSwipe} shown={!parked}>
-                    <NativeTranscript chat={chat} active={visible} />
+                    <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
                   </TabSwipeView>
