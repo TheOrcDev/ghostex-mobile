@@ -48,6 +48,7 @@ import {
   extensionModes,
   extensionSections,
   panelProjectCoordinator,
+  panelReviewRequest,
   permissionLabel,
   requiredPermission,
   resolvePanelProject,
@@ -229,7 +230,10 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         RPC_TIMEOUT_MS,
       );
       if (answer.error !== null) {
-        deps.notify("Panel didn't update", answer.error.message);
+        deps.notify(
+          params.messageCoordinator ? "Review couldn't be sent" : "Panel didn't update",
+          answer.error.message,
+        );
         return false;
       }
       void deps.refreshMachineFresh(target).catch(() => {});
@@ -320,6 +324,17 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
           return;
         }
         case 'messageCoordinator': {
+          const request = panelReviewRequest(action, place, blockId, itemId);
+          if (request !== null) {
+            void sendRpc(place, request)
+              .then((sent) => {
+                if (sent) deps.notify('Review sent', action.project);
+              })
+              .catch((error: unknown) =>
+                deps.notify("Review couldn't be sent", error instanceof Error ? error.message : String(error)),
+              );
+            return;
+          }
           const projectId = projectIdOf(place.machineId, action.project);
           if (projectId === null || summary === null) {
             deps.notify('Project not found', `${action.project} isn't a project on ${machineName(target)}.`);
