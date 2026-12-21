@@ -136,7 +136,7 @@ const useStyles = themedStyles((P) => ({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 1,
   },
   reasonIcon: {

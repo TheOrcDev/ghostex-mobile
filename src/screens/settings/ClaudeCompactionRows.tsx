@@ -51,10 +51,15 @@ import { useAppearance } from '../../theme/useAppearance';
 import {
   Caption,
   NoticeCard,
+  RowWithCard,
   SectionHeader,
   SegmentedRow,
   ToggleRow,
+  useRowFrame,
+  useRowStyle,
   useSettingsStyles,
+  type RowCards,
+  type RowCardSpec,
 } from './SettingsControls';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
@@ -166,6 +171,23 @@ async function readValues(machine: MachineRecord): Promise<Loaded> {
   };
 }
 
+/** The rows on screen for `values`: a failed save's card goes to its row, or to the first row when that one is gone. */
+function shownRows(values: Values): Set<keyof Values> {
+  const shown = new Set<keyof Values>(['claudeIdleCompactAbove', 'claudeIdleCompaction', 'claudeOneHourPromptCache']);
+  if (values.claudeCodeIdleCompactAbove !== null && values.claudeIdleCompaction)
+    shown.add('claudeCodeIdleCompactAbove');
+  for (const key of ['offerCompactBeforeSending', 'compactWorkersBeforeReturn', 'claudePromptSuggestions'] as const) {
+    if (values[key] !== null) shown.add(key);
+  }
+  for (const row of OTHER_AGENT_SWITCHES) {
+    const value = values[row.key];
+    if (value === null) continue;
+    shown.add(row.key);
+    if (value && values[row.sizeKey] !== null) shown.add(row.sizeKey);
+  }
+  return shown;
+}
+
 async function saveValue(machine: MachineRecord, patch: Partial<Values>): Promise<string | null> {
   const answer = await chatMachineLink(machine).rpc(
     'dispatchRendererCommand',
@@ -194,7 +216,8 @@ export function ClaudeCompactionRows() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const { machine, machines } = useClaudeComputer(pickedId);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The setting whose save failed, and why: its error card sits in that setting's row.
+  const [saveError, setSaveError] = useState<{ key: keyof Values; message: string } | null>(null);
   const machineId = machine?.id ?? null;
 
   const load = useCallback(() => {
@@ -224,9 +247,21 @@ export function ClaudeCompactionRows() {
     void saveValue(machine, patch).then((error) => {
       if (error === null) return;
       setLoaded({ kind: 'values', values: before });
-      setSaveError(`Couldn't save it on ${machineDisplayLabel(machine)}: ${error}`);
+      const key = (Object.keys(patch)[0] ?? 'claudeIdleCompactAbove') as keyof Values;
+      setSaveError({ key, message: `Couldn't save it on ${machineDisplayLabel(machine)}: ${error}` });
     });
   };
+
+  const errorRow =
+    saveError === null || loaded.kind !== 'values'
+      ? null
+      : shownRows(loaded.values).has(saveError.key)
+        ? saveError.key
+        : 'claudeIdleCompactAbove';
+  const cardFor = (key: keyof Values): RowCardSpec | null =>
+    saveError !== null && errorRow === key
+      ? { tone: 'error', title: "Couldn't save the setting", detail: saveError.message }
+      : null;
 
   const sharedLabel =
     loaded.kind === 'values'
@@ -268,12 +303,14 @@ export function ClaudeCompactionRows() {
             options={ONLY_ABOVE_OPTIONS}
             value={loaded.values.claudeIdleCompactAbove}
             onChange={(next) => change({ claudeIdleCompactAbove: next })}
+            card={cardFor('claudeIdleCompactAbove')}
           />
           <SectionHeader title="Claude Code" />
           <ToggleRow
             label="Compact idle chats before the prompt cache expires"
             value={loaded.values.claudeIdleCompaction}
             onValueChange={(next) => change({ claudeIdleCompaction: next })}
+            card={cardFor('claudeIdleCompaction')}
           />
           {loaded.values.claudeCodeIdleCompactAbove !== null && loaded.values.claudeIdleCompaction ? (
             <OwnSizeRow
@@ -281,6 +318,7 @@ export function ClaudeCompactionRows() {
               value={loaded.values.claudeCodeIdleCompactAbove}
               sharedLabel={sharedLabel}
               onChange={(next) => change({ claudeCodeIdleCompactAbove: next })}
+              card={cardFor('claudeCodeIdleCompactAbove')}
             />
           ) : null}
           {/* CDXC:SessionChat 2026-11-22 DECISION in packages/gx-chat-core/src/composer/compact_prompt.rs: on by default (Q4396). */}
@@ -289,6 +327,7 @@ export function ClaudeCompactionRows() {
               label="Offer to compact long chats before sending"
               value={loaded.values.offerCompactBeforeSending}
               onValueChange={(next) => change({ offerCompactBeforeSending: next })}
+              card={cardFor('offerCompactBeforeSending')}
             />
           ) : null}
           {/* CDXC:Coordinators 2026-11-15 DECISION in server/src/carry_on_compaction.rs: on by default. */}
@@ -297,14 +336,15 @@ export function ClaudeCompactionRows() {
               label="Compact workers before a coordinator returns to them"
               value={loaded.values.compactWorkersBeforeReturn}
               onValueChange={(next) => change({ compactWorkersBeforeReturn: next })}
+              card={cardFor('compactWorkersBeforeReturn')}
             />
           ) : null}
           <ToggleRow
             label="Use a 1-hour prompt cache"
             value={loaded.values.claudeOneHourPromptCache}
             onValueChange={(next) => change({ claudeOneHourPromptCache: next })}
+            card={cardFor('claudeOneHourPromptCache')}
           />
-          {saveError !== null ? <NoticeCard title="Couldn't save the setting" detail={saveError} /> : null}
           <Caption>
             Claude Code compacts a long chat that has been idle for about 54 minutes, just before its 1-hour prompt
             cache expires, so your next message doesn't re-read the whole chat uncached. It runs only on a 1-hour cache,
@@ -323,6 +363,7 @@ export function ClaudeCompactionRows() {
                 label="Suggested prompts"
                 value={loaded.values.claudePromptSuggestions}
                 onValueChange={(next) => change({ claudePromptSuggestions: next })}
+                card={cardFor('claudePromptSuggestions')}
               />
               <Caption>
                 After each reply in a Native Claude chat, Claude guesses your next message and the chat shows it as a pill
@@ -345,6 +386,7 @@ export function ClaudeCompactionRows() {
                       label={row.label}
                       value={value}
                       onValueChange={(next) => change({ [row.key]: next } as Partial<Values>)}
+                      card={cardFor(row.key)}
                     />
                     {size !== null && value ? (
                       <OwnSizeRow
@@ -352,6 +394,7 @@ export function ClaudeCompactionRows() {
                         value={size}
                         sharedLabel={sharedLabel}
                         onChange={(next) => change({ [row.sizeKey]: next } as Partial<Values>)}
+                        card={cardFor(row.sizeKey)}
                       />
                     ) : null}
                   </Fragment>
@@ -371,21 +414,30 @@ export function ClaudeCompactionRows() {
   );
 }
 
-/** An agent's own Compact chats above: its value on the row, and a sheet with Inherit and the sizes. */
-function OwnSizeRow({
-  label,
-  value,
-  sharedLabel,
-  onChange,
-}: {
+type OwnSizeRowProps = {
   label: string;
   value: OwnAbove;
   /** The shared size as its segment reads ("200K"), shown beside Inherit. */
   sharedLabel: string;
   onChange: (value: OwnAbove) => void;
-}) {
+  /** A failed save's card, inside the row. */
+  card: RowCards;
+};
+
+/** An agent's own Compact chats above: its value on the row, and a sheet with Inherit and the sizes. */
+function OwnSizeRow({ card, ...props }: OwnSizeRowProps) {
+  return (
+    <RowWithCard card={card}>
+      <OwnSizeRowBody {...props} />
+    </RowWithCard>
+  );
+}
+
+function OwnSizeRowBody({ label, value, sharedLabel, onChange }: Omit<OwnSizeRowProps, 'card'>) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
+  const row = useRowStyle();
+  const { info } = useRowFrame();
   const [open, setOpen] = useState(false);
   const options: readonly { value: OwnAbove; label: string }[] = [
     { value: 'inherit', label: `Inherit (${sharedLabel})` },
@@ -399,13 +451,14 @@ function OwnSizeRow({
         accessibilityLabel={`${label}, ${current}`}
         accessibilityHint="Picks another size"
         onPress={() => setOpen(true)}
-        style={({ pressed }) => [styles.row, local.computer, pressed && styles.rowPressed]}
+        style={({ pressed }) => [row, local.computer, pressed && styles.rowPressed]}
       >
         {/* The weight of a switch row with a second line, so it reads as part of the switch above it. */}
         <View style={styles.rowText}>
           <Text style={styles.cardLabel}>{label}</Text>
           <Text style={styles.linkDescription}>{current}</Text>
         </View>
+        {info}
         <Text style={[styles.chevron, { color: appearance.muted }]}>⌄</Text>
       </Pressable>
       <ActionSheet

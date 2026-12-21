@@ -103,20 +103,31 @@ export function QuestionForm({ id, source }: { id: string; source: string }) {
   const { theme } = useTranscriptEnv();
   const { answersBelow } = useTranscriptFlags();
   const state = useQuestionFormState(id);
-  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards.rs `card_tags`).
+  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards/cache.rs `card_tags`).
   if (state?.coveredByCard === true) return null;
   // Answered, with the reader's answers card right under it, which names it (Q2995, desktop
   // `answers_right_below`).
   if (state?.state === 'answered' && answersBelow.has(id)) return null;
   return (
     <QuestionFlashFrame target={id} light={theme.light}>
-      <QuestionFormCard id={id} source={source} />
+      <QuestionFormCard id={id} source={source} inTranscript />
     </QuestionFlashFrame>
   );
 }
 
-/** The form's card; the Resources sheet draws it too (`ResourceSheet.tsx`). */
-export function QuestionFormCard({ id, source }: { id: string; source: string }) {
+/**
+ * The form's card; the Resources sheet draws it too (`ResourceSheet.tsx`). In the transcript
+ * (`inTranscript`) a form the core marks `asCard` is one line that opens it in that sheet.
+ */
+export function QuestionFormCard({
+  id,
+  source,
+  inTranscript = false,
+}: {
+  id: string;
+  source: string;
+  inTranscript?: boolean;
+}) {
   const { theme, dispatch } = useTranscriptEnv();
   const form = obj(useContext(FormsContext)[id]);
   if (form === null) {
@@ -162,6 +173,26 @@ export function QuestionFormCard({ id, source }: { id: string; source: string })
         color={later || canceled ? theme.muted : askColor(theme.light)}
       />
     );
+  // In the chat a form waiting on the reader is a card that opens it floating above the chat, as
+  // its Inbox row's Answer does (gx-chat-core `asCard`, the SessionChat 2026-12-10 DECISION in
+  // questions/forms.rs; desktop question_form.rs `form_card`).
+  if (inTranscript && form.asCard === true && error.length === 0) {
+    return (
+      <AskCard
+        singleLine
+        head={
+          <AskHead
+            singleLine
+            title={str(form, 'title') || 'Ghostex form'}
+            detail={detail}
+            trailing={state}
+            accessibilityLabel="Open the questions"
+            onPress={() => dispatch({ type: 'openResource', id })}
+          />
+        }
+      />
+    );
+  }
   const drafts = arr(form.drafts);
   // The core that holds the form's drafts, and how many dictations it typed into each box
   // (`core` and `dictated` in the core's form document; 0 for a box that took none).
@@ -753,13 +784,7 @@ function FormQuestion({
         />
       ) : null}
       {detail.length > 0 ? (
-        <LinkWords
-          text={detail}
-          runs={question?.detailRuns}
-          color={theme.cardMuted}
-          style={styles.detail}
-          selectable
-        />
+        <LinkWords text={detail} runs={question?.detailRuns} color={theme.cardMuted} style={styles.detail} selectable />
       ) : null}
       {!isText && multiple ? <Text style={[styles.hint, { color: theme.muted }]}>Pick any that apply.</Text> : null}
       {!isText
@@ -857,7 +882,7 @@ const styles = chatTextSheet({
     flexShrink: 0,
     marginTop: 2,
     fontFamily: MONO_FONT,
-    fontSize: 10.5,
+    fontSize: 11.0,
     lineHeight: 18,
     fontWeight: '500',
     paddingHorizontal: 7,
@@ -873,7 +898,7 @@ const styles = chatTextSheet({
   // starting or ending never moves a long note's line breaks (desktop `note_box`).
   input: {
     borderWidth: 1,
-    borderRadius: 9,
+    borderRadius: 6,
     paddingLeft: 10,
     paddingRight: 10 + DICTATED_INTO_GLYPH + 6,
     paddingVertical: 8,

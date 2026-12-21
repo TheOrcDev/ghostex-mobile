@@ -122,7 +122,8 @@ export function detectProviderFromPrUrl(url: string | null | undefined): GitHost
   if (host === 'github.com' && /^[^/]+\/[^/]+\/pull\/\d+$/u.test(path)) {
     return 'github';
   }
-  if (isGitLabHost(host) && /^.+\/-\/merge_requests\/\d+$/u.test(path)) {
+  // CDXC:Git 2026-12-10 WHY: a self-hosted GitLab may have any host name (PR #799 comment); the `/-/merge_requests/<n>` path, not the host, marks a merge request, matching gx-protocol's `validate_gitlab_merge_request_url`.
+  if (/^.+\/-\/merge_requests\/\d+$/u.test(path)) {
     return 'gitlab';
   }
   return null;

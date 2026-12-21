@@ -154,6 +154,7 @@ export const ScanCopy = localized({
  */
 export const PairingCopy = localized({
   checkTitle: 'Check your computer',
+  checkPinLede: (computer: string) => `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
   checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
@@ -163,13 +164,13 @@ export const PairingCopy = localized({
     title: 'The computer shows nothing?',
     steps: [
       {
-        title: 'Look for the words on the computer',
+        title: 'Look for the PIN on the computer',
         detail:
-          'They show in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
+          'It shows in its Connect a device window, or in a window called "Is this your phone?". It can take a few seconds.',
       },
       {
-        title: 'Open Settings > Remote there',
-        detail: 'A phone that waits for approval is listed there, with its words and Approve.',
+        title: 'Open Settings > Devices there',
+        detail: 'A phone that waits for approval is listed there, with its PIN and Approve.',
       },
       {
         title: 'Still nothing? Start again',
@@ -195,7 +196,7 @@ export const PairingCopy = localized({
     },
     expired: {
       title: 'That code is used up',
-      body: 'A code works once, for 5 minutes. On the computer, click Connect a Phone again, then scan the new code.',
+      body: 'A code works once, for 3 minutes. On the computer, click Connect a Phone again, then scan the new code.',
     },
     denied: {
       title: 'The computer said no',
@@ -207,7 +208,7 @@ export const PairingCopy = localized({
       body: 'It was copied while the Connect a device window was closed. Open that window on the computer and scan the code it shows.',
     },
     wordsMismatch: {
-      title: 'The words did not match',
+      title: 'The PIN did not match',
       body: 'So pairing stopped, to keep this phone safe. On the computer, click Connect a Phone again, then scan the new code.',
     },
     needsUpdate: { title: 'Update Ghostex on this phone' },
@@ -234,6 +235,7 @@ export const SessionCopy = localized({
   fallbackTitle: 'Ghostex Session',
   /** A worktree session's branch, as its badge reads to a screen reader (the Project list's row, a Session Wall tile). */
   inWorktree: (branch: string) => `In worktree ${branch}`,
+  inProject: (project: string) => `In project ${project}`,
   /** A Unified card's third line for a session whose folder is not under git. */
   noSourceControl: 'Untracked',
   /** A Unified card's third line while its branch is not known and none was seen before. */
@@ -241,7 +243,7 @@ export const SessionCopy = localized({
   /** A Claude cloud session row's leading orange cloud, for screen readers. */
   claudeCloud: "Runs in Claude's cloud",
   /** Tapping a cloud row when the phone could not open its claude.ai page. */
-  claudeCloudOpenFailed: "Couldn't open Claude's page for this session",
+  claudeCloudOpenFailed: "Couldn't open Claude's page. Try again.",
   /** Desktop parity: project cards say exactly "No sessions". */
   /** The row an open project with no sessions shows; a tap starts the project's remembered agent there (desktop rows.rs "New Session"). */
   emptyProjectRow: 'New Session',
@@ -447,7 +449,7 @@ export const ContextMenuCopy = localized({
    * A session menu row whose work waits for the menu to go (Make Main Coordinator), when the menu did not report
    * that it had gone in time: the work was dropped, not started (SessionsScreen.tsx `SESSION_MENU_DISMISS_LIMIT_MS`).
    */
-  notStarted: "Didn't start, try again",
+  notStarted: "That didn't run. Try again.",
 } as const);
 
 /** Session search (the Sessions header's search button), worded as the desktop's Sessions search. */
@@ -564,7 +566,7 @@ export const EasyConnectFallbackCopy = localized({
   waiting: (computer: string) => `Asking ${computer} to add this phone to Easy Connect.`,
   notAdded: (computer: string) => `${computer} hasn't added this phone to Easy Connect yet.`,
   computerOff: (computer: string) =>
-    `Easy Connect is off on ${computer}. Turn it on in Ghostex Settings › Remote there.`,
+    `Easy Connect is off on ${computer}. Turn it on in Ghostex Settings › Devices there.`,
   askAgain: 'Ask again',
 } as const);
 
@@ -804,12 +806,12 @@ export const MachineCopy = localized({
 
 /** Attach/creation progress copy, sessions-drawer.md §§5,6. */
 export const ProgressCopy = localized({
-  preparingAttach: (alias: string) => `Preparing SSH attach for ${alias}...`,
-  attached: (alias: string, label: string) => `Attached to ${alias} on ${label}...`,
+  preparingAttach: (alias: string) => `Opening ${alias}…`,
+  attached: (alias: string, label: string) => `Opened ${alias} on ${label}.`,
   creatingTerminal: (project: string) => `Creating a terminal in ${project}…`,
   startingAgent: (agent: string, project: string) => `Starting ${agent} in ${project}…`,
   startingCoordinator: (project: string) => `Starting a coordinator in ${project}…`,
-  noStableProjectId: 'This project has no stable project id, so agent sessions cannot be started here.',
+  noStableProjectId: "Can't start a chat in this project here. Reopen it on the computer, then try again.",
   openedInBrowser: (name: string) => `Opened ${name} in the browser.`,
   restoringProject: (title: string) => `Restoring ${title}...`,
   restoredProject: (title: string) => `Restored ${title}.`,
@@ -1030,6 +1032,9 @@ export const WebPreviewCopy = localized({
   desktopSiteLabel: 'Desktop site',
   openInBrowserLabel: 'Open in browser',
   openInBrowserFailed: 'No app on this phone could open that address.',
+  /** Touch and hold a link in a page (webPreview/linkLongPress.ts); the desktop's page menu says the same. */
+  openLinkInDefaultBrowser: 'Open link in default browser',
+  copyLink: 'Copy link',
 } as const);
 
 /**
@@ -1055,7 +1060,7 @@ export const StripCopy = localized({
     whatCanICheck: 'What can I check?',
     moveLeft: 'Move left',
     moveRight: 'Move right',
-    allMachines: 'All machines',
+    allMachines: 'All devices',
     addProject: 'Add Project',
   },
 } as const);
@@ -1086,6 +1091,28 @@ export const MachineNoticeCopy = localized({
   daysAgo: (days: number) => `${days} d ago`,
   /** The line's hint: a tap opens the Connections sheet. */
   detailsHint: "Shows every computer's connection",
+} as const);
+
+/**
+ * The low disk and memory notice at the bottom of the Sessions list, one per connected computer that is short
+ * (src/components/sessions/ComputerLoadNotices.tsx). Same words as the computer's own sidebar notice.
+ */
+export const ComputerLoadCopy = localized({
+  diskTitle: (name: string) => `Disk almost full on ${name}`,
+  memoryTitle: (name: string) => `Memory low on ${name}`,
+  bothTitle: (name: string) => `Memory and disk low on ${name}`,
+  diskLeft: (free: string) => `Only ${free} of disk left. Agents may fail to save files.`,
+  diskLeftWithMemory: (free: string) => `Only ${free} of disk left, and memory is low.`,
+  memoryLow: 'This computer is running low on memory, which slows the agents.',
+  fix: 'Fix it',
+  inspectMemory: 'Inspect memory',
+  snoozed: 'Memory alerts snoozed for 2 hours.',
+  actionFailed: 'Action failed. Try again.',
+  fixFailed: (name: string) => `Couldn't start the fix on ${name}. Try again.`,
+  fixUnavailable: (name: string) => `${name} needs a newer Ghostex to start the fix from here.`,
+  roomAgain: (name: string) => `${name} has room again.`,
+  hide: "Hide until there's room again",
+  hideFailed: (name: string) => `Couldn't reach ${name}. Try again.`,
 } as const);
 
 /**
@@ -1141,6 +1168,8 @@ export const ChangesCopy = localized({
   against: (base: string) => `against ${base}`,
   unchangedLines: (count: number) => (count === 1 ? '1 unchanged line' : `${count} unchanged lines`),
   lineCopied: 'Line copied',
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
   foldFile: 'Fold file',
   unfoldFile: 'Unfold file',
   hideTestFiles: 'Hide test files',
@@ -1268,12 +1297,12 @@ export const BeadsCopy = localized({
   sentToCoordinator: 'Sent to coordinator',
   coordinatorWillStart: (name: string) =>
     name.length > 0
-      ? `${name} will start a session for it and link it to this card.`
-      : 'The coordinator will start a session for it and link it to this card.',
-  newSessionStarted: 'New session started',
-  newSessionLinked: 'It’s linked to this bead on the computer.',
-  alreadyWorkedTitle: 'Already has a session',
-  alreadyWorked: 'This bead is already being worked.',
+      ? `${name} will start a chat for it and link it to this card.`
+      : 'The coordinator will start a chat for it and link it to this card.',
+  newSessionStarted: 'New chat started',
+  newSessionLinked: 'It’s linked to this card.',
+  alreadyWorkedTitle: 'Already being worked on',
+  alreadyWorked: 'A chat is already working on this card.',
   save: 'Save',
   cancel: 'Cancel',
   failed: {
@@ -1337,7 +1366,7 @@ export const DocsCopy = localized({
   contextAdded: (session: string) => `Added to ${session}`,
   contextNotSent: 'Not sent yet. Write your message there and send it.',
   contextFailed: (name: string) => `Can't add ${name}`,
-  contextNoSession: 'No active agent session is available.',
+  contextNoSession: 'Open a chat first, then try again.',
   contextNoText: 'The computer sent no text for this file. Update Ghostex on the computer and try again.',
   // Share… in the row menu and on the name-and-size view, Share in a text preview's header.
   share: 'Share…',
@@ -1385,7 +1414,7 @@ export const DocsCopy = localized({
   annotateOff: 'Annotate with Agentation',
   annotationsCopied: 'Annotations copied',
   annotationsCopiedHint: 'Paste them into a session’s chat or terminal.',
-  agentationFailed: 'Agentation could not load. It needs an internet connection on this phone.',
+  agentationFailed: 'The notes tool didn’t load. Connect this phone to the internet, then try again.',
   // Ask before leaving a Docs page (CDXC:Docs 2026-11-14 in docs/page.ts); the other-app question is the
   // desktop's (CDXC:Navigation 2026-11-05 in session_chat/runnable_links.rs).
   linkAskTitle: { otherApp: 'Open a link in another app?', notTapped: 'Open a link from this page?' },
@@ -1407,7 +1436,9 @@ export const DocsCopy = localized({
   /** The file viewer's button that hands a PDF or ZIP file to the phone (`files/handToPhone.ts`). */
   openOnPhone: 'Open',
   openOnPhoneHint: (kind: 'pdf' | 'zip') =>
-    kind === 'pdf' ? 'Opens the PDF in the phone’s own viewer.' : 'Downloads it and opens it with a ZIP app on the phone.',
+    kind === 'pdf'
+      ? 'Opens the PDF in the phone’s own viewer.'
+      : 'Downloads it and opens it with a ZIP app on the phone.',
   pdfPreviewFailed: (path: string) => `The phone could not show this PDF. Open it on the computer: ${path}`,
   openingZip: 'Downloading the ZIP file from the computer…',
   zipAskTitle: (name: string) => `Download ${name}?`,
@@ -1415,8 +1446,7 @@ export const DocsCopy = localized({
     `${size === null ? 'The file' : `The file (${size})`} comes from the computer to this phone, then opens in an app that unpacks ZIP files.`,
   zipAskDownload: 'Download and open',
   zipAskCancel: 'Cancel',
-  noZipApp: (path: string) =>
-    `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
+  noZipApp: (path: string) => `No app on this phone opens ZIP files. Install one, or open it on the computer: ${path}`,
   zipShareFailed: (message: string) => `The share sheet could not open. ${message}`,
   /** The image viewer's Save and Share (`chat/native/cards/ImageViewer.tsx`). */
   photosDenied: 'Ghostex may not add to Photos. Allow it in Settings › Ghostex › Photos.',
@@ -1488,7 +1518,7 @@ export const LinksCopy = localized({
 
 export const FeedbackCopy = localized({
   title: 'Send Bug / Feedback',
-  menuLabel: 'Send Bug / Feedback',
+  menuLabel: 'Send Bug / Feedback with AI',
   intro:
     'Tell us what is broken, confusing or missing. You review the issue before it is posted publicly on the Ghostex GitHub.',
   introAgent:
@@ -1503,9 +1533,11 @@ export const FeedbackCopy = localized({
   addScreenshots: 'Add Screenshots',
   pasteImage: 'Paste Image',
   removeImage: 'Remove screenshot',
-  agentLabel: 'Collect more data with an agent',
+  agentLabel: 'Collect details with AI to help the developer',
   agentDescription:
     'An agent on your computer reads its Ghostex logs and settings, looks into the problem without changing anything, and shows you the issue before it posts it.',
+  agentFixNote:
+    'Reports with details from an agent on a good model get fixed within 1 day and help Ghostex improve faster. What the agent gathers stays completely private until you edit and confirm the post.',
   review: 'Review',
   startAgent: 'Start Agent',
   reviewTitle: 'Review Issue',
@@ -1538,6 +1570,18 @@ export const FeedbackCopy = localized({
   removeCrash: 'Remove',
   showCrash: 'Show Report',
   hideCrash: 'Hide Report',
+  agentPickLabel: 'Agent',
+  agentInfoLabel: 'Where the agent comes from',
+  agentInfo:
+    'Start Agent runs the agent for Ghostex’s own prompts from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
+  agentPillLabel: 'Agent for bug reports',
+  agentPicked: 'Picked for bug reports.',
+  agentUseDefault: 'Use the agent from Settings',
+  agentSheetTitle: 'Agent for bug reports',
+  agentModelsTitle: (agent: string) => `${agent} model`,
+  agentDefault: 'Default',
+  agentUsualModel: 'Usual model',
+  agentOwnModel: (agent: string) => `${agent}'s own`,
 } as const);
 
 /** The one-time notice on a TestFlight install: 11.8.0 is the last TestFlight build (src/updates/testFlightNotice.ts). */
@@ -1656,6 +1700,11 @@ export const PanesCopy = localized({
  * (`AccountsPanel.tsx`), and the computer it is for.
  */
 export const UsageCopy = localized({
+  readingFrom: (computer: string) => `From ${computer}`,
+  readingOffline: (computer: string) => `${computer} offline`,
+  readingAge: (minutes: number) => minutes < 1 ? 'Just now' : `${minutes} min ago`,
+  readingUnknown: 'Age unknown',
+  lastReading: 'Last reading',
   /** The strip at the top of Usage: today's limits, then the computer's Cost and Tokens. */
   tabs: { limits: 'Limits', cost: 'Cost', tokens: 'Tokens' },
   tabsLabel: 'Usage view',
@@ -1812,9 +1861,11 @@ export const UsageCopy = localized({
   /** A reset in that list: when it expires, and its button. */
   resetExpiresIn: (expiresIn: string) => `Expires in ${expiresIn}`,
   resetNoExpiry: 'No expiry reported',
+  /** "Expires in 2d 4h · Fable": a reset that only covers one model names it first; an all-usage reset shows no label. */
+  resetScoped: (scope: string | null, words: string) => (scope !== null ? `${words} · ${scope}` : words),
   useReset: 'Use',
   /** Use's in-place "Are you sure?", its buttons, and the claim while it runs. */
-  useResetTitle: 'Use this reset now?',
+  useResetTitle: (scope: string | null) => (scope !== null ? `Use this ${scope} reset now?` : 'Use this reset now?'),
   confirmReset: 'Reset',
   cancelReset: 'Cancel',
   resetting: 'Resetting your usage…',
@@ -1906,15 +1957,16 @@ export const AccountsCopy = localized({
   cliProxyDescription: 'Check connected CLIProxyAPI hubs, account cooldowns, and session affinity.',
   tryAgain: 'Try again',
   /** The empty list's card: its title over `noAccountsDetail`, and its Add an account button. */
-  noAccountsTitle: 'No accounts yet',
+  noAccountsTitle: 'Choose your agent',
   noAccountsDetail: (computer: string) =>
-    `No account is saved in Ghostex on ${computer} yet. Add one to see its usage and reset times here.`,
-  addAnAccount: 'Add an account',
+    `Save a Claude or Codex account on ${computer} to see its usage and switch accounts when one runs out.`,
+  addAnAccount: 'Add account',
+  /** The Add account sheet's title while nothing is saved yet. */
+  chooseAgentTitle: 'Choose your agent',
   provider: { claude: 'Claude', codex: 'Codex' },
-  usageOnlyHeading: 'Usage only',
+  usageOnlyHeading: 'One account per computer',
   reconnectOnComputer: (computer: string) => `Sign in again in Ghostex on ${computer}.`,
-  /** The foot of the list (AddAccountFoot): logos over one Add account button, as Settings › Accounts on the computer. */
-  addProvider: (provider: string) => `Add ${provider} account`,
+  /** The foot of the list (AddAccountFoot): one Add account button, as Settings › Accounts on the computer. */
   addAccountButton: '+ Add account',
   addAccountTitle: 'Add account',
   /** `elsewhere`: the kinds that computer adds in its own Settings (Antigravity only where it offers it). */
@@ -1925,9 +1977,7 @@ export const AccountsCopy = localized({
           elsewhere.length === 1
             ? elsewhere[0]
             : `${elsewhere.slice(0, -1).join(', ')} and ${elsewhere[elsewhere.length - 1]}`
-        } ${elsewhere.length === 1 ? 'is' : 'are'} added in Ghostex on ${computer}.`,
-  addOnComputer: (provider: string, computer: string) =>
-    `Add ${provider} in Ghostex on ${computer}: Settings › Accounts › Add account.`,
+        } usage ${elsewhere.length === 1 ? 'is' : 'are'} added in Ghostex on ${computer}.`,
   /** Under the Antigravity entry: the computer's words, with "here" said as "on that computer". */
   antigravityOneAccount:
     "Antigravity works with one account per computer: the one signed in on that computer. Using Antigravity regularly in Ghostex is safe as per the latest Google policy (1 December 2026). Switching between several accounts on one computer isn't recommended, since it can get an account banned. To use another account, sign it in on another computer and run a coordinator's threads there.",
@@ -1943,6 +1993,11 @@ export const AccountsCopy = localized({
   copy: 'Copy',
   copied: 'Copied',
   pasteCode: 'Paste the code',
+  /** A Codex code sign-in, for a ChatGPT workspace that has code sign-in turned off: the usual sign-in instead. */
+  signInAnotherWay: 'Sign in another way',
+  finishCodexAddress:
+    "Sign in on the page that opened. Its last page won't load: copy that page's address from the address bar and paste it here.",
+  pasteAddress: 'Paste the address',
   send: 'Send',
   cancel: 'Cancel',
   saving: 'Saving the login…',
@@ -2177,7 +2232,8 @@ export const NotificationsCopy = localized({
   untitledSession: 'Session',
   /** The Notifications list in the desktop panel's words (`titlebar_notifications_panel.rs`). */
   feed: {
-    /** The footer's kind word (`GpuiNotificationFeedKind::label`). */
+    deviceId: 'Device ID',
+    /** The card's kind word (`GpuiNotificationFeedKind::label`). */
     kind: {
       finished: 'Finished',
       needsInput: 'Needs input',
@@ -2188,6 +2244,7 @@ export const NotificationsCopy = localized({
       resetExpiring: 'Reset expiring',
       resetRedeemed: 'Reset used',
       security: 'Check this was you',
+      computerLoad: 'Low on space',
     },
     unread: 'Unread',
     read: 'Read',
@@ -2249,6 +2306,8 @@ export const NotificationsCopy = localized({
   clearDone: 'Clear Done',
   openSession: 'Open Session',
   openAccounts: 'Open Accounts',
+  /** A low disk or memory row: starts a chat on that computer with the fix message typed in. */
+  fixComputer: 'Fix it',
   markDone: 'Mark as Done',
   markRead: 'Mark as Read',
   markUnread: 'Mark as Unread',
@@ -2290,6 +2349,8 @@ export const NotificationsCopy = localized({
     rules:
       'Only main sessions notify, not their subagents. Starting, ending or working never notifies. At most one notification per session every 20 seconds, and 8 per minute.',
     sectionSound: 'Sound',
+    ongoingNotification: 'Ongoing notification',
+    fullList: 'Full list',
     alertsFor: 'Alert me for',
     alertsForAll: 'All',
     alertsForNeedsYou: 'Needs you only',
@@ -2370,6 +2431,7 @@ export const NotificationChoicesCopy = localized({
   testWithSound: 'With sound',
   testSilent: 'Silent',
   testSent: 'Sent. Leave Ghostex or lock the phone: it shows in 5 seconds.',
+  testFailedTitle: 'Test notification not sent',
   testFailed: 'iOS did not take the test notification. Check iOS Settings › Apps › Ghostex › Notifications.',
   testTitle: 'Ghostex',
   testBody: 'Test notification',
@@ -2401,7 +2463,8 @@ export const LiveActivityCopy = localized({
    * The Live Activity starts only when every computer with agents sends their start times and whether
    * they finished or wait. One update card per computer that is too old for it.
    */
-  needsUpdate: (name: string) => `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
+  needsUpdate: (name: string) =>
+    `Ghostex on ${name} is too old for the Live Activity, so none starts until it is updated.`,
   previewTitle: 'Preview',
   previewLabel:
     'Preview of the Live Activity: 1 working, 2 waiting, one more agent. Claude Code in ghostex-mobile has a question, Codex in homeserver is waiting, Codex in ghostex-mobile is working, omp in Ghostex finished.',
@@ -2474,11 +2537,11 @@ export const SshPairingCopy = localized({
   approveTitle: (computer: string) => `Approve this phone on ${computer}`,
   approveTitleMany: (count: number) => `Approve this phone on ${plural(count, 'computer', 'computers')}`,
   pendingSteps: (computer: string) =>
-    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there.`,
+    `This phone isn't approved on ${computer} yet. Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there.`,
   pendingStepsEasyConnect: (computer: string) =>
-    `Ghostex on ${computer} shows “Is this your phone?” with these words. If they match, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
+    `Ghostex on ${computer} shows “Is this your phone?” with this PIN. If it matches, choose Approve there, and this phone also reaches ${computer} through Easy Connect when Tailscale can't.`,
   pendingStepsMany:
-    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the words next to its name. If they match, choose Approve there.",
+    "This phone isn't approved on these computers yet. Ghostex on each one shows “Is this your phone?” with the PIN next to its name. If it matches, choose Approve there.",
   lapsedSteps: (computer: string) =>
     `This phone isn't approved on ${computer} yet, and nobody approved its last request in time. Tap Ask again, then approve it in Ghostex on ${computer}.`,
   lapsedRow: 'Not approved in time',
@@ -2494,7 +2557,7 @@ export const SshPairingCopy = localized({
   failedTitle: "Couldn't ask to pair this phone",
   askAgain: 'Ask again',
   hide: 'Hide',
-  mismatch: 'The computer named different words from this phone, so pairing stopped. Try again.',
+  mismatch: 'The computer showed a different PIN from this phone, so pairing stopped. Try again.',
   actionDenied: (computer: string) => `You denied this on ${computer}.`,
   actionLapsed: (computer: string) =>
     `This wasn't approved on ${computer} in time. Approve this phone on ${computer} once and it won't have to be.`,
@@ -2584,7 +2647,7 @@ export const LinkComputersCopy = localized({
   connect: 'Connect',
   confirmTitle: (first: string, second: string) => `Connect ${first} and ${second}?`,
   confirmBody: (first: string, second: string) =>
-    `Each will be able to open the other's chats and terminals. You may be asked to approve on this phone. Remove either one any time in Settings > Remote on ${first} or ${second}.`,
+    `Each will be able to open the other's chats and terminals. You may be asked to approve on this phone. Remove either one any time in Settings > Devices on ${first} or ${second}.`,
   confirmLabel: 'Connect both ways',
   asking: (added: string, to: string) => `Asking ${to} to add ${added}…`,
   approving: (added: string, to: string) => `Approving ${to} on ${added}…`,
@@ -2648,9 +2711,13 @@ export const AutomationsCopy = localized({
   projectLabel: 'Project',
   scheduleLabel: 'Schedule',
   nextRunLabel: 'Next run',
+  triggerLabel: 'Trigger',
+  statusLabel: 'Status',
+  listening: 'Listening',
   agentLabel: 'Agent',
   modelLabel: 'Model',
   modeLabel: 'Mode',
+  reportToLabel: 'Report to',
   setupLabel: 'Setup',
   threadLabel: 'Thread',
   startedLabel: 'Started',
@@ -2676,6 +2743,8 @@ export const AutomationsCopy = localized({
 /** The remote screen viewer (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
 export const RemoteScreenCopy = localized({
   close: 'Close',
+  /** The monitor button in a chat's pill strip, read out (it shows no words). */
+  controlScreen: (computer: string) => `Control ${computer} screen`,
   starting: (computer: string) => (computer === '' ? 'Opening the screen…' : `Opening ${computer}'s screen…`),
   /** While the computer's ask-once prompt holds the start (`/api/remoteScreenStart` waits up to 60 s). */
   waitingTitle: 'Waiting for approval',
@@ -2683,7 +2752,7 @@ export const RemoteScreenCopy = localized({
     computer === ''
       ? 'Allow this phone on the computer to see its screen.'
       : `Allow this phone on ${computer} to see its screen.`,
-  declinedTitle: 'Screen sharing declined',
+  declinedTitle: 'Remote screen declined',
   declinedBody: (computer: string) =>
     `${computer === '' ? 'The computer' : computer} said no. Ask again from the computer's page.`,
   timeoutTitle: (computer: string) => (computer === '' ? 'No answer from the computer' : `No answer from ${computer}`),
@@ -2708,6 +2777,14 @@ export const RemoteScreenCopy = localized({
     }
   },
   tryAgain: 'Try again',
+  /** Copies the computer's fix steps and details, for an agent on that computer or a bug report. */
+  copyFixSteps: 'Copy fix steps',
+  /** Under Open screen while that Mac hasn't allowed GhostexScreen yet. */
+  permissionHint: (computer: string, missing: string, canSee: boolean) =>
+    `${computer} still needs ${missing} turned on for GhostexScreen, in System Settings > Privacy & Security on ${computer}. Until then ${canSee ? 'you can see it but not control it' : "you can't see its screen"}.`,
+  copied: 'Copied',
+  /** Hides the "watch but not control" notice over an open screen. */
+  hide: 'Hide',
   /** Over the viewer while the computer's lock screen is up; it goes by itself on unlock. */
   lockedTitle: 'This computer is locked',
   lockedBody: 'Unlock it to keep viewing. The screen comes back on its own.',

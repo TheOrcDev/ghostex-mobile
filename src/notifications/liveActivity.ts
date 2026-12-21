@@ -85,7 +85,7 @@ function sourcesOf(
   for (const machine of machines) {
     const inventory = inventories[machine.id];
     const summary = inventory?.summary ?? null;
-    if (inventory === undefined || summary === null || inventory.loadedAt === null) continue;
+    if (inventory === undefined || !inventory.hasLoaded || inventory.fromCache || summary === null || inventory.loadedAt === null) continue;
     sources.push({ machineId: machine.id, summary, loadedAt: inventory.loadedAt });
   }
   return sources;

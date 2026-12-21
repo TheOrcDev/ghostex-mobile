@@ -176,8 +176,10 @@ async function runInTerminalOverLink(
     throw new Error('Paste types one line; this command holds a line break or another control character.');
   }
   // The project's Commands panel terminal that is running, a plain one (not an Action's) and not
-  // busy, the most recently used first.
-  const listed = await linkCall(machine, 'listSessions', { includeStopped: false });
+  // busy, the most recently used first. Only this project's rows, without the bulky texts this never
+  // reads (`slim`, gxserver's route_http/slim_payloads.rs); an older gxserver ignores `slim` and
+  // sends full rows, which read the same.
+  const listed = await linkCall(machine, 'listSessions', { includeStopped: false, projectId, slim: true });
   const sessions = Array.isArray(listed.sessions) ? listed.sessions : [];
   const idle = sessions
     .filter(
@@ -200,8 +202,13 @@ async function runInTerminalOverLink(
     if (!paste) await linkCall(machine, 'sendSessionEnter', { projectId, sessionId: idleId });
     return idleId;
   }
-  // No idle panel terminal: a new plain terminal in the chat session's own folder.
-  const snapshot = await linkCall(machine, 'readPresentationSnapshot', {}).catch(() => ({}) as Record<string, unknown>);
+  // No idle panel terminal: a new plain terminal in the chat session's own folder. Only this chat's
+  // row is asked for (`onlySessions`, `slim`); an older gxserver sends the whole snapshot, searched
+  // the same way.
+  const snapshot = await linkCall(machine, 'readPresentationSnapshot', {
+    onlySessions: [{ projectId, sessionId }],
+    slim: true,
+  }).catch(() => ({}) as Record<string, unknown>);
   const shown = (snapshot.snapshot as Record<string, unknown> | undefined)?.sessions;
   const chat = Array.isArray(shown)
     ? shown.find((session) => field(session, 'projectId') === projectId && field(session, 'sessionId') === sessionId)

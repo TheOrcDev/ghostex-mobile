@@ -11,12 +11,12 @@
  * a message sent to several sessions lists each of them in the opened message, each name opening its session.
  */
 
-import { memo, useState } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { ProjectedMessage } from '../../rust/document';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
-import { SidebarPalette } from '../../../theme/palette';
+import { colorWithOpacity, GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 import { AgentMark } from '../cards/agentMark';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { RelayedApprovalCard } from '../cards/RelayedApprovalCard';
@@ -44,6 +44,7 @@ import type { TranscriptTheme } from './theme';
 import { ROW_GAP, cardStackMargin } from './cardSpacing';
 import { useCardStackGap } from './messageSpacing';
 import { chatTextSheet } from './chatText';
+import { strengthenedText } from './textStrength';
 
 /** A status tone's colour on a message card: `failed` red, `waiting` amber, otherwise green (the advisor card's red and amber too, `SystemRows.tsx`). */
 export function toneColor(tone: string, theme: TranscriptTheme): string {
@@ -69,14 +70,9 @@ function Mark({ card }: { card: JsonRecord }) {
     );
   }
   const sent = direction === 'sent';
-  const icon = str(card, 'agentIcon');
   return (
     <SingleLineTileBox>
-      {card.coordinator === true ? (
-        <CoordinatorGlyph size={size} color={theme.light ? '#000000' : SidebarPalette.ROW_COORDINATOR_CROWN} />
-      ) : (
-        <AgentMark icon={icon.length > 0 ? icon : null} size={size} />
-      )}
+      <AgentLogo card={card} size={size} />
       <SingleLineBadge fill={sent ? (theme.light ? '#0284c7' : '#7dd3fc') : theme.prose}>
         <Glyph
           name={sent ? 'arrow-up-right' : 'arrow-down-left'}
@@ -86,6 +82,17 @@ function Mark({ card }: { card: JsonRecord }) {
         />
       </SingleLineBadge>
     </SingleLineTileBox>
+  );
+}
+
+/** The other session's mark: a coordinator's crown, else its agent's logo. */
+function AgentLogo({ card, size }: { card: JsonRecord; size: number }) {
+  const { theme } = useTranscriptEnv();
+  const icon = str(card, 'agentIcon');
+  return card.coordinator === true ? (
+    <CoordinatorGlyph size={size} color={theme.light ? '#000000' : SidebarPalette.ROW_COORDINATOR_CROWN} />
+  ) : (
+    <AgentMark icon={icon.length > 0 ? icon : null} size={size} />
   );
 }
 
@@ -107,23 +114,21 @@ const AgentCard = memo(function AgentCard({
   card,
   body,
   references,
+  openByDefault = false,
 }: {
   disclosureKey: string;
   card: JsonRecord;
   body: string;
   references: unknown;
+  /** A thread report in a coordinator's worker thread starts opened (`agentMessageBubbles`). */
+  openByDefault?: boolean;
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
-  const [openState, toggle] = useDisclosure(disclosures, disclosureKey);
+  const [openState, toggle] = useDisclosure(disclosures, disclosureKey, openByDefault);
   const expandable = body.length > 0;
   const open = expandable && openState;
   const status = obj(card.status);
-  const failure = str(card, 'failure');
-  // A message still waiting says why in the same footer, once gxserver has held it a minute.
-  const footer = failure.length > 0 ? failure : str(card, 'waitReason');
-  const retry = typeof card.retryPromptId === 'string' ? card.retryPromptId : null;
-  const remove = typeof card.removePromptId === 'string' ? card.removePromptId : null;
   const time = str(card, 'time');
   const recipients = arr(card.recipients)
     .map((recipient) => obj(recipient))
@@ -171,7 +176,7 @@ const AgentCard = memo(function AgentCard({
         )}
         {fit.showTime ? (
           <Text
-            style={[styles.small, styles.fixed, { color: theme.muted }]}
+            style={[styles.small, styles.time, styles.fixed, { color: theme.muted }]}
             numberOfLines={1}
             onLayout={fit.onTimeLayout}
           >
@@ -238,29 +243,210 @@ const AgentCard = memo(function AgentCard({
           <Markdown text={body} references={references} color={theme.cardMuted} />
         </SingleLineOpenBody>
       ) : null}
-      {footer.length > 0 ? (
-        <View style={[styles.failure, singleLineOpenBody(theme)]}>
-          <Text style={[styles.small, styles.failureText, { color: theme.muted }]}>{footer}</Text>
-          {retry !== null ? (
-            <>
-              <Pressable style={styles.action} onPress={() => dispatch({ type: 'retryQueue', promptId: retry })}>
-                <Text style={[styles.small, { color: theme.primary }]}>Retry</Text>
-              </Pressable>
-              <Pressable style={styles.action} onPress={() => dispatch({ type: 'removeQueue', promptId: retry })}>
-                <Text style={[styles.small, { color: theme.primary }]}>Remove</Text>
-              </Pressable>
-            </>
-          ) : null}
-          {remove !== null ? (
-            <Pressable style={styles.action} onPress={() => dispatch({ type: 'removeQueue', promptId: remove })}>
-              <Text style={[styles.small, { color: theme.primary }]}>Remove</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      ) : null}
+      <DeliveryFooter card={card} style={[styles.failure, singleLineOpenBody(theme)]} />
     </View>
   );
 });
+
+/**
+ * Why a message did not go out, or why it still waits once gxserver has held it a minute, with Retry
+ * and Remove; nothing while it went out.
+ */
+function DeliveryFooter({ card, style }: { card: JsonRecord; style: object | object[] }) {
+  const { theme, dispatch } = useTranscriptEnv();
+  const failure = str(card, 'failure');
+  const footer = failure.length > 0 ? failure : str(card, 'waitReason');
+  const retry = typeof card.retryPromptId === 'string' ? card.retryPromptId : null;
+  const remove = typeof card.removePromptId === 'string' ? card.removePromptId : null;
+  if (footer.length === 0) return null;
+  return (
+    <View style={style}>
+      <Text style={[styles.small, styles.failureText, { color: theme.muted }]}>{footer}</Text>
+      {retry !== null ? (
+        <>
+          <Pressable style={styles.action} onPress={() => dispatch({ type: 'retryQueue', promptId: retry })}>
+            <Text style={[styles.small, { color: theme.primary }]}>Retry</Text>
+          </Pressable>
+          <Pressable style={styles.action} onPress={() => dispatch({ type: 'removeQueue', promptId: retry })}>
+            <Text style={[styles.small, { color: theme.primary }]}>Remove</Text>
+          </Pressable>
+        </>
+      ) : null}
+      {remove !== null ? (
+        <Pressable style={styles.action} onPress={() => dispatch({ type: 'removeQueue', promptId: remove })}>
+          <Text style={[styles.small, { color: theme.primary }]}>Remove</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/** `packages/gx-chat-core/visual/agent-message-bubble.json`. */
+const BUBBLE = {
+  tint: { dark: 0.12, light: 0.08 },
+  outline: { dark: 0.14, light: 0.16 },
+  maxWidth: 0.8,
+  logo: 14,
+};
+
+/**
+ * One message between agents as a bubble, in a coordinator's worker thread (desktop `agent_message_bubble.rs`): a
+ * message from another agent on the left, tinted with the theme's colour, the sender's mark and name in its top
+ * line; this chat's own send outlined on the right, the recipient's mark beside it, "To <name>" above and its time
+ * and status under it. A long message shows the core's first lines and Show more.
+ *
+ * CDXC:SessionChat 2026-12-09 SEE-ALSO:
+ * packages/gx-chat-core/src/extras/agent_message_bubbles.rs (the user decision and when it applies),
+ * apps/desktop/src/app/native_chat/agent_message_bubble.rs (the desktop draws the same bubbles).
+ */
+function AgentMessageBubble({
+  disclosureKey,
+  card,
+  body,
+  references,
+}: {
+  disclosureKey: string;
+  card: JsonRecord;
+  body: string;
+  references: unknown;
+}) {
+  const { theme } = useTranscriptEnv();
+  const { disclosures } = useNativeChatUi();
+  const { chatTextStrength } = useTranscriptFlags();
+  const [open, toggle] = useDisclosure(disclosures, disclosureKey);
+  const sent = str(card, 'direction') === 'sent';
+  // A long message shows the core's first lines until Show more (`long_prompt::collapsed_agent_message`).
+  const preview = str(card, 'preview');
+  const long = preview.length > 0;
+  const shortened = long && !open;
+  const textColor = strengthenedText(theme.primary, chatTextStrength, theme.light);
+  const status = obj(card.status);
+  const time = str(card, 'time');
+  const words = (
+    <>
+      <Markdown
+        text={shortened ? preview : body}
+        references={shortened ? undefined : references}
+        color={textColor}
+        codeColor={textColor}
+      />
+      {long ? (
+        <Pressable onPress={toggle} accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6}>
+          <Text style={[styles.small, styles.more, { color: theme.foreground }]}>
+            {open ? 'Show less' : 'Show more'}
+          </Text>
+        </Pressable>
+      ) : null}
+    </>
+  );
+  if (!sent) {
+    return (
+      <View style={styles.bubbleColumn}>
+        <View
+          style={[
+            styles.bubble,
+            {
+              backgroundColor: colorWithOpacity(
+                theme.accent,
+                100 * (theme.light ? BUBBLE.tint.light : BUBBLE.tint.dark),
+              ),
+            },
+          ]}
+        >
+          <View style={styles.sender}>
+            <AgentLogo card={card} size={BUBBLE.logo} />
+            <BubbleName card={card} prefix="Message from " />
+            {time.length > 0 ? (
+              <Text style={[styles.small, styles.time, styles.fixed, { color: theme.muted }]} numberOfLines={1}>
+                {time}
+              </Text>
+            ) : null}
+            {status !== null && str(status, 'tone') !== 'good' ? <Status status={status} /> : null}
+          </View>
+          {words}
+        </View>
+        <DeliveryFooter card={card} style={styles.bubbleFooter} />
+      </View>
+    );
+  }
+  const recipients = arr(card.recipients)
+    .map((recipient) => obj(recipient))
+    .filter((recipient): recipient is JsonRecord => recipient !== null);
+  const names: ReactNode[] =
+    recipients.length > 0 && obj(card.pill) === null
+      ? recipients.map((recipient, index) => <BubbleName key={index} card={recipient} prefix="Message to " />)
+      : [<BubbleName key="one" card={card} prefix="Message to " />];
+  return (
+    <View style={[styles.bubbleColumn, styles.sentColumn]}>
+      <View style={[styles.sender, styles.recipientsLine]}>
+        <Text style={[styles.small, { color: theme.muted }]}>To</Text>
+        {names}
+      </View>
+      <View style={styles.sentRow}>
+        <View
+          style={[
+            styles.bubble,
+            styles.sentBubble,
+            {
+              borderColor: colorWithOpacity(
+                theme.foreground,
+                100 * (theme.light ? BUBBLE.outline.light : BUBBLE.outline.dark),
+              ),
+            },
+          ]}
+        >
+          {words}
+        </View>
+        <SingleLineTileBox>
+          <AgentLogo card={card} size={SINGLE_LINE_CARD.tile.glyphSize} />
+        </SingleLineTileBox>
+      </View>
+      <View style={styles.sender}>
+        {time.length > 0 ? (
+          <Text style={[styles.small, styles.time, { color: theme.muted }]} numberOfLines={1}>
+            {time}
+          </Text>
+        ) : null}
+        {status !== null ? <Status status={status} /> : null}
+      </View>
+      <DeliveryFooter card={card} style={[styles.bubbleFooter, styles.sentColumn]} />
+    </View>
+  );
+}
+
+/** The other session's name in a bubble: its pill (which opens the session), else the card's sentence without `prefix`. */
+function BubbleName({ card, prefix }: { card: JsonRecord; prefix: string }) {
+  const { theme } = useTranscriptEnv();
+  const pill = obj(card.pill);
+  const style = [styles.small, styles.bubbleName, { color: theme.foreground }];
+  if (pill !== null) {
+    return (
+      <View style={styles.bubbleNameBox}>
+        <SessionPill pill={pill} textStyle={style} />
+      </View>
+    );
+  }
+  const name = str(card, 'name');
+  return (
+    <Text style={style} numberOfLines={1}>
+      {name.startsWith(prefix) ? name.slice(prefix.length) : name}
+    </Text>
+  );
+}
+
+/**
+ * A message card, or in a coordinator's worker thread a bubble (gx-chat-core `extras::agent_message_bubbles`): there a
+ * thread report keeps its one-line card and starts opened.
+ */
+function AgentMessage(props: { disclosureKey: string; card: JsonRecord; body: string; references: unknown }) {
+  const bubbles = useTranscriptFlags().agentMessageBubbles;
+  const report = props.card.report === true;
+  const direction = str(props.card, 'direction');
+  if (bubbles && !report && (direction === 'received' || direction === 'sent')) {
+    return <AgentMessageBubble {...props} />;
+  }
+  return <AgentCard {...props} openByDefault={bubbles && report} />;
+}
 
 /** A message another agent sent this session. */
 export const InterAgentCard = memo(function InterAgentCard({ message }: { message: ProjectedMessage }) {
@@ -270,7 +456,7 @@ export const InterAgentCard = memo(function InterAgentCard({ message }: { messag
   const card = obj(inter?.card);
   if (inter === null || card === null) return null;
   const agentCard = (
-    <AgentCard
+    <AgentMessage
       disclosureKey={`inter-agent:${message.id}`}
       card={card}
       body={str(inter, 'body')}
@@ -346,7 +532,7 @@ export function SentAgentMessageCards({
       {list.map((sent) => {
         const marked = str(sent, 'markdown');
         return (
-          <AgentCard
+          <AgentMessage
             key={str(sent, 'key')}
             disclosureKey={`sent-message:${str(sent, 'key')}`}
             card={obj(sent.card) ?? {}}
@@ -391,6 +577,7 @@ const styles = chatTextSheet({
   // The name keeps at least a few letters (`SINGLE_LINE_CARD.nameMin`) and ends in "…".
   pillName: { flexDirection: 'row', flexShrink: 1, minWidth: SINGLE_LINE_CARD.nameMin },
   small: { fontSize: 12, lineHeight: 16 },
+  time: { fontSize: GhostexUiScale.textTime },
   opened: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10, gap: 6 },
   recipients: { gap: 4, paddingBottom: 4 },
   recipient: {
@@ -415,4 +602,16 @@ const styles = chatTextSheet({
   },
   failureText: { flex: 1, minWidth: 0 },
   action: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 5 },
+  /** A bubble and what sits under it, at most 80% of the column (`BUBBLE.maxWidth`). */
+  bubbleColumn: { maxWidth: `${BUBBLE.maxWidth * 100}%`, minWidth: 0, gap: 4, alignSelf: 'flex-start' },
+  sentColumn: { alignSelf: 'flex-end', alignItems: 'flex-end' },
+  bubble: { borderRadius: GhostexUiScale.chat, padding: 12, minWidth: 0, flexShrink: 1 },
+  sentBubble: { borderWidth: 1 },
+  sentRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minWidth: 0 },
+  sender: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0, marginBottom: 4 },
+  recipientsLine: { flexWrap: 'wrap', justifyContent: 'flex-end', marginBottom: 0 },
+  bubbleName: { fontWeight: '500' },
+  bubbleNameBox: { flexDirection: 'row', flexShrink: 1, minWidth: 0 },
+  more: { fontWeight: '500', marginTop: 6 },
+  bubbleFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
 });

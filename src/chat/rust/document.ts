@@ -450,7 +450,16 @@ export type QuietTurnLook = {
 };
 
 /** An answers card drawn shut as its own small line: a row's id, or `<turn id>#questions`. */
-export type QuietAnswers = { id: string; key: string; text: string; count?: string; open?: boolean; outside?: boolean };
+export type QuietAnswers = {
+  id: string;
+  key: string;
+  text: string;
+  count?: string;
+  open?: boolean;
+  outside?: boolean;
+  /** The answered page to open again (`{url, title, file?}`), for one page; absent from older cores. */
+  page?: { url?: string; title?: string };
+};
 
 /** The document's `quietView`: absent where the chat has no Quiet View settings (an older computer). */
 export type QuietViewDocument = {
@@ -476,6 +485,7 @@ export type UnknownItem = { kind: string } & JsonObject;
  * backfill); draw it as a skeleton of its role.
  */
 export type ProjectedMessage = {
+  secretAttachments?: { name: string; path: string }[];
   /** The transcript row id. Also the key every per-message action carries (`messageId`). */
   id: string;
   /** `user`, `assistant`, `reasoning`, `tool`, `system`. */
@@ -696,7 +706,18 @@ export type ChatDocument = {
   answersBelow?: string[];
   /** Question pages not answered whose questions were withdrawn, some or all, by page id
    * (gx-chat-core `open_questions.rs` `withdrawn_pages`). */
-  withdrawnPages?: { [pageId: string]: { tags: string[]; total: number; replaced?: boolean } };
+  withdrawnPages?: {
+    [pageId: string]: {
+      tags: string[];
+      total: number;
+      replaced?: boolean;
+      replacedBy?: { id?: string; title?: string; url?: string };
+      withdrawnByUser?: boolean;
+      retired?: boolean;
+      updating?: boolean;
+      updatingTarget?: string;
+    };
+  };
   /** How many open questions each Live page still asks, by page id
    * (gx-chat-core `questions/open_questions.rs` `page_open_question_counts`). */
   pageOpenQuestions?: { [pageId: string]: number };
@@ -766,6 +787,7 @@ export type ChatDocument = {
   draftKeptOnDevice?: boolean;
   /** Why sending is blocked, or null. Send shows the `sendBlockedToast` query's text instead.
    * Desktop: `composer.rs`, `send_control.rs`. */
+  sendWillQueue?: boolean;
   sendBlockedReason: string | null;
   /** Whether the composer may collapse while the transcript scrolls. Desktop: `composer_scroll.rs`. */
   composerCollapseEligible: boolean;
@@ -911,6 +933,8 @@ export type ChatDocument = {
    * Default, today's chat. `messageLayout` is already the effective layout: Your messages Band
    * publishes `left`. */
   chatLook?: ChatLook;
+  /** The agent a final reply's sender line names, present only while Show who sent each message is on. */
+  replySender?: { name?: string; icon?: string | null };
   /** The switch gxserver reports, or null. */
   accountSwitch: Json;
   /** A model selection waiting on the agent. */
@@ -942,11 +966,13 @@ export type ChatDocument = {
   /** A side chat's own bar: `{ parentSessionId, parentTitle }`, or null for any other chat. */
   sideChatOf?: Json;
   /** The private secret request cards (gx-chat-core `extras/secret_requests.rs`), empty when none. Desktop: `secret_request.rs`. */
+  canAttachSecret?: boolean;
   secretRequests?: Json;
   /** The cards above the chat box the core makes itself, Agent not responding and Branch changed (gx-chat-core `extras/composer_cards.rs`), empty when none. Desktop: `composer_cards.rs`. */
   composerCards?: Json;
   /** Coordinators v2 rollout summary (`coordinatorThreads.v2Upgrade`). */
   coordinatorV2?: Json;
+  coordinatorControl?: boolean;
   /**
    * Ghostex Collab (gx-chat-core `extras/collab.rs`): who watches and types, the owner's "Message from"
    * cards (`cards`: `{ id, title, text, images, busy, answers?, extraAnswers? }`), or null while the chat is not shared.
@@ -955,7 +981,7 @@ export type ChatDocument = {
   collab?: Json;
   /** A coordinator's threads' relayed approval cards (gx-chat-core `extras/relayed_approvals.rs`), empty when none. Desktop: `relayed_approval.rs`. */
   relayedApprovals?: Json;
-  /** A coordinator's work item cards (gx-chat-core `extras/work_cards.rs`), drawn under their replies. */
+  /** A coordinator's work item cards (gx-chat-core `extras/work_cards/cards.rs`), drawn under their replies. */
   workCards?: Json;
   /** The dock above a coordinator's chat box (gx-chat-core `work_cards::dock`): `{cards, line}` or null. */
   workDock?: Json;
@@ -968,10 +994,18 @@ export type ChatDocument = {
   approvalInDock?: 'notice' | 'prompt' | null;
   /** An Inbox row's reply arrow goes straight to the chat box (Settings > Chat > Inbox reply arrow, `chatInboxReplyArrow` set to `chat`); absent from an older core. */
   inboxReplyInChat?: boolean;
+  /** A coordinator's worker thread: messages between agents draw as bubbles, thread reports start opened (gx-chat-core `extras::agent_message_bubbles`). */
+  agentMessageBubbles?: boolean;
   /** The background tasks the agent left running, or null; the Background pill's sheet. Desktop: `background_tasks.rs`. */
   backgroundTasksPanel: Json;
   /** The working card's pills, each opening the menu of one of the panels above. Desktop: `chat_pills.rs`. */
   chatPills: ChatPill[];
+  /** Script extensions' HTML slots above the chat box for this session (gx-chat-core `extras/chat_extensions.rs`); absent from an older core. */
+  chatExtensionSlots?: ChatExtensionSlot[];
+  /** The chat extension action waiting for its answer, or null; the Extensions pill reads "<title>…" meanwhile. */
+  chatExtensionBusy?: { extension: string; action: string; title: string } | null;
+  /** An answer's Undo toast while it is due, raised once per `id`; its Undo sends `command`. */
+  chatExtensionUndo?: { id: number; text: string; remainingMs: number; command: UserAction } | null;
   /** The view level as a status chip at the left of the pill strip, unless it is Normal (gx-chat-core `view_chips`). */
   viewChips?: ViewChip[];
   /** Quiet View's lines (gx-chat-core `transcript/quiet_view.rs`; `native/transcript/quietView.tsx`). */
@@ -1018,6 +1052,8 @@ export type ChatDocument = {
   newSessionWelcome: NewSessionWelcome | null;
   /** Ask Ghostex AI's welcome card in place of the welcome's headline and tips; absent from older cores and every other chat. Desktop: `chief_welcome.rs`. */
   chiefWelcome?: ChiefWelcome | null;
+  /** A GBot chat's desk above the transcript; absent from older cores and every other chat. Desktop: `gbot_desk.rs`. */
+  gbotDesk?: GbotDesk | null;
   /** `blank`, `indicator` or `retry` while loading; null otherwise. Desktop: `transcript_reveal.rs`. */
   loadingStage: string | null;
   /** What the loading hold says once a read runs long, above its Try now button; null while it
@@ -1164,6 +1200,10 @@ export type QueuedPrompt = {
   detailImages?: QueuedPicture[];
   /** The row's controls are held while it is mid-flight. */
   busy: boolean;
+  /** The user paused it: it stays at the bottom of the queue and never sends on its own. Absent from an older gxserver. */
+  paused?: boolean;
+  /** Whether the row offers Pause or Resume (core `composer::document::queue`); absent from an older core. */
+  canPause?: boolean;
   [key: string]: unknown;
 };
 
@@ -1612,6 +1652,19 @@ export type AccountStatus = {
   [key: string]: unknown;
 };
 
+/** One script extension's HTML slot above the chat box (gx-chat-core `extras/chat_extensions.rs` `slots`). */
+export type ChatExtensionSlot = {
+  extension: string;
+  id: string;
+  title: string;
+  /** Points, 24 to 320. */
+  height: number;
+  /** Moves whenever the slot's HTML changed: the page loads again. */
+  revision: number;
+  /** The desktop's address of the page; the phone asks for the page over the chat link instead. */
+  url: string;
+};
+
 /** One pill on the working card (gx-chat-core `extras/chat_pills.rs`): one panel, whose rows its menu shows. */
 export type ChatPill = {
   /** `threads`, `tasks`, `subagents` or `background`: which panel the card's section draws. */
@@ -1643,6 +1696,11 @@ export type ChatPill = {
    * to a small "i", false while open with its X; absent on every other pill and from an older core.
    */
   collapsed?: boolean;
+  /**
+   * What the pill is for, in a plain sentence (gx-chat-core `ChatPill::hint`): the desktop's hover
+   * text, and here the line under the sheet's title. Absent from an older core.
+   */
+  hint?: string;
 };
 
 /** One status chip at the left of the pill strip (gx-chat-core `extras/chat_pills.rs` `view_chips`). */
@@ -1665,6 +1723,10 @@ export type ChatLook = {
   statusInTranscript: boolean;
   /** Message spacing; the core leaves it out at Default (`native/transcript/messageSpacing.ts`). */
   spacing?: 'default' | 'compact';
+  /** Agent replies in a bubble; the core leaves it out while off (`native/transcript/agentReplyBubble.tsx`). */
+  agentBubble?: boolean;
+  /** Show who sent each message; the core leaves it out while off (`native/transcript/senderLine.tsx`). */
+  senderNames?: boolean;
 };
 
 /** The working card right above the composer (gx-chat-core `extras/working_card.rs`). It never opens. */
@@ -1740,7 +1802,8 @@ export type BoostRow = {
 /** `boosts` (gx-chat-core `extras/boosts.rs` `document`). Actions: `toggleBoost {id}`,
  * `setBoostTab {tab}`, `refreshBoosts`, `dismissBoostHint`, `saveAsBoost {text}`. */
 export type BoostsDocument = {
-  pill: { id: string; label: string; ariaLabel: string; active: boolean };
+  /** `hint`: what Boosts are, the sheet's line under its title (absent from an older core). */
+  pill: { id: string; label: string; ariaLabel: string; hint?: string; active: boolean };
   /** Show, Actions, Work, and Custom once the user has a Boost of their own. */
   tabs: { id: string; label: string; count: number }[];
   /** The open tab. */
@@ -1766,6 +1829,34 @@ export type ChatAnnouncement = {
   /** `polite` for normal status changes, `assertive` for urgent prompts and failures. */
   politeness: 'polite' | 'assertive';
 };
+
+/** One row of a GBot desk section (gx-chat-core `extras/gbot_desk.rs`). */
+export interface GbotDeskRow {
+  title: string;
+  detail: string;
+  when: string;
+  /** `good`, `bad`, `muted` or '': the row's dot. */
+  tone: string;
+  /** A file row's path, which a tap opens; '' otherwise. */
+  path: string;
+}
+
+/** A GBot's desk (gx-chat-core `extras/gbot_desk.rs`). */
+export interface GbotDesk {
+  botId: string;
+  name: string;
+  colorHex: string;
+  face: string;
+  /** `working`, `waiting`, `idle` or `paused`. */
+  status: string;
+  statusLine: string;
+  nextLine: string;
+  counts: string[];
+  open: boolean;
+  role: string;
+  sections: { id: string; title: string; rows: GbotDeskRow[]; empty: string; more: string }[];
+  folder: string;
+}
 
 /** Ask Ghostex AI's welcome card (gx-chat-core `extras/chief_welcome.rs`). */
 export interface ChiefWelcome {

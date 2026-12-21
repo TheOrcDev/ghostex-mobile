@@ -18,14 +18,16 @@ import {
   StyleSheet,
   Switch,
   Text,
+  ScrollView,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../components/common/modalSafeArea';
 
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useAppearance } from '../theme/useAppearance';
+import { useHoldAutoReload } from '../updates/reloadRestore';
 import {
   formatShareRemaining,
   sharingRpc,
@@ -58,7 +60,8 @@ export function ShareLinkSheet({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
-  const insets = useSafeAreaInsets();
+  useHoldAutoReload(visible && target !== null, 'share-link');
+  const safe = useModalSafeArea();
   const [state, setState] = useState<SharingState | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -175,15 +178,14 @@ export function ShareLinkSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          onPress={(e) => e.stopPropagation()}
+      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, gap: 12, paddingBottom: Math.max(20, safe.bottom + 12) }}
           style={[
             styles.sheet,
             {
               backgroundColor: appearance.card,
               borderColor: hairline,
-              paddingBottom: Math.max(20, insets.bottom + 12),
             },
           ]}
         >
@@ -388,7 +390,7 @@ export function ShareLinkSheet({
               </Pressable>
             </View>
           )}
-        </Pressable>
+        </ScrollView>
       </Pressable>
     </Modal>
   );
@@ -404,9 +406,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderTopWidth: 1,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-    gap: 12,
+    flexGrow: 0,
   },
   header: {
     flexDirection: 'row',

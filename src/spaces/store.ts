@@ -8,6 +8,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 const SELECTED_SPACE_STORAGE_KEY = 'spaces.selectedIdByMachine';
 
 type SpacesState = {
@@ -52,7 +54,7 @@ export const useSpacesStore = create<SpacesState>()((set, get) => ({
 
   hydrate: async () => {
     if (get().hydrated) return;
-    const raw = await AsyncStorage.getItem(SELECTED_SPACE_STORAGE_KEY);
+    const raw = await readStartupKey(SELECTED_SPACE_STORAGE_KEY);
     set({ hydrated: true, selectedSpaceIdByMachine: persistedRecord(raw) });
   },
 

@@ -15,6 +15,8 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { GhostexNative, type KeyModifiers, type TerminalKey } from '../../../modules/ghostex-native/src';
 import { useAgentHotkeysStore } from '../../settings/agentHotkeys';
 import { resolveExtraKeysLayout, useExtraKeysStore, type ResolvedExtraKey } from '../../settings/extraKeys';
+import { sendTextEditorDraft } from '../../terminal/notSentText';
+import { useTerminalStore } from '../../terminal/sessions';
 import { agentKeyPage, EXTRA_KEYS_PAGE, type KeyPageItem } from './keyBarPages';
 import { colorWithOpacity } from '../../theme/palette';
 import type { TerminalChrome } from '../../theme/terminalColours';
@@ -73,7 +75,16 @@ export default function TerminalKeyBar({ sessionKey, agentId, onDismissKeyboard 
   const [row1 = [], row2 = []] = resolveExtraKeysLayout(layout);
   const { input, modifiers } = useTerminalKeyInput(sessionKey);
   const [editorVisible, setEditorVisible] = useState(false);
-  const [editorText, setEditorText] = useState('');
+  const [editorText, setShownEditorText] = useState(
+    () => useTerminalStore.getState().textEditorDraftBySessionKey[sessionKey] ?? '',
+  );
+  const setEditorText = useCallback(
+    (next: string): void => {
+      useTerminalStore.getState().setTextEditorDraft(sessionKey, next);
+      setShownEditorText(next);
+    },
+    [sessionKey],
+  );
   const [page, setPage] = useState<KeyBarPage>('none');
   const [pageHint, setPageHint] = useState<string | null>(null);
   const agentPage = agentKeyPage(agentId, agentHotkeyProfiles);
@@ -99,7 +110,7 @@ export default function TerminalKeyBar({ sessionKey, agentId, onDismissKeyboard 
 
   useEffect(() => {
     setEditorVisible(false);
-    setEditorText('');
+    setShownEditorText(useTerminalStore.getState().textEditorDraftBySessionKey[sessionKey] ?? '');
     setPage('none');
     setPageHint(null);
   }, [sessionKey]);
@@ -145,12 +156,16 @@ export default function TerminalKeyBar({ sessionKey, agentId, onDismissKeyboard 
   const submitEditor = (): void => {
     if (editorText.length === 0) {
       sendKey('enter', {});
-    } else {
-      void GhostexNative.sendText(sessionKey, editorText).catch(() => {
+      return;
+    }
+    void sendTextEditorDraft(sessionKey, editorText)
+      .then((sent) => {
+        if (!sent) return;
+        setShownEditorText(useTerminalStore.getState().textEditorDraftBySessionKey[sessionKey] ?? '');
+      })
+      .catch(() => {
         // The terminal state overlay owns connection errors.
       });
-    }
-    setEditorText('');
   };
 
   const handleEditorKeyPress = (key: string): void => {
@@ -460,7 +475,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.7)',
   },
   pillLabel: {
-    fontSize: 9,
+    fontSize: 11,
     lineHeight: 12,
     fontWeight: '600',
   },

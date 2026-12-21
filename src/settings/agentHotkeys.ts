@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 import type { KeyModifiers, TerminalKey } from '../../modules/ghostex-native/src/GhostexNative.types';
 
 const AGENT_HOTKEYS_STORAGE_KEY = 'agentHotkeys.v1';
@@ -304,7 +306,7 @@ export const useAgentHotkeysStore = create<AgentHotkeysState>()((set, get) => ({
     if (get().hydrated) return;
     let profiles = defaultAgentHotkeys();
     try {
-      const raw = await AsyncStorage.getItem(AGENT_HOTKEYS_STORAGE_KEY);
+      const raw = await readStartupKey(AGENT_HOTKEYS_STORAGE_KEY);
       if (raw !== null) {
         profiles = sanitizeProfiles(JSON.parse(raw)) ?? profiles;
       }

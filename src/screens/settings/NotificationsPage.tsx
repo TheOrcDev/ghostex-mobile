@@ -6,7 +6,7 @@
  * sound with the Agent finished and Agent needs you sounds. When the master switch is off, the per-kind controls
  * stay hidden (while keeping their stored choices). When iOS blocks notifications the page says so and leads to
  * iOS Settings, because iOS asks only once.
- * Agent notifications are iOS only; on Android the page keeps the sound.
+ * Agent notifications are iOS only; Android also controls which chats the ongoing notification lists.
  *
  * The delivery text follows what the app knows: while an enabled computer confirmed it accepted this phone's push
  * registration, and while the stored record that says so is not read yet, it says a computer that accepted this
@@ -17,7 +17,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Linking, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { SwitchRow as RowToggle } from '../../components/common/SwitchRow';
 import type { RootStackParamList } from '../../navigation/types';
@@ -28,7 +28,6 @@ import {
   refreshNotificationPermission,
   useAttentionFeedStore,
 } from '../../notifications/feedStore';
-import { BellOffGlyph } from '../../notifications/icons';
 import { NOTIFICATIONS_SUPPORTED, postTestNotification } from '../../notifications/notificationCentre';
 import {
   hasAnySoundChoice,
@@ -41,24 +40,22 @@ import {
 } from '../../notifications/settings';
 import { soundLabel } from '../../notifications/sounds';
 import { useSettingsStore } from '../../settings/store';
-import {
-  BLOCKED_CARD_WASH,
-  colorOver,
-  GhostexStrokeWidth,
-  neutralButtonFills,
-  SidebarPalette,
-} from '../../theme/palette';
-import { readableSecondaryText } from '../../theme/sidebarAppearance';
+import { GhostexStrokeWidth, SidebarPalette } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import {
   Caption,
   LinkRow,
   NoticeCard,
+  RowWithCard,
   SectionHeader,
   SegmentedRow,
   SettingsScreenLayout,
+  SettingBoolChoice,
   SettingToggle,
+  useRowFrame,
+  useRowStyle,
   useSettingsStyles,
+  type RowCards,
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
@@ -164,7 +161,6 @@ function KindChoice({
  * the sound of a kind set to Sound.
  */
 function TestNotification({ settings }: { settings: NotificationSettings }) {
-  const styles = useSettingsStyles();
   const [outcome, setOutcome] = useState<'sent' | 'failed' | null>(null);
   const withSound = hasAnySoundChoice(settings.choices);
   const send = () => {
@@ -175,42 +171,77 @@ function TestNotification({ settings }: { settings: NotificationSettings }) {
   };
   return (
     <>
-      <SettingsSearchAnchor label={NotificationChoicesCopy.test}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={send}
-          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-        >
-          <Text style={styles.rowLabel}>{NotificationChoicesCopy.test}</Text>
-          <Text style={styles.value}>
-            {withSound ? NotificationChoicesCopy.testWithSound : NotificationChoicesCopy.testSilent}
-          </Text>
-        </Pressable>
-      </SettingsSearchAnchor>
+      <RowWithCard
+        card={
+          outcome === 'failed'
+            ? {
+                tone: 'error',
+                title: NotificationChoicesCopy.testFailedTitle,
+                detail: NotificationChoicesCopy.testFailed,
+              }
+            : null
+        }
+      >
+        <TestNotificationRow withSound={withSound} onPress={send} />
+      </RowWithCard>
       {outcome === 'sent' ? <Caption>{NotificationChoicesCopy.testSent}</Caption> : null}
-      {outcome !== null && outcome !== 'sent' ? <NoticeCard title={NotificationChoicesCopy.testFailed} /> : null}
     </>
   );
 }
 
-/** A Settings switch row that dims while disabled, on the shared row so a tap anywhere on it toggles. */
-function SwitchRow({
-  label,
-  detail,
-  value,
-  disabled = false,
-  nested = false,
-  onValueChange,
-}: {
+function TestNotificationRow({ withSound, onPress }: { withSound: boolean; onPress: () => void }) {
+  const styles = useSettingsStyles();
+  const row = useRowStyle();
+  return (
+    <SettingsSearchAnchor label={NotificationChoicesCopy.test}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [row, pressed && styles.rowPressed]}
+      >
+        <Text style={styles.rowLabel}>{NotificationChoicesCopy.test}</Text>
+        <Text style={styles.value}>
+          {withSound ? NotificationChoicesCopy.testWithSound : NotificationChoicesCopy.testSilent}
+        </Text>
+      </Pressable>
+    </SettingsSearchAnchor>
+  );
+}
+
+type SwitchRowProps = {
   label: string;
   detail?: string;
   value: boolean;
   disabled?: boolean;
   nested?: boolean;
   onValueChange: (value: boolean) => void;
-}) {
+  /** A warning about this switch, inside its row (the master switch's "Blocked in iOS Settings"). */
+  card?: RowCards;
+};
+
+/** A Settings switch row that dims while disabled, on the shared row so a tap anywhere on it toggles. */
+function SwitchRow({ card, ...props }: SwitchRowProps) {
+  return card === undefined ? (
+    <SwitchRowBody {...props} />
+  ) : (
+    <RowWithCard card={card}>
+      <SwitchRowBody {...props} />
+    </RowWithCard>
+  );
+}
+
+function SwitchRowBody({
+  label,
+  detail,
+  value,
+  disabled = false,
+  nested = false,
+  onValueChange,
+}: Omit<SwitchRowProps, 'card'>) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
+  const row = useRowStyle();
+  const { info } = useRowFrame();
   return (
     <SettingsSearchAnchor label={label}>
       <RowToggle
@@ -219,7 +250,7 @@ function SwitchRow({
         onValueChange={onValueChange}
         label={label}
         style={[
-          nested ? [local.subSwitch, { borderTopColor: appearance.border }] : styles.row,
+          nested ? [local.subSwitch, { borderTopColor: appearance.border }] : row,
           disabled && styles.rowDisabled,
         ]}
         pressedStyle={styles.rowPressed}
@@ -228,6 +259,7 @@ function SwitchRow({
           <Text style={styles.cardLabel}>{label}</Text>
           {detail !== undefined ? <Text style={[local.detail, { color: appearance.muted }]}>{detail}</Text> : null}
         </View>
+        {info}
         <Switch
           value={value}
           disabled={disabled}
@@ -238,35 +270,6 @@ function SwitchRow({
         />
       </RowToggle>
     </SettingsSearchAnchor>
-  );
-}
-
-function BlockedCard() {
-  const appearance = useAppearance();
-  const fills = neutralButtonFills(appearance.light);
-  const copy = NotificationsCopy.settings;
-  const surface = colorOver(BLOCKED_CARD_WASH, appearance.background);
-  const buttonInk = readableSecondaryText(appearance.foreground, appearance.light ? '#000000' : '#ffffff', [
-    colorOver(fills.rest, surface),
-    colorOver(fills.pressed, surface),
-  ]);
-  // The secondary text sits on the red wash, not on the page: it keeps 4.5:1 on the wash it is drawn on.
-  const detail = readableSecondaryText(appearance.muted, appearance.foreground, [surface]);
-  return (
-    <View accessibilityRole="alert" style={[local.blocked, { backgroundColor: BLOCKED_CARD_WASH }]}>
-      <BellOffGlyph size={20} color={appearance.danger} />
-      <View style={local.blockedText}>
-        <Text style={[local.blockedTitle, { color: appearance.foreground }]}>{copy.blockedTitle}</Text>
-        <Text style={[local.detail, { color: detail }]}>{copy.blockedText}</Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => void Linking.openSettings()}
-          style={({ pressed }) => [local.blockedButton, { backgroundColor: pressed ? fills.pressed : fills.rest }]}
-        >
-          <Text style={[local.blockedButtonText, { color: buttonInk }]}>{copy.openSettings}</Text>
-        </Pressable>
-      </View>
-    </View>
   );
 }
 
@@ -304,12 +307,27 @@ function AgentNotifications() {
 
   return (
     <>
-      {permission === 'denied' ? <BlockedCard /> : null}
       {olderComputers !== null ? (
         <NoticeCard tone="info" title={olderComputers.title} detail={olderComputers.detail} />
       ) : null}
       <SectionHeader title={copy.sectionAgents} />
-      <SwitchRow label={copy.master} value={notifications.enabled} onValueChange={setMaster} />
+      {/* iOS blocking notifications is about this switch: its warning sits in the switch's row, with no Dismiss
+          because the switches do nothing until it is fixed (CDXC:Settings 2026-12-09 on `RowCard`). */}
+      <SwitchRow
+        label={copy.master}
+        value={notifications.enabled}
+        onValueChange={setMaster}
+        card={
+          permission === 'denied'
+            ? {
+                tone: 'warning',
+                title: copy.blockedTitle,
+                detail: copy.blockedText,
+                action: { label: copy.openSettings, onPress: () => void Linking.openSettings() },
+              }
+            : null
+        }
+      />
       <Caption>{pushing ? NotificationChoicesCopy.pushCaption : copy.limit}</Caption>
       {/* CDXC:Settings 2026-11-14 DECISION (AGENTS.md, Q3107): the kinds show only while the
           master switch is on, no longer dimmed. */}
@@ -408,6 +426,16 @@ export default function NotificationsPage() {
       <SettingToggle settingKey="doneNotificationSound" label={copy.sound} />
       <SoundRows />
       <AlertsFor />
+      {Platform.OS === 'android' ? (
+        <SettingBoolChoice
+          settingKey="ongoingNeedsYouOnly"
+          label={copy.ongoingNotification}
+          choices={[
+            [copy.fullList, false],
+            [copy.alertsForNeedsYou, true],
+          ]}
+        />
+      ) : null}
     </SettingsScreenLayout>
   );
 }
@@ -429,9 +457,4 @@ const local = StyleSheet.create({
     borderTopWidth: GhostexStrokeWidth,
     borderRadius: 6,
   },
-  blocked: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: 8 },
-  blockedText: { flex: 1, minWidth: 0, gap: 4, alignItems: 'flex-start' },
-  blockedTitle: { fontSize: 14, fontWeight: '600' },
-  blockedButton: { marginTop: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 8, justifyContent: 'center' },
-  blockedButtonText: { fontSize: 14, fontWeight: '600' },
 });

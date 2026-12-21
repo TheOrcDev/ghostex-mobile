@@ -32,7 +32,8 @@ import type { RustChat } from '../../rust/useRustChat';
 import { MenuSheet } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
-import { FoldChevron } from '../transcript/foldChevron';
+import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { strengthenedText } from '../transcript/textStrength';
@@ -59,7 +60,7 @@ export function dockBeingBuilt(document: ChatDocument | null): JsonRecord | null
 }
 
 /** A row's icon and the gap after it: where a page's lines start, under its title. */
-const LEAD = 13 + 10;
+const LEAD = inboxRow.icon.width + inboxRow.line.gap;
 
 function stateGlyph(icon: string): GlyphName {
   if (icon === 'half') return 'circle-half';
@@ -75,17 +76,24 @@ export function BeingBuiltGroup({
   value,
   chat,
   scope,
+  part,
+  openOverride,
+  onToggle,
 }: {
   value: JsonRecord;
   chat: RustChat;
   scope: ReplyDraftScope | null;
+  /** Only the header or only what is under it, for the Inbox's sticky headers (WorkCards.tsx). */
+  part?: 'header' | 'body';
+  openOverride?: boolean;
+  onToggle?: () => void;
 }) {
   const dispatch = chat.dispatch;
   const P = useTranscriptTheme();
   const styles = useStyles();
   const count = typeof value.count === 'number' ? value.count : 0;
   const toggle = obj(value.toggle);
-  const open = isTrue(value, 'open');
+  const open = openOverride ?? isTrue(value, 'open');
   const panel = obj(value.panel);
   const reading = obj(panel?.reading);
   const entries = arr(panel?.entries)
@@ -94,29 +102,42 @@ export function BeingBuiltGroup({
   const send = (command: JsonRecord | null) => {
     if (command !== null) dispatch(command as never);
   };
-  return (
+  const header = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={str(value, 'countLabel')}
+      accessibilityState={{ expanded: open }}
+      style={({ pressed }) => [styles.row, styles.headEnd, pressed && { backgroundColor: P.ink(0.04) }]}
+      onPress={() => {
+        if (onToggle !== undefined) {
+          onToggle();
+          return;
+        }
+        animateNextFold();
+        send(toggle);
+      }}
+    >
+      <View style={styles.rowMain}>
+        <Text style={styles.rowLabel} numberOfLines={1}>
+          {str(value, 'label') || 'In progress'}
+        </Text>
+        <CountBadge count={count} light={P.light} />
+      </View>
+      <DockHeaderEnd open={open} />
+    </Pressable>
+  );
+  const body = (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={str(value, 'countLabel')}
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
-        onPress={() => {
-          animateNextFold();
-          send(toggle);
-        }}
-      >
-        <Glyph name="tool" size={13} color={P.cardMuted} />
-        <View style={styles.rowMain}>
-          <Text style={styles.rowLabel} numberOfLines={1}>
-            {str(value, 'label') || 'In progress'}
-          </Text>
-          <CountBadge count={count} light={P.light} />
-        </View>
-        <FoldChevron open={open} half size={12} color={P.cardMuted} />
-      </Pressable>
       <ReadingSheet reading={reading} chat={chat} scope={scope} />
       {open ? entries.map((entry) => <Entry key={str(entry, 'id')} entry={entry} send={send} />) : null}
+    </>
+  );
+  if (part === 'header') return header;
+  if (part === 'body') return body;
+  return (
+    <>
+      {header}
+      {body}
     </>
   );
 }
@@ -135,7 +156,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
   const styles = useStyles();
   // A core from before `dot` sends none: the row keeps its icon and its Read message button.
   const dot = typeof entry.dot === 'string' ? entry.dot : null;
-  const open = obj(entry.open);
+  // The thread doing the work opens when there is one (core `thread`; null without a thread or
+  // from an older core), else the message.
+  const thread = obj(entry.thread);
+  const open = thread ?? obj(entry.open);
   const waiting = dot === 'waiting';
   const dotColor = waiting ? askColor(P.light) : dot === 'stopped' ? P.cardMuted : P.alert.tip;
   // Restart and Drop on a stopped page (and Read message first from an older core).
@@ -155,18 +179,18 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
       disabled={open === null}
       style={({ pressed }) => [styles.entry, pressed && open !== null && { backgroundColor: P.ink(0.04) }]}
       onPress={() => {
-        animateNextFold();
+        if (thread === null) animateNextFold();
         send(open);
       }}
     >
-      <View style={styles.entryTop}>
-        {dot !== null ? (
-          <View style={styles.dotSlot}>
+      <View style={inboxRow.line}>
+        <InboxRowIcon>
+          {dot !== null ? (
             <View style={[styles.dot, { backgroundColor: dotColor }]} />
-          </View>
-        ) : (
-          <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
-        )}
+          ) : (
+            <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
+          )}
+        </InboxRowIcon>
         <View style={styles.titleWrap}>
           <Text style={styles.entryTitle} numberOfLines={2}>
             {str(entry, 'title')}
@@ -192,7 +216,10 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         ) : null}
       </View>
       {str(entry, 'ask').length > 0 ? (
-        <Text style={[dot !== null ? styles.progress : styles.ask, waiting && { color: askColor(P.light) }]}>
+        <Text
+          style={[dot !== null ? styles.progress : styles.ask, waiting && { color: askColor(P.light) }]}
+          numberOfLines={1}
+        >
           {str(entry, 'ask')}
         </Text>
       ) : null}
@@ -371,28 +398,27 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
+  headEnd: { paddingRight: DOCK_HEADER_PAD_R },
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
-  entryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  titleWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  titleWrap: { ...inboxRow.title, flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   entryTitle: {
     flexShrink: 1,
     minWidth: 0,
     fontSize: PROSE_SIZE,
     lineHeight: PROSE_LINE,
     color: P.foreground,
-    fontWeight: '600',
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stateLabel: { fontSize: 13, color: P.cardMuted },
-  tag: { paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
+  stateLabel: { fontSize: 13, lineHeight: PROSE_LINE, color: P.cardMuted },
+  tag: { marginTop: 2, paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
   tagText: { fontSize: 11, lineHeight: 16, color: P.cardMuted },
   age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  ageText: { fontSize: 12, color: P.cardMuted },
-  dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
+  ageText: { fontSize: 12, lineHeight: PROSE_LINE, color: P.cardMuted },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
-  progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted },
+  // User: the progress line under an In progress row "more dimmed" (as on the computer).
+  progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted, opacity: 0.7 },
   ask: { paddingLeft: LEAD, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
   meta: { paddingLeft: LEAD, flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },

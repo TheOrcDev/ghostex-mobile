@@ -20,7 +20,7 @@
  */
 
 import { NotificationsCopy } from '../copy';
-import { isAccountPoolRow, isAccountRow, isSecurityRow, type FeedKind, type FeedRow } from './feedContract';
+import { isAccountPoolRow, isAccountRow, isComputerRow, isSecurityRow, type FeedKind, type FeedRow } from './feedContract';
 
 /** One computer's feed as the store holds it. */
 export type PanelMachineFeed = {
@@ -92,13 +92,14 @@ function offlineNotice(names: readonly string[]): string | null {
   return NotificationsCopy.feed.offlineMany(names.slice(0, -1).join(', '), names[names.length - 1]);
 }
 
-/** Red rows: an expiring reset, a message not sent and a failed run, and a session's open approval. */
+/** Red rows: an expiring reset, a message not sent, a failed run, a computer short of disk or memory, and a session's open approval. */
 export function feedRowUrgent(row: FeedRow): boolean {
   return (
     row.awaitingApproval === true ||
     row.kind === 'resetExpiring' ||
     row.kind === 'sendFailed' ||
-    row.kind === 'failed'
+    row.kind === 'failed' ||
+    row.kind === 'computerLoad'
   );
 }
 
@@ -121,6 +122,11 @@ export function feedRowTitle(row: FeedRow): string {
 /** An exhausted-pool account row (`account:pool:<provider>`): a tap marks it read and opens Accounts. */
 export function feedRowOpensAccounts(row: FeedRow): boolean {
   return isAccountPoolRow(row);
+}
+
+/** A low disk or memory row: a tap starts the fix chat on that computer (`computerLoadFix.ts`). */
+export function feedRowStartsFix(row: FeedRow): boolean {
+  return isComputerRow(row);
 }
 
 /** A row with no screen to open (banked-reset account or security row): a tap only marks it read. */

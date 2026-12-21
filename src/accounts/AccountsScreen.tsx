@@ -29,10 +29,13 @@ import type { RootStackParamList } from '../navigation/types';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { metersChanged, onMeterChange } from '../usage/meterChanges';
 import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
 
 import {
   ACCOUNT_PROVIDERS,
+  changeAccount,
+  type Preference,
   acknowledgeSignIn,
   asksForCode,
   cancelAntigravitySignIn,
@@ -90,7 +93,15 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const [probes, setProbes] = useState<Record<string, string>>({});
   const [picking, setPicking] = useState(false);
   const [signInsDenied, setSignInsDenied] = useState(false);
+  const machineIdRef = useRef(machineId);
+  useLayoutEffect(() => {
+    machineIdRef.current = machineId;
+  }, [machineId]);
   const ticket = useRef(0);
+  // A periodic refresh invalidates an older list, never a sign-in on the same computer.
+  const connection = useRef(0);
+  const starting = useRef(false);
+  const [opening, setOpening] = useState(false);
   const opened = useRef<string | null>(null);
   // The computer's Antigravity sign-in: the card, the entry it signs in, and the sign-in it follows.
   const [agy, setAgy] = useState<AntigravityCardState | null>(null);
@@ -116,7 +127,7 @@ export default function AccountsScreen({ navigation, route }: Props) {
         setReading({ kind: 'unreachable' });
         return;
       }
-      void readManagedAccounts(machine, refresh).then((answer) => {
+      return readManagedAccounts(machine, refresh).then((answer) => {
         if (mine !== ticket.current) return;
         if (answer.ok) {
           setReading({
@@ -124,16 +135,24 @@ export default function AccountsScreen({ navigation, route }: Props) {
             accounts: answer.value.accounts,
             usageProvidersOffered: answer.value.usageProvidersOffered,
           });
-        }
-        else setReading(answer.unreachable ? { kind: 'unreachable' } : { kind: 'failed', message: answer.message });
+        } else setReading(answer.unreachable ? { kind: 'unreachable' } : { kind: 'failed', message: answer.message });
       });
     },
     [machineId],
   );
 
+  useEffect(
+    () =>
+      onMeterChange((id, fromSettings) => {
+        if (id === machineId && !fromSettings) read(false);
+      }),
+    [machineId, read],
+  );
+
   // A new computer: its accounts from the start, its own sign-in (one still running there is picked up).
   useEffect(() => {
     setReading({ kind: 'loading' });
+    setOpening(false);
     setJob(null);
     setJobError(null);
     setAgy(null);
@@ -145,7 +164,9 @@ export default function AccountsScreen({ navigation, route }: Props) {
     const machine = machineTargetFor(machineId);
     if (machine !== null) void readComputerIcon(machine);
     if (machine !== null) {
+      const current = connection.current;
       void readSignIns(machine).then((answer) => {
+        if (current !== connection.current) return;
         if (!answer.ok) return;
         const running = answer.value.filter((entry) => signInRunning(entry) && !entry.acknowledged).at(-1);
         if (running !== undefined) setJob(running);
@@ -155,6 +176,8 @@ export default function AccountsScreen({ navigation, route }: Props) {
     return () => {
       clearInterval(timer);
       ticket.current += 1;
+      connection.current += 1;
+      starting.current = false;
     };
   }, [machineId, read]);
 
@@ -162,17 +185,29 @@ export default function AccountsScreen({ navigation, route }: Props) {
     (provider: AccountProvider, accountId: string | null) => {
       const machine = machineTargetFor(machineId);
       if (machine === null) return;
+      if (starting.current || signInsDenied) return;
+      starting.current = true;
+      setOpening(true);
       setJobError(null);
+      const mine = ++connection.current;
       void startSignIn(machine, provider, accountId).then((answer) => {
+        if (mine !== connection.current) return;
+        starting.current = false;
+        setOpening(false);
         if (!answer.ok) {
           if (answer.unreachable) setReading({ kind: 'unreachable' });
           else setJobError(answer.message);
           return;
         }
-        setJob(answer.value.at(-1) ?? null);
+        const next = answer.value.filter((item) => !item.acknowledged && item.provider === provider).at(-1);
+        if (!next) {
+          setJobError(AccountsCopy.failed);
+          return;
+        }
+        setJob(next);
       });
     },
-    [machineId],
+    [machineId, signInsDenied],
   );
 
   // Reconnect from the chat: once the accounts are read, that account's sign-in starts (only for managed accounts that need one).
@@ -189,32 +224,44 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const jobId = job?.id ?? null;
   const running = job !== null && signInRunning(job);
   useEffect(() => {
-    if (jobId === null || !running) return undefined;
+    if (jobId === null || !running || signInsDenied) return undefined;
     const machine = machineTargetFor(machineId);
     if (machine === null) return undefined;
     const timer = setInterval(() => {
+      const current = connection.current;
       void readSignIns(machine).then((answer) => {
+        if (current !== connection.current) return;
         if (!answer.ok) return;
         const next = answer.value.find((entry) => entry.id === jobId);
         if (next === undefined) return;
-        setJob(next);
+        setJob((previous) => (previous?.id === jobId ? next : previous));
         if (next.status === 'complete') read(true);
       });
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [jobId, running, machineId, read]);
+  }, [jobId, running, machineId, read, signInsDenied]);
   useEffect(() => {
-    if (job === null || job.url.length === 0 || opened.current === job.id || !signInRunning(job)) return;
+    if (
+      signInsDenied ||
+      job === null ||
+      !job.url.startsWith('https://') ||
+      opened.current === job.id ||
+      !signInRunning(job)
+    )
+      return;
     opened.current = job.id;
     void Linking.openURL(job.url).catch(() => undefined);
-  }, [job]);
+  }, [job, signInsDenied]);
 
   const onSendCode = useCallback(
     (code: string) => {
       const machine = machineTargetFor(machineId);
       if (machine === null || job === null) return;
+      const mine = connection.current;
+      setJobError(null);
       void sendSignInCode(machine, job.id, code).then((answer) => {
-        if (!answer.ok) setJobError(answer.message);
+        if (mine !== connection.current) return;
+        setJobError(answer.ok ? null : answer.message);
       });
     },
     [machineId, job],
@@ -222,9 +269,53 @@ export default function AccountsScreen({ navigation, route }: Props) {
   const onCancel = useCallback(() => {
     const machine = machineTargetFor(machineId);
     if (machine === null || job === null) return;
-    void cancelSignIn(machine, job.id);
-    setJob(null);
+    const mine = connection.current;
+    void cancelSignIn(machine, job.id).then((answer) => {
+      if (mine !== connection.current) return;
+      if (!answer.ok) {
+        setJobError(answer.message);
+        return;
+      }
+      setJobError(null);
+      setJob((previous) => (previous?.id === job.id ? null : previous));
+    });
   }, [machineId, job]);
+  // A Codex code sign-in refused by a workspace with code sign-in off: the usual sign-in, whose last address is pasted.
+  const onSignInAnotherWay = useCallback(() => {
+    const machine = machineTargetFor(machineId);
+    if (machine === null || job === null) return;
+    if (starting.current || signInsDenied) return;
+    const accountId = job.accountId.length > 0 ? job.accountId : null;
+    const cancelled = job.id;
+    starting.current = true;
+    setJobError(null);
+    const mine = connection.current;
+    void cancelSignIn(machine, cancelled).then((cancel) => {
+      if (mine !== connection.current) return;
+      if (!cancel.ok) {
+        starting.current = false;
+        setJobError(cancel.message);
+        return;
+      }
+      const next = ++connection.current;
+      void startSignIn(machine, 'codex', accountId, true).then((answer) => {
+        if (next !== connection.current) return;
+        starting.current = false;
+        if (!answer.ok) {
+          if (answer.unreachable) setReading({ kind: 'unreachable' });
+          else setJobError(answer.message);
+          return;
+        }
+        const started = answer.value.filter((item) => !item.acknowledged && item.provider === 'codex').at(-1);
+        if (!started) {
+          setJob((previous) => (previous?.id === cancelled ? null : previous));
+          setJobError(AccountsCopy.failed);
+          return;
+        }
+        setJob(started);
+      });
+    });
+  }, [machineId, job, signInsDenied]);
   const onDone = useCallback(() => {
     const machine = machineTargetFor(machineId);
     if (machine !== null && job !== null) void acknowledgeSignIn(machine, job.id);
@@ -377,11 +468,25 @@ export default function AccountsScreen({ navigation, route }: Props) {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: appearance.background }} edges={['bottom']}>
       <AccountsBody
+        key={machineId}
+        onPreference={async (account, choice) => {
+          const machine = machineTargetFor(machineId);
+          if (!machine) return AccountsCopy.unreachableTitle(computer);
+          const mine = connection.current;
+          const result = await changeAccount(machine, account, choice);
+          if (!result.ok) return result.message;
+          // Keep the controls busy until the computer's saved state replaces this
+          // one. Otherwise a second press can submit the same stale toggle.
+          if (choice === 'pause' || choice === 'sidebar' || choice === 'remove') metersChanged(machineId, true);
+          if (mine === connection.current) await read(false);
+          return null;
+        }}
         computer={computer}
         platform={platform}
         canPick={machines.length > 1}
         onPick={() => setPicking(true)}
         reading={reading}
+        opening={opening}
         job={job}
         jobError={jobError}
         onRetry={() => {
@@ -421,12 +526,28 @@ export default function AccountsScreen({ navigation, route }: Props) {
         }
         antigravityBusy={agy !== null}
         onAdd={(provider) => start(provider, null)}
-        onOpenPage={(url) => void Linking.openURL(url).catch(() => undefined)}
+        onOpenPage={(url) => {
+          if (url.startsWith('https://')) void Linking.openURL(url).catch(() => undefined);
+        }}
         onSendCode={onSendCode}
+        onSignInAnotherWay={onSignInAnotherWay}
         onCancel={onCancel}
         onDone={onDone}
         onOpenCliProxy={() => navigation.navigate('CliProxyStatus', { machineId })}
-        agentReads={<AgentReadsSection machineId={machineId} onDeniedChange={setSignInsDenied} />}
+        agentReads={
+          <AgentReadsSection
+            machineId={machineId}
+            onDeniedChange={setSignInsDenied}
+            onAccessSaved={(allowed) => {
+              if (machineIdRef.current !== machineId) return;
+              if (!allowed) {
+                setJob(null);
+                setJobError(null);
+              }
+              read(false);
+            }}
+          />
+        }
         signInsDenied={signInsDenied}
       />
       <ActionSheet
@@ -464,10 +585,13 @@ export function AccountsBody({
   onAdd,
   onOpenPage,
   onSendCode,
+  onSignInAnotherWay = () => undefined,
   onCancel,
   onDone,
   onOpenCliProxy,
+  opening = false,
   agentReads,
+  onPreference,
   signInsDenied = false,
   antigravity = null,
   antigravityBusy = false,
@@ -485,10 +609,13 @@ export function AccountsBody({
   onAdd: (provider: AccountProvider) => void;
   onOpenPage: (url: string) => void;
   onSendCode: (code: string) => void;
+  /** A Codex code sign-in's Sign in another way (the usual sign-in, whose last address is pasted). */
+  onSignInAnotherWay?: () => void;
   onCancel: () => void;
   onDone: () => void;
   onOpenCliProxy?: () => void;
-  /** What Ghostex reads (AgentReadsSection), first on the screen: it applies to every computer. */
+  onPreference?: (account: ManagedAccount, choice: Preference) => Promise<string | null>;
+  opening?: boolean;
   agentReads?: ReactNode;
   /** Don't allow is chosen: Ghostex reads no account, so the list is left out. */
   signInsDenied?: boolean;
@@ -499,95 +626,286 @@ export function AccountsBody({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const [privacy, setPrivacy] = useState(false);
+  const [managedId, setManagedId] = useState<string | null>(null);
+  const [later, setLater] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [remove, setRemove] = useState(false);
   const signingIn = (job !== null && signInRunning(job)) || antigravityBusy;
+  const activeJob = job !== null && !signInsDenied && (later !== job.id || !signInRunning(job));
+  const selected =
+    reading.kind === 'accounts'
+      ? reading.accounts.find((a) => a.id === managedId && (a.usageOnly || !signInsDenied))
+      : undefined;
+  const focus = opening || activeJob || antigravityBusy;
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
+  useLayoutEffect(() => scroll.current?.scrollTo({ y: 0, animated: false }), [screen]);
+  const button = (text: string, run: () => void, disabled = false) => (
+    <Pressable
+      key={text}
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={run}
+      style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed, disabled && styles.dim]}
+    >
+      <Text style={styles.neutralLabel}>{text}</Text>
+    </Pressable>
+  );
+  const pendingChange = useRef(false);
+  const change = async (choice: Preference) => {
+    if (!onPreference || !selected || pendingChange.current) return;
+    pendingChange.current = true;
+    setSaving(true);
+    setIssue(null);
+    try {
+      const reason = await onPreference(selected, choice);
+      setIssue(reason);
+      if (!reason && choice === 'remove') {
+        setRemove(false);
+        setManagedId(null);
+      }
+    } catch {
+      setIssue('Couldn’t save changes. Check the connection and try again.');
+    } finally {
+      pendingChange.current = false;
+      setSaving(false);
+    }
+  };
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      {agentReads}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={AccountsCopy.computerLabel(computer)}
-        accessibilityHint={canPick ? AccountsCopy.pickComputerHint : undefined}
-        disabled={!canPick}
-        onPress={onPick}
-        style={({ pressed }) => [styles.computer, pressed && styles.pressed]}
-      >
-        <View style={styles.computerText}>
-          <Text style={styles.computerTitle} numberOfLines={1}>
-            {AccountsCopy.computerLabel(computer)}
-          </Text>
-          <Text style={styles.paragraph}>{AccountsCopy.computerDescription}</Text>
-        </View>
-        {canPick ? <Text style={styles.chevron}>⌄</Text> : null}
-      </Pressable>
+    <ScrollView
+      ref={scroll}
+      style={styles.scroll}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={privacy ? styles.foot : styles.hidden}>
+        {button('Back to accounts', () => setPrivacy(false))}
+        <Text style={styles.computerTitle} accessibilityRole="header">
+          Privacy
+        </Text>
+        {agentReads}
+        <Text style={styles.paragraph}>Each computer keeps its logins. A new computer still needs a sign-in.</Text>
+      </View>
+      {!privacy ? (
+        <>
+          {!focus && !selected && agentReads ? (
+            <View style={styles.toolbar}>
+              <Text style={styles.computerTitle} accessibilityRole="header">
+                Accounts
+              </Text>
+              {button('Privacy', () => setPrivacy(true))}
+            </View>
+          ) : null}
+          {!selected && !focus ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={AccountsCopy.computerLabel(computer)}
+              accessibilityHint={canPick ? AccountsCopy.pickComputerHint : undefined}
+              disabled={!canPick}
+              onPress={onPick}
+              style={({ pressed }) => [styles.computer, pressed && styles.pressed]}
+            >
+              <View style={styles.computerText}>
+                <Text style={styles.computerTitle} numberOfLines={1}>
+                  {AccountsCopy.computerLabel(computer)}
+                </Text>
+                <Text style={styles.paragraph}>{AccountsCopy.computerDescription}</Text>
+              </View>
+              {canPick ? <Text style={styles.chevron}>⌄</Text> : null}
+            </Pressable>
+          ) : null}
+          {signInsDenied && !focus ? (
+            <Text style={styles.paragraph}>Saved accounts are off. You can change access in Privacy.</Text>
+          ) : null}
+          {reading.kind === 'unreachable' ? (
+            <NoticeCard
+              icon="wifi-off"
+              title={AccountsCopy.unreachableTitle(computer)}
+              detail={AccountsCopy.unreachableDetail(computer)}
+              action={{ label: AccountsCopy.tryAgain, onPress: onRetry }}
+            />
+          ) : null}
+          {reading.kind === 'failed' ? (
+            <NoticeCard
+              tone="error"
+              title={AccountsCopy.readFailedTitle}
+              detail={reading.message}
+              action={{ label: AccountsCopy.tryAgain, onPress: onRetry }}
+            />
+          ) : null}
+          {reading.kind === 'loading' ? (
+            <View style={styles.pending}>
+              <ActivityIndicator size="small" color={appearance.muted} />
+              <Text style={styles.paragraph}>{AccountsCopy.loading(computer)}</Text>
+            </View>
+          ) : null}
 
-      {reading.kind === 'unreachable' ? (
-        <NoticeCard
-          icon="wifi-off"
-          title={AccountsCopy.unreachableTitle(computer)}
-          detail={AccountsCopy.unreachableDetail(computer)}
-          action={{ label: AccountsCopy.tryAgain, onPress: onRetry }}
-        />
-      ) : null}
-      {reading.kind === 'failed' ? (
-        <NoticeCard
-          tone="error"
-          title={AccountsCopy.readFailedTitle}
-          detail={reading.message}
-          action={{ label: AccountsCopy.tryAgain, onPress: onRetry }}
-        />
-      ) : null}
-      {reading.kind === 'loading' ? (
-        <View style={styles.pending}>
-          <ActivityIndicator size="small" color={appearance.muted} />
-          <Text style={styles.paragraph}>{AccountsCopy.loading(computer)}</Text>
-        </View>
-      ) : null}
+          {opening ? (
+            <View style={styles.pending}>
+              <ActivityIndicator />
+              <Text style={styles.paragraph}>Opening your browser…</Text>
+            </View>
+          ) : null}
+          {job !== null && activeJob && reading.kind !== 'unreachable' ? (
+            <>
+              <SignInCard
+                key={job.id}
+                job={job}
+                computer={computer}
+                error={jobError}
+                onOpenPage={onOpenPage}
+                onSendCode={onSendCode}
+                onSignInAnotherWay={onSignInAnotherWay}
+                onCancel={onCancel}
+                onDone={onDone}
+              />
+              {signInRunning(job)
+                ? button('Finish later', () => {
+                    setManagedId(null);
+                    setLater(job.id);
+                  })
+                : null}
+              {job.status === 'failed'
+                ? button(
+                    'Try again',
+                    () => {
+                      const account =
+                        reading.kind === 'accounts' ? reading.accounts.find((a) => a.id === job.accountId) : undefined;
+                      onDone();
+                      if (account) onReconnect(account);
+                      else if (!job.accountId) onAdd(job.provider);
+                    },
+                    !!job.accountId &&
+                      (reading.kind !== 'accounts' || !reading.accounts.some((a) => a.id === job.accountId)),
+                  )
+                : null}
+            </>
+          ) : null}
+          {job === null && jobError !== null ? <Text style={styles.paragraph}>{jobError}</Text> : null}
+          {reading.kind !== 'unreachable' ? antigravity : null}
 
-      {job !== null && reading.kind !== 'unreachable' ? (
-        <SignInCard
-          job={job}
-          computer={computer}
-          error={jobError}
-          onOpenPage={onOpenPage}
-          onSendCode={onSendCode}
-          onCancel={onCancel}
-          onDone={onDone}
-        />
-      ) : null}
-      {job === null && jobError !== null ? <Text style={styles.paragraph}>{jobError}</Text> : null}
-      {reading.kind !== 'unreachable' ? antigravity : null}
+          {!focus && job !== null && !signInsDenied ? button('Resume sign-in', () => setLater(null)) : null}
+          {!focus && selected ? (
+            <>
+              {button(
+                'Back to accounts',
+                () => {
+                  setManagedId(null);
+                  setIssue(null);
+                  setRemove(false);
+                },
+                saving,
+              )}
+              <AccountRow
+                account={selected}
+                computer={computer}
+                busy={saving}
+                onReconnect={() => onReconnect(selected)}
+              />
+              {onPreference ? (
+                <>
+                  <Text style={styles.sectionHeading}>Preferences</Text>
+                  <View style={styles.card}>
+                    {selected.disabled ? (
+                      <Text style={styles.paragraph}>Resuming restores your previous sidebar setting.</Text>
+                    ) : (
+                      <>
+                        {!selected.usageOnly ? (
+                          <>
+                            <Text style={styles.strong}>Use this account</Text>
+                            <Text style={styles.paragraph}>
+                              {selected.automatic ? 'Automatically' : 'Only when I pick it'}
+                            </Text>
+                            {button(
+                              selected.automatic ? 'Use only when I pick it' : 'Use automatically',
+                              () => void change(selected.automatic ? 'manual' : 'automatic'),
+                              saving,
+                            )}
+                          </>
+                        ) : null}
+                        {button(
+                          selected.shown ? 'Hide usage in the sidebar' : 'Show usage in the sidebar',
+                          () => void change('sidebar'),
+                          saving,
+                        )}
+                        {!selected.usageOnly ? (
+                          <>
+                            <Text style={styles.strong}>New {usageProviderLabel(selected.provider)} chats</Text>
+                            <Text style={styles.paragraph}>
+                              Current choice · {selected.defaultLabel}. Open chats keep their accounts.
+                            </Text>
+                            {selected.status === 'ready'
+                              ? button(
+                                  selected.startsHere ? 'Use Auto for new chats' : 'Start new chats here',
+                                  () => void change(selected.startsHere ? 'autoDefault' : 'default'),
+                                  saving,
+                                )
+                              : null}
+                          </>
+                        ) : null}
+                      </>
+                    )}
+                    {button(selected.disabled ? 'Resume account' : 'Pause account', () => void change('pause'), saving)}
+                  </View>
+                  {remove ? (
+                    <View style={styles.card}>
+                      <Text style={styles.strong}>Remove {selected.name} from Ghostex?</Text>
+                      <Text style={styles.paragraph}>
+                        {selected.usageOnly
+                          ? `This deletes its saved sign-in from ${computer}. You can add it again later.`
+                          : `The Swap login and shared history stay on ${computer}.`}
+                        {!selected.usageOnly && selected.chatCount
+                          ? ` ${selected.chatCount === 1 ? 'One saved chat is linked' : selected.chatCount + ' saved chats are linked'}. Choose another account to resume.`
+                          : ''}
+                      </Text>
+                      {button('Remove from Ghostex', () => void change('remove'), saving)}
+                      {button('Cancel', () => setRemove(false), saving)}
+                    </View>
+                  ) : (
+                    button('Remove account…', () => setRemove(true), saving)
+                  )}
+                  {issue ? <Text style={styles.paragraph}>{issue}</Text> : null}
+                </>
+              ) : null}
+            </>
+          ) : null}
+          {reading.kind === 'accounts' && !focus && !selected ? (
+            <AccountsListSection
+              onManage={setManagedId}
+              signInsDenied={signInsDenied}
+              accounts={reading.accounts}
+              computer={computer}
+              platform={platform}
+              usageProvidersOffered={reading.usageProvidersOffered ?? null}
+              signingIn={signingIn}
+              onReconnect={onReconnect}
+              onAdd={onAdd}
+            />
+          ) : null}
 
-      {reading.kind === 'accounts' ? (
-        <AccountsListSection
-          signInsDenied={signInsDenied}
-          accounts={reading.accounts}
-          computer={computer}
-          platform={platform}
-          usageProvidersOffered={reading.usageProvidersOffered ?? null}
-          signingIn={signingIn}
-          onReconnect={onReconnect}
-          onAdd={onAdd}
-        />
-      ) : null}
-
-      {onOpenCliProxy !== undefined ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={onOpenCliProxy}
-          style={({ pressed }) => [styles.computer, pressed && styles.pressed]}
-        >
-          <View style={styles.computerText}>
-            <Text style={styles.strong}>{AccountsCopy.cliProxyButton}</Text>
-            <Text style={styles.paragraph}>{AccountsCopy.cliProxyDescription}</Text>
-          </View>
-          <Text style={styles.chevron}>›</Text>
-        </Pressable>
+          {!focus && !selected && !signInsDenied && onOpenCliProxy !== undefined ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onOpenCliProxy}
+              style={({ pressed }) => [styles.computer, pressed && styles.pressed]}
+            >
+              <View style={styles.computerText}>
+                <Text style={styles.strong}>{AccountsCopy.cliProxyButton}</Text>
+                <Text style={styles.paragraph}>{AccountsCopy.cliProxyDescription}</Text>
+              </View>
+              <Text style={styles.chevron}>›</Text>
+            </Pressable>
+          ) : null}
+        </>
       ) : null}
     </ScrollView>
   );
 }
 
 function AccountsListSection({
+  onManage,
   signInsDenied,
   accounts,
   computer,
@@ -597,7 +915,7 @@ function AccountsListSection({
   onReconnect,
   onAdd,
 }: {
-  /** Don't allow is chosen: no Claude or Codex account is read, so only Cursor and Copilot show. */
+  onManage: (id: string) => void;
   signInsDenied: boolean;
   accounts: readonly ManagedAccount[];
   computer: string;
@@ -613,15 +931,27 @@ function AccountsListSection({
   const usageOnlyAccounts = accounts.filter((account) => account.usageOnly);
   return (
     <>
-      {managedAccounts.map((account) => (
-        <AccountRow
-          key={`${account.provider}:${account.id}`}
-          account={account}
-          computer={computer}
-          busy={signingIn}
-          onReconnect={() => onReconnect(account)}
-        />
-      ))}
+      {ACCOUNT_PROVIDERS.map((provider) => {
+        const rows = managedAccounts.filter((a) => a.provider === provider);
+        if (!rows.length) return null;
+        return (
+          <View style={styles.foot} key={provider}>
+            <Text style={styles.sectionHeading} accessibilityRole="header">
+              {AccountsCopy.provider[provider]} · New chats · {rows[0]?.defaultLabel ?? 'Auto'}
+            </Text>
+            {rows.map((account) => (
+              <AccountRow
+                key={account.id}
+                account={account}
+                computer={computer}
+                busy={signingIn}
+                onManage={() => onManage(account.id)}
+                onReconnect={() => onReconnect(account)}
+              />
+            ))}
+          </View>
+        );
+      })}
       {usageOnlyAccounts.length > 0 ? (
         <>
           <Text style={styles.sectionHeading} accessibilityRole="header">
@@ -633,6 +963,7 @@ function AccountsListSection({
               account={account}
               computer={computer}
               busy={signingIn}
+              onManage={() => onManage(account.id)}
               onReconnect={account.signInFromPhone ? () => onReconnect(account) : null}
             />
           ))}
@@ -678,16 +1009,14 @@ function offeredUsageProviders(
 }
 
 /**
- * The list's foot, as on the computer: a row of logos that fills the width (Claude and Codex always, Cursor, Antigravity
- * where that computer offers it, and Copilot until one of that kind is added) over the one Add account button.
+ * The list's foot, as on the computer: one Add account button that starts with picking the agent, or, with nothing
+ * saved yet, a card whose button does.
  *
- * CDXC:Settings 2026-12-01 DECISION:
- * User (Q330): "we need to show icons for accounts they didn't add at bottom of liust of accounts and have button called
- * Add account (ppl dont kno how to add an account)", then (Q335) "i want you to show claude and codex there above + add
- * account and i want those icons to fill the width", and for the phone (Q338): "Yes, add both". Claude and Codex start
- * their sign-in on the computer from here, as the Add Claude account and Add Codex account buttons this replaces did.
- * Cursor, Antigravity and Copilot sign in only in Settings on the computer, so their logos say where instead of starting
- * anything. SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/accounts/list.rs (`render_list_add`) in Ghostex.
+ * CDXC:Settings 2026-12-12 DECISION:
+ * User, on the Accounts design review (Q1 "Agent first", then "implement pls"): adding an account starts by picking the
+ * agent, Claude or Codex, and an empty list asks for that choice. Supersedes the logos above Add account (2026-12-01,
+ * Q330/Q335/Q338). The usage-only kinds sign in only in Settings on the computer, which the sheet says.
+ * SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/accounts/manager.rs (`render_add_pick`) in Ghostex.
  */
 function AddAccountFoot({
   signInsDenied,
@@ -709,63 +1038,64 @@ function AddAccountFoot({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [picking, setPicking] = useState(false);
-  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const managed: readonly AccountProvider[] = signInsDenied ? [] : ACCOUNT_PROVIDERS;
   const offered = offeredUsageProviders(platform, usageProvidersOffered);
-  const missing = offered.filter(
-    (provider) => !accounts.some((account) => account.usageOnly && account.provider === provider),
-  );
-  const logo = (provider: string, onPress: () => void, disabled: boolean) => {
-    const iconId = usageProviderIconId(provider);
-    const Icon = AGENT_ICONS[iconId];
-    const label = usageProviderLabel(provider);
-    return (
-      <Pressable
-        key={provider}
-        accessibilityRole="button"
-        accessibilityLabel={AccountsCopy.addProvider(label)}
-        disabled={disabled}
-        onPress={onPress}
-        style={({ pressed }) => [styles.logo, pressed && styles.neutralPressed, disabled && styles.dim]}
-      >
-        {Icon !== undefined ? (
-          <Icon size={18} color={usageProviderIconColor(iconId, appearance.light, appearance.foreground)} />
-        ) : (
-          <Text style={styles.neutralLabel}>{label}</Text>
-        )}
-      </Pressable>
-    );
-  };
-  if (managed.length === 0 && missing.length === 0) return null;
-  // No account yet: the list is one card whose button is the Add account button (shown once).
-  const empty = accounts.length === 0 && managed.length > 0;
+  if (managed.length === 0) return null;
+  // No account yet: offer the agents directly.
+  const empty = accounts.length === 0;
   return (
     <View style={styles.foot}>
       {empty ? (
-        <NoticeCard
-          icon="user"
-          title={AccountsCopy.noAccountsTitle}
-          detail={AccountsCopy.noAccountsDetail(computer)}
-          action={{ label: AccountsCopy.addAnAccount, onPress: () => setPicking(true), disabled: signingIn }}
-        />
-      ) : null}
-      <View style={styles.logos}>
-        {managed.map((provider) =>
-          logo(
-            provider,
-            () => {
-              setElsewhere(null);
-              onAdd(provider);
-            },
-            signingIn,
-          ),
-        )}
-        {missing.map((provider) =>
-          logo(provider, () => setElsewhere(AccountsCopy.addOnComputer(usageProviderLabel(provider), computer)), false),
-        )}
-      </View>
-      {elsewhere !== null ? <Text style={styles.paragraph}>{elsewhere}</Text> : null}
-      {managed.length > 0 && !empty ? (
+        <>
+          <Text style={styles.computerTitle} accessibilityRole="header">
+            {AccountsCopy.chooseAgentTitle}
+          </Text>
+          <Text style={styles.paragraph}>
+            Save an account on {computer} for usage and switching. Saved accounts for each agent share chat history.
+          </Text>
+          <View style={styles.actions}>
+            {managed.map((provider) => {
+              const Icon = AGENT_ICONS[usageProviderIconId(provider)];
+              return (
+                <Pressable
+                  key={provider}
+                  accessibilityRole="button"
+                  onPress={() => onAdd(provider)}
+                  disabled={signingIn}
+                  style={({ pressed }) => [
+                    styles.account,
+                    styles.choice,
+                    pressed && styles.pressed,
+                    signingIn && styles.dim,
+                  ]}
+                >
+                  {Icon ? (
+                    <Icon
+                      size={23}
+                      color={usageProviderIconColor(
+                        usageProviderIconId(provider),
+                        appearance.light,
+                        appearance.foreground,
+                      )}
+                    />
+                  ) : null}
+                  <Text style={styles.strong}>{AccountsCopy.provider[provider]}</Text>
+                  <Text style={styles.paragraph}>Sign in on {computer}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {offered.length ? (
+            <View style={styles.card}>
+              <Text style={styles.strong}>Track usage only</Text>
+              <Text style={styles.paragraph}>
+                On {computer}, open Settings › Accounts › Track usage only for{' '}
+                {offered.map(usageProviderLabel).join(', ')}.
+              </Text>
+            </View>
+          ) : null}
+        </>
+      ) : (
         <Pressable
           accessibilityRole="button"
           disabled={signingIn}
@@ -774,17 +1104,16 @@ function AddAccountFoot({
         >
           <Text style={styles.neutralLabel}>{AccountsCopy.addAccountButton}</Text>
         </Pressable>
-      ) : null}
+      )}
       <ActionSheet
         visible={picking}
-        title={AccountsCopy.addAccountTitle}
+        title={empty ? AccountsCopy.chooseAgentTitle : AccountsCopy.addAccountTitle}
         subtitle={AccountsCopy.addSheetSubtitle(computer, offered.map(usageProviderLabel))}
         items={managed.map((provider) => ({
           key: provider,
           label: AccountsCopy.provider[provider],
           onPress: () => {
             setPicking(false);
-            setElsewhere(null);
             onAdd(provider);
           },
         }))}
@@ -795,11 +1124,13 @@ function AddAccountFoot({
 }
 
 function AccountRow({
+  onManage,
   account,
   computer,
   busy,
   onReconnect,
 }: {
+  onManage?: () => void;
   account: ManagedAccount;
   computer: string;
   busy: boolean;
@@ -826,11 +1157,13 @@ function AccountRow({
         : NEEDS_SIGN_IN_AMBER.dark
       : null;
   const displayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
-  const subtitle = [account.email, account.plan].filter((part) => part.length > 0).join(' · ');
+  const subtitle = [account.email, account.plan, account.stale ? 'Last known usage' : '']
+    .filter((part) => part.length > 0)
+    .join(' · ');
   const detailLine =
     account.details.length > 0 ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ') : '';
   return (
-    <View style={[styles.account, account.disabled && styles.dim]}>
+    <View style={styles.account}>
       <View style={styles.nameLine}>
         {Icon !== undefined ? (
           <View style={styles.icon}>
@@ -861,7 +1194,34 @@ function AccountRow({
           </Pressable>
         ) : null}
       </View>
-      {account.disabled ? <Text style={styles.paragraph}>{AccountsCopy.turnedOff}</Text> : null}
+      {onManage ? (
+        <View style={styles.toolbar}>
+          <Text style={styles.paragraph}>
+            {account.disabled
+              ? 'Paused'
+              : account.usageOnly
+                ? 'Usage only'
+                : account.automatic
+                  ? 'Automatic'
+                  : 'Manual'}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={'Manage ' + displayName}
+            onPress={onManage}
+            style={styles.neutralButton}
+          >
+            <Text style={styles.neutralLabel}>Manage</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {account.disabled ? (
+        <Text style={styles.paragraph}>
+          {account.usageOnly
+            ? 'Paused. Hidden from the sidebar. Usage checks stop and your login stays saved.'
+            : 'Paused. Hidden from the sidebar. New chats, switches and usage checks skip this account. Open chats keep running.'}
+        </Text>
+      ) : null}
       {!account.disabled && account.usageError.length > 0 ? (
         <Text style={styles.paragraph}>{account.usageError}</Text>
       ) : null}
@@ -905,6 +1265,7 @@ function SignInCard({
   error,
   onOpenPage,
   onSendCode,
+  onSignInAnotherWay,
   onCancel,
   onDone,
 }: {
@@ -913,6 +1274,7 @@ function SignInCard({
   error: string | null;
   onOpenPage: (url: string) => void;
   onSendCode: (code: string) => void;
+  onSignInAnotherWay: () => void;
   onCancel: () => void;
   onDone: () => void;
 }) {
@@ -922,20 +1284,37 @@ function SignInCard({
   const [copied, setCopied] = useState(false);
   const running = signInRunning(job);
   const codex = job.userCode.length > 0;
-  const askCode = running && !codex && asksForCode(job.output);
+  const address = running && job.takesAddress;
+  const askCode = running && (address || (!codex && asksForCode(job.output)));
   return (
     <View style={styles.card}>
-      <Text style={styles.strong}>{AccountsCopy.signingInOn(computer)}</Text>
+      <Text style={styles.strong}>
+        {job.status === 'complete'
+          ? job.reconnect
+            ? 'Signed in again'
+            : job.alreadySaved
+              ? 'Already saved'
+              : 'Account added'
+          : job.status === 'failed'
+            ? 'Sign-in failed'
+            : AccountsCopy.signingInOn(computer)}
+      </Text>
       {job.status === 'signingIn' ? (
         <>
-          <Text style={styles.paragraph}>{codex ? AccountsCopy.finishCodex : AccountsCopy.finishInBrowser}</Text>
+          <Text style={styles.paragraph}>
+            {address
+              ? AccountsCopy.finishCodexAddress
+              : codex
+                ? AccountsCopy.finishCodex
+                : AccountsCopy.finishInBrowser}
+          </Text>
           {job.url.length > 0 ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => onOpenPage(job.url)}
               style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
             >
-              <Text style={styles.neutralLabel}>{AccountsCopy.openPage}</Text>
+              <Text style={styles.neutralLabel}>Open browser again</Text>
             </Pressable>
           ) : (
             <Text style={styles.paragraph}>{AccountsCopy.waitingForPage}</Text>
@@ -958,6 +1337,15 @@ function SignInCard({
                   <Text style={styles.neutralLabel}>{copied ? AccountsCopy.copied : AccountsCopy.copy}</Text>
                 </Pressable>
               </View>
+              {job.provider === 'codex' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onSignInAnotherWay}
+                  style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                >
+                  <Text style={styles.neutralLabel}>{AccountsCopy.signInAnotherWay}</Text>
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
           {askCode ? (
@@ -965,10 +1353,11 @@ function SignInCard({
               <TextInput
                 value={code}
                 onChangeText={setCode}
-                placeholder={AccountsCopy.pasteCode}
+                placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
                 placeholderTextColor={appearance.muted}
                 autoCapitalize="none"
                 autoCorrect={false}
+                {...(address ? { keyboardType: 'url' as const } : {})}
                 style={styles.input}
               />
               <Pressable
@@ -991,7 +1380,15 @@ function SignInCard({
         </>
       ) : null}
       {job.status === 'saving' ? <Text style={styles.paragraph}>{AccountsCopy.saving}</Text> : null}
-      {job.status === 'complete' ? <Text style={styles.body}>{AccountsCopy.connected}</Text> : null}
+      {job.status === 'complete' ? (
+        <Text style={styles.body}>
+          {job.reconnect
+            ? 'Your preferences and history are unchanged.'
+            : job.alreadySaved
+              ? 'Kept one copy and your existing settings.'
+              : 'Available automatically on ' + computer + '. Change this in Manage.'}
+        </Text>
+      ) : null}
       {job.status === 'failed' ? (
         <Text style={styles.body}>{job.error.length > 0 ? job.error : AccountsCopy.failed}</Text>
       ) : null}
@@ -1013,6 +1410,9 @@ function SignInCard({
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
+    hidden: { display: 'none' },
+    toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    choice: { flex: 1 },
     scroll: { flex: 1, backgroundColor: appearance.background },
     content: { padding: 12, gap: 12, paddingBottom: 28 },
     computer: {
@@ -1042,15 +1442,6 @@ const createStyles = (appearance: Appearance) =>
     action: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
     muted: { color: appearance.muted },
     foot: { gap: 8 },
-    logos: { flexDirection: 'row', gap: 6 },
-    logo: {
-      flex: 1,
-      minHeight: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.neutralFill,
-    },
     addButton: {
       alignItems: 'center',
       paddingVertical: 10,

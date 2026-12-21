@@ -19,6 +19,7 @@ import { VOICE_SUPPORTED } from '../../voice/conversation';
 import { readAloudVoices, useReadAloudOnAnywhere } from '../../voice/readAloud';
 import { AgentSessionModeRows } from './AgentSessionModeRows';
 import { ClaudeCompactionRows } from './ClaudeCompactionRows';
+import { NoProjectFolderRows } from './NoProjectFolderRows';
 // Text size's stepper, imported apart from the other controls.
 import { StepperRow } from './SettingsControls';
 import { voiceLabel } from './ReadAloudVoicePage';
@@ -64,7 +65,9 @@ function TextSizeSection() {
         canIncrease={scale < CHAT_TEXT_SCALE_MAX}
         onStep={(delta) => setSetting('chatTextScale', normalizeChatTextScale(scale + delta * CHAT_TEXT_SCALE_STEP))}
       />
-      <Caption>How big the chat's messages and code are on this phone. The phone's own text size applies on top.</Caption>
+      <Caption>
+        How big the chat's messages and code are on this phone. The phone's own text size applies on top.
+      </Caption>
     </SettingsSection>
   );
 }
@@ -103,14 +106,12 @@ export default function ChatPage() {
         <SettingToggle settingKey="sessionChatFileEditPreviews" label="Show file edit previews" />
         <Caption>Show the first seven code lines instead of only the path and change counts.</Caption>
         <SettingToggle settingKey="sessionChatMutedThinking" label="Grey thinking" />
-        <Caption>
-          Show the agent's thinking in grey, so it reads apart from the agent's replies.
-        </Caption>
+        <Caption>Show the agent's thinking in grey, so it reads apart from the agent's replies.</Caption>
         <SettingToggle settingKey="chatToolCallLines" label="Tool call lines (experimental)" />
         <Caption>
           Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as
-          rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. When the computer's
-          Agent work is Reduced or Quiet, that look replaces these lines here too.
+          rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. When the
+          computer's Agent work is Reduced or Quiet, that look replaces these lines here too.
         </Caption>
       </SettingsSection>
       <SettingsSection name="settings:chat:keyboard">
@@ -144,9 +145,9 @@ export default function ChatPage() {
         ) : null}
         <Caption>
           How the chat colours the sections an agent marks with ❓ Needs you, ✅ Done, ⚠️ Read this and the other
-          markers. Which agents mark them is Marked handovers in the desktop app's Settings &gt; Chat: Coordinators
-          only (the default), Every session or Off. Show marker emojis puts the marker emoji
-          in front of each coloured section; while it is off the colour and the label show the kind.
+          markers. Which agents mark them is Marked handovers in the desktop app's Settings &gt; Chat: Coordinators only
+          (the default), Every session or Off. Show marker emojis puts the marker emoji in front of each coloured
+          section; while it is off the colour and the label show the kind.
         </Caption>
       </SettingsSection>
       <SettingsSection name="settings:chat:read-aloud">
@@ -157,6 +158,9 @@ export default function ChatPage() {
       </SettingsSection>
       <SettingsSection name="settings:chat:claude-code">
         <ClaudeCompactionRows />
+      </SettingsSection>
+      <SettingsSection name="settings:chat:no-project">
+        <NoProjectFolderRows />
       </SettingsSection>
     </SettingsScreenLayout>
   );

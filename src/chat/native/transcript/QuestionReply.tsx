@@ -53,6 +53,8 @@ export type QuestionReplyTarget = {
    */
   questions?: string;
   to?: string;
+  /** A Live page's id (its Reply row's `page`): its pill names the page, not its open tags. */
+  page?: string;
   /**
    * A command the words go through as its `text`, for a Reply that is none of the above (a
    * coordinator suggestion's, gx-chat-core `suggestion_actions`).
@@ -159,6 +161,8 @@ function closeQuestionReplyOf(owner: ReplyOwner): void {
 /** The tags Reply in chat box's pill names for `target` and whether it answers them (gx-chat-core `answer_pills::pill`). */
 function pillTags(target: QuestionReplyTarget): { tags: string; settles: boolean } {
   const whole = target.questions !== undefined && target.questions.length > 0;
+  // A Live page's pill names the page (`regarding:page:<id>`); gxserver quotes its open questions for the agent.
+  if (whole && target.page !== undefined && target.page.length > 0) return { tags: `page:${target.page}`, settles: false };
   const item = target.item ?? '';
   return { tags: !whole && item.length > 0 ? `${item} ${target.tag}` : target.tag, settles: !whole };
 }
@@ -167,7 +171,7 @@ function pillTags(target: QuestionReplyTarget): { tags: string; settles: boolean
 function namesATag(target: QuestionReplyTarget): boolean {
   return pillTags(target)
     .tags.split(/\s+/)
-    .some((tag) => /^[WwQq]\d+$/.test(tag));
+    .some((tag) => /^([WwQq]\d+|page:[A-Za-z0-9]+)$/.test(tag));
 }
 
 /** Reply in chat box: what `target` answers into the chat box as a pill, with `reply` after it; the kept draft of `scope`'s `row` goes. */
@@ -233,6 +237,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
       question={target?.name ?? ''}
+      placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}
@@ -270,6 +275,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             type: 'questionsReply',
             id: target.questions,
             text: to.length > 0 ? `${to}: ${text}` : text,
+            reply: text,
           } as never);
           return;
         }

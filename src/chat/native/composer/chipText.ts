@@ -68,6 +68,8 @@ function chipPieces(
   reference: ComposerReference,
   icons: ChipIcons,
 ): { lead: string; body: string; trail: string; icon: boolean } {
+  // Keep the atomic edit range. The name is already on the row above the input.
+  if (reference.kind === 'secret') return { lead: '', body: '\u200b', trail: '', icon: false };
   const icon = icons[reference.kind];
   return {
     lead: EDGE,

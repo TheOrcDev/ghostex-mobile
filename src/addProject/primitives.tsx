@@ -561,7 +561,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   badgeLabel: {
     color: appearance.working,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.4,

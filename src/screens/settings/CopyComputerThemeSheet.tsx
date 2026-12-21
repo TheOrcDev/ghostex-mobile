@@ -300,8 +300,16 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
   );
 }
 
-function isMachineOnline(inventory: { summary: unknown; lastError: string | null } | undefined): boolean {
-  return inventory !== undefined && inventory.summary !== null && inventory.lastError === null;
+function isMachineOnline(
+  inventory: { summary: unknown; lastError: string | null; hasLoaded?: boolean; fromCache?: boolean } | undefined,
+): boolean {
+  return (
+    inventory !== undefined &&
+    inventory.hasLoaded !== false &&
+    inventory.fromCache !== true &&
+    inventory.summary !== null &&
+    inventory.lastError === null
+  );
 }
 
 const createStyles = (appearance: Appearance) =>

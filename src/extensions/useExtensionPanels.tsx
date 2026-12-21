@@ -18,7 +18,7 @@
  * SEE-ALSO: apps/desktop/src/app/native_sidebar/extension_panel/ (the desktop's twin), contract/extensionPanels.ts.
  */
 
-import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   Linking,
   Pressable,
@@ -33,10 +33,12 @@ import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { createAgentCommand } from '../commands/ghostexCli';
+import { addToChatDraftWhenReady } from './coordinatorDraft';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import PromptDialog from '../components/common/PromptDialog';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 import { ArrowGlyph, PencilGlyph, TrashGlyph } from '../components/sessions/icons';
+import { CornerDot } from '../components/sessions/StatusDotStack';
 import { ds, useSidebarInk } from '../components/sessions/rows';
 import { rowActivityIndicator } from '../components/sessions/sessionStatus';
 import { projectHeaderOf, type ProjectHeaderItem, type SessionItem } from '../contract/grouping';
@@ -45,6 +47,9 @@ import {
   blocksOfTab,
   extensionModes,
   extensionSections,
+  panelProjectCoordinator,
+  panelReviewRequest,
+  panelReviewKey,
   permissionLabel,
   requiredPermission,
   resolvePanelProject,
@@ -52,6 +57,7 @@ import {
   type ChecklistItem,
   type ExtensionPanelEntry,
   type PanelAction,
+  type PanelBadge,
   type PanelMenuItem,
   type PanelRow,
 } from '../contract/extensionPanels';
@@ -66,7 +72,9 @@ import { ProgressCopy } from '../copy';
 import type { MachineInventory } from '../inventory/store';
 import { machineName, type MachineRecord } from '../machines/store';
 import { sessionItemOf } from '../screens/sessions-screen/use-unified-list';
+import { HeaderCountBubble } from '../notifications/NotificationsBell';
 import { SidebarPalette } from '../theme/palette';
+import { useAppearance } from '../theme/useAppearance';
 import PanelBlockView, { type PanelHandlers, type PanelPlace, type PanelRefFacts } from './PanelBlockView';
 import { PanelIcon, hasPanelIcon } from './panelIcons';
 
@@ -154,12 +162,33 @@ function ModeIcon({
   );
 }
 
+/** The mode button's badge, as the desktop's: a count in the bell's bubble, or the Space tiles' corner dot. */
+function ModeBadge({ badge }: { badge: PanelBadge }): ReactElement {
+  const appearance = useAppearance();
+  const fill = badge.urgent ? appearance.danger : appearance.attention;
+  return badge.count === null ? (
+    <View pointerEvents="none" style={styles.modeDot}>
+      <CornerDot color={fill} ringColor={appearance.background} border={0} unit={(value) => value} />
+    </View>
+  ) : (
+    <HeaderCountBubble label={badge.count} fill={fill} ink={appearance.background} />
+  );
+}
+
+function modeButtonLabel(title: string, badge: PanelBadge | null): string {
+  if (badge === null) return `Show ${title}`;
+  return `Show ${title}, ${badge.count ?? 'needs attention'}`;
+}
+
 export function useExtensionPanels(deps: ExtensionPanelsDeps) {
   const { machine, inventoriesByMachineId } = deps;
   const ink = useSidebarInk();
   const [mode, setMode] = useState<{ machineId: string; extensionId: string } | null>(null);
   const [tabs, setTabs] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [reviews, setReviews] = useState<PanelHandlers['reviews']>(new Map());
+  // Reserve before the next render, including taps on a second copy in a Projects section.
+  const receipts = useRef(new Map<string, 'Sending…' | 'Sent'>());
   const [menu, setMenu] = useState<Menu | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
 
@@ -205,7 +234,10 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         RPC_TIMEOUT_MS,
       );
       if (answer.error !== null) {
-        deps.notify("Panel didn't update", answer.error.message);
+        deps.notify(
+          params.messageCoordinator ? "Review couldn't be sent" : "Panel didn't update",
+          answer.error.message,
+        );
         return false;
       }
       void deps.refreshMachineFresh(target).catch(() => {});
@@ -259,7 +291,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             (entry) => entry.projectId === projectId && entry.sessionId === sessionId,
           );
           if (session === undefined) {
-            deps.notify('Session not found', `This session isn't on ${machineName(target)} anymore.`);
+            deps.notify('Chat not found', `It's no longer on ${machineName(target)}.`);
             return;
           }
           void deps.attach(target, session);
@@ -292,6 +324,47 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             target,
             createAgentCommand(agent.agentId, header.projectId, action.draft, false, true),
             ProgressCopy.startingAgent(name, header.title),
+          );
+          return;
+        }
+        case 'messageCoordinator': {
+          const request = panelReviewRequest(action, place, blockId, itemId);
+          if (request !== null) {
+            const key = panelReviewKey(place, blockId, itemId, action);
+            const active = receipts.current;
+            if (active.has(key)) return;
+            active.set(key, 'Sending…');
+            if (active.size > 256) active.delete(active.keys().next().value!);
+            setReviews(new Map(active));
+            void sendRpc(place, request)
+              .catch((error: unknown) => {
+                deps.notify("Review couldn't be sent", error instanceof Error ? error.message : String(error));
+                return false;
+              })
+              .then((sent) => {
+                if (!active.has(key)) return;
+                if (sent) active.set(key, 'Sent');
+                else active.delete(key);
+                setReviews(new Map(active));
+              });
+            return;
+          }
+          const projectId = projectIdOf(place.machineId, action.project);
+          if (projectId === null || summary === null) {
+            deps.notify('Project not found', `${action.project} isn't a project on ${machineName(target)}.`);
+            return;
+          }
+          const coordinator = panelProjectCoordinator(projectId, summary.sessions);
+          if (coordinator === null) {
+            deps.notify(
+              'No coordinator here',
+              `${action.project} has no coordinator. Start one in that project first.`,
+            );
+            return;
+          }
+          void deps.attach(target, coordinator);
+          addToChatDraftWhenReady(target.id, projectId, coordinator.sessionId, action.draft, () =>
+            deps.notify("Text wasn't added", 'Open the coordinator in Chat view and try again.'),
           );
           return;
         }
@@ -349,6 +422,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
   const handlers: PanelHandlers = useMemo(
     () => ({
       run,
+      reviews,
       rowMenu: (place, blockId, row: PanelRow, anchor) => {
         const target = deps.machineById(place.machineId);
         if (target === null) return;
@@ -466,7 +540,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         return session === undefined ? null : { title: sessionTitle(session), dot: sessionDot(session) };
       },
     }),
-    [deps, ink.text, panelMenuItems, pending, run, sendEdit, summaryOf],
+    [deps, ink.text, panelMenuItems, pending, reviews, run, sendEdit, summaryOf],
   );
 
   /** The header's buttons, one per extension mode of the selected computer. */
@@ -476,11 +550,12 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
       : modes.map((entry) => {
           const selected = active?.extensionId === entry.extensionId;
           const title = entry.sidebar!.mode!.title;
+          const badge = entry.sidebar!.document.badge;
           return (
             <Pressable
               key={entry.extensionId}
               accessibilityRole="button"
-              accessibilityLabel={selected ? 'Show projects' : `Show ${title}`}
+              accessibilityLabel={selected ? 'Show projects' : modeButtonLabel(title, badge)}
               accessibilityState={{ selected }}
               style={style}
               onPress={() => setMode(selected ? null : { machineId: machine.id, extensionId: entry.extensionId })}
@@ -488,7 +563,10 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
               {selected ? (
                 <ArrowGlyph size={22} color={color} direction="left" />
               ) : (
-                <ModeIcon machineId={machine.id} entry={entry} size={22} color={color} />
+                <View>
+                  <ModeIcon machineId={machine.id} entry={entry} size={22} color={color} />
+                  {badge === null ? null : <ModeBadge badge={badge} />}
+                </View>
               )}
             </Pressable>
           );
@@ -589,6 +667,14 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
 }
 
 const styles = StyleSheet.create({
+  // The room the desktop's button leaves round its icon, so the dot sits beside the icon, not on it.
+  modeDot: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    bottom: 0,
+    left: 0,
+  },
   mode: {
     flex: 1,
   },

@@ -14,7 +14,7 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { mixHexColors } from '../../../theme/palette';
+import { GhostexUiScale, mixHexColors } from '../../../theme/palette';
 import { stepTowardHex } from '../../../theme/sidebarAppearance';
 import type { ChatLook, ProjectedMessage } from '../../rust/document';
 import { useTranscriptEnv } from './context';
@@ -127,7 +127,7 @@ const styles = chatTextSheet({
     justifyContent: 'flex-start',
     gap: 6,
   },
-  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: 16, padding: 12 },
+  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: GhostexUiScale.chat, padding: 12 },
   line: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, minWidth: 0 },
   words: { flex: 1, minWidth: 0 },
   band: { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },

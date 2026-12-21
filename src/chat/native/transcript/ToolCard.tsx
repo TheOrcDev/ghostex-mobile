@@ -573,7 +573,7 @@ function CardToolDetail({
 const styles = chatTextSheet({
   // The one-line cards' border and header height ("Message to …", "Worked for 12s"), so a folded
   // tool card beside one of them is the same height (desktop `tool_card.rs`, CDXC:SessionChat 2026-11-08).
-  card: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', minWidth: 0 },
+  card: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden', minWidth: 0 },
   // Tool call lines: a tool row's height with no box, and the rail its rows hang from (desktop
   // `LINE_HEIGHT`, `LINE_RAIL_INSET`, `LINE_RAIL_GAP`).
   line: { minWidth: 0 },
@@ -583,7 +583,7 @@ const styles = chatTextSheet({
     gap: 8,
     paddingHorizontal: 8,
     height: 34,
-    borderRadius: 8,
+    borderRadius: 10,
     minWidth: 0,
   },
   lineRows: { marginTop: 2, marginLeft: 18, paddingLeft: 8, borderLeftWidth: StyleSheet.hairlineWidth, gap: 1 },
@@ -616,7 +616,7 @@ const styles = chatTextSheet({
     overflow: 'hidden',
   },
   tile: { alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  more: { fontSize: 9.5, fontWeight: '500' },
+  more: { fontSize: 11.0, fontWeight: '500' },
   titleBox: { flexShrink: 1, minWidth: 0, overflow: 'hidden' },
   title: { fontSize: 13.5, flexShrink: 1, minWidth: 0 },
   spacer: { flexGrow: 1 },
@@ -631,7 +631,7 @@ const styles = chatTextSheet({
     paddingHorizontal: 8,
     paddingVertical: 6,
     minHeight: 34,
-    borderRadius: 8,
+    borderRadius: 10,
     minWidth: 0,
   },
   body: { flex: 1, minWidth: 0 },

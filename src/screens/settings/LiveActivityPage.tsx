@@ -7,7 +7,7 @@ import { useComputersNeedingUpdate } from '../../notifications/liveActivity';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../notifications/liveActivityPushStore';
 import { useSettingsStore } from '../../settings/store';
 import LiveActivityPreview from './LiveActivityPreview';
-import { Caption, SectionHeader, SettingsScreenLayout, SettingToggle } from './SettingsControls';
+import { Caption, SectionHeader, SettingsScreenLayout, SettingToggle, type RowCardSpec } from './SettingsControls';
 
 /**
  * Settings › Live Activity (the design's settings; its own page):
@@ -29,17 +29,34 @@ export default function LiveActivityPage() {
   const demoOn = useMachinesStore((state) => state.machines.some((machine) => isDemoMachine(machine)));
   return (
     <SettingsScreenLayout>
-      <SettingToggle settingKey="liveActivityEnabled" label={LiveActivityCopy.toggle} />
+      {/* A computer too old for the Live Activity is about this switch: its update card sits in the switch's row
+          and folds into the yellow i once dismissed (CDXC:Settings 2026-12-09 on `RowCard`). */}
+      <SettingToggle
+        settingKey="liveActivityEnabled"
+        label={LiveActivityCopy.toggle}
+        card={
+          enabled
+            ? outdated.map(
+                (computer): RowCardSpec => ({
+                  tone: 'warning',
+                  title: `Update Ghostex on ${computer.name}`,
+                  dismissKey: `live-activity-update:${computer.id}`,
+                  render: ({ style, dismiss }) => (
+                    <UpdateComputerCard
+                      machineId={computer.id}
+                      detail={LiveActivityCopy.needsUpdate(computer.name)}
+                      secondaryAction={dismiss}
+                      style={style}
+                    />
+                  ),
+                }),
+              )
+            : null
+        }
+      />
       {demoOn ? <Caption>{DemoCopy.liveActivityNote}</Caption> : null}
       {enabled ? (
         <>
-          {outdated.map((computer) => (
-            <UpdateComputerCard
-              key={computer.id}
-              machineId={computer.id}
-              detail={LiveActivityCopy.needsUpdate(computer.name)}
-            />
-          ))}
           <Caption>{LiveActivityCopy.onCaption}</Caption>
           {LIVE_ACTIVITY_PUSH_SUPPORTED ? (
             <SettingToggle settingKey="liveActivityLockedUpdates" label={LiveActivityCopy.lockedUpdatesToggle} />

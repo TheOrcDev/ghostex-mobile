@@ -35,7 +35,12 @@ export type ChatRpcError = {
   endpoint?: string | null;
   /** The approval request of an `approvalRequired` refusal (GitHub #495): the call waits for the owner's signed approval. */
   approval?: { id?: string; summary?: string; status?: string } | null;
+  /** Why a remote screen did not start, in the computer's words (server/src/remote_screen/diagnose.rs). */
+  problem?: ChatRpcProblem | null;
 };
+
+/** A computer's own reason and steps, with the text Copy fix steps copies. */
+export type ChatRpcProblem = { title: string; steps: string; fixSteps: string };
 
 /** Everything that can reach the core. `type` picks the variant. */
 export type ChatCoreEvent =
@@ -73,6 +78,7 @@ export type ChatCoreEvent =
       settings: {
         hideAccountEmails: boolean;
         title: string | null;
+        queueWhileWorking?: boolean;
         toolCards?: boolean;
         detailedDefault?: boolean;
         composerRow?: {
@@ -110,6 +116,9 @@ export type ChatCoreEvent =
   | { type: 'computerChanged'; computer: import('./computer').ChatSessionComputer | null }
   /** The project's `origin` remote (`projectOrigin.ts`), where the transcript's `#123` links go. */
   | { type: 'projectOriginChanged'; origin: string | null }
+  /** Script extensions' chat actions and slots on the session's computer (`chatExtensions.ts`); the phone loads
+   * slot pages through the chat link, so `origin` is empty (gx-chat-core `extras/chat_extensions.rs`). */
+  | { type: 'chatExtensionsChanged'; extensions: Record<string, unknown>; origin: string }
   /** The chat's view pick as its computer keeps it, pushed when another device changed it
    * (gx-chat-core `transcript/view_sync.rs`). */
   | { type: 'chatViewChanged'; chatView: Record<string, unknown> };
@@ -144,6 +153,8 @@ export type ChatKnownSession = {
   coordinator: boolean;
   /** Its project's main coordinator on its computer: the `+` picker's row says "Main". */
   mainCoordinator?: boolean;
+  /** A coordinator's worker thread (`isCoordinatorWorker`): its own chat draws messages between agents as bubbles. */
+  coordinatorWorker?: boolean;
   /** `working`, `idle` or `attention`, for the composer's `+` picker. */
   activity?: string;
   /** `running`, `sleeping` or `stopped`, for the `+` picker. */

@@ -11,21 +11,25 @@
  */
 
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, Switch, Pressable } from 'react-native';
 
+import { SwitchRow } from '../../components/common/SwitchRow';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { NoticeCard } from '../../components/common/NoticeCard';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { LinkComputersCopy } from '../../copy';
 import { isDemoMachine } from '../../demo/identity';
-import { linkComputers, type LinkProgress } from '../../machines/linkComputers';
+import { linkComputers, type LinkProgress, type LinkDirection } from '../../machines/linkComputers';
 import { isMachineEnabled, useMachinesStore, type MachineRecord } from '../../machines/store';
 import { machineCardTitle } from '../machines-screen/machineCardModel';
 import { openAddComputer } from '../settings/openAddComputer';
 import { useFormStyles } from './styles';
 
 type RowState =
-  { kind: 'running'; progress: LinkProgress | null } | { kind: 'done' } | { kind: 'failed'; message: string };
+  | { kind: 'running'; progress: LinkProgress | null }
+  | { kind: 'one' }
+  | { kind: 'done' }
+  | { kind: 'failed'; message: string; reverse: boolean };
 
 function progressLine(progress: LinkProgress | null, fallback: string): string {
   if (progress === null) return fallback;
@@ -45,7 +49,10 @@ export default function LinkComputersSection({ machine, name }: { machine: Machi
   const machines = useMachinesStore((state) => state.machines);
   const others = linkableComputers(machines, machine);
   const [states, setStates] = useState<Record<string, RowState>>({});
-  const [asking, setAsking] = useState<MachineRecord | null>(null);
+  const [advanced, setAdvanced] = useState(false);
+  const [info, setInfo] = useState(false);
+  const [both, setBoth] = useState(true);
+  const [asking, setAsking] = useState<{ other: MachineRecord; direction: LinkDirection } | null>(null);
   if (others.length === 0) {
     return (
       <NoticeCard
@@ -58,61 +65,173 @@ export default function LinkComputersSection({ machine, name }: { machine: Machi
   }
   const running = Object.values(states).some((state) => state.kind === 'running');
 
-  const start = (other: MachineRecord) => {
+  const start = (other: MachineRecord, direction: LinkDirection) => {
     const otherName = machineCardTitle(other);
     const set = (state: RowState) => setStates((current) => ({ ...current, [other.id]: state }));
+    let reverse = direction === 'return';
     set({ kind: 'running', progress: null });
-    linkComputers({ ...machine, name }, { ...other, name: otherName }, (progress) => set({ kind: 'running', progress }))
-      .then(() => set({ kind: 'done' }))
+    linkComputers(
+      { ...machine, name },
+      { ...other, name: otherName },
+      (progress) => set({ kind: 'running', progress }),
+      direction,
+      () => {
+        reverse = true;
+      },
+    )
+      .then(() => set({ kind: direction === 'one' ? 'one' : 'done' }))
       .catch((error: unknown) =>
-        set({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }),
+        set({ kind: 'failed', reverse, message: error instanceof Error ? error.message : String(error) }),
       );
   };
-
+  const otherName = asking ? machineCardTitle(asking.other) : '';
+  const back = asking?.direction === 'return';
+  const one = asking?.direction === 'one';
+  const why = one
+    ? `Only ${name} will add ${otherName}. Existing connections stay as they are.`
+    : back
+      ? `Only ask ${otherName} to add ${name}. This will let ${otherName} open ${name}’s chats and terminals.`
+      : LinkComputersCopy.confirmBody(name, otherName);
   return (
     <>
       <View style={formStyles.rowsCard}>
-        {others.map((other, index) => {
-          const otherName = machineCardTitle(other);
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: advanced }}
+          onPress={() => {
+            setAdvanced(!advanced);
+            setInfo(false);
+          }}
+          style={[formStyles.row, formStyles.rowFirst]}
+        >
+          <Text style={[formStyles.rowLabel, { flex: 1 }]}>Advanced</Text>
+          <Text style={formStyles.rowDetail}>{advanced ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+        {advanced ? (
+          <>
+            <View style={formStyles.row}>
+              <Text style={formStyles.rowLabel}>Connect both ways</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="What Connect both ways does"
+                accessibilityState={{ expanded: info }}
+                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+                onPress={() => setInfo(!info)}
+              >
+                <Text
+                  style={[
+                    formStyles.rowLabel,
+                    {
+                      width: 21,
+                      height: 21,
+                      lineHeight: 19,
+                      textAlign: 'center',
+                      fontSize: 14,
+                      borderWidth: 1,
+                      borderColor: formStyles.rowLabel.color,
+                      borderRadius: 11,
+                    },
+                  ]}
+                >
+                  i
+                </Text>
+              </Pressable>
+              <SwitchRow
+                value={both}
+                label="Connect both ways"
+                onValueChange={setBoth}
+                disabled={running}
+                style={{ flex: 1, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' }}
+              >
+                <Switch pointerEvents="none" accessible={false} value={both} disabled={running} />
+              </SwitchRow>
+            </View>
+            {info ? (
+              <Text style={[formStyles.rowDetail, { padding: 12 }]}>
+                {both
+                  ? 'Each computer can open the other’s chats and terminals. Both may ask for approval. New computers normally have Agent access on.'
+                  : `Only ${name} adds the other computer. Add the return later.`}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        {others.map((other) => {
+          const title = machineCardTitle(other);
           const state = states[other.id];
+          const needsBack = state?.kind === 'one' || (state?.kind === 'failed' && state.reverse);
           const detail =
-            state === undefined
-              ? LinkComputersCopy.idle(name, otherName)
-              : state.kind === 'running'
-                ? progressLine(state.progress, LinkComputersCopy.idle(name, otherName))
-                : state.kind === 'done'
-                  ? LinkComputersCopy.done
-                  : state.message;
+            state?.kind === 'running'
+              ? progressLine(state.progress, LinkComputersCopy.idle(name, title))
+              : state?.kind === 'done'
+                ? LinkComputersCopy.done
+                : state?.kind === 'one'
+                  ? `${name} added ${title}. You can add the return connection now or later.`
+                  : state?.kind === 'failed'
+                    ? (state.reverse ? 'The first direction was left alone. ' : '') + state.message
+                    : '';
           return (
-            <View key={other.id} style={[formStyles.row, index === 0 ? formStyles.rowFirst : null]}>
-              <View style={formStyles.rowMain}>
-                <Text style={formStyles.rowLabel}>{otherName}</Text>
+            <View key={other.id} style={[formStyles.row, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+              <Text style={formStyles.rowLabel}>{title}</Text>
+              {detail ? (
                 <Text style={[formStyles.rowDetail, state?.kind === 'failed' ? formStyles.danger : null]}>
                   {detail}
                 </Text>
-              </View>
-              {state?.kind === 'done' ? null : (
+              ) : null}
+              {state?.kind !== 'done' ? (
                 <SetupButton
                   small
-                  label={LinkComputersCopy.connect}
+                  label={
+                    needsBack
+                      ? state?.kind === 'failed'
+                        ? 'Retry return'
+                        : 'Connect both ways'
+                      : both
+                        ? 'Connect both ways'
+                        : 'Connect one way'
+                  }
                   busy={state?.kind === 'running'}
                   disabled={running}
-                  onPress={() => setAsking(other)}
+                  onPress={() => setAsking({ other, direction: needsBack ? 'return' : both ? 'both' : 'one' })}
                 />
-              )}
+              ) : null}
+              {advanced && !state ? (
+                <>
+                  <Text style={formStyles.rowDetail}>
+                    Already open {title} from {name}?
+                  </Text>
+                  <SetupButton
+                    small
+                    label="Add return only"
+                    disabled={running}
+                    onPress={() => setAsking({ other, direction: 'return' })}
+                  />
+                </>
+              ) : null}
             </View>
           );
         })}
       </View>
       <ConfirmDialog
         visible={asking !== null}
-        title={asking === null ? '' : LinkComputersCopy.confirmTitle(name, machineCardTitle(asking))}
-        body={asking === null ? '' : LinkComputersCopy.confirmBody(name, machineCardTitle(asking))}
-        confirmLabel={LinkComputersCopy.confirmLabel}
+        title={
+          asking === null
+            ? ''
+            : one
+              ? `Add ${otherName} on ${name}?`
+              : back
+                ? `Add ${name} on ${otherName}?`
+                : LinkComputersCopy.confirmTitle(name, otherName)
+        }
+        body={
+          asking
+            ? `${why} Approve only the computers you recognize. Existing Agent access settings stay as they are.`
+            : ''
+        }
+        confirmLabel={one ? 'Connect one way' : back ? 'Add return only' : LinkComputersCopy.confirmLabel}
         onConfirm={() => {
-          const other = asking;
+          const request = asking;
           setAsking(null);
-          if (other !== null) start(other);
+          if (request && !running) start(request.other, request.direction);
         }}
         onCancel={() => setAsking(null)}
       />

@@ -18,6 +18,7 @@ import {
 import { NewSessionButton, newSessionEmptyList } from './sessions-screen/new-session-button';
 import { UpdateButton } from './sessions-screen/UpdateButton';
 import { useAgentDefaultsRefresh } from '../agents/agentDefaults';
+import { ComputerLoadNotices } from '../components/sessions/ComputerLoadNotices';
 import {
   AppState,
   BackHandler,
@@ -74,6 +75,7 @@ import {
   ListGlyph,
   MachinesGlyph,
   MenuGlyph,
+  PlusGlyph,
   SearchGlyph,
   TilesGlyph,
   WorldGlyph,
@@ -81,7 +83,7 @@ import {
 import { EditGlyph } from '../components/sessions/unified/glyphs';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
-import { useVoiceStore, voiceActive } from '../voice/conversation';
+import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
 import MachineTabs, {
   MACHINE_TAB_ADD,
   type MachineTabItem,
@@ -103,6 +105,8 @@ import {
   HOME_LABEL,
   homeProjectIdIn,
   MAIN_HUB_EXPLANATION,
+  CHIEF_CHANGE_AGENT_BODY,
+  CHIEF_CHANGE_AGENT_TITLE,
   parseChiefAgents,
   parseChiefDefaultAgent,
   parseChiefEarlierChats,
@@ -124,7 +128,10 @@ import { expandedGroupBackground, inkWash, sidebarInk } from '../components/sess
 import SessionSearchSheet, { type ProjectHistoryScope } from '../components/sessions/SessionSearchSheet';
 import DrawerBlockView, { type DrawerBlockActions } from './sessions-screen/DrawerBlockView';
 import { useGbots } from './sessions-screen/use-gbots';
-import { recentProjectsWithoutGbots } from '../contract/gbotsFilter';
+import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../contract/gbots';
+import GbotsList from '../components/sessions/GbotsList';
+import { GbotsMainCard, GbotsMainPill, useGbotsMain } from '../components/sessions/GbotsMainCard';
+import SessionRow from '../components/sessions/SessionRow';
 import { DemoCopy } from '../demo/copy';
 import { isDemoMachine } from '../demo/identity';
 import { createSessionInGroupCommand } from '../commands/ghostexCli';
@@ -269,12 +276,26 @@ export default function SessionsScreen({ navigation }: Props) {
   const recentWorkspaceIdsByMachine = useWorkspacesStore((state) => state.recentWorkspaceIdsByMachine);
 
   const collapse = useCollapseStore();
+  /**
+   * The GBots list shows in the Sessions list's place (contract/gbots.ts), reached from the ☰ menu; it shows only while
+   * the drawn computer has GBots on.
+   */
+  const [gbotsView, setGbotsView] = useState(false);
+  const gbotsSummary = machine === null ? null : (inventoriesByMachineId[machine.id]?.summary ?? null);
+  const gbotsAvailable = machine !== null && gbotsOnIn(gbotsSummary);
+  const gbotsShown = gbotsView && gbotsAvailable;
   const primaryAgentId = useLauncherStore((state) => state.primaryAgentId);
   const agentByProject = useLauncherStore((state) => state.agentByProject);
   const agentBySpace = useLauncherStore((state) => state.agentBySpace);
+  const agentPickedOver = useLauncherStore((state) => state.agentPickedOver);
   const agentChoices = useMemo(
-    () => ({ last: primaryAgentId, byProject: agentByProject, bySpace: agentBySpace }),
-    [primaryAgentId, agentByProject, agentBySpace],
+    () => ({
+      last: primaryAgentId,
+      byProject: agentByProject,
+      bySpace: agentBySpace,
+      pickedOver: agentPickedOver,
+    }),
+    [primaryAgentId, agentByProject, agentBySpace, agentPickedOver],
   );
   const lastActionByProject = useLauncherStore((state) => state.lastActionByProject);
   const selectedSessionKey = useTerminalStore((state) => state.selectedSessionKey);
@@ -559,6 +580,7 @@ export default function SessionsScreen({ navigation }: Props) {
       return {
         scope: parseAgentChoiceScope(whole?.newSessionAgentScope),
         place: agentChoicePlace(machineId, projectId, worktreeParent, spaceId),
+        defaultAgentId: whole?.defaultAgentId ?? '',
       };
     },
     [machine?.id, inventoriesByMachineId, selectedSpaceId, selectedSpaceIdByMachine, selectedWorkspaceIdByMachine],
@@ -801,8 +823,6 @@ export default function SessionsScreen({ navigation }: Props) {
     [machineTabs],
   );
 
-  const recentProjects = recentProjectsWithoutGbots(selectedInventory?.summary);
-
   // -------------------------------------------------------------------------
   // Actions.
   // -------------------------------------------------------------------------
@@ -970,6 +990,7 @@ export default function SessionsScreen({ navigation }: Props) {
     closeSessionMenuThen,
     setTransientStatus,
     workChipActions,
+    gbotsSpace: { available: gbotsAvailable, shown: gbotsShown, show: setGbotsView },
   });
   const { resolvePrimaryAgent, launchAgent, createProjectTerminal, openNewSessionMenu, forgetAgentMenuWork } = menus;
   // A newly paired computer: on to its newest chat, or an empty chat on it (./sessions-screen/use-pairing-landing.ts).
@@ -1156,6 +1177,10 @@ export default function SessionsScreen({ navigation }: Props) {
     [chiefAgentItems, runChief, setTransientStatus],
   );
 
+  /** `openChiefMenu`, for its own Try again row. */
+  const openChiefMenuAgain = useRef<
+    ((target: MachineRecord, row: ChiefRowModel, more?: () => void) => Promise<void>) | null
+  >(null);
   /** Chief of Staff's long press: New Chat, Earlier Chats, Change Agent's agents, then (`more`) session options. */
   const openChiefMenu = useCallback(
     async (target: MachineRecord, row: ChiefRowModel, more?: () => void): Promise<void> => {
@@ -1178,6 +1203,19 @@ export default function SessionsScreen({ navigation }: Props) {
         }
       } catch {
         // New Chat and Earlier Chats still open (Earlier Chats retries on open when initialChats is null).
+        if (row.session !== null) {
+          agents = [
+            {
+              kind: 'item',
+              key: 'chief-agents-retry',
+              label: "The agents didn't load. Try again",
+              onPress: () => {
+                setChiefMenu(null);
+                void openChiefMenuAgain.current?.(target, row, more);
+              },
+            },
+          ];
+        }
       }
       const heading: ContextMenuItem = { kind: 'heading', key: 'chief-agent-heading', label: 'Change Agent' };
       const historyIcon = sessionMenuIcon('history', { size: 14, color: sidebarAppearance.foreground });
@@ -1237,6 +1275,8 @@ export default function SessionsScreen({ navigation }: Props) {
     [machine?.id, runChiefAsking, sidebarAppearance.foreground],
   );
 
+  openChiefMenuAgain.current = openChiefMenu;
+
   /** Opens an earlier Ask Ghostex AI chat (asleep, still open) from the Earlier Chats sheet. */
   const openChiefEarlierChat = useCallback(
     (target: MachineRecord, chat: ChiefEarlierChat): void => {
@@ -1279,9 +1319,45 @@ export default function SessionsScreen({ navigation }: Props) {
     [inventoriesByMachineId],
   );
 
-  /** Main Hub's GBots: their menus, the remove confirm, GBot Settings and New GBot (use-gbots.tsx). */
+  /** The GBots list's actions: opening a bot, its menus, the confirms, GBot Settings and New GBot (use-gbots.tsx). */
   const showVoice = useCallback(() => navigation.navigate('Voice'), [navigation]);
-  const gbots = useGbots({ machineById, attachCreated, refreshMachine, setProgress, setTransientStatus, showVoice });
+  /** The GBots list's main computer: its pill beside the title and its card above the list (GbotsMainCard.tsx). */
+  const gbotsMain = useGbotsMain(machine, gbotsShown, (title, message) =>
+    setTransientStatus(message, { title, error: true }),
+  );
+  const gbots = useGbots({
+    machineById,
+    attachCreated,
+    openSession: attach,
+    refreshMachine,
+    setProgress,
+    setTransientStatus,
+    showVoice,
+  });
+  const gbotsModel = useMemo(
+    () =>
+      machine === null || gbotsSummary === null || !gbotsShown
+        ? null
+        : gbotsSpace({
+            machineId: machine.id,
+            summary: gbotsSummary,
+            fold: {
+              expandedProjectKeys: new Set(collapse.expandedProjectsByMachine[machine.id] ?? []),
+              collapsedSessionKindKeys: new Set(collapse.collapsedSessionKindsByMachine[machine.id] ?? []),
+            },
+            activeSessionId: selectedSessionKey?.startsWith(`${machine.id}:`)
+              ? selectedSessionKey.slice(machine.id.length + 1)
+              : null,
+          }),
+    [
+      machine,
+      gbotsSummary,
+      gbotsShown,
+      collapse.expandedProjectsByMachine,
+      collapse.collapsedSessionKindsByMachine,
+      selectedSessionKey,
+    ],
+  );
 
   /** The session a voice call on the phone is about, as an attachSessionKey (the row's green headset). */
   const voiceCallSessionKey = useVoiceStore((state) =>
@@ -1346,6 +1422,12 @@ export default function SessionsScreen({ navigation }: Props) {
           ProgressCopy.creatingTerminal(item.title),
         );
       }),
+    folderMenu: (machineId, header, folder) =>
+      withMachine(
+        machineId,
+        (target) => setOverlay({ kind: 'projectFolderMenu', ctx: { machine: target, header }, folder }),
+        true,
+      ),
     folderMark: (machineId, header) =>
       withMachine(machineId, (target) =>
         setOverlay({ kind: 'folderProblem', ctx: { machine: target, header }, busy: false }),
@@ -1384,7 +1466,6 @@ export default function SessionsScreen({ navigation }: Props) {
                     } as ContextMenuItem,
                   ]
                 : []),
-              ...gbots.homeMenuItems(target, inventoriesByMachineId[machineId]?.summary, () => setChiefMenu(null)),
               {
                 kind: 'item',
                 key: 'main-hub-project-options',
@@ -1411,12 +1492,6 @@ export default function SessionsScreen({ navigation }: Props) {
       if (target !== null) void refreshMachine(target);
     },
     workChipActions: (machineId, item) => workChipActions(machineById(machineId), item.session),
-    toggleGbotsHeading: (machineId, headingKey) => collapse.toggleSessionKind(machineId, headingKey),
-    toggleGbot: (machineId, bot) => collapse.toggleProject(machineId, bot.projectKey),
-    gbotsHeadingMenu: (machineId) => gbots.openHeadingMenu(machineId),
-    gbotsDepartmentMenu: (machineId, department) => gbots.openDepartmentMenu(machineId, department),
-    gbotMenu: (machineId, bot, anchor) => gbots.openBotMenu(machineId, bot, anchor),
-    gbotNewChat: (machineId, bot) => gbots.newChatFor(machineId, bot),
   };
 
   const listRefreshControl = (
@@ -1429,10 +1504,15 @@ export default function SessionsScreen({ navigation }: Props) {
     />
   );
   // Dark draws the hint in its light grey at 72%; light takes the text ink, since the muted ink at 72% fades into the page.
+  // A computer short of disk or memory gets its notice at the bottom of the list, above the hint
+  // (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts).
   const listFooter = (
-    <Text style={[styles.longPressHint, listInk.light ? { color: listInk.text } : null]} numberOfLines={1}>
-      Long-press any item for more options.
-    </Text>
+    <>
+      <ComputerLoadNotices active={isFocused} />
+      <Text style={[styles.longPressHint, listInk.light ? { color: listInk.text } : null]} numberOfLines={1}>
+        Long-press any item for more options.
+      </Text>
+    </>
   );
   // Above the classic and the Unified list alike; a card's head opens its session through the row's own `attach`.
   const triageHeader =
@@ -1486,6 +1566,40 @@ export default function SessionsScreen({ navigation }: Props) {
   // The bell opens the attention list with the number of sessions that need the user.
   const newSessionButton = (
     <NewSessionButton color={sidebarAppearance.foreground} style={styles.headerButton} onPress={openNewSessionSheet} />
+  );
+  // The GBots list's +: New GBot; a long press offers Import Team and Export Team too.
+  const newGbotButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New GBot"
+      accessibilityHint="Touch and hold for Import Team and Export Team"
+      style={styles.headerButton}
+      onPress={() => machine !== null && gbots.newGbot(machine.id)}
+      onLongPress={() => machine !== null && gbots.openHeadingMenu(machine.id)}
+    >
+      <PlusGlyph size={22} color={sidebarAppearance.foreground} />
+    </Pressable>
+  );
+  // A GBot's other chats: the ordinary session row (a tap opens it, a long press gives its usual menu).
+  const renderGbotChat = (chat: GbotChatItem) => (
+    <SessionRow
+      key={chat.key}
+      session={chat.session}
+      capabilities={chat.capabilities}
+      active={selectedSessionKey === `${chat.machineId}:${chat.session.sessionId}`}
+      expandedGroupSurface={neutralExpandedGroupSurface}
+      sidebarBackground={sidebarAppearance.background}
+      sidebarForeground={sidebarAppearance.foreground}
+      inCard
+      customSessionTags={gbotsSummary?.customSessionTags}
+      coordinatorBadge={chat.coordinatorBadge}
+      workActions={blockActions.workChipActions(chat.machineId, chat)}
+      voiceCall={voiceCallSessionKey === `${chat.machineId}:${chat.session.sessionId}`}
+      openerTag={openedByChief(chat) ? 'Chief' : undefined}
+      machineId={chat.machineId}
+      onPress={() => blockActions.openSession(chat.machineId, chat)}
+      onMenu={(anchor) => blockActions.sessionMenu(chat.machineId, chat, anchor)}
+    />
   );
   const bellButton = (
     <Pressable
@@ -1543,12 +1657,21 @@ export default function SessionsScreen({ navigation }: Props) {
             },
           ]
         : []),
-      {
-        key: 'newSession',
-        label: NewSessionCopy.button,
-        icon: (size) => <EditGlyph size={size} color={color} />,
-        onPress: () => openNewSessionRef.current(),
-      },
+      gbotsShown
+        ? {
+            key: 'newGbot',
+            label: 'New GBot',
+            icon: (size) => <PlusGlyph size={size} color={color} />,
+            onPress: () => {
+              if (machine !== null) gbots.newGbot(machine.id);
+            },
+          }
+        : {
+            key: 'newSession',
+            label: NewSessionCopy.button,
+            icon: (size) => <EditGlyph size={size} color={color} />,
+            onPress: () => openNewSessionRef.current(),
+          },
       {
         key: 'notifications',
         label: bellLabel(needsYou),
@@ -1564,7 +1687,18 @@ export default function SessionsScreen({ navigation }: Props) {
     ];
     // The session search sheet and the rename and note dialogs take the keyboard.
     return { entries, pinned: 0, moreMenu: 'always', reserveKeyboard: true };
-  }, [sidebarAppearance.foreground, needsYou, navigation, wallOffered, sessionListView, chooseListView]);
+    // `gbots.newGbot` reads only the machines store, so the side bar keeps its entries between renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    sidebarAppearance.foreground,
+    needsYou,
+    navigation,
+    wallOffered,
+    sessionListView,
+    chooseListView,
+    gbotsShown,
+    machine,
+  ]);
   useRailButtons(railButtons, sidebarAppearance.background, inRail && isFocused);
   const hasScreenArt = useHasScreenArtBackdrop(sidebarAppearance.light);
 
@@ -1606,15 +1740,24 @@ export default function SessionsScreen({ navigation }: Props) {
           }}
           style={styles.titlePressable}
         >
-          <Text style={[styles.title, { color: sidebarAppearance.foreground }]}>Ghostex</Text>
+          <Text style={[styles.title, { color: sidebarAppearance.foreground }]}>
+            {gbotsShown ? 'GBots' : 'Ghostex'}
+          </Text>
         </Pressable>
-        {wallOffered && !inRail ? (
+        {gbotsShown && !inRail ? (
+          <GbotsMainPill
+            status={gbotsMain.status}
+            run={gbotsMain.run}
+            onShowMain={(machineId) => selectMachine(machineId)}
+          />
+        ) : null}
+        {wallOffered && !inRail && !gbotsShown ? (
           <WallSwitch view={sessionListView} appearance={sidebarAppearance} onChange={chooseListView} />
         ) : null}
         {/* Shown only while there is an update to take, in the side bar's poses too (CDXC:Updates 2026-11-12). */}
         <UpdateButton />
         {extensionPanels.modeButtons(styles.headerButton, sidebarAppearance.foreground)}
-        {inRail ? null : newSessionButton}
+        {inRail ? null : gbotsShown ? newGbotButton : newSessionButton}
         {inRail ? null : bellButton}
         {inRail ? null : moreButton}
       </View>
@@ -1622,7 +1765,14 @@ export default function SessionsScreen({ navigation }: Props) {
         <MachineTabs
           items={machineTabs}
           selectedMachineId={machine === null ? null : machine.id}
-          onSelect={(machineId) => selectMachine(machineId)}
+          onSelect={(machineId) => {
+            // The tab you are already on opens its menu, Open screen first (remoteScreen/OpenScreenMenuRow.tsx).
+            if (machine !== null && machineId === machine.id) {
+              setOverlay({ kind: 'machineMenu', ctx: { machine } });
+              return;
+            }
+            selectMachine(machineId);
+          }}
           onLongPress={(machineId) => {
             const target = machineById(machineId);
             if (target === null) return;
@@ -1683,7 +1833,7 @@ export default function SessionsScreen({ navigation }: Props) {
         A machine with no Spaces has nothing to switch between — Other alone
         would be every project — so the row appears only once it has one.
       */}
-      {extensionPanels.active ? null : unified.on ? (
+      {extensionPanels.active || gbotsShown ? null : unified.on ? (
         // The Unified list's header stands where the Workspace and Space tiles stand: its filter narrows by them.
         unified.header
       ) : machine !== null && (spaceItems.length > 0 || showWorkspaceTile || autopilotStatus !== null) ? (
@@ -1785,7 +1935,10 @@ export default function SessionsScreen({ navigation }: Props) {
           onClose={() => setActiveProjectsMenuOpen(false)}
         />
       ) : null}
-      {machine !== null && !extensionPanels.active && !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) ? (
+      {machine !== null &&
+      !extensionPanels.active &&
+      !gbotsShown &&
+      !hasHomeProject(inventoriesByMachineId[machine.id]?.summary) ? (
         <ChiefRow
           rows={chiefRowModels}
           onOpen={(row) => withMachine(row.machineId, (target) => void attach(target, row.session))}
@@ -1819,11 +1972,11 @@ export default function SessionsScreen({ navigation }: Props) {
         <ConfirmDialog
           visible
           title={
-            chiefConfirm.changeAgent ? `Move ${CHIEF_NAME} to another agent?` : `Start a new chat with ${CHIEF_NAME}?`
+            chiefConfirm.changeAgent ? CHIEF_CHANGE_AGENT_TITLE : `Start a new chat with ${CHIEF_NAME}?`
           }
           body={
             chiefConfirm.changeAgent
-              ? `A new chat starts on that agent. This chat stays under ${CHIEF_NAME} as an earlier chat, and its goal, memory and threads carry over.`
+              ? CHIEF_CHANGE_AGENT_BODY
               : `This chat stays under ${CHIEF_NAME} as an earlier chat. Its goal, memory and threads carry over to the new one.`
           }
           confirmLabel={chiefConfirm.changeAgent ? 'Change Agent' : 'New Chat'}
@@ -1857,13 +2010,29 @@ export default function SessionsScreen({ navigation }: Props) {
           if (machine !== null) selectSpace(machine.id, spaceId);
         }}
         // Only where the Space row shows above the list: the classic list of a computer with Spaces.
-        enabled={machine !== null && !extensionPanels.active && !unified.on && spaceItems.length > 0}
+        enabled={machine !== null && !extensionPanels.active && !gbotsShown && !unified.on && spaceItems.length > 0}
         style={[styles.listArea, listAreaBottom]}
         onLayout={(event) => setListWidth(event.nativeEvent.layout.width)}
       >
         {/* A sidebar extension's own mode takes the list's place, as on the desktop. */}
         {extensionPanels.active ? (
           extensionPanels.modeView(listRefreshControl)
+        ) : gbotsShown && machine !== null ? (
+          <GbotsList
+            space={gbotsModel}
+            renderChat={renderGbotChat}
+            onOpenBot={(row) => gbots.openBot(machine.id, row)}
+            onToggleOthers={(row) => collapse.toggleProject(machine.id, row.projectKey)}
+            onBotMenu={(row, anchor) => gbots.openBotMenu(machine.id, row, anchor)}
+            onToggleDepartment={(department) => collapse.toggleSessionKind(machine.id, department.headingKey)}
+            onDepartmentMenu={(department) => gbots.openDepartmentMenu(machine.id, department)}
+            onNewGbot={() => gbots.newGbot(machine.id)}
+            refreshControl={listRefreshControl}
+            style={[styles.list, listEdges.scroll]}
+            contentContainerStyle={[styles.listContent, listEdges.content, listBottom]}
+            footer={listFooter}
+            header={<GbotsMainCard status={gbotsMain.status} run={gbotsMain.run} />}
+          />
         ) : (
           <SessionList
             unified={
@@ -1932,6 +2101,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <SessionsBottomBar>
         <VoiceButton
           machine={machine}
+          alwaysShow={VOICE_SUPPORTED && machine !== null && !isDemoMachine(machine)}
           style={styles.bottomItem}
           color={sidebarAppearance.foreground}
           size={20}
@@ -2074,7 +2244,6 @@ export default function SessionsScreen({ navigation }: Props) {
         phoneBoxStart={phoneBoxStart}
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
-        recentProjects={recentProjects}
         sortedConnectionEntries={sortedConnectionEntries}
       />
 

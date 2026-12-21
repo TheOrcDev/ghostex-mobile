@@ -32,6 +32,7 @@ import { readPairingCode } from '../machines/pairingCodes';
 const SESSION_LINK = 'ghostex://session';
 const ACCOUNTS_LINK = 'ghostex://accounts';
 const APPROVALS_LINK = 'ghostex://approvals';
+const COMPUTER_LOAD_LINK = 'ghostex://computer-load';
 const NOTIFICATIONS_SETTINGS_LINK = 'ghostex://settings/notifications';
 
 export type SessionLinkView = 'question';
@@ -96,6 +97,24 @@ export function approvalsDeepLink(machineId: string): string {
 /** Parses `ghostex://approvals[?machineId=...]`, or null for any other link. */
 export function parseApprovalsLink(url: string): { machineId: string | null } | null {
   if (url !== APPROVALS_LINK && !url.startsWith(`${APPROVALS_LINK}?`) && !url.startsWith(`${APPROVALS_LINK}/`)) {
+    return null;
+  }
+  const machineId = queryParam(url, 'machineId');
+  return { machineId: machineId !== null && machineId.length > 0 ? machineId : null };
+}
+
+/**
+ * A computer short of disk or memory (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts): its push carries
+ * `data.url` `ghostex://computer-load`, and the tap adds the push's own `machineId` (`openTapped` in
+ * notifications/feedStore.ts). Opening it starts the fix chat on that computer.
+ */
+export function computerLoadDeepLink(machineId: string): string {
+  return `${COMPUTER_LOAD_LINK}?machineId=${encodeURIComponent(machineId)}`;
+}
+
+/** Parses `ghostex://computer-load[?machineId=...]`, or null for any other link. */
+export function parseComputerLoadLink(url: string): { machineId: string | null } | null {
+  if (url !== COMPUTER_LOAD_LINK && !url.startsWith(`${COMPUTER_LOAD_LINK}?`) && !url.startsWith(`${COMPUTER_LOAD_LINK}/`)) {
     return null;
   }
   const machineId = queryParam(url, 'machineId');
@@ -217,6 +236,8 @@ export type DeepLinkDeps = {
   ): void;
   /** The computer to show when `ghostex://accounts` carries no `machineId` (selected or first enabled computer). */
   defaultMachineId?(): string | undefined;
+  /** Starts the low disk or memory fix chat on a saved computer (`computerLoadFix.ts`). */
+  fixComputerLoad?(machineId: string): void;
   /** Runs `retry` again shortly (stores hydrate within moments of launch). */
   later(retry: () => void): void;
   /**
@@ -372,6 +393,20 @@ function openApprovals(
   deps.navigate({ name: 'Approvals', params: { machineId: link.machineId } }, current);
 }
 
+function openComputerLoadFix(
+  link: { machineId: string | null },
+  deps: DeepLinkDeps,
+  current: (() => boolean) | undefined,
+): void {
+  if (current?.() === false) return;
+  if (!deps.storesReady()) {
+    deps.later(() => openComputerLoadFix(link, deps, current));
+    return;
+  }
+  if (link.machineId === null || deps.machine(link.machineId) === undefined) return;
+  deps.fixComputerLoad?.(link.machineId);
+}
+
 /**
  * Handles one incoming link (cold start or while running); links the app does not own are ignored. `current`: see
  * `openSession` (a tapped notification's opening); links from outside the app and attention-list rows have none.
@@ -402,13 +437,18 @@ export function handleDeepLink(
     openApprovals(approvals, deps, current);
     return;
   }
+  const computerLoad = parseComputerLoadLink(url);
+  if (computerLoad !== null) {
+    openComputerLoadFix(computerLoad, deps, current);
+    return;
+  }
   const pairing = readPairingCode(url);
   if (pairing !== null && pairing.kind !== 'legacyAddress') {
     deps.navigate({ name: 'ScanCode', url });
     return;
   }
   const link = parseSessionLink(url);
-  if (link === null || link.sessionId.startsWith('account:')) return;
+  if (link === null || link.sessionId.startsWith('account:') || link.sessionId.startsWith('computer:')) return;
   if (link.source === 'notification') deps.markOpened(link.machineId, link.sessionId);
   openSession(link, deps, current, opening ?? deps.beginOpening(link.machineId, link.sessionId));
 }

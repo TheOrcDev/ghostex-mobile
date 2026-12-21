@@ -346,7 +346,7 @@ export function HandoffSheet({
             error instanceof Error && error.message.trim().length > 0
               ? error.message
               : 'Could not create the new agent session.';
-          onFailure(leavesComputer ? 'Could not hand off to the other computer' : 'Could not start the conversation', message);
+          onFailure(leavesComputer ? 'Chat not moved' : 'New chat not started', message);
         });
       },
       (error: unknown) => {
@@ -867,7 +867,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.foreground,
   },
   historyRange: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 4 },
-  historyRangeText: { color: P.muted, fontSize: 10, fontVariant: ['tabular-nums'] },
+  historyRangeText: { color: P.muted, fontSize: 11, fontVariant: ['tabular-nums'] },
   historyHint: { color: P.muted, fontSize: 12.5, lineHeight: 17, paddingHorizontal: 12, paddingTop: 4, paddingBottom: 8 },
   select: {
     flex: 1,

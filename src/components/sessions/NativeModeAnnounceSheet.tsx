@@ -274,7 +274,7 @@ export function NativeModeAnnounceSheet({
           <Text style={styles.title}>Meet Native mode</Text>
         </View>
         <Text style={styles.body}>
-          Claude Code, Codex, Antigravity, OpenCode, Pi, OMP, Hermes Agent and Grok Build now run natively for faster mobile chat and live approvals.
+          Claude Code, Codex, Antigravity, OpenCode, Pi, OMP, Hermes Agent and Grok Build now run natively: Ghostex talks to the agent directly, so chats are more stable.
         </Text>
         <View style={styles.actions}>
           <Pressable

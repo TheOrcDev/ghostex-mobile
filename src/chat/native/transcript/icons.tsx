@@ -206,6 +206,8 @@ const GLYPHS = {
     'M9 16a5 5 0 1 1 6 0a3.5 3.5 0 0 0 -1 3a2 2 0 0 1 -4 0a3.5 3.5 0 0 0 -1 -3',
     'M9.7 17l4.6 0',
   ],
+  // Desktop `titlebar/message.svg`: a note under an answer on the answers card.
+  message: ['M8 9h8', 'M8 13h5', 'M5 19l2.5 -2h9.5a3 3 0 0 0 3 -3v-6a3 3 0 0 0 -3 -3h-10a3 3 0 0 0 -3 3v10.5z'],
   messages: [
     'M21 14l-3 -3h-7a1 1 0 0 1 -1 -1v-6a1 1 0 0 1 1 -1h9a1 1 0 0 1 1 1v10',
     'M14 15v2a1 1 0 0 1 -1 1h-7l-3 3v-10a1 1 0 0 1 1 -1h2',

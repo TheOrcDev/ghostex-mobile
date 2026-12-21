@@ -63,7 +63,13 @@ function capable(machineId: string): boolean | null {
 
 function answered(machineId: string): boolean {
   const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
-  return inventory !== undefined && inventory.lastError === null && inventory.loadedAt !== null;
+  return (
+    inventory !== undefined &&
+    inventory.hasLoaded &&
+    !inventory.fromCache &&
+    inventory.lastError === null &&
+    inventory.loadedAt !== null
+  );
 }
 
 function active(machineId: string): boolean {

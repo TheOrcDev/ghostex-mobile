@@ -31,9 +31,11 @@ import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
 import { useSettingsStore } from '../../settings/store';
-import { readComposerBoot } from './boot';
+import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
+import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
+import { formatFrameEventJson } from './wasm-core/bridgeEncoding';
 import {
   applyItemsSplice,
   type ChatDocument,
@@ -60,6 +62,7 @@ import {
 } from './host-records';
 import { currentSessionDirectory, subscribeSessionDirectory } from './sessionDirectory';
 import { projectOrigin, subscribeProjectOrigin } from './projectOrigin';
+import { machineChatExtensions, subscribeChatExtensions } from './chatExtensions';
 import { readRecord, readRetainedSnapshot, writeRecord, writeRetainedSnapshot } from './storage';
 import { recordOnboardingStep } from '../../analytics/onboarding';
 import { isDemoMachine } from '../../demo/identity';
@@ -82,10 +85,15 @@ import { AttachmentCarrier } from './carryAttachments';
 import { SessionChatStream, sessionChatRpc, type RpcAnswer } from './transport';
 import { markSessionOpen } from '../../terminal/openTiming';
 import { dictationInserted } from '../native/composer/dictationTarget';
-import { receivePageThumbnail, type PageThumbnailTheme } from '../native/transcript/pageThumbnails';
+import {
+  receivePageThumbnail,
+  type PageThumbnailFormat,
+  type PageThumbnailTheme,
+} from '../native/transcript/pageThumbnails';
 import { forgetRecording, requestEnded, wordsAsked, wordsAwaited } from '../../voice/dictation';
 import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAloudChat } from '../../voice/readAloud';
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
+import { chatHostsBlockReason, flushAllStrictly, noteAutoReloadEdit } from '../../updates/autoApplyGuard';
 
 /** Which chat a host serves. */
 export type RustChatTarget = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
@@ -183,6 +191,23 @@ const STORING_EFFECTS: ReadonlySet<ChatCoreEffect['type']> = new Set([
  */
 const presentationCache = new Map<string, unknown>();
 
+/**
+ * Seeds `initialPresentation` for a newly created chat before its screen mounts so frame 1 shows
+ * the exact launch model, effort, Native mode and draft agent tabs without waiting for the first
+ * `readSessionChat` round trip. Does not overwrite an existing presentation entry.
+ */
+export function seedInitialPresentation(
+  machineId: string,
+  projectId: string,
+  sessionId: string,
+  presentation: Record<string, unknown>,
+): void {
+  const key = JSON.stringify([machineId, projectId, sessionId]);
+  if (!presentationCache.has(key)) {
+    presentationCache.set(key, presentation);
+  }
+}
+
 function emptyStats(): RustChatStats {
   return {
     eventsHandled: 0,
@@ -246,8 +271,9 @@ export class RustChatHost {
   private readonly listeners = new Set<() => void>();
   private readonly viewListeners = new Set<(request: ChatViewRequest) => void>();
   private heldViewRequests: ChatViewRequest[] = [];
-  private queue: ChatCoreEvent[] = [];
+  private queue: { event: ChatCoreEvent; rawEventJson?: string }[] = [];
   private driving = false;
+  private driveScheduled = false;
   private disposed = false;
   /** Pictures a send references on another computer, copied to the session's (`carryAttachments.ts`). */
   private carrier: AttachmentCarrier;
@@ -288,19 +314,24 @@ export class RustChatHost {
   private unsubscribeSessionDirectory: (() => void) | null = null;
   private unsubscribeComputer: (() => void) | null = null;
   private unsubscribeProjectOrigin: (() => void) | null = null;
+  private unsubscribeChatExtensions: (() => void) | null = null;
   private unsubscribeModelCatalog: (() => void) | null = null;
   private unsubscribeToolCards: (() => void) | null = null;
+  private unsubscribeQueuePreference: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
   private retainedTranscriptLoaded = false;
   private liveReadArrived = false;
-  /** Backfills `theme` / `transparent` when running against an older bundled `gx-chat-wasm` core. */
+  /** Boot + retained snapshot reads kicked off in parallel with `start` so disk/AsyncStorage overlap WASM IPC. */
+  private prefetchedBoot: Promise<ComposerBootRead | null> | null = null;
+  private prefetchedSnapshot: Promise<string | null> | null = null;
+  /** Backfills `theme` / `transparent` / `format` when running against an older bundled `gx-chat-wasm` core. */
   private readonly pageThumbnailRequestedTheme = new Map<string, PageThumbnailTheme>();
   private readonly pageThumbnailRpcMeta = new Map<
     string,
-    { theme: PageThumbnailTheme | null; transparent: boolean }
+    { theme: PageThumbnailTheme | null; transparent: boolean; format: PageThumbnailFormat }
   >();
 
   constructor(private target: RustChatTarget) {
@@ -331,7 +362,7 @@ export class RustChatHost {
       queryRevision: 0,
     };
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
-      onFrame: (frame) => {
+      onFrame: (frame, rawJson) => {
         // Not a frame: the chat's view pick, which another device changed (`machine-link.ts`).
         if (frame.type === 'sessionChatViewChanged') {
           if (typeof frame.chatView === 'object' && frame.chatView !== null) {
@@ -340,7 +371,10 @@ export class RustChatHost {
           return;
         }
         this.liveReadArrived = true;
-        this.enqueue({ type: 'frame', frame });
+        this.enqueue(
+          { type: 'frame', frame },
+          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
+        );
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     });
@@ -355,6 +389,14 @@ export class RustChatHost {
     this.core = core;
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const initialPresentation = presentationCache.get(this.retainedKey);
+    const link = chatMachineLink(this.target.machine);
+    const socketRouteReady = link.socketUp() || link.current() === 'socket';
+    // Warm the chat WebSocket in parallel with boot storage + WASM start so the WS snapshot arrives
+    // immediately and `lightSeed` avoids a duplicate 300-row HTTP `readSessionChat` on first open.
+    if (link.current() === 'socket' && !link.socketUp()) link.warmSocket();
+    const bootNowMs = Date.now();
+    this.prefetchedBoot = readComposerBoot(this.sessionKey, bootNowMs).catch(() => null);
+    this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, bootNowMs).catch(() => null);
     this.enqueue({
       type: 'start',
       config: {
@@ -363,11 +405,12 @@ export class RustChatHost {
         retainedKey: this.retainedKey,
         // The phone's field has no Enter-to-send; the core then names the tap and hold gestures.
         touchComposer: true,
-        // The warm socket is up, so its snapshot brings the transcript at once and the core's seed
-        // read asks for one row (gx-chat-core `issue_light_seed`); a cold open keeps the full seed.
-        ...(chatMachineLink(this.target.machine).socketUp() ? { lightSeed: true } : {}),
+        // The warm socket is up (or its socket route is already established and warming in parallel),
+        // so its WS snapshot brings the transcript once and the seed read asks for 1 row for metadata
+        // (with automatic 2.5s core fallback to full seed if no WS frame arrives).
+        ...(socketRouteReady ? { lightSeed: true } : {}),
         // Long tool outputs come cut on this computer's socket; the chat's reads ask for the same cut.
-        ...(chatMachineLink(this.target.machine).capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true
+        ...(link.capabilities()?.includes(TOOL_OUTPUT_CUT_CAPABILITY) === true
           ? { cutToolOutputs: true }
           : {}),
         ...(initialPresentation !== undefined ? { initialPresentation } : {}),
@@ -389,6 +432,11 @@ export class RustChatHost {
     this.enqueue({ type: 'projectOriginChanged', origin: projectOrigin(machineId, this.target.projectId) });
     this.unsubscribeProjectOrigin = subscribeProjectOrigin(machineId, this.target.projectId, (origin) =>
       this.enqueue({ type: 'projectOriginChanged', origin }),
+    );
+    // Script extensions' Extensions pill and slots (`chatExtensions.ts`); a computer without them sends none.
+    this.enqueue({ type: 'chatExtensionsChanged', extensions: machineChatExtensions(machineId), origin: '' });
+    this.unsubscribeChatExtensions = subscribeChatExtensions(machineId, (extensions) =>
+      this.enqueue({ type: 'chatExtensionsChanged', extensions, origin: '' }),
     );
     // The other session on a message between agents is named from the inventory's session list.
     this.enqueue({ type: 'sessionDirectoryChanged', sessions: currentSessionDirectory() });
@@ -432,6 +480,14 @@ export class RustChatHost {
           composerRow: composerRowSettings(store.settings),
           ...(nextQuiet === null ? {} : { quietView: nextQuiet }),
         },
+      });
+    });
+    this.unsubscribeQueuePreference = useSyncedEntriesStore.subscribe((store, previous) => {
+      const on = queueWhileWorking(store);
+      if (on === queueWhileWorking(previous)) return;
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: false, title: this.title, queueWhileWorking: on },
       });
     });
     // The computer's Chat Status Line extension (`statusLineSwitch.ts`): the boot read carries the
@@ -501,10 +557,14 @@ export class RustChatHost {
     this.unsubscribeComputer = null;
     this.unsubscribeProjectOrigin?.();
     this.unsubscribeProjectOrigin = null;
+    this.unsubscribeChatExtensions?.();
+    this.unsubscribeChatExtensions = null;
     this.unsubscribeModelCatalog?.();
     this.unsubscribeModelCatalog = null;
     this.unsubscribeToolCards?.();
     this.unsubscribeToolCards = null;
+    this.unsubscribeQueuePreference?.();
+    this.unsubscribeQueuePreference = null;
     this.unsubscribeStatusLine?.();
     this.unsubscribeStatusLine = null;
     this.unregisterReadAloud?.();
@@ -525,6 +585,8 @@ export class RustChatHost {
     this.queryInflight.clear();
     this.pageThumbnailRequestedTheme.clear();
     this.pageThumbnailRpcMeta.clear();
+    this.prefetchedBoot = null;
+    this.prefetchedSnapshot = null;
     // Last: what this core still answers is applied by nobody now (`drive`), so its recordings
     // can be asked for again.
     this.endDictationRequests();
@@ -560,7 +622,7 @@ export class RustChatHost {
     this.sessionKey = `remote-${machine.id}:${projectId}:${sessionId}`;
     this.openTraceKey = `${machine.id}:${sessionId}`;
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
-      onFrame: (frame) => {
+      onFrame: (frame, rawJson) => {
         if (frame.type === 'sessionChatViewChanged') {
           if (typeof frame.chatView === 'object' && frame.chatView !== null) {
             this.enqueue({ type: 'chatViewChanged', chatView: frame.chatView as Record<string, unknown> });
@@ -568,7 +630,10 @@ export class RustChatHost {
           return;
         }
         this.liveReadArrived = true;
-        this.enqueue({ type: 'frame', frame });
+        this.enqueue(
+          { type: 'frame', frame },
+          rawJson !== undefined ? formatFrameEventJson(rawJson) : undefined,
+        );
       },
       onConnection: (update) => this.enqueue({ type: 'connection', update }),
     });
@@ -608,6 +673,14 @@ export class RustChatHost {
     else if (action.type === 'dictationAnchor')
       this.dictationAnchor = action.clear === true ? null : this.composer.dictationPoint();
     else {
+      if (
+        action.type === 'editDraft' ||
+        action.type === 'saveDraft' ||
+        action.type.startsWith('question') ||
+        action.type.startsWith('form')
+      ) {
+        noteAutoReloadEdit();
+      }
       if (action.type === 'loadPageThumbnail' && (action.theme === 'dark' || action.theme === 'light')) {
         this.pageThumbnailRequestedTheme.set(action.pageId.toLowerCase(), action.theme);
       }
@@ -719,7 +792,10 @@ export class RustChatHost {
 
   /** The composer text field's own events. */
   readonly composerInput = {
-    edited: (text: string, selection?: { start: number; end: number }) => this.composer.edited(text, selection),
+    edited: (text: string, selection?: { start: number; end: number }) => {
+      noteAutoReloadEdit();
+      this.composer.edited(text, selection);
+    },
     selected: (selection: { start: number; end: number }) => this.composer.selected(selection),
     focused: () => this.composer.focused(),
     blurred: () => this.composer.blurred(),
@@ -728,7 +804,10 @@ export class RustChatHost {
     dismissCompactPrompt: () => this.composer.dismissCompactPrompt(),
     clearCompactPromptGuard: () => this.composer.clearCompactPromptGuard(),
     /** Replaces the whole draft (a picked saved prompt), desktop's `insert_prompt`; `caret` when the caller knows where it belongs (a dictation), the end otherwise. */
-    replace: (text: string, caret: number | null = null) => this.composer.replace(text, caret, false),
+    replace: (text: string, caret: number | null = null) => {
+      noteAutoReloadEdit();
+      this.composer.replace(text, caret, false);
+    },
   };
 
   /**
@@ -957,14 +1036,27 @@ export class RustChatHost {
 
   // ---- the drive loop ----------------------------------------------------------------------------
 
-  private enqueue(event: ChatCoreEvent): void {
+  private enqueue(event: ChatCoreEvent, rawEventJson?: string): void {
     if (this.disposed || this.state.status === 'failed') return;
-    this.queue.push(event);
-    void this.drive();
+    this.queue.push(rawEventJson === undefined ? { event } : { event, rawEventJson });
+    this.scheduleDrive();
+  }
+
+  /**
+   * Coalesces synchronous bursts of `enqueue()` calls (such as `start()`'s five initial events) into
+   * one `handleBatch` bridge call and one `frameAt` round-trip.
+   */
+  private scheduleDrive(): void {
+    if (this.driving || this.driveScheduled || this.core === null || this.disposed) return;
+    this.driveScheduled = true;
+    queueMicrotask(() => {
+      this.driveScheduled = false;
+      void this.drive();
+    });
   }
 
   private async drive(): Promise<void> {
-    if (this.driving || this.core === null) return;
+    if (this.driving || this.core === null || this.disposed) return;
     this.driving = true;
     try {
       while (this.queue.length > 0 && !this.disposed && this.core !== null) {
@@ -982,8 +1074,21 @@ export class RustChatHost {
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
           // still has open.
-          for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index], effects);
+          for (const [index, effects] of handled.entries()) this.dictationAnswered(pending[index]!.event, effects);
           performing: for (const effects of handled) {
+            // If this round asks for both `readComposerBoot` and `readRetainedSnapshot` without an
+            // active start prefetch (e.g. a retry), kick off both reads in parallel while preserving
+            // exact effect and answer ordering.
+            if (
+              this.prefetchedBoot === null &&
+              this.prefetchedSnapshot === null &&
+              effects.some((e) => e.type === 'readComposerBoot') &&
+              effects.some((e) => e.type === 'readRetainedSnapshot')
+            ) {
+              const nowMs = Date.now();
+              this.prefetchedBoot = readComposerBoot(this.sessionKey, nowMs).catch(() => null);
+              this.prefetchedSnapshot = readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null);
+            }
             for (const effect of effects) {
               // The chat ended while an earlier effect was performed: nothing further of the
               // round is applied or stored. Its core was replaced under this chat: nothing the
@@ -994,32 +1099,36 @@ export class RustChatHost {
               await this.perform(effect, answers);
             }
           }
-          pending = answers;
+          pending = answers.map((event) => ({ event }));
         }
         if (this.core !== core) continue;
         if (pending.length > 0) {
           this.state.stats.settleRoundsExhausted += 1;
           // Left unsettled: a chat box that kept changing never took these words.
-          for (const event of pending) this.endDictationRequest(dictationRequest(event));
+          for (const entry of pending) this.endDictationRequest(dictationRequest(entry.event));
         }
         await this.publish(core);
       }
     } finally {
       this.driving = false;
       // A rebuilt core (`restartCore`) queued its start while this loop was finishing the old one.
-      if (this.queue.length > 0 && this.core !== null && !this.disposed) void this.drive();
+      if (this.queue.length > 0 && this.core !== null && !this.disposed) this.scheduleDrive();
     }
   }
 
   /** One settle round through the core; null when the chat stopped (failed, or rebuilt meanwhile). */
   private async handleRound(
     core: ChatCoreBackend,
-    events: readonly ChatCoreEvent[],
+    events: readonly { event: ChatCoreEvent; rawEventJson?: string }[],
   ): Promise<ChatCoreEffect[][] | null> {
     let handled;
     try {
+      const contextJson = JSON.stringify(this.context());
       handled = await core.handleBatch(
-        events.map((event) => ({ eventJson: JSON.stringify(event), contextJson: JSON.stringify(this.context()) })),
+        events.map((entry) => ({
+          eventJson: entry.rawEventJson ?? JSON.stringify(entry.event),
+          contextJson,
+        })),
       );
     } catch (error) {
       if (this.core !== core) return null;
@@ -1134,7 +1243,9 @@ export class RustChatHost {
         answers.push({ type: 'storageWritten', key: { store: effect.store, suffix: '' }, error: null });
         return;
       case 'readComposerBoot': {
-        const read = await readComposerBoot(this.sessionKey, nowMs);
+        const prefetched = this.prefetchedBoot;
+        this.prefetchedBoot = null;
+        const read = await (prefetched ?? readComposerBoot(this.sessionKey, nowMs));
         if (read === null) {
           answers.push({ type: 'composerBootFailed', error: BOOT_READ_FAILURE });
           return;
@@ -1153,7 +1264,9 @@ export class RustChatHost {
         return;
       }
       case 'readRetainedSnapshot': {
-        const value = await readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null);
+        const prefetched = this.prefetchedSnapshot;
+        this.prefetchedSnapshot = null;
+        const value = await (prefetched ?? readRetainedSnapshot(this.retainedKey, nowMs).catch(() => null));
         this.retainedTranscriptLoaded = value !== null;
         answers.push({ type: 'retainedSnapshotLoaded', value });
         return;
@@ -1260,11 +1373,15 @@ export class RustChatHost {
         const pageId = typeof fields.pageId === 'string' ? fields.pageId.toLowerCase() : '';
         const meta = pageId.length > 0 ? this.pageThumbnailRpcMeta.get(pageId) : undefined;
         if (meta !== undefined) this.pageThumbnailRpcMeta.delete(pageId);
-        if (meta !== undefined && (fields.theme === undefined || fields.transparent === undefined)) {
+        if (
+          meta !== undefined &&
+          (fields.theme === undefined || fields.transparent === undefined || fields.format === undefined)
+        ) {
           receivePageThumbnail({
             ...fields,
             ...(fields.theme === undefined && meta.theme !== null ? { theme: meta.theme } : {}),
             ...(fields.transparent === undefined ? { transparent: meta.transparent } : {}),
+            ...(fields.format === undefined ? { format: meta.format } : {}),
           });
         } else {
           receivePageThumbnail(fields);
@@ -1540,6 +1657,7 @@ export class RustChatHost {
     let thumbnailRequestedTheme: PageThumbnailTheme | null = null;
     if (method === 'readVisualPageThumbnail') {
       thumbnailPageId = typeof fields.pageId === 'string' ? fields.pageId.toLowerCase() : '';
+      fields.acceptWebp = true;
       if (fields.theme === 'dark' || fields.theme === 'light') {
         thumbnailRequestedTheme = fields.theme;
       } else if (thumbnailPageId.length > 0) {
@@ -1569,6 +1687,7 @@ export class RustChatHost {
         this.pageThumbnailRpcMeta.set(thumbnailPageId, {
           theme: resolvedTheme,
           transparent: result.transparent === true,
+          format: result.format === 'webp' ? 'webp' : 'png',
         });
       }
       if (
@@ -1807,6 +1926,24 @@ export class RustChatHost {
     return { kind: 'toast', level: 'error', message: reason };
   }
 
+  /** Exposes the storage key and live draft state so OTA reload can flush any in-flight edit. Rejects on write failure. */
+  flushDraftToStorage(): Promise<void> {
+    const doc = this.state.document;
+    const composer = this.composer.state;
+    if (!composer.ready || composer.text.length === 0 || doc?.draftKeptOnDevice === true || looksLikeSecret(composer.text)) {
+      return Promise.resolve();
+    }
+    const nowMs = Date.now();
+    const payload = JSON.stringify({
+      text: composer.text,
+      updatedAt: nowMs,
+      version: { draftId: composer.draftId, revision: Math.max(1, composer.revision) },
+      submitted: false,
+      parked: false,
+    });
+    return writeRecord({ store: 'drafts', suffix: this.sessionKey }, payload, nowMs);
+  }
+
   private fail(message: string): void {
     this.poll.stop();
     if (this.timer !== null) clearTimeout(this.timer);
@@ -1826,7 +1963,49 @@ export class RustChatHost {
 
 // ---- one host per chat ---------------------------------------------------------------------------
 
-const hosts = new Map<string, { host: RustChatHost; references: number }>();
+const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string }>();
+const hostStartedListeners = new Set<(machineId: string, host: RustChatHost) => void>();
+
+/** Registers a listener invoked whenever a new `RustChatHost` starts (e.g. to replay in-flight Live page submits). */
+export function onRustChatHostStarted(listener: (machineId: string, host: RustChatHost) => void): () => void {
+  hostStartedListeners.add(listener);
+  return () => {
+    hostStartedListeners.delete(listener);
+  };
+}
+
+/**
+ * Why an open chat should block an automatic OTA reload right now, or `null` when safe.
+ * Never auto-reloads while ANY unsent composer text exists (`chat-draft`), or during active
+ * streaming/working turns, in-flight sends or uploads, failed pictures, secret drafts, open
+ * resource/prompt modals, or any inline form or question card with typed answers or picks.
+ */
+export function busyChatHostReason(): string | null {
+  const snapshots = [];
+  for (const entry of hosts.values()) snapshots.push(entry.host.getState());
+  return chatHostsBlockReason(snapshots);
+}
+
+/** Whether any open chat currently blocks an automatic OTA reload. */
+export function hasBusyChatHost(): boolean {
+  return busyChatHostReason() !== null;
+}
+
+/** Flushes every open chat's live composer draft straight to AsyncStorage before reload. Rejects if ANY write fails. */
+export function flushOpenChatDrafts(): Promise<void> {
+  const pending: Promise<void>[] = [];
+  for (const entry of hosts.values()) pending.push(entry.host.flushDraftToStorage());
+  return flushAllStrictly(pending);
+}
+
+/** Every open `RustChatHost` currently mounted for `machineId`. */
+export function openRustChatHostsForMachine(machineId: string): RustChatHost[] {
+  const result: RustChatHost[] = [];
+  for (const entry of hosts.values()) {
+    if (entry.machineId === machineId) result.push(entry.host);
+  }
+  return result;
+}
 
 function hostKey(machineId: string, projectId: string, sessionId: string): string {
   return JSON.stringify([machineId, projectId, sessionId]);
@@ -1844,9 +2023,16 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
   const key = hostKey(target.machine.id, target.projectId, target.sessionId);
   let entry = hosts.get(key);
   if (entry === undefined) {
-    entry = { host: new RustChatHost(target), references: 0 };
+    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id };
     hosts.set(key, entry);
     entry.host.start();
+    for (const listener of hostStartedListeners) {
+      try {
+        listener(target.machine.id, entry.host);
+      } catch {
+        // Keep chat startup isolated from listeners.
+      }
+    }
   }
   entry.references += 1;
   const held = entry;
@@ -1893,6 +2079,7 @@ export function retargetRustChatHost(from: RustChatTarget, to: RustChatTarget): 
     if (existing !== undefined && existing !== entry) {
       existing.host.dispose();
     }
+    entry.machineId = to.machine.id;
     hosts.set(newKey, entry);
   }
   entry.host.retarget(to);

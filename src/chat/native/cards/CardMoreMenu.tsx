@@ -100,6 +100,8 @@ export function pageMenuRows(
     title = '',
     url = '',
     theme = null,
+    askForChanges = false,
+    withdraw = false,
   }: {
     snooze: boolean;
     starred: boolean;
@@ -108,6 +110,10 @@ export function pageMenuRows(
     url?: string;
     /** The page's theme while the reader may switch it; `null` leaves Dark and Light out. */
     theme?: 'dark' | 'light' | null;
+    /** Show "Ask for changes…" under "Ask the agent". */
+    askForChanges?: boolean;
+    /** Show "Withdraw page" under "Ask the agent". */
+    withdraw?: boolean;
   },
 ): MenuRow[] {
   const id = /^[0-9a-f]{32}$/iu.test(pageId) ? pageId : pageIdOfUrl(url);
@@ -117,6 +123,23 @@ export function pageMenuRows(
     ...(snooze ? [snoozeRow(pageId)] : []),
     starRow(pageId, starred),
     ...(link.length > 0 ? referenceRows(link, link) : []),
+    ...(askForChanges || withdraw
+      ? [
+          { heading: true, label: 'Ask the agent' },
+          ...(askForChanges
+            ? [{ label: 'Ask for changes\u2026', iconPath: 'titlebar/edit.svg', command: { local: 'askForChanges' } }]
+            : []),
+          ...(withdraw
+            ? [
+                {
+                  label: 'Withdraw page',
+                  iconPath: 'titlebar/file-minus.svg',
+                  command: { type: 'withdrawPage', id: pageId, title },
+                },
+              ]
+            : []),
+        ]
+      : []),
     // The page's Dark / Light switch lives here, not on the page (CDXC:SessionChat 2026-12-06
     // DECISION in server/src/visual_pages/kit.rs; the desktop's page window menu has the same rows).
     ...(theme !== null ? themeRows(theme) : []),
@@ -157,6 +180,8 @@ export function CardMoreMenu({
   onShare,
   onReferenced,
   onTheme,
+  onAskForChanges,
+  onWithdrawn,
   size = 18,
 }: {
   rows: MenuRow[];
@@ -167,6 +192,10 @@ export function CardMoreMenu({
   onReferenced?: () => void;
   /** Dark or Light was picked (`themeRows`). */
   onTheme?: (theme: 'dark' | 'light') => void;
+  /** Ask for changes… was picked (opens the page's inline drawer). */
+  onAskForChanges?: () => void;
+  /** Withdraw page was picked (closes the page sheet). */
+  onWithdrawn?: () => void;
   size?: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -222,6 +251,13 @@ export function CardMoreMenu({
             onTheme?.(command.theme === 'light' ? 'light' : 'dark');
             return;
           }
+          if (command.local === 'askForChanges') {
+            if (onAskForChanges) {
+              if (Platform.OS === 'ios') pending.current = onAskForChanges;
+              else onAskForChanges();
+            }
+            return;
+          }
           if (command.local === 'importAnswers') {
             if (Platform.OS === 'ios') pending.current = importAnswers;
             else importAnswers();
@@ -229,6 +265,7 @@ export function CardMoreMenu({
           }
           dispatch(command as UserAction);
           if (command.type === 'snoozeQuestion') onSnoozed?.();
+          if (command.type === 'withdrawPage') onWithdrawn?.();
         }}
       />
     </>

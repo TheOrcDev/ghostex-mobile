@@ -34,9 +34,13 @@ export type SettingsPageId =
   | 'liveActivity'
   | 'connection'
   | 'sync'
+  | 'backgroundModel'
+  | 'mediaGen'
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
+  | 'agentsHub'
+  | 'connectors'
   | 'collab'
   | 'advanced'
   | 'privacy'
@@ -51,7 +55,14 @@ export type SettingsPageId =
   | 'licences'
   | 'crashReports';
 
-export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; description: string }>> = localized({
+/**
+ * `badge`: a product-state label drawn beside the page's title in the list and on its page ("Beta").
+ *
+ * CDXC:Connectors 2026-12-11 DECISION: the user asked to mark the Connectors page and the Connectors Hub as Beta for now: a Beta badge beside its title in Settings, its Settings search row and the phone's Connectors screen.
+ */
+export const SETTINGS_PAGES: Readonly<
+  Record<SettingsPageId, { title: string; description: string; badge?: string }>
+> = localized({
   updates: { title: 'Updates', description: 'The app, the update it runs, and what is waiting.' },
   experience: {
     title: 'Experience',
@@ -76,12 +87,31 @@ export const SETTINGS_PAGES: Readonly<Record<SettingsPageId, { title: string; de
       : 'Your computers, their routes, reconnecting, memory and logs.',
   },
   sync: { title: 'Sync', description: 'Carrying Spaces and settings between your computers.' },
+  backgroundModel: {
+    title: 'Background model',
+    description: "Small, fast model for Ghostex's automatic and on-demand jobs.",
+  },
+  mediaGen: {
+    title: 'Media Gen',
+    description: 'Image, image-edit, and video models, API keys, spending caps, and main computer gallery.',
+  },
   coordinators: {
     title: 'Coordinators',
     description: 'What threads start on, when usage runs low, and the playbook.',
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
+  // Settings › Agents Hub (AgentsHubPage.tsx); the chat's Manage skills opens it too.
+  agentsHub: {
+    title: 'Agents Hub',
+    description: 'Skills and instructions for every agent. Ghostex keeps them all in step.',
+  },
+  // Listed only while a computer has Connectors on (settings/connectors.ts `useConnectorsListed`).
+  connectors: {
+    title: 'Connectors',
+    description: 'What each agent reaches, and connecting apps once for all of them.',
+    badge: 'Beta',
+  },
   collab: { title: 'Shared Chats', description: 'An extension: share a chat through a link that opens it in a browser.' },
   advanced: { title: 'Advanced', description: 'Older settings most people never change.' },
   privacy: {
@@ -123,9 +153,13 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   ...(LIVE_ACTIVITY_SUPPORTED ? (['liveActivity'] as const) : []),
   'connection',
   'sync',
+  'backgroundModel',
+  'mediaGen',
   'coordinators',
   'permissions',
   'autopilot',
+  'agentsHub',
+  'connectors',
   'collab',
   'advanced',
   'privacy',

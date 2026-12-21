@@ -6,14 +6,17 @@
  * (packages/gx-chat-core/src/extras/recent_answers.rs, with the user's decision). JavaScript only,
  * so it ships in an over-the-air update.
  */
+import { workActions } from './workActions';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
-import { MONO_FONT, CODE_SIZE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
+import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { STATUS_COLOR, WorkDescription } from './workItemParts';
+import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
 
 /** The Done green of the Recent drawer's marks. */
 const DONE_GREEN = '#2fa865';
@@ -27,6 +30,9 @@ export type RecentView = { mode: 'history' } | { mode: 'answer'; key: string; ba
  */
 export function recentGlyph(row: JsonRecord): { name: GlyphName; color: string } {
   const status = str(row, 'status');
+  if (str(row, 'kind') === 'withdrawnPage' || status === 'withdrawn') {
+    return { name: 'file-minus', color: '#888888' };
+  }
   if (status === 'denied' || status === 'dropped') return { name: 'shield-x', color: STATUS_COLOR.blocked };
   const byKind: Record<string, GlyphName> = {
     page: 'file',
@@ -73,36 +79,75 @@ function dayLabel(at: number): string {
   return day.toLocaleDateString(undefined, { weekday: 'long' });
 }
 
-/** One Recent row, in the drawer and in the history list. */
-export function RecentRow({ row, onPress }: { row: JsonRecord; onPress: () => void }) {
+/**
+ * One Recent row, in the drawer and in the history list. A long press opens its menu (Mark as
+ * unread, Show in chat), as the desktop's ⋯ and right-click do (`row_menu`).
+ */
+export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustChat; onPress: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const [menu, setMenu] = useState(false);
+  const menuRows = obj(row.markUnread) !== null ? workMenuRows(row, '', '') : [];
   const glyph = recentGlyph(row);
   // The answer on one line with no box behind it; the core leaves out generic words and folds line
   // breaks (gx-chat-core extras/recent_answers.rs `outcome`, where the user's decision lives).
   const outcome = str(row, 'outcome').trim();
   const showOutcome = outcome.length > 0;
+  const undo = obj(row.undo);
+  const undoLabel = str(row, 'undoLabel') || 'Undo';
   const age = str(row, 'age');
-  const pressable =
-    obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
+  const pressable = obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
+  const held = menuRows.length > 0;
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={!pressable}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && pressable && { backgroundColor: P.ink(0.04) }]}
-    >
-      <Glyph name={glyph.name} size={13} color={glyph.color} />
-      <Text style={styles.rowTitle} numberOfLines={1}>
-        {str(row, 'title')}
-      </Text>
-      {showOutcome ? (
-        <Text style={styles.rowOutcome} numberOfLines={1}>
-          {outcome}
+    <>
+      <Pressable
+        accessibilityRole="button"
+        disabled={!pressable && !held}
+        onPress={pressable ? onPress : held ? () => setMenu(true) : undefined}
+        {...workActions(held ? () => setMenu(true) : undefined)}
+        style={({ pressed }) => [styles.row, pressed && (pressable || held) && { backgroundColor: P.ink(0.04) }]}
+      >
+        {/* Gray as the Recent count (user: "color icons under Recent as gray please"; desktop work_cards.rs `recent_row_look`). */}
+        <InboxRowIcon>
+          <Glyph name={glyph.name} size={13} color={P.cardMuted} />
+        </InboxRowIcon>
+        <Text style={styles.rowTitle} numberOfLines={2}>
+          {str(row, 'title')}
         </Text>
+        {showOutcome ? (
+          <Text style={styles.rowOutcome} numberOfLines={1}>
+            {outcome}
+          </Text>
+        ) : null}
+        {undo !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={undoLabel}
+            hitSlop={6}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              chat.dispatch(undo as never);
+            }}
+            style={({ pressed }) => [styles.undoBtn, pressed && { backgroundColor: P.ink(0.14) }]}
+          >
+            <Text style={styles.undoText}>{undoLabel}</Text>
+          </Pressable>
+        ) : null}
+        {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
+      </Pressable>
+      {held ? (
+        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
+          <WorkMenuList
+            rows={menuRows}
+            onCopied={() => setMenu(false)}
+            onPick={(command) => {
+              setMenu(false);
+              chat.dispatch(command as never);
+            }}
+          />
+        </Sheet>
       ) : null}
-      {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
-    </Pressable>
+    </>
   );
 }
 
@@ -115,7 +160,7 @@ export function RecentAllRow({ more, onPress }: { more: number; onPress: () => v
       accessibilityRole="button"
       accessibilityLabel={`See all answers, ${more} more`}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+      style={({ pressed }) => [styles.row, styles.allRow, pressed && { backgroundColor: P.ink(0.04) }]}
     >
       <Glyph name="chevron-right" size={13} color={P.cardMuted} />
       <Text style={styles.allTitle} numberOfLines={1}>
@@ -195,7 +240,9 @@ function RecentHistory({
       (row) =>
         str(row, 'title').toLowerCase().includes(words) ||
         str(row, 'outcome').toLowerCase().includes(words) ||
-        str(obj(row.readOnly) ?? {}, 'answer').toLowerCase().includes(words),
+        str(obj(row.readOnly) ?? {}, 'answer')
+          .toLowerCase()
+          .includes(words),
     );
   }, [recent, query]);
   let lastDay = '';
@@ -221,7 +268,7 @@ function RecentHistory({
           return (
             <View key={`${str(row, 'key')}:${index}`}>
               {heading ? <Text style={styles.day}>{day}</Text> : null}
-              <RecentRow row={row} onPress={() => pressRecentRow(row, chat, show, true)} />
+              <RecentRow row={row} chat={chat} onPress={() => pressRecentRow(row, chat, show, true)} />
             </View>
           );
         })}
@@ -254,6 +301,9 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
         : ['', ''];
   const asked = str(readOnly, 'asked');
   const body = str(row, 'body');
+  const availability = str(row, 'availability');
+  const detailsBody = str(row, 'detailsBody');
+  const statusAction = obj(row.statusAction);
   const command = str(readOnly, 'command');
   const showInChat = obj(row.showInChat);
   return (
@@ -266,6 +316,13 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
       {body.length > 0 ? (
         <WorkDescription text={body} color={P.cardMuted} title={str(row, 'title')} dispatch={chat.dispatch as never} />
       ) : null}
+      <StatusAvailabilityPill text={availability} />
+      <StatusDetailsFold
+        rowKey={str(row, 'key')}
+        details={detailsBody}
+        title={str(row, 'title')}
+        dispatch={chat.dispatch as never}
+      />
       {command.length > 0 ? (
         <Text style={styles.command} selectable>
           {command}
@@ -293,6 +350,7 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
           </Text>
         </View>
       ) : null}
+      {statusAction !== null ? <StatusActionButton action={statusAction} dispatch={chat.dispatch as never} /> : null}
       {showInChat !== null ? (
         <Pressable
           accessibilityRole="button"
@@ -311,23 +369,32 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
 }
 
 const useStyles = themedStyles((P) => ({
+  allRow: { alignItems: 'center', paddingRight: 8 },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 8,
+    ...inboxRow.line,
+    paddingLeft: 8,
+    paddingRight: 8 + inboxRow.line.paddingRight,
     paddingVertical: 5,
     borderRadius: 8,
   },
-  rowTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 0.5, color: P.cardMuted },
+  rowTitle: { ...inboxRow.title, lineHeight: PROSE_LINE, fontSize: PROSE_SIZE - 0.5, color: P.cardMuted },
   allTitle: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 0.5, color: P.muted },
   rowOutcome: {
     flexShrink: 0,
-    maxWidth: 130,
+    maxWidth: '40%',
+    lineHeight: PROSE_LINE,
     fontSize: PROSE_SIZE - 1,
     color: P.muted,
   },
-  rowAge: { flexShrink: 0, fontSize: PROSE_SIZE - 1, color: P.muted },
+  rowAge: { flexShrink: 0, lineHeight: PROSE_LINE, fontSize: PROSE_SIZE - 1, color: P.muted },
+  undoBtn: {
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: P.ink(0.08),
+  },
+  undoText: { fontSize: PROSE_SIZE - 1.5, fontWeight: '500', color: P.foreground },
   history: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
   /**
    * CDXC:Sidebar 2026-12-06 SEE-ALSO: the border is on this wrapper and the field inside is bare, because an Android

@@ -16,6 +16,10 @@ export type GbotComputer = {
   /** This computer's own name. */
   thisComputer: string;
   chatsElsewhere: number;
+  /** `false` where computer use can't work (off a Mac); `null` when that computer doesn't say (an older Ghostex). */
+  computerUseAvailable: boolean | null;
+  /** What that computer runs (`macos`, `linux`, `windows`); empty when it doesn't say. */
+  platform: string;
 };
 
 type Json = Record<string, unknown>;
@@ -41,5 +45,7 @@ export function parseGbotComputer(answer: unknown): GbotComputer | null {
     available: computer.available !== false,
     thisComputer: text(root.thisComputer),
     chatsElsewhere: Array.isArray(root.remoteChats) ? root.remoteChats.length : 0,
+    computerUseAvailable: typeof computer.computerUseAvailable === 'boolean' ? computer.computerUseAvailable : null,
+    platform: text(computer.platform),
   };
 }

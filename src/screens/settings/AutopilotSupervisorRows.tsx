@@ -47,7 +47,8 @@ export type SupervisorLabels = { supervisor: SupervisorLabel; fallback: Supervis
 type Slot = 'supervisor' | 'fallback';
 type MenuView = { tab: string | null; query: string; legacyOpen: boolean };
 
-async function favorites(): Promise<string[]> {
+/** The starred models, shared with the chat's sheet and the coordinator Thread models rows. */
+export async function favorites(): Promise<string[]> {
   try {
     const raw = await readRecord(FAVORITES, Date.now());
     const parsed: unknown = raw === null ? [] : JSON.parse(raw);
@@ -57,7 +58,7 @@ async function favorites(): Promise<string[]> {
   }
 }
 
-async function toggleFavorite(key: string): Promise<void> {
+export async function toggleFavorite(key: string): Promise<void> {
   const list = await favorites();
   const next = list.includes(key) ? list.filter((item) => item !== key) : [...list, key];
   await writeRecord(FAVORITES, JSON.stringify(next), Date.now());
@@ -204,7 +205,7 @@ export function AutopilotSupervisorRows({
       <PickRow
         title="When it's at its limit"
         description={
-          labels.fallback === null ? 'Opus 5.5 or GPT 6.1 Sol, whichever has room.' : 'Then Opus 5.5 or GPT 6.1 Sol.'
+          labels.fallback === null ? 'Opus 5.6 or GPT 6.1 Sol, whichever has room.' : 'Then Opus 5.6 or GPT 6.1 Sol.'
         }
         label={labels.fallback}
         onPress={() => void open('fallback')}
@@ -226,7 +227,8 @@ export function AutopilotSupervisorRows({
   );
 }
 
-function PickRow({
+/** A Settings row showing a pick's agent logo and model that opens the model sheet. */
+export function PickRow({
   title,
   description,
   label,
@@ -266,13 +268,13 @@ function PickRow({
   );
 }
 
-/** The fallback sheet's first row: no pick of its own, only Opus 5.5, then GPT 6.1 Sol. */
+/** The fallback sheet's first row: no pick of its own, only Opus 5.6, then GPT 6.1 Sol. */
 function AutomaticRow({ selected, onPress }: { selected: boolean; onPress: () => void }) {
   const P = useTranscriptTheme();
   return (
     <Pressable
       accessibilityRole="menuitem"
-      accessibilityLabel="Automatic: Opus 5.5 at medium, then GPT 6.1 Sol at high"
+      accessibilityLabel="Automatic: Opus 5.6 at medium, then GPT 6.1 Sol at high"
       accessibilityState={{ checked: selected }}
       onPress={onPress}
       style={({ pressed }) => [

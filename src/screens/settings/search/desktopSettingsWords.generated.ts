@@ -21,7 +21,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "agentSessionMode": {
     "title": "Session mode",
-    "subtitle": "Choose Native (faster, with live approvals; the default on new Chat-first installs; switching a chat to Terminal-based asks first and interrupts any active turn) or Terminal-based (the agent's own app in a terminal, with instant switching between Chat and Terminal). Applies to sessions started or resumed after you change it.",
+    "subtitle": "Choose Native (best for most people: Ghostex talks to the agent directly, so it's more stable; the default on new Chat-first installs; switching a chat to Terminal-based asks first and interrupts any active turn) or Terminal-based (best if you prefer the terminal: the agent's own CLI, with all its options and instant switching between Chat and Terminal). Applies to sessions started or resumed after you change it.",
     "options": [],
     "keywords": []
   },
@@ -81,7 +81,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotAnswerQuestions": {
     "title": "When it asks a question",
-    "subtitle": "Wait for me, Right away, or after 5, 10 (the default) or 15 minutes without your answer pick each question's recommended choice (a question with none goes to the supervisor).",
+    "subtitle": "Wait for me (the default), Right away, or after 5, 10 or 15 minutes without your answer pick each normal question or Ghostex form's recommended choice (a question with none goes to the supervisor). Separate from Live pages.",
     "options": [],
     "keywords": []
   },
@@ -127,6 +127,30 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "backgroundModelAutoNameSessions": {
+    "title": "Auto-name sessions & coordinators",
+    "subtitle": "Automatically name sessions when their agent doesn't, and name coordinators from their first request. On-demand Generate name still works while this is off.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelCommitMessages": {
+    "title": "Git commit messages",
+    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses the agent for Ghostex's own prompts instead.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelGbotMemory": {
+    "title": "GBot memory reflection",
+    "subtitle": "A few minutes after a GBot finishes a turn, reflect on the conversation and save up to three lasting notes.",
+    "options": [],
+    "keywords": []
+  },
+  "backgroundModelNameBoardItems": {
+    "title": "Name untitled board items",
+    "subtitle": "Generate a short task title when you create a board or Beads item without one.",
+    "options": [],
+    "keywords": []
+  },
   "chatComposerContextRing": {
     "title": "Context ring in the phone's chat box",
     "subtitle": "Show how full the agent's context is as a ring in the phone's chat box. Off, it stays in ••• › More. On the computer the Session Details button at the top of the window shows it.",
@@ -160,6 +184,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "hardware keyboard"
     ]
   },
+  "chatQueueWhileWorking": {
+    "title": "Queue while working",
+    "subtitle": "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.",
+    "options": [],
+    "keywords": [
+      "busy",
+      "enter",
+      "follow-up",
+      "wait for idle",
+      "steer",
+      "next turn"
+    ]
+  },
   "chatQuietViewCalm": {
     "title": "Calm Quiet View",
     "subtitle": "Keep the turn that is running as one line that counts its time (Working · 1m 12s), and have each line name only its reports; open a line to see the tool calls and messages sent inside it. Experience's Chill turns it on.",
@@ -168,7 +205,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "chatToolCallLines": {
     "title": "Tool call lines",
-    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Simple keeps them shut. Off keeps the tool rows. Settings > Chat > Agent work set to Reduced or Quiet replaces these lines. Experimental, off by default.",
+    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Normal keeps them shut. Off keeps the tool rows. Beta, off by default.",
     "options": [],
     "keywords": []
   },
@@ -234,7 +271,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "collabEnabled": {
     "title": "Ghostex Collab",
-    "subtitle": "Collab is installed on this computer (Settings > Extensions installs it, with Touch ID or your system's equivalent; this page shows only once it is). Share is in each chat's header, and each share asks for your approval. Uninstall ends every share at once and removes Collab from this computer; it never asks.",
+    "subtitle": "Collab is installed on this computer (Settings > Extensions installs it; this page shows only once it is). Share is in each chat's header. Uninstall ends every share at once and removes Collab from this computer.",
     "options": [],
     "keywords": []
   },
@@ -349,6 +386,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "coordinatorContinueWorkersAfterRestart": {
+    "title": "Continue worker threads after Ghostex closes",
+    "subtitle": "Worker threads that were working when Ghostex or the computer closed continue by themselves when it starts again, compacting long ones first. Off, their coordinator asks you first with Continue and Not now.",
+    "options": [],
+    "keywords": []
+  },
   "coordinatorLowUsage": {
     "title": "When an agent runs low",
     "subtitle": "Switch agent, Ask me or Wait for reset: what new threads do once every account of the agent they use has little room left.",
@@ -357,7 +400,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "coordinatorUseV2": {
     "title": "Use Coordinator v2",
-    "subtitle": "New coordinators start on Coordinator v2: work items, an Inbox for what needs you, and Live pages for status. Off, they start on v1. Coordinators you already have keep their version; while this is on, a v1 coordinator offers Upgrade to v2.",
+    "subtitle": "New coordinators start on Coordinator v2: work items, an Inbox for what needs you, and Live pages for status. Off, they start on v1. Coordinators you already have keep their version; while this is on, a v1 coordinator shows Coordinator v2 is out! above its chat box.",
     "options": [],
     "keywords": []
   },
@@ -701,8 +744,8 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "orchestratorPlaybook": {
-    "title": "Coordinator playbook",
-    "subtitle": "How your coordinators work: Ghostex's playbook, then your overrides, which they follow over it.",
+    "title": "Customize coordinator",
+    "subtitle": "Switch between Ghostex Coordinator v2 and a Custom Coordinator, edit playbook sections, extra and worker rules, reply-length and reminder guards, per project or for all projects, or edit as markdown files.",
     "options": [],
     "keywords": []
   },
@@ -918,7 +961,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "sidebarSpacesEnabled": {
     "title": "Spaces",
-    "subtitle": "Group projects into Spaces and switch between them from a row of icons at the top of the sidebar, or by swiping. On by default; your saved Spaces are kept while it is off.",
+    "subtitle": "Group projects into Spaces and switch between them from a row of icons at the top of the sidebar, or by swiping. Spaces starts off on new installs. Turning it off keeps your saved Spaces.",
     "options": [],
     "keywords": []
   },
@@ -2068,9 +2111,45 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "titleGenerationAgent": {
+    "title": "Background model",
+    "subtitle": "The agent, model and effort Ghostex uses for small automatic and on-demand jobs: naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, untitled board items, GBot memory reflection and script extensions. Automatically falls back to another enabled agent if your pick isn't available here. Hover the info icon to see the exact command Ghostex sends.",
+    "options": [
+      "Automatic",
+      "auto",
+      "Codex",
+      "codex",
+      "Claude",
+      "claude",
+      "Grok Build",
+      "grok",
+      "Pi Agent",
+      "pi",
+      "Empryo",
+      "empryo",
+      "Custom",
+      "custom",
+      "Off",
+      "off"
+    ],
+    "keywords": [
+      "title agent",
+      "title generation",
+      "quick tasks",
+      "quick tasks model",
+      "helper model",
+      "auto title"
+    ]
+  },
   "unifiedGroupByProject": {
     "title": "Group by project",
     "subtitle": "Put every machine's sessions of one repository under one header, with its Moving, Snoozed and Parked sections inside it. Drag the headers to arrange them. Drafts stay above the groups. While Group sessions by tags is on, each group lists its sessions under their projects' headings instead, and Pinned, Snoozed and Parked stay above and below the groups. Also in the sidebar's Sort & Filter menu. Shown while the Unified sidebar is selected.",
+    "options": [],
+    "keywords": []
+  },
+  "unifiedOneLineCards": {
+    "title": "One-line cards",
+    "subtitle": "Show each session in the Unified sidebar on one line: its agent icon, title and status or last active time. Off: cards also show the project on a line above the title and the branch on a line below it. Pointing at a card still shows its project and branch. Shown while the Unified sidebar is selected.",
     "options": [],
     "keywords": []
   },

@@ -21,7 +21,8 @@
 
 import { plural } from '../../plural';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useModalSafeArea } from '../../components/common/modalSafeArea';
 
 import { collabCall } from '../../chat/native/cards/collabCall';
 import {
@@ -285,6 +286,7 @@ function CollabBody({
   uninstall: () => void;
 }) {
   const shares = view.shares ?? [];
+  const [logOpen, setLogOpen] = useState(false);
   return (
     <>
       <SettingsSection name="settings:collab:switch">
@@ -347,13 +349,13 @@ function CollabBody({
       }
       <SettingsSection name="settings:collab:log">
         <SectionHeader title="Guest messages log" />
-        {log.length === 0 ? (
-          <Caption>Nothing yet. Every guest message and what you did with it shows here.</Caption>
-        ) : null}
-        {log.map((entry, index) => (
-          <LogRow key={`${entry.atMs}-${index}`} entry={entry} />
-        ))}
+        <LinkRow
+          title="Open log"
+          description={log[0] !== undefined ? `Latest: ${logTitle(log[0])}` : 'Nothing yet'}
+          onPress={() => setLogOpen(true)}
+        />
       </SettingsSection>
+      <LogSheet visible={logOpen} log={log} onClose={() => setLogOpen(false)} />
     </>
   );
 }
@@ -405,6 +407,71 @@ function NameRow({
   );
 }
 
+/** A log entry's title: the guest and what they sent, or that they joined, left or were removed. */
+function logTitle(entry: LogEntry): string {
+  return entry.event === 'message'
+    ? `${entry.guest}: ${entry.text && entry.text.length > 0 ? entry.text : plural(entry.images ?? 0, 'picture', 'pictures')}`
+    : `${entry.guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
+}
+
+/**
+ * The guest messages log in a sheet over the page, newest first, as the desktop's Open log shows it.
+ *
+ * CDXC:Settings 2026-12-09 DECISION: User, on the long Settings pages that show a log: "we can move those logs to a pop up modal btw would be fine with me". The page keeps one Open log row and the entries open over it (desktop: settings_modal/fields/log_dialog.rs).
+ */
+function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]; onClose: () => void }) {
+  const appearance = useAppearance();
+  const safe = useModalSafeArea();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <Pressable
+        accessibilityLabel="Close the guest messages log"
+        onPress={onClose}
+        style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.55)',
+          paddingTop: safe.frame.paddingTop + 24,
+          paddingBottom: safe.bottom + 24,
+          paddingLeft: safe.frame.paddingLeft + 16,
+          paddingRight: safe.frame.paddingRight + 16,
+          justifyContent: 'center',
+        }}
+      >
+        <Pressable
+          onPress={() => undefined}
+          style={{
+            maxHeight: '100%',
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: appearance.border,
+            backgroundColor: appearance.background,
+            overflow: 'hidden',
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12 }}>
+            <Text style={{ flex: 1, color: appearance.foreground, fontSize: 16, fontWeight: '600' }}>
+              Guest messages log
+            </Text>
+            <Pressable accessibilityRole="button" hitSlop={10} onPress={onClose}>
+              <Text style={{ color: appearance.accent, fontSize: 15 }}>Done</Text>
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ paddingBottom: 8 }}>
+            {log.length === 0 ? (
+              <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+                <Caption>Nothing yet. Every guest message and what you did with it shows here.</Caption>
+              </View>
+            ) : null}
+            {log.map((entry, index) => (
+              <LogRow key={`${entry.atMs}-${index}`} entry={entry} />
+            ))}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+}
+
 function LogRow({ entry }: { entry: LogEntry }) {
   const styles = useSettingsStyles();
   const what =
@@ -415,10 +482,7 @@ function LogRow({ entry }: { entry: LogEntry }) {
         : entry.event === 'left'
           ? 'Left'
           : 'Removed and blocked';
-  const title =
-    entry.event === 'message'
-      ? `${entry.guest}: ${entry.text && entry.text.length > 0 ? entry.text : plural(entry.images ?? 0, 'picture', 'pictures')}`
-      : `${entry.guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
+  const title = logTitle(entry);
   return (
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 2 }}>

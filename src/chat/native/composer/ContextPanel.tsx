@@ -110,7 +110,7 @@ const useStyles = themedStyles((P) => ({
   detailsTitle: { color: P.foreground, fontSize: 14, fontWeight: '500' },
   pen: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   group: { paddingTop: 8, gap: 4 },
-  groupLabel: { color: P.mutedInk(0.7), fontSize: 10.5, fontWeight: '600', letterSpacing: 0.6 },
+  groupLabel: { color: P.mutedInk(0.7), fontSize: 11.0, fontWeight: '600', letterSpacing: 0.6 },
   item: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   itemLabel: { color: P.mutedInk(0.75), fontSize: 13 },
   itemValue: { flex: 1, textAlign: 'right', color: P.muted, fontSize: 13 },

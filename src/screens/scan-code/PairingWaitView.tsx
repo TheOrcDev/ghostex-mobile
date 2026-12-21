@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import SetupStepsSheet from '../../components/onboarding/SetupStepsSheet';
 import { SetupButton, useSetupText } from '../../components/onboarding/SetupPrimitives';
@@ -16,6 +16,7 @@ const MINUTE_TICK_MS = 15_000;
 
 export type PairingWaitViewProps = {
   computer: string;
+  pin?: string;
   words: string[];
   giveUpAtMs?: number;
   onCancel: () => void;
@@ -25,7 +26,7 @@ function minutesLeft(giveUpAtMs: number): number {
   return Math.max(1, Math.ceil((giveUpAtMs - Date.now()) / 60_000));
 }
 
-export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel }: PairingWaitViewProps) {
+export default function PairingWaitView({ computer, pin, words, giveUpAtMs, onCancel }: PairingWaitViewProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const setupText = useSetupText();
@@ -38,6 +39,8 @@ export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel 
     return () => clearInterval(timer);
   }, [giveUpAtMs]);
 
+  const pinChars = pin !== undefined && pin.trim().length > 0 ? pin.trim().toUpperCase().split('') : null;
+
   return (
     <View style={styles.container}>
       <View style={styles.body}>
@@ -45,15 +48,27 @@ export default function PairingWaitView({ computer, words, giveUpAtMs, onCancel 
           <Text style={[setupText.titleLg, setupText.center]} accessibilityRole="header">
             {PairingCopy.checkTitle}
           </Text>
-          <Text style={[setupText.lede, setupText.center]}>{PairingCopy.checkLede(computer)}</Text>
+          <Text style={[setupText.lede, setupText.center]}>
+            {pinChars !== null ? PairingCopy.checkPinLede(computer) : PairingCopy.checkLede(computer)}
+          </Text>
         </View>
-        <View style={styles.wordsCard} accessible accessibilityLabel={words.join(', ')}>
-          {words.map((word) => (
-            <Text key={word} style={styles.word}>
-              {word}
-            </Text>
-          ))}
-        </View>
+        {pinChars !== null ? (
+          <View style={styles.pinRow} accessible accessibilityLabel={`PIN ${pinChars.join(' ')}`}>
+            {pinChars.map((ch, idx) => (
+              <View key={idx} style={styles.pinBox}>
+                <Text style={styles.pinChar}>{ch}</Text>
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.wordsCard} accessible accessibilityLabel={words.join(', ')}>
+            {words.map((word) => (
+              <Text key={word} style={styles.word}>
+                {word}
+              </Text>
+            ))}
+          </View>
+        )}
         <View style={styles.status}>
           <View style={styles.statusRow}>
             <ActivityIndicator size="small" color={appearance.muted} />
@@ -91,6 +106,28 @@ const createStyles = (appearance: Appearance) =>
     },
     intro: {
       gap: 10,
+    },
+    pinRow: {
+      flexDirection: 'row',
+      justifyContent: 'center',
+      gap: 12,
+    },
+    pinBox: {
+      width: 62,
+      height: 68,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: GhostexRadii.section,
+      borderWidth: GhostexStrokeWidth,
+      borderColor: appearance.border,
+      backgroundColor: appearance.card,
+    },
+    pinChar: {
+      color: appearance.foreground,
+      fontSize: 32,
+      lineHeight: 38,
+      fontWeight: '700',
+      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
     },
     wordsCard: {
       flexDirection: 'row',

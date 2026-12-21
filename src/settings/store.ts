@@ -9,6 +9,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { useCrashPromptStore } from '../app/crashReports';
 import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashReports';
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
@@ -244,6 +245,12 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   sessionsBoldCoordinatorTitle: boolean;
   /**
+   * One-line cards (Settings > Sessions list, under Unified, off by default): each Unified card shows its agent icon,
+   * title and status or age on one line, without its project and branch lines (CDXC:Sidebar 2026-12-10 in the
+   * desktop's native_sidebar/unified/cards.rs `one_line_cards`, issue #1548). Kept on the phone, like its card details.
+   */
+  sessionsUnifiedOneLineCards: boolean;
+  /**
    * Which view chat-capable agent sessions open in when the user has not
    * flipped that session's own toggle yet (desktop-parity Default Agent View).
    */
@@ -317,6 +324,8 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionsListLayout: SessionsListLayout | null;
   /** Settings › Notifications › Alert me for (`attentionAlerts` in src/notifications/attentionAlerts.ts). */
   attentionAlertsFor: AttentionAlertsFor;
+  /** Android ongoing notification rows, independent of which events trigger alerts. */
+  ongoingNeedsYouOnly: boolean;
   /** Unified only: one group per project, kept from before Sidebar organization sync (see `sessionsListLayout`). */
   sessionsListGroupByProject: boolean;
   /** Unified only: the Moving section, kept from before Sidebar organization sync (see `sessionsListLayout`). */
@@ -481,6 +490,7 @@ export function defaultSettings(): GhostexSettings {
     terminalColorScheme: 'app',
     sidebarGroupsOpacityPercent: SIDEBAR_SURFACE_OPACITY_MIN,
     sessionsBoldCoordinatorTitle: false,
+    sessionsUnifiedOneLineCards: false,
     preferredAgentInterface: 'chat',
     sessionChatTheme: 'app',
     sessionChatCustomTranscriptWidthEnabled: false,
@@ -505,6 +515,7 @@ export function defaultSettings(): GhostexSettings {
     readAloudRate: 1,
     sessionsListLayout: null,
     attentionAlertsFor: 'all',
+    ongoingNeedsYouOnly: false,
     sessionsListGroupByProject: false,
     sessionsListWorkingSection: true,
     sessionsListHideProjectsWithoutSessions: null,
@@ -891,6 +902,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     ...(importedTerminalPalettes === undefined ? {} : { importedTerminalPalettes }),
     sidebarGroupsOpacityPercent,
     sessionsBoldCoordinatorTitle: bool('sessionsBoldCoordinatorTitle', defaults.sessionsBoldCoordinatorTitle),
+    sessionsUnifiedOneLineCards: bool('sessionsUnifiedOneLineCards', defaults.sessionsUnifiedOneLineCards),
     preferredAgentInterface,
     sessionChatTheme,
     sessionChatCustomTranscriptWidthEnabled: bool(
@@ -937,6 +949,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
       record.sessionsListLayout === 'unified' || record.sessionsListLayout === 'project'
         ? record.sessionsListLayout
         : defaults.sessionsListLayout,
+    ongoingNeedsYouOnly: bool('ongoingNeedsYouOnly', defaults.ongoingNeedsYouOnly),
     attentionAlertsFor: record.attentionAlertsFor === 'needsYou' ? 'needsYou' : defaults.attentionAlertsFor,
     sessionsListGroupByProject: bool('sessionsListGroupByProject', defaults.sessionsListGroupByProject),
     sessionsListWorkingSection: bool('sessionsListWorkingSection', defaults.sessionsListWorkingSection),
@@ -983,7 +996,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (get().hydrated) return;
     let settings = defaultSettings();
     try {
-      const raw = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
+      const raw = await readStartupKey(SETTINGS_STORAGE_KEY);
       if (raw !== null) settings = sanitizeSettings(JSON.parse(raw));
     } catch {
       // Corrupt persisted settings fall back to defaults.

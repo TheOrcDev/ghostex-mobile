@@ -49,6 +49,7 @@ import {
   SleepGlyph,
   SparklesGlyph,
   StackPushGlyph,
+  StarGlyph,
   TagGlyph,
   TagOffGlyph,
   TerminalGlyph,
@@ -90,10 +91,15 @@ function PinFilledGlyph({ size, color }: GlyphProps) {
   );
 }
 
-// Move to project (`titlebar/folders.svg`).
-const FoldersGlyph = strokeGlyph([
+// Move to project and a project's Folders (`titlebar/folders.svg`); the header's folder chip draws it too.
+export const FoldersGlyph = strokeGlyph([
   'M9 3h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2',
   'M17 16v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h2',
+]);
+// A project's Remove from Project (Tabler folder-minus).
+const FolderMinusGlyph = strokeGlyph([
+  'M12 19h-7a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2h4l3 3h7a2 2 0 0 1 2 2v3.5',
+  'M16 19h6',
 ]);
 const SwitchHorizontalGlyph = strokeGlyph(['M16 3l4 4l-4 4', 'M10 7l10 0', 'M8 13l-4 4l4 4', 'M4 17l9 0']);
 const ClockCheckGlyph = strokeGlyph(['M20.942 13.021a9 9 0 1 0 -9.407 7.967', 'M12 7v5l3 3', 'M15 19l2 2l4 -4']);
@@ -168,6 +174,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'file-export': FileExportGlyph,
   folder: FolderGlyph,
   folders: FoldersGlyph,
+  'folder-minus': FolderMinusGlyph,
   'git-branch': GitBranchGlyph,
   'git-fork': GitForkGlyph,
   'git-pull-request': GitPullRequestGlyph,
@@ -195,6 +202,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   settings: SettingsGlyph,
   sparkles: SparklesGlyph,
   'stack-push': StackPushGlyph,
+  star: StarGlyph,
   'switch-horizontal': SwitchHorizontalGlyph,
   tag: TagGlyph,
   'tag-off': TagOffGlyph,

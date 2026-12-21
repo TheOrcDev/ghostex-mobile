@@ -106,6 +106,11 @@ export type GhostexProject = {
    */
   gitRemoteOriginUrl?: string;
   /**
+   * The hosting provider the computer resolved for that origin (`'github'` / `'gitlab'`, including a
+   * self-hosted GitLab `glab` is signed in to). Absent without a remote or from an older computer.
+   */
+  gitProvider?: string;
+  /**
    * The computer's probe found the project's folder in a git work tree: it sent
    * `gitRemoteOriginUrl`, a URL or `null` for a repository with no remote. `false` for a plain
    * folder (and for one the probe has not reached yet, the first minutes after gxserver starts).
@@ -124,6 +129,12 @@ export type GhostexProject = {
    */
   pathState?: string;
   pathProblem?: GhostexPathProblem;
+  /**
+   * The project's extra folders beside its main folder `path`, absolute and in order (server/src/domain/project_folders.rs).
+   * Absent for a one-folder project and from an older computer; the header's folder chip reads it
+   * (components/sessions/ProjectFolders.tsx).
+   */
+  extraFolders?: string[];
 };
 
 /** A GBot's look and place, as the computer publishes it on its project (`gbotsBot`). */
@@ -146,13 +157,28 @@ export type GhostexGbotsBot = {
   paused?: boolean;
   /** Where its chats run when not on that computer, or that it may use the screen (server/src/gbots/computer/). */
   computer?: GhostexGbotsComputer;
+  /** Its face in the GBots list: `ghost:<expression>`, `emoji:<emoji>` or `picture` (server/src/gbots/look.rs); absent from older computers. */
+  face?: string;
+  /** The picture a `picture` face shows, a small data URL. */
+  picture?: string;
+  /** Pinned to the top of the GBots list. */
+  pinned?: boolean;
+  /** Its soonest routine run (`at` ISO). */
+  nextRun?: { at: string; name: string; schedule: string };
 };
 
 /** Where a GBot's chats run (`gbotsBot.computer`): a connected computer or a Cloud Box, by name. */
 export type GhostexGbotsComputer = { kind: 'this' | 'computer' | 'cloudBox'; name: string; computerUse: boolean };
 
 /** A GBot chat's bot and who opened it (`gbotsChat`): `user`, `chief`, later others. */
-export type GhostexGbotsChat = { botId: string; openedBy: string };
+export type GhostexGbotsChat = {
+  botId: string;
+  openedBy: string;
+  /** Its bot's main chat, the one the bot's row opens (server/src/gbots/look.rs); absent from older computers. */
+  main?: boolean;
+  /** What the bot said last in it, as one line (`at` in epoch milliseconds). */
+  lastMessage?: { text: string; at: number | null };
+};
 
 export type GhostexRecentProject = {
   projectId: string;
@@ -165,6 +191,11 @@ export type GhostexAgentLauncher = {
   agentId: string;
   icon?: string;
   name?: string;
+  defaultModel?: string;
+  defaultModelLabel?: string;
+  defaultEffort?: string;
+  defaultEffortLabel?: string;
+  nonCliMode?: boolean;
 };
 
 export type GhostexQuickAction = {
@@ -348,8 +379,16 @@ export type GhostexSessionLink = {
   base: string;
   /** An open PR whose branch conflicts with its base (GitHub's `mergeable` is CONFLICTING). */
   conflicts: boolean;
-  /** A person switched Watch on: the PR's changes message the session's agent (Q5405). */
+  /** A person switched Watch on: the PR's changes message the session's agent (Q5405), or the setting did. */
   watched: boolean;
+  /** The computer's Watch pull requests automatically setting turned Watch on, not a person (#1736). Absent from older computers. */
+  watchAuto?: boolean;
+  /** When a watched PR last told the agent about a change (RFC 3339); '' when never. */
+  watchSentAt?: string;
+  /** Why checking a watched PR fails right now (`gh` or `glab` missing or signed out); '' when it works. */
+  watchError?: string;
+  /** The other sessions that watch this PR, by name, when this one does not. */
+  watchedIn?: string[];
 };
 
 /** A session's links, open work first, and the PR and issue URLs its chat only mentioned. */

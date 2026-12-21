@@ -5,6 +5,7 @@
  * stay there and in ./use-sessions-screen-menus.tsx.
  */
 
+import { createdLaunchOptions } from '../../components/sessions/launchOptions';
 import { useCallback } from 'react';
 import { Linking } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -47,6 +48,7 @@ import { markSessionOpen, markSessionOpenTap } from '../../terminal/openTiming';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../../terminal/sessions';
 import { holdTerminal } from '../../terminal/terminalHold';
 import { armSessionChatSearch } from '../../chat/native/sessionShell';
+import { seedInitialPresentation } from '../../chat/rust/host';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { trackUntouchedDraft } from '../../chat/native/untouchedDrafts';
 import { sessionOpensInChatView } from '../terminal-screen/session-lookups';
@@ -187,12 +189,17 @@ export function useSessionsScreenActions({
     async (
       target: MachineRecord,
       sessionId: string,
-      chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
-      options?: { chatSearchQuery?: string | null; projectId?: string },
+      chatLaunch?: {
+        agentId: string;
+        sessionAgentId?: string;
+        projectId: string;
+        title: string;
+        trackUntouchedDraft?: boolean;
+      },
+      options?: { chatSearchQuery?: string | null; projectId?: string; launchOptions?: unknown },
     ): Promise<void> => {
-      const created = useInventoryStore
-        .getState()
-        .inventoriesByMachineId[target.id]?.summary?.sessions.find((session) => session.sessionId === sessionId);
+      const summary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary;
+      const created = summary?.sessions.find((session) => session.sessionId === sessionId);
       const sessionKey = attachSessionKey(target.id, sessionId);
       const searchQuery = options?.chatSearchQuery?.trim() ?? '';
       const resolvedProjectId =
@@ -203,7 +210,55 @@ export function useSessionsScreenActions({
         armSessionChatSearch(target.id, resolvedProjectId, sessionId, searchQuery);
         useTerminalStore.getState().setSessionViewMode(sessionKey, 'chat');
       }
-      if (chatLaunch) useTerminalStore.getState().setSessionViewMode(sessionKey, 'chat');
+      if (chatLaunch) {
+        useTerminalStore.getState().setSessionViewMode(sessionKey, 'chat');
+        const agents = summary?.agents ?? [];
+        const matched =
+          (chatLaunch.sessionAgentId !== undefined
+            ? agents.find((entry) => entry.agentId === chatLaunch.sessionAgentId)
+            : undefined) ??
+          agents.find((entry) => entry.agentId === chatLaunch.agentId) ??
+          agents.find(
+            (entry) =>
+              resolveAgentIconId(
+                entry.icon,
+                entry.name !== undefined && entry.name.length > 0 ? entry.name : entry.agentId,
+              ) === chatLaunch.agentId,
+          );
+        const rawIcon = matched?.icon !== undefined && matched.icon.length > 0 ? matched.icon : chatLaunch.agentId;
+        const canonicalAgent =
+          rawIcon === 'cursor-cli'
+            ? 'cursor'
+            : rawIcon === 'antigravity-cli'
+              ? 'antigravity'
+              : rawIcon === 'hermes-agent'
+                ? 'hermes'
+                : rawIcon === 'grok-build'
+                  ? 'grok'
+                  : rawIcon;
+        const presentation: Record<string, unknown> = {
+          agent: canonicalAgent,
+          sessionAgentId: matched?.agentId ?? chatLaunch.sessionAgentId ?? chatLaunch.agentId,
+        };
+        if (matched?.nonCliMode === true) {
+          presentation.nonCliMode = true;
+        }
+        if (options?.launchOptions) presentation.selectedOptions = options.launchOptions;
+        if (chatLaunch.trackUntouchedDraft === true && agents.length > 0) {
+          presentation.availableAgents = agents.map((entry) => ({
+            agentId: entry.agentId,
+            name: entry.name !== undefined && entry.name.length > 0 ? entry.name : entry.agentId,
+            ...(entry.icon !== undefined && entry.icon.length > 0 ? { icon: entry.icon } : {}),
+          }));
+          const icons: string[] = [];
+          for (const entry of agents) {
+            const icon = entry.icon !== undefined && entry.icon.length > 0 ? entry.icon : entry.agentId;
+            if (!icons.includes(icon)) icons.push(icon);
+          }
+          if (icons.length > 0) presentation.enabledAgentIcons = icons;
+        }
+        seedInitialPresentation(target.id, chatLaunch.projectId, sessionId, presentation);
+      }
       if (chatLaunch?.trackUntouchedDraft === true) {
         trackUntouchedDraft(sessionKey, { machine: target, projectId: chatLaunch.projectId, sessionId });
       }
@@ -334,7 +389,7 @@ export function useSessionsScreenActions({
         await useInventoryStore.getState().refreshMachineFresh(target);
       }
       if (failures.length > 0) {
-        const prefix = failures.length === 1 ? '1 session action failed' : `${failures.length} session actions failed`;
+        const prefix = failures.length === 1 ? '1 chat was not changed' : `${failures.length} chats were not changed`;
         setTransientStatus(`${prefix}: ${failures[0]}`);
       }
     },
@@ -354,7 +409,13 @@ export function useSessionsScreenActions({
       target: MachineRecord,
       command: string,
       message: string,
-      chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
+      chatLaunch?: {
+        agentId: string;
+        sessionAgentId?: string;
+        projectId: string;
+        title: string;
+        trackUntouchedDraft?: boolean;
+      },
       options?: {
         keepOverlay?: boolean;
         stillOpen?: () => boolean;
@@ -367,10 +428,10 @@ export function useSessionsScreenActions({
         setOverlay(NONE);
         setProgress(message);
       }
-      const open = async (sessionId: string): Promise<void> => {
+      const open = async (sessionId: string, launchOptions?: unknown): Promise<void> => {
         if (!chatLaunch) await refreshMachine(target);
         setProgress(null);
-        await attachCreated(target, sessionId, chatLaunch);
+        await attachCreated(target, sessionId, chatLaunch, { launchOptions });
         if (chatLaunch)
           void refreshMachine(target).catch((error: unknown) => {
             setTransientStatus(error instanceof Error ? error.message : String(error));
@@ -419,7 +480,7 @@ export function useSessionsScreenActions({
         const sessionId = createdSessionId(result);
         if (sessionId !== null) {
           if (!isDemoMachine(target)) recordOnboardingStep('first_session', target);
-          await open(sessionId);
+          await open(sessionId, createdLaunchOptions(result.json));
         } else {
           if (!chatLaunch) await refreshMachine(target);
           setProgress(null);

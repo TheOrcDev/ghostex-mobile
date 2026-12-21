@@ -207,10 +207,11 @@ export default function ScanCodeScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      {phase.kind === 'pairing' && phase.words !== undefined ? (
+      {phase.kind === 'pairing' && (phase.pin !== undefined || phase.words !== undefined) ? (
         <PairingWaitView
           computer={phase.code.name}
-          words={phase.words}
+          pin={phase.pin}
+          words={phase.words ?? []}
           giveUpAtMs={phase.giveUpAtMs}
           onCancel={cancelPairing}
         />

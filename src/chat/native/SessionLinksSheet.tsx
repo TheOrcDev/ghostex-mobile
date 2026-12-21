@@ -90,6 +90,7 @@ import {
   sessionLinkCardLines,
   sessionLinkDetailIsBad,
   sessionLinkDetailLine,
+  sessionLinkWatchLine,
   sessionLinkLook,
   sessionLinkPullRequestOffers,
   sessionLinkSummary,
@@ -213,20 +214,29 @@ export default function SessionLinksSheet({
     },
     [],
   );
+  // The long-press menu holds the session as it was when opened. Check the live flag too.
+  const machineSessions = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]?.summary?.sessions);
+  const linksHidden = visible
+    ? (machineSessions?.find((entry) => entry.sessionId === session.sessionId && entry.projectId === session.projectId)
+        ?.linksHidden ?? session.linksHidden)
+    : session.linksHidden;
   // Opening the sheet reads the session's links now rather than on their usual schedule
   // (server/src/server/session_links_sync.rs `want_session_links_now`).
   useEffect(() => {
     if (!visible) return;
+    if (linksHidden) return;
     void runSessionCommand(machine, refreshSessionLinksCommand(session.sessionId, session.projectId), {
       onError: () => {},
     });
-  }, [visible, machine, session.sessionId, session.projectId]);
-  const machineSessions = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]?.summary?.sessions);
+  }, [visible, machine, session.sessionId, session.projectId, linksHidden]);
+  useEffect(() => {
+    if (visible && linksHidden) onClose();
+  }, [visible, linksHidden, onClose]);
   const merged = coordinatorMergedWorktrees(session, machineSessions ?? []);
   const hasMerged = merged.items.length > 0 || merged.autoCleaned > 0;
   const emptyLinks: GhostexSessionLinks = { items: [], suggested: [], removed: [] };
   const published = session.links ?? (hasMerged ? emptyLinks : undefined);
-  if (published === undefined) return null;
+  if (linksHidden || published === undefined) return null;
   const links = sessionLinksWithoutRemoved(published, removing);
 
   const open = (url: string) => {
@@ -498,6 +508,9 @@ export default function SessionLinksSheet({
      * accessibility label (`sessionLinkSummary`) still names it; the phone has no hover.
      */
     const detail = sessionLinkDetailLine(link);
+    // Issue #1736: whether Watch checks it and when the agent last heard, why checking fails, or
+    // which other session watches it (gx-core `SessionLink::watch_line`).
+    const watchLine = sessionLinkWatchLine(link, Date.now());
     const offers = sessionLinkPullRequestOffers(link);
     const row = (
       <Pressable
@@ -550,6 +563,14 @@ export default function SessionLinksSheet({
               numberOfLines={1}
             >
               {detail}
+            </Text>
+          ) : null}
+          {watchLine !== null ? (
+            <Text
+              style={[styles.rowWatch, watchLine.bad && { color: SidebarPalette.WORK_CLOSED }]}
+              numberOfLines={watchLine.bad ? 2 : 1}
+            >
+              {watchLine.text}
             </Text>
           ) : null}
         </View>
@@ -1039,6 +1060,7 @@ const useStyles = themedStyles((P) => ({
   rowLabel: { color: P.foreground, fontSize: 14 },
   rowTitle: { color: P.foreground, fontSize: 14, flex: 1, minWidth: 0, opacity: 0.86 },
   rowDetail: { color: P.muted, fontSize: 12.5 },
+  rowWatch: { color: P.muted, fontSize: 12, opacity: 0.85 },
   // As tall as a row's text line (14px text), so a row with a button is as tall as one without;
   // ROW_BUTTON_HIT_SLOP keeps the touch area.
   remove: {

@@ -865,7 +865,7 @@ const styles = chatTextSheet({
     gap: 8,
     paddingHorizontal: ROW_PAD_X,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 10,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -890,7 +890,7 @@ const styles = chatTextSheet({
     gap: 8,
     paddingHorizontal: ROW_PAD_X,
     paddingVertical: 2,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   // In the boxed card (`boxed` above): past its horizontal inset, and past its 5.5pt top or bottom
   // padding where the toggle is the first or last row; the shell's overflow clips the corners.

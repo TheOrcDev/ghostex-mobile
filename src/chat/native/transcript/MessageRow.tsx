@@ -19,6 +19,7 @@ import Animated, {
 
 import type { ProjectedMessage } from '../../rust/document';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
+import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
 import {
   quietStyle,
@@ -63,7 +64,10 @@ import { SideQuestionRow } from './SideQuestionRow';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from './ToolRows';
 import { fileNames, QuietEditLine } from './quietWork';
+import { SecretAttachment } from '../composer/SecretAttachment';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
+import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
+import { ReplySenderLine, YouSenderLine } from './senderLine';
 import { HeldNotesLine } from './HeldNotesLine';
 import { Glyph } from './icons';
 import { strengthenedText } from './textStrength';
@@ -223,20 +227,39 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     );
   // Pictures still being saved show as loading tiles where they will land (core `composer/attaching.rs`).
   const loading = attaching.get(message.id)?.pictures ?? 0;
-  const content = <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>;
-  const hasBody = body.length > 0 || loading > 0;
+  const secrets = message.secretAttachments ?? [];
+  const content = (
+    <>
+      {body.length > 0 || loading > 0 ? (
+        <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>
+      ) : null}
+      {secrets.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: body.length > 0 ? 6 : 0,
+          justifyContent: chatLook.messageLayout === 'left' ? 'flex-start' : 'flex-end' }}>
+          {secrets.map((row, index) => <SecretAttachment key={index} name={row.name} path={row.path} />)}
+        </View>
+      ) : null}
+    </>
+  );
+  const hasBody = body.length > 0 || loading > 0 || secrets.length > 0;
+  // Show who sent each message: "You" above your message, on its side (`senderLine.tsx`).
+  const you = chatLook.senderNames === true;
   // Message layout Left aligned, or any Your messages style (`userMessageLook.tsx`).
   if (chatLook.messageLayout === 'left') {
     return (
-      <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
-        {content}
-      </LeftUserMessage>
+      <>
+        {you ? <YouSenderLine right={false} theme={theme} /> : null}
+        <LeftUserMessage message={message} look={chatLook} hasBody={hasBody} openMenu={openMenu}>
+          {content}
+        </LeftUserMessage>
+      </>
     );
   }
   return (
     <View style={styles.message} accessibilityLabel={`user message: ${body.slice(0, 2000)}`}>
       <ImageRow images={message.images} user />
       <View style={styles.userColumn}>
+        {you ? <YouSenderLine right theme={theme} /> : null}
         <View style={styles.bubbleRow}>
           <DeliveryIndicator message={message} />
           {hasBody ? (
@@ -288,13 +311,15 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const find = useRowFind();
   let lead = null;
   let toolsRendered = false;
+  let railThought = false;
   if (body.length > 0) {
     // The running turn's thought is one closed line, and so is every thought in Simple mode that
     // owns no calls; a running thought folds the calls it made behind its line, as a reply's
     // sentence does (`thinkingCard.calls`), and any other leaves them to the run below (desktop
     // `thinking_card.rs`, gx-chat-core `thinking_card.rs`).
     if (reasoning && (message.thinkingCard !== undefined || (simple && !hasTools))) {
-      lead = <ThinkingLine id={id} body={body} message={message} />;
+      railThought = boxedTools && !inWorkFold && quietSteps !== true;
+      lead = <ThinkingLine id={id} body={body} message={message} onRail={railThought} />;
       toolsRendered = message.thinkingCard?.calls !== undefined;
     } else if (reasoning && hasTools) {
       // A reasoning headline owns the tools that followed it (React's ReasoningRow).
@@ -332,6 +357,20 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
       lead = <ThinkingRow id={id} body={body} references={message.markdownReferences} />;
     } else {
       // An agent's own words are the heading its tool calls hang from (React's AgentToolsDisclosure).
+      const words = (
+        <Markdown
+          text={body}
+          references={message.markdownReferences}
+          color={strengthened(proseColor)}
+          codeColor={strengthened(theme.primary)}
+          selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
+        />
+      );
+      // Agent replies in a bubble: a turn's final reply wears one (`agentReplyBubble.tsx`).
+      const finalReply = message.role === 'assistant' && flags.finalIds.has(id);
+      const inBubble = agentBubble(flags.chatLook) && finalReply;
+      // Show who sent each message: the agent's name and model above a final reply, bubble or not (`senderLine.tsx`).
+      const sender = finalReply ? flags.replySender : null;
       const headingContent = (
         <>
           {hasTools ? (
@@ -340,13 +379,8 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             <LaneMarker color={theme.primary} />
           )}
           <View style={styles.headingBody}>
-            <Markdown
-              text={body}
-              references={message.markdownReferences}
-              color={strengthened(proseColor)}
-              codeColor={strengthened(theme.primary)}
-              selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
-            />
+            {sender !== null ? <ReplySenderLine sender={sender} theme={theme} /> : null}
+            {inBubble ? <AgentReplyBubble theme={theme}>{words}</AgentReplyBubble> : words}
           </View>
         </>
       );
@@ -437,10 +471,16 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
         </>
       ) : (
         <>
-          {filesCard ? <MessageFiles message={message} /> : null}
+          {filesCard && railThought ? (
+            <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
+              <MessageFiles message={message} />
+            </View>
+          ) : filesCard ? (
+            <MessageFiles message={message} />
+          ) : null}
           {/* On an opened Quiet View line the files card and the calls' card sit the rail's gap
               apart, as every other card there (desktop `transcript.rs`, `RAIL_ROW_GAP`). */}
-          {toolsRendered ? null : filesCard && boxedRows ? (
+          {toolsRendered ? null : (filesCard || railThought) && boxedRows ? (
             <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
               <ToolRows message={message} />
             </View>
@@ -578,13 +618,14 @@ const THOUGHT_FADE_CURVE = Easing.bezier(0.4, 0, 0.2, 1);
  * "Thought" after, and its line (the newest finished one while it streams). Inside an opened Quiet
  * View Working line it renders as `BoxedThinkingCard` matching plain tool-call cards.
  */
-function ThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+type ThoughtProps = { id: string; body: string; message: ProjectedMessage; onRail: boolean };
+
+function ThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const inWorkingLine = useContext(InWorkingLine);
-  const { inWorkFold, quietSteps } = useFoldPlace();
-  if (message.thinkingCard !== undefined && inWorkingLine && !inWorkFold && quietSteps !== true) {
+  if (message.thinkingCard !== undefined && inWorkingLine && onRail) {
     return <BoxedThinkingCard id={id} body={body} message={message} />;
   }
-  return <SlimThinkingLine id={id} body={body} message={message} />;
+  return <SlimThinkingLine id={id} body={body} message={message} onRail={onRail} />;
 }
 
 /**
@@ -675,7 +716,7 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
   );
 }
 
-function SlimThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+function SlimThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const { theme, mutedThinking, workOpen } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, `thinking-card:${id}`);
@@ -695,7 +736,7 @@ function SlimThinkingLine({ id, body, message }: { id: string; body: string; mes
   const expandable = live || message.thinkingRow?.expandable !== false;
   const title = live ? 'Thinking\u2026' : 'Thought';
   return (
-    <View style={styles.thinkingLine}>
+    <View style={[styles.thinkingLine, !onRail && styles.thinkingSpace]}>
       <Pressable
         disabled={!expandable}
         onPress={toggle}
@@ -789,7 +830,7 @@ const styles = chatTextSheet({
   afterWorkLine: { marginTop: -MESSAGE_PART_GAP },
   userColumn: { alignItems: 'flex-end', gap: 4 },
   bubbleRow: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'flex-end', gap: 6 },
-  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: 16, padding: 12 },
+  bubble: { maxWidth: '80%', flexShrink: 1, borderRadius: GhostexUiScale.chat, padding: 12 },
   heading: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   headingBody: { flex: 1, minWidth: 0 },
   headingPress: { borderRadius: 4, paddingRight: 5 },
@@ -797,7 +838,8 @@ const styles = chatTextSheet({
   thinkingColumn: { flex: 1, minWidth: 0, gap: 4 },
   capped: { maxHeight: THINKING_CAP, overflow: 'hidden' },
   // The tool row's shape (`ToolRows.tsx`: ROW_PAD_X 8, TILE 22).
-  thinkingLine: { gap: 4, minWidth: 0, marginBottom: 6 },
+  thinkingLine: { gap: 4, minWidth: 0 },
+  thinkingSpace: { marginBottom: 6 },
   thinkingTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -846,7 +888,7 @@ const styles = chatTextSheet({
   slashCommand: { fontFamily: MONO_FONT, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   showMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   showMoreText: { fontSize: PROSE_SIZE },
-  pendingBubble: { alignSelf: 'flex-end', width: '42%', height: 60, borderRadius: 16 },
+  pendingBubble: { alignSelf: 'flex-end', width: '42%', height: 60, borderRadius: GhostexUiScale.chat },
   pendingBubbleLeft: { alignSelf: 'flex-start' },
   pendingBand: { alignSelf: 'stretch', width: '100%', borderRadius: 8 },
   pendingLines: { gap: 12 },

@@ -4,6 +4,7 @@
  */
 
 import type { ExtensionPanels } from '../extensionPanels';
+import type { JsonObject } from './json';
 import type { GhostexClaudeCloud } from '../claudeCloud';
 import type {
   GhostexAgentLauncher,
@@ -111,6 +112,8 @@ export type GhostexSession = {
   claudeCloud?: GhostexClaudeCloud;
   /** Every PR, issue and Linear link of the session; absent when it has none and nothing to suggest. */
   links?: GhostexSessionLinks;
+  /** Coordinator Links are opt-in on the computer, including its menu and Unified card. */
+  linksHidden?: boolean;
   /**
    * Current session tag ('' when untagged): a built-in SIDEBAR_SESSION_TAGS
    * value or a `custom-…` id resolved against the machine's `customSessionTags`.
@@ -345,6 +348,7 @@ export type GhostexMobileSummary = {
   sessions: GhostexSession[];
   projects: GhostexProject[];
   recentProjects: GhostexRecentProject[];
+  moreRecentProjects?: boolean;
   agents: GhostexAgentLauncher[];
   quickActionsByProject: Record<string, GhostexQuickAction[]>;
   /**
@@ -384,6 +388,11 @@ export type GhostexMobileSummary = {
    */
   extensionPanels?: ExtensionPanels | null;
   /**
+   * Script extensions' chat actions and slots (`chatExtensions`, gx-protocol `chat_extension.rs`), handed to each chat
+   * of this computer as is (`chat/rust/chatExtensions.ts`); absent or null on a computer without them.
+   */
+  chatExtensions?: JsonObject | null;
+  /**
    * Derived: workspaceGroups present OR any raw session carries a sortOrder.
    * When true the payload is pre-sorted like the desktop sidebar and must not
    * be re-sorted on device.
@@ -422,6 +431,11 @@ export type GhostexMobileSummary = {
    * means per project, the default (src/components/sessions/agentChoice.ts).
    */
   newSessionAgentScope?: 'space' | 'everywhere';
+  /**
+   * The computer's Settings > Agents > Default agent; absent until one is picked there, and on an
+   * older computer (src/components/sessions/agentChoice.ts).
+   */
+  defaultAgentId?: string;
   /**
    * The computer's Settings > Sidebar > Sidebar: `unified` draws the session list as the
    * Unified sidebar (contract/unified/); absent means the Project sidebar, the default.

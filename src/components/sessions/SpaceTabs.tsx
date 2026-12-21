@@ -82,8 +82,21 @@ export function spaceIconColor(color: string, ink: SidebarInk): string {
 /** A Space's icon at a menu row's 14 (the Space menu's Show Space row). */
 export function spaceMenuIcon(item: SpaceRowItem, ink: SidebarInk): ReactElement {
   if (item.spaceId === ACTIVE_SPACE_ID) return <StarGlyph size={14} color={ACTIVE_SPACE_COLOR} filled />;
+  if (item.icon === SPACE_COLOR_TILE_ICON) return <SpaceColorTile size={14} color={spaceIconColor(item.color, ink)} />;
   const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
   return <Icon size={14} color={spaceIconColor(item.color, ink)} />;
+}
+
+/**
+ * The icon id of a Space drawn as a plain square of its colour, with no icon (the Space editor's Color only).
+ *
+ * CDXC:Spaces 2026-12-09 SEE-ALSO: the DECISION at `SPACE_COLOR_TILE_ICON` in packages/gx-protocol/src/side_state.rs.
+ */
+const SPACE_COLOR_TILE_ICON = 'colorTile';
+
+/** A square of the Space's colour, the desktop tile's 20pt square at 5pt corners (native_sidebar/space_drag.rs). */
+function SpaceColorTile({ size, color }: { size: number; color: string }): ReactElement {
+  return <View style={{ width: size, height: size, borderRadius: size / 4, backgroundColor: color }} />;
 }
 
 /**
@@ -170,7 +183,8 @@ export default function SpaceTabs({
       {items.map((item, index) => {
         const selected = item.spaceId === selectedSpaceId;
         // The hairline before the first of another workspace's Spaces (the desktop's 1x16 between the groups).
-        const joinedStart = item.joinedWorkspaceName !== undefined && items[index - 1]?.joinedWorkspaceName === undefined;
+        const joinedStart =
+          item.joinedWorkspaceName !== undefined && items[index - 1]?.joinedWorkspaceName === undefined;
         const star = item.spaceId === ACTIVE_SPACE_ID;
         const Icon = COMMAND_ICONS[item.icon] ?? COMMAND_ICONS.stack;
         const sessionCounts = countsBySpaceId[item.spaceId];
@@ -207,12 +221,22 @@ export default function SpaceTabs({
               ) : (
                 <SpaceGlyph
                   item={item}
-                  fallback={<Icon size={SPACE_ICON_SIZE} color={spaceIconColor(item.color, ink)} />}
+                  fallback={
+                    item.icon === SPACE_COLOR_TILE_ICON ? (
+                      <SpaceColorTile size={SPACE_LOGO_SIZE} color={spaceIconColor(item.color, ink)} />
+                    ) : (
+                      <Icon size={SPACE_ICON_SIZE} color={spaceIconColor(item.color, ink)} />
+                    )
+                  }
                 />
               )}
             </View>
             {hasStatus ? (
-              <TileCornerDot counts={counts} ringColor={ink.light ? '#FFFFFF' : SIDEBAR_BACKGROUND} border={GhostexStrokeWidth} />
+              <TileCornerDot
+                counts={counts}
+                ringColor={ink.light ? '#FFFFFF' : SIDEBAR_BACKGROUND}
+                border={GhostexStrokeWidth}
+              />
             ) : null}
           </Pressable>
         );

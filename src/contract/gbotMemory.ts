@@ -34,6 +34,8 @@ export type GbotMemory = {
   log: { date: string; lines: string[] }[];
   changes: GbotMemoryChange[];
   today: string;
+  /** Memory reflection and recall on (`bot.autoMemory`, server/src/gbots/memory/reflect.rs); null from a computer without them. */
+  autoMemory: boolean | null;
 };
 
 type Json = Record<string, unknown>;
@@ -89,6 +91,7 @@ export function parseGbotMemory(json: unknown): GbotMemory | null {
       };
     }),
     today: text(answer.today),
+    autoMemory: typeof record(answer.bot).autoMemory === 'boolean' ? (record(answer.bot).autoMemory as boolean) : null,
   };
 }
 

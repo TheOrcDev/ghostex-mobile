@@ -74,6 +74,7 @@ import {
   coordinatorEditCommand,
   coordinatorStatusCommand,
   moveProjectCommand,
+  projectFolderCommand,
   removeProjectCommand,
   setSessionWorkLinksCommand,
   workLinkCandidatesCommand,
@@ -98,6 +99,7 @@ import {
   type QuickActionRef,
 } from '../../actions/quickActions';
 import { recentProjectsWithoutGbots } from '../../contract/gbotsFilter';
+import { GbotGhost } from '../../components/sessions/GbotFace';
 import { noProjectIdIn } from '../../contract/chief';
 import { projectHeaderOf, type ProjectHeaderItem } from '../../contract/grouping';
 import {
@@ -132,6 +134,7 @@ import {
 import { useSettingsStore } from '../../settings/store';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import type { RootStackParamList } from '../../navigation/types';
+import { OpenScreenMenuRow } from '../../remoteScreen/OpenScreenMenuRow';
 
 import { useAppearance } from '../../theme/useAppearance';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
@@ -199,6 +202,8 @@ import { beadsOnIn } from '../../beads/featureSwitch';
 import {
   buildProjectMenu,
   buildSessionMenu,
+  projectFolderMenu,
+  type ProjectFoldersInput,
   isInactiveSession,
   isSleepableSession,
   isRunningSession as isRunningMenuSession,
@@ -209,6 +214,20 @@ import {
 } from './sidebar-menus';
 
 type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
+
+/**
+ * The folders a project's Folders row and folder rows list: none for a worktree (its chats use the main project's),
+ * Main Hub, No project or a project with no folder; a project the summary gave no id lists its main folder alone,
+ * since Make Main Folder and Remove from Project name the project by its id (gx-core sidebar_menu/project.rs).
+ */
+function projectFoldersOf(header: ProjectHeaderItem): ProjectFoldersInput | null {
+  if (header.icon.isWorktree || header.isHome === true || header.isNoProject === true) return null;
+  if (header.projectPath.length === 0) return null;
+  // In the one list of every computer the menu acts on another copy (`actionTarget`), whose extra folders the list
+  // does not carry, so that menu lists the main folder alone.
+  const own = header.projectId.length > 0 && header.actionTarget === undefined;
+  return { main: header.projectPath, extras: own ? (header.extraFolders ?? []) : [] };
+}
 
 /**
  * The session id in `ghostex coordinator create`'s "Created coordinator <ref>, but its agent did not start" refusal
@@ -250,14 +269,26 @@ export type SessionsScreenMenusDeps = {
   attachCreated: (
     target: MachineRecord,
     sessionId: string,
-    chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
+    chatLaunch?: {
+      agentId: string;
+      sessionAgentId?: string;
+      projectId: string;
+      title: string;
+      trackUntouchedDraft?: boolean;
+    },
   ) => Promise<void>;
   runBulkSessionActions: (target: MachineRecord, actions: readonly BulkSessionAction[]) => Promise<void>;
   runCreationFlow: (
     target: MachineRecord,
     command: string,
     message: string,
-    chatLaunch?: { agentId: string; projectId: string; title: string; trackUntouchedDraft?: boolean },
+    chatLaunch?: {
+      agentId: string;
+      sessionAgentId?: string;
+      projectId: string;
+      title: string;
+      trackUntouchedDraft?: boolean;
+    },
     options?: {
       keepOverlay?: boolean;
       stillOpen?: () => boolean;
@@ -286,6 +317,8 @@ export type SessionsScreenMenusDeps = {
   snoozeSession?: (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) => Promise<void>;
   /** What a row's work chips do; Clean Up Worktree and Keep Worktree run its `answerCleanup`, as the row's sheet does. */
   workChipActions: (target: MachineRecord | null, session: GhostexSession) => WorkChipActions | undefined;
+  /** The GBots list (contract/gbots.ts): offered while the drawn computer has GBots on, and whether it shows now. */
+  gbotsSpace: { available: boolean; shown: boolean; show: (shown: boolean) => void };
 };
 
 export function useSessionsScreenMenus({
@@ -312,6 +345,7 @@ export function useSessionsScreenMenus({
   setTransientStatus,
   snoozeSession,
   workChipActions,
+  gbotsSpace,
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
@@ -401,7 +435,7 @@ export function useSessionsScreenMenus({
   /** A session a menu command names, which must still be on the machine. */
   const menuSession = (machine: MachineRecord, sessionId: string): GhostexSession => {
     const session = sessionById(machine.id, sessionId);
-    if (session === null) throw new Error('That session is no longer on the computer.');
+    if (session === null) throw new Error('That chat was closed on the computer.');
     return session;
   };
 
@@ -454,7 +488,8 @@ export function useSessionsScreenMenus({
   const pinnedPeersFor = (ctx: SessionContext): readonly PinnedPeer[] => {
     if (ctx.unified === true) return ctx.pinnedPeers ?? [];
     const summary = summaryFor(ctx.machine.id);
-    if (!ctx.item.session.isPinned || summary?.pinnedSessionOrder === 'recent' || !writesPinnedOrder(summary)) return [];
+    if (!ctx.item.session.isPinned || summary?.pinnedSessionOrder === 'recent' || !writesPinnedOrder(summary))
+      return [];
     const peer = (session: GhostexSession): PinnedPeer => ({
       machineId: ctx.machine.id,
       sessionId: session.sessionId,
@@ -481,11 +516,13 @@ export function useSessionsScreenMenus({
         while (inRun(first - 1)) first--;
         let last = blockIndex;
         while (inRun(last + 1)) last++;
-        return entries.slice(first, last + 1).flatMap((other) =>
-          other.kind === 'row' && other.item.type === 'SESSION' && other.item.session.isPinned
-            ? [peer(other.item.session)]
-            : [],
-        );
+        return entries
+          .slice(first, last + 1)
+          .flatMap((other) =>
+            other.kind === 'row' && other.item.type === 'SESSION' && other.item.session.isPinned
+              ? [peer(other.item.session)]
+              : [],
+          );
       }
       const cards = block.kind === 'project' ? [block.card] : block.projects;
       for (const card of cards) {
@@ -596,6 +633,21 @@ export function useSessionsScreenMenus({
   /** Saves an editor's copy in one `ghostex coordinator edit`; a failure stays in the open sheet. */
   const saveCoordinatorDetails = async (ctx: SessionContext, edit: CoordinatorDetailsEdit): Promise<void> => {
     await runGhostexCli(ctx.machine, coordinatorEditCommand(ctx.item.session.globalRef, edit));
+    if (edit.standingRules !== undefined) {
+      const answer = await chatMachineLink(ctx.machine).rpc(
+        'coordinatorControlPanel',
+        {
+          projectId: ctx.item.session.projectId,
+          sessionId: ctx.item.session.sessionId,
+          op: 'ruleSave',
+          rules: edit.standingRules,
+        },
+        15_000,
+      );
+      if (answer.error !== null) {
+        throw new Error(answer.error.message);
+      }
+    }
     setOverlay(NONE);
     setTransientStatus(COORDINATOR_UPDATED_NOTICE);
   };
@@ -753,6 +805,9 @@ export function useSessionsScreenMenus({
       case 'copyText':
         copyToClipboard(message.text, COPY_NOTICES.text);
         return;
+      case 'copyProjectFolderPath':
+        copyToClipboard(message.path, COPY_NOTICES.path);
+        return;
       case 'setSessionWorkLinks': {
         const { session } = requireSession().item;
         setOverlay(NONE);
@@ -765,6 +820,13 @@ export function useSessionsScreenMenus({
       case 'removeWorkspaceProjectForGroup': {
         const { header } = requireProject();
         void runSessionCommand(machine, removeProjectCommand(header.projectId));
+        return;
+      }
+      case 'setProjectMainFolder':
+      case 'removeProjectFolder': {
+        const { header } = requireProject();
+        const action = message.type === 'setProjectMainFolder' ? 'main' : 'remove';
+        void runSessionCommand(machine, projectFolderCommand(action, header.projectId, message.folder));
         return;
       }
       case 'wakeProjectSleepingSessions': {
@@ -1145,6 +1207,8 @@ export function useSessionsScreenMenus({
      * CDXC:Projects 2026-11-27 DECISION:
      * User (Q5282 A): No project's menu is New Chat and Hide only (gx-core sidebar_menu/project.rs). The phone hides
      * no project, so it keeps New Chat alone.
+     * CDXC:Projects 2026-12-15 DECISION: User (Q1605 notes): No project's menu also has Configure, which opens the
+     * folder its chats start in; on the phone that field is on Settings › Chat (screens/settings/NoProjectFolderRows.tsx).
      */
     if (header.isNoProject === true) {
       return {
@@ -1161,6 +1225,16 @@ export function useSessionsScreenMenus({
               else setOverlay({ kind: 'agentMenu', ctx });
             },
           },
+          {
+            kind: 'item',
+            key: 'configure',
+            label: 'Configure',
+            icon: <SettingsGlyph size={14} color={menuIconColor} />,
+            onPress: () => {
+              setOverlay(NONE);
+              navigation.navigate('SettingsPage', { page: 'chat' });
+            },
+          },
         ],
       };
     }
@@ -1175,6 +1249,9 @@ export function useSessionsScreenMenus({
     const ownDisabled: ProjectOwnAction[] = [];
     if (!order.canMoveUp) ownDisabled.push('moveProjectUp');
     if (!order.canMoveDown) ownDisabled.push('moveProjectDown');
+    const bot = summary?.projects.some(
+      (project) => project.projectId === header.projectId && project.gbotsProject === true,
+    );
     const menu = buildProjectMenu(
       {
         groupId: header.projectKey,
@@ -1185,6 +1262,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        folders: home || bot === true ? null : projectFoldersOf(header),
       },
       sessionMenuLayout,
     );
@@ -1202,6 +1280,25 @@ export function useSessionsScreenMenus({
     );
     // CDXC:ProjectHeader 2026-11-26: no "Project" under the name; the root shows the project's computer icons there.
     return view.openedLabel !== null ? { subtitle: view.openedLabel, items: view.items } : { items: view.items };
+  };
+
+  /**
+   * A long press on one of the project's folder rows (components/sessions/ProjectFolders.tsx): that folder's rows of the
+   * project menu's Folders submenu (`projectFolderMenu`); `folder` is null for the main folder.
+   */
+  const projectFolderMenuView = (ctx: ProjectContext, folder: string | null): ContextMenuItem[] => {
+    const folders = projectFoldersOf(ctx.header);
+    if (folders === null) return [];
+    const view = sidebarMenuView(
+      projectFolderMenu(ctx.header.projectKey, folders, folder),
+      [],
+      {
+        openPath: () => undefined,
+        run: (menuCommand) => runMenuCommand(ctx.machine, menuCommand, { project: ctx }),
+      },
+      appearance.foreground,
+    );
+    return view.items;
   };
 
   /** COLLECTION header menu root — desktop project-collection menu. */
@@ -1538,6 +1635,20 @@ export function useSessionsScreenMenus({
           ]
         : [];
     return [
+      // Open screen first while that computer has Remote screen on (remoteScreen/OpenScreenMenuRow.tsx).
+      {
+        kind: 'custom',
+        key: 'open-screen',
+        render: () => (
+          <OpenScreenMenuRow
+            machine={target}
+            onOpen={() => {
+              setOverlay(NONE);
+              navigation.navigate('RemoteScreen', { machineId: target.id });
+            }}
+          />
+        ),
+      },
       ...(useInventoryStore.getState().inventoriesByMachineId[target.id]?.lastError != null
         ? [
             {
@@ -1635,25 +1746,53 @@ export function useSessionsScreenMenus({
    *
    * CDXC:RemoteMachines 2026-12-06 DECISION:
    * User (phone menus survey, Q669 B): "six everyday rows, the rest under More, then Logout". Sort & Filter (with
-   * Computers when every computer shows), Search Prompts, Add Project, Recent Projects and Settings stay on top; More
+   * Computers when every computer shows), Search Prompts, Add Project and Recent Projects stay on top (Settings at the
+   * bottom since 2026-12-10, below); More
    * holds Automations, Import from computer, Links, Send Bug / Feedback and Logs (`appMenuMoreItems`). The user chose
    * knowingly to move Import from computer into More, superseding its place after Recent Projects (Q6017).
+   *
+   * CDXC:GBots 2026-12-10 DECISION: GBots (in the GBots list: Sessions, to go back) is the menu's first row while the
+   * computer has GBots on, and Settings moves to the bottom, under More and above Logout: "just shift the settings
+   * button to be bottom of the menu that appears when i click on top right button of the sessions list / gbots list"
+   * (the DECISION in contract/gbots.ts).
    */
   const appMenuItems = (target: MachineRecord | null, anchor?: MenuAnchor): ContextMenuItem[] => {
-    const items: ContextMenuItem[] = [
-      {
+    const items: ContextMenuItem[] = [];
+    if (gbotsSpace.shown) {
+      items.push({
         kind: 'item',
-        key: 'search-prompts',
-        label: 'Search Prompts',
-        icon: <SearchGlyph size={14} color={menuIconColor} />,
-        disabled: target === null,
+        key: 'sessions-list',
+        label: 'Sessions',
+        icon: <ListGlyph size={14} color={menuIconColor} />,
         onPress: () => {
-          if (target === null) return;
           setOverlay(NONE);
-          navigation.navigate('FindPrompts', { machineId: target.id });
+          gbotsSpace.show(false);
         },
+      });
+    } else if (gbotsSpace.available) {
+      items.push({
+        kind: 'item',
+        key: 'gbots-list',
+        label: 'GBots',
+        icon: <GbotGhost color={menuIconColor} size={14} features={false} />,
+        onPress: () => {
+          setOverlay(NONE);
+          gbotsSpace.show(true);
+        },
+      });
+    }
+    items.push({
+      kind: 'item',
+      key: 'search-prompts',
+      label: 'Search Prompts',
+      icon: <SearchGlyph size={14} color={menuIconColor} />,
+      disabled: target === null,
+      onPress: () => {
+        if (target === null) return;
+        setOverlay(NONE);
+        navigation.navigate('FindPrompts', { machineId: target.id });
       },
-    ];
+    });
     // CDXC:RemoteMachines 2026-11-20 DECISION: Add Project sits in the ☰ menu right above Recent Projects (issue #679, the user's triage answer): the redesign that moved Recent Projects here left Add Project only on a computer tab's long-press, where nobody found it.
     if (target !== null && openAddProject !== null) {
       items.push({
@@ -1667,7 +1806,8 @@ export function useSessionsScreenMenus({
         },
       });
     }
-    if (target !== null && recentProjectsWithoutGbots(summaryFor(target.id)).length > 0) {
+    const recentSummary = target === null ? null : summaryFor(target.id);
+    if (target !== null && (recentSummary?.moreRecentProjects || recentProjectsWithoutGbots(recentSummary).length > 0)) {
       items.push({
         kind: 'item',
         key: 'recent-projects',
@@ -1678,6 +1818,14 @@ export function useSessionsScreenMenus({
     }
     items.push({
       kind: 'item',
+      key: 'more',
+      label: 'More',
+      icon: <MoreGlyph size={14} color={menuIconColor} />,
+      submenu: true,
+      onPress: () => setOverlay({ kind: 'appMenuMore', anchor }),
+    });
+    items.push({
+      kind: 'item',
       key: 'settings',
       label: 'Settings',
       icon: <SettingsGlyph size={14} color={menuIconColor} />,
@@ -1685,14 +1833,6 @@ export function useSessionsScreenMenus({
         setOverlay(NONE);
         navigation.navigate('Settings');
       },
-    });
-    items.push({
-      kind: 'item',
-      key: 'more',
-      label: 'More',
-      icon: <MoreGlyph size={14} color={menuIconColor} />,
-      submenu: true,
-      onPress: () => setOverlay({ kind: 'appMenuMore', anchor }),
     });
     if (Platform.OS === 'android') {
       items.push({ kind: 'separator', key: 'sep-1' });
@@ -1723,6 +1863,18 @@ export function useSessionsScreenMenus({
           if (automationsTarget === null) return;
           setOverlay(NONE);
           navigation.navigate('Automations', { machineId: automationsTarget.id });
+        },
+      },
+      {
+        kind: 'item',
+        key: 'media-gen',
+        label: 'Media Gen',
+        icon: <PaletteGlyph size={14} color={menuIconColor} />,
+        disabled: automationsTarget === null,
+        onPress: () => {
+          if (automationsTarget === null) return;
+          setOverlay(NONE);
+          navigation.navigate('MediaGen', { machineId: automationsTarget.id });
         },
       },
     ];
@@ -1775,13 +1927,13 @@ export function useSessionsScreenMenus({
   // Desktop agent split-button + actions button menus -----------------------
 
   /**
-   * The agent a project's button starts: its remembered pick while offered, else the last pick, else the computer's
-   * default agent, then Claude (src/agents/agentDefaults.ts).
+   * The agent a project's button starts: its remembered pick while offered, else the computer's Default
+   * agent, else the last pick, else the computer's fallback, then Claude (src/agents/agentDefaults.ts).
    */
   const resolvePrimaryAgent = useCallback(
     (header: ProjectHeaderItem): GhostexAgentLauncher | null => {
-      const { scope, place } = agentChoiceContext(header.machineId, header.projectId);
-      return resolveAgentChoice(header.agents, agentChoices, scope, place, agentDefaultsFor(header.machineId));
+      const context = agentChoiceContext(header.machineId, header.projectId);
+      return resolveAgentChoice(header.agents, agentChoices, context, agentDefaultsFor(header.machineId));
     },
     [agentChoiceContext, agentChoices],
   );
@@ -1793,9 +1945,8 @@ export function useSessionsScreenMenus({
         return;
       }
       // Every launch from a project (its button or its agent menu) becomes that project's pick, as on the desktop.
-      useLauncherStore
-        .getState()
-        .rememberAgent(agent.agentId, agentChoiceContext(header.machineId, header.projectId).place);
+      const { place, defaultAgentId } = agentChoiceContext(header.machineId, header.projectId);
+      useLauncherStore.getState().rememberAgent(agent.agentId, place, defaultAgentId);
       // CDXC:Sidebar 2026-11-03 SEE-ALSO: new-session-place.ts; the project's machine and Recent, and a Unified filter that would hide the session gains it (gx-core `widen_filter_for_new_session`).
       noteNewSessionIn(target.id, header.projectId);
       const agentName = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
@@ -1806,7 +1957,15 @@ export function useSessionsScreenMenus({
         target,
         createAgentCommand(agent.agentId, header.projectId, undefined, chatFirst, true),
         ProgressCopy.startingAgent(agentName, header.title),
-        chatFirst ? { agentId: iconId, projectId: header.projectId, title: agentName, trackUntouchedDraft: true } : undefined,
+        chatFirst
+          ? {
+              agentId: iconId,
+              sessionAgentId: agent.agentId,
+              projectId: header.projectId,
+              title: agentName,
+              trackUntouchedDraft: true,
+            }
+          : undefined,
       );
     },
     [agentChoiceContext, runCreationFlow, setTransientStatus],
@@ -1945,7 +2104,16 @@ export function useSessionsScreenMenus({
     const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId) ?? null;
     const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
     const summary = inventory?.summary ?? null;
-    if (machine === null || summary === null || (inventory?.lastError ?? null) !== null) return false;
+    if (
+      machine === null ||
+      inventory === undefined ||
+      !inventory.hasLoaded ||
+      inventory.fromCache ||
+      summary === null ||
+      inventory.lastError !== null
+    ) {
+      return false;
+    }
     const headerOf = (projectId: string): ProjectHeaderItem | null =>
       projectHeaderOf(machineId, summary, projectId, { throughCollections: true });
     const homeId = noProjectIdIn(summary);
@@ -2257,7 +2425,7 @@ export function useSessionsScreenMenus({
     },
     {
       key: 'manage',
-      label: 'Manage machines',
+      label: 'Manage devices',
       onPress: () => {
         setOverlay(NONE);
         navigation.navigate('Machines');
@@ -2278,6 +2446,7 @@ export function useSessionsScreenMenus({
     runCollectionsUpdate,
     sessionMenuView,
     projectMenuView,
+    projectFolderMenuView,
     startTranscriptConversation,
     loadWorkLinkCandidates,
     saveWorkLinks,

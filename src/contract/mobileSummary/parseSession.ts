@@ -92,6 +92,12 @@ function parseSessionLink(item: unknown): GhostexSessionLink | null {
     base: trimmedValue(item, 'base'),
     conflicts: item.conflicts === true,
     watched: item.watched === true,
+    watchAuto: item.watchAuto === true,
+    watchSentAt: trimmedValue(item, 'watchSentAt'),
+    watchError: trimmedValue(item, 'watchError'),
+    watchedIn: Array.isArray(item.watchedIn)
+      ? item.watchedIn.filter((name): name is string => typeof name === 'string' && name.trim().length > 0)
+      : [],
   };
 }
 
@@ -376,7 +382,18 @@ function parseGbotsChat(value: unknown): GhostexGbotsChat | undefined {
   if (!isObject(value)) return undefined;
   const botId = trimmedValue(value, 'botId');
   if (botId.length === 0) return undefined;
-  return { botId, openedBy: trimmedValue(value, 'openedBy') || 'user' };
+  const last = value.lastMessage;
+  const lastMessage = isObject(last) ? last : null;
+  const lastText = lastMessage === null ? '' : trimmedValue(lastMessage, 'text');
+  return {
+    botId,
+    openedBy: trimmedValue(value, 'openedBy') || 'user',
+    main: value.main === true ? true : undefined,
+    lastMessage:
+      lastMessage === null || lastText.length === 0
+        ? undefined
+        : { text: lastText, at: typeof lastMessage.at === 'number' ? lastMessage.at : null },
+  };
 }
 
 /** `PresentationAgentbox` as the summary forwards it, or undefined for a session on the computer. */

@@ -138,11 +138,13 @@ export function useReplyArrival({
     }
   });
 
-
   /** The reader moved the list: the reply is theirs to scroll. */
   const releaseReplyHold = useCallback(() => {
     hold.current = null;
   }, []);
 
-  return { fadeKey: current.fadeKey, newestKey: lastKey, newestRowRef, onNewestLayout, releaseReplyHold };
+  /** Whether a reply that arrived is followed or held at its top now (the hold moves the list). */
+  const replyHeld = useCallback(() => hold.current !== null, []);
+
+  return { fadeKey: current.fadeKey, newestKey: lastKey, newestRowRef, onNewestLayout, releaseReplyHold, replyHeld };
 }

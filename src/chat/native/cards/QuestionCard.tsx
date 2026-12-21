@@ -250,7 +250,7 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 10,
-    borderRadius: 9,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: P.inputBorder,
     backgroundColor: P.light ? P.background : P.cardRow,
@@ -276,7 +276,7 @@ const useStyles = themedStyles((P) => ({
     maxHeight: 216,
     flexGrow: 0,
     marginLeft: 28,
-    borderRadius: 8,
+    borderRadius: 6,
     backgroundColor: P.wellFill,
   },
   optionPreviewLines: {

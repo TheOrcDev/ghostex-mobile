@@ -4,7 +4,7 @@
  * folder at once; Add folder opens a field for a path on that computer, saved when it is sent.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { PlusGlyph, XGlyph } from '../../components/sessions/icons';
@@ -15,7 +15,15 @@ import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
 import { usePermissionsComputer } from './permissionsComputer';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, NoticeCard, SettingsScreenLayout, useSettingsStyles } from './SettingsControls';
+import {
+  Caption,
+  NoticeCard,
+  RowWithCard,
+  SettingsScreenLayout,
+  useRowStyle,
+  useSettingsStyles,
+  type RowCardSpec,
+} from './SettingsControls';
 
 const copy = PermissionsCopy.allowedFolders;
 
@@ -27,7 +35,9 @@ export default function AllowedFoldersPage() {
   /** The path being typed, or null while no field is open. */
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Why the last change failed, and the folder it removed (null: adding one); its card sits in that folder's row,
+  // or in the Add folder row.
+  const [error, setError] = useState<{ removed: string | null; message: string } | null>(null);
 
   const machineId = machine?.id ?? null;
   useEffect(() => {
@@ -58,21 +68,21 @@ export default function AllowedFoldersPage() {
   const computer = machineName(machine);
   const folders = reading?.kind === 'values' ? reading.folders : [];
 
-  const save = async (next: string[], added: string | null) => {
+  const save = async (next: string[], added: string | null, removed: string | null = null) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     const answer = await saveAllowedFolders(machine, next);
     setBusy(false);
     if (answer.kind === 'failed') {
-      setError(answer.message);
+      setError({ removed, message: answer.message });
       void readAllowedFolders(machine).then(setReading);
       return;
     }
     setReading(answer);
     // The computer drops a folder it can't allow (the top folder of the disk, the home folder itself).
     if (added !== null && answer.kind === 'values' && answer.folders.length <= folders.length) {
-      setError(copy.refused);
+      setError({ removed: null, message: copy.refused });
       return;
     }
     setDraft(null);
@@ -92,9 +102,17 @@ export default function AllowedFoldersPage() {
     void save([...folders, path], path);
   };
 
+  const errorCard: RowCardSpec | null =
+    error === null ? null : { tone: 'error', title: copy.failed, detail: error.message };
+  // A folder whose removal failed and that is still listed holds the card; anything else goes to Add folder.
+  const errorFolder = error?.removed != null && folders.includes(error.removed) ? error.removed : null;
+
   return (
     <SettingsScreenLayout intro={copy.intro(computer)}>
-      {error !== null ? <NoticeCard tone="error" title={copy.failed} detail={error} /> : null}
+      {/* The list is hidden after a read that failed: a failed change then says so here. */}
+      {error !== null && reading?.kind !== 'values' ? (
+        <NoticeCard tone="error" title={copy.failed} detail={error.message} />
+      ) : null}
       {reading?.kind === 'failed' ? (
         <NoticeCard
           tone="error"
@@ -113,26 +131,29 @@ export default function AllowedFoldersPage() {
         <SettingsSection name="settings:permissions:allowed-folders">
           {folders.length === 0 && draft === null ? <Caption>{copy.empty}</Caption> : null}
           {folders.map((folder) => (
-            <View key={folder} style={styles.row}>
-              <Text style={[styles.rowLabel, local.path]} numberOfLines={1} ellipsizeMode="middle">
-                {folder}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={copy.remove(folder)}
-                disabled={busy}
-                hitSlop={8}
-                style={local.remove}
-                onPress={() =>
-                  void save(
-                    folders.filter((entry) => entry !== folder),
-                    null,
-                  )
-                }
-              >
-                <XGlyph size={14} color={appearance.mutedGlyph} />
-              </Pressable>
-            </View>
+            <RowWithCard key={folder} card={folder === errorFolder ? errorCard : null}>
+              <FramedRow>
+                <Text style={[styles.rowLabel, local.path]} numberOfLines={1} ellipsizeMode="middle">
+                  {folder}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={copy.remove(folder)}
+                  disabled={busy}
+                  hitSlop={8}
+                  style={local.remove}
+                  onPress={() =>
+                    void save(
+                      folders.filter((entry) => entry !== folder),
+                      null,
+                      folder,
+                    )
+                  }
+                >
+                  <XGlyph size={14} color={appearance.mutedGlyph} />
+                </Pressable>
+              </FramedRow>
+            </RowWithCard>
           ))}
           {draft !== null ? (
             <View style={styles.row}>
@@ -157,20 +178,36 @@ export default function AllowedFoldersPage() {
               />
             </View>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={copy.add}
-            disabled={busy}
-            style={({ pressed }) => [styles.row, local.add, pressed ? styles.rowPressed : null]}
-            onPress={() => (draft === null ? setDraft('') : add())}
-          >
-            <PlusGlyph size={18} color={appearance.foreground} />
-            <Text style={styles.rowLabel}>{copy.add}</Text>
-          </Pressable>
+          <RowWithCard card={error !== null && errorFolder === null ? errorCard : null}>
+            <AddFolderRow busy={busy} onPress={() => (draft === null ? setDraft('') : add())} />
+          </RowWithCard>
           <Caption>{copy.footer(computer)}</Caption>
         </SettingsSection>
       ) : null}
     </SettingsScreenLayout>
+  );
+}
+
+/** A hand-built row, without its own card while a `RowWithCard` frame holds it. */
+function FramedRow({ children }: { children: ReactNode }) {
+  return <View style={useRowStyle()}>{children}</View>;
+}
+
+function AddFolderRow({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const styles = useSettingsStyles();
+  const appearance = useAppearance();
+  const row = useRowStyle();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={copy.add}
+      disabled={busy}
+      style={({ pressed }) => [row, local.add, pressed ? styles.rowPressed : null]}
+      onPress={onPress}
+    >
+      <PlusGlyph size={18} color={appearance.foreground} />
+      <Text style={styles.rowLabel}>{copy.add}</Text>
+    </Pressable>
   );
 }
 

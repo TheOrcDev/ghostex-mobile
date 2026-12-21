@@ -24,16 +24,20 @@ import {
   dictationSupported,
   dismissDictation,
   dismissLocal,
+  failureOf,
   forgetRecording,
+  keptSentence,
   latestUntranscribed,
   localRecording,
   onWaitingChanged,
+  readDictation,
   saveAndTranscribe,
   sendUnsent,
   startRecording,
   stopRecording,
   transcribeLatest,
   waitingRecordings,
+  type DictationFailure,
   type Kept,
   type Transcription,
 } from '../../../voice/dictation';
@@ -102,6 +106,8 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
 
 /** How long a send the computer never answered waits before it goes again, try after try. */
 const AUTO_RETRY_MS = [3_000, 6_000, 12_000, 20_000, 30_000, 60_000];
+/** How often a recording the computer transcribes once Hex is ready is looked at while its card shows. */
+const FOLLOW_MS = 3_000;
 
 /** iOS's share sheet takes the audio file; React Native's Android share sends text only. */
 const SHARE_AUDIO = Platform.OS === 'ios';
@@ -167,7 +173,7 @@ export function useDictation(
   /** The phone's recognition while it listens (Dictate on this phone). */
   const phoneRun = useRef<PhoneRecognition | null>(null);
   const [phase, setPhase] = useState<DictationPhase>('idle');
-  const [failure, setFailure] = useState<{ kept: Kept; message: string; code: string | null } | null>(null);
+  const [failure, setFailure] = useState<DictationFailure | null>(null);
   /** A recording on this phone still waiting for its words, offered while nothing else runs. */
   const [waiting, setWaiting] = useState<LocalDictation | null>(null);
   /** What will transcribe on the chat's computer (`/api/readDictateEngine`); null on older computers. */
@@ -334,7 +340,8 @@ export function useDictation(
           setPhase('notice');
         } else setPhase('idle');
       } else {
-        setFailure({ kept: result.kept, message: result.message, code: result.code });
+        const { kind: _kind, ...failed } = result;
+        setFailure(failed);
         setPhase('failed');
         // The engine line follows (Hex closed, a key missing).
         void refreshEngine();
@@ -411,6 +418,38 @@ export function useDictation(
     };
     // The kept recording is the failure's; a new failure object restarts the ladder.
   }, [retryable, failure, machine, transcribeKept]);
+
+  // Hex wasn't ready on the computer, which transcribes the recording by itself once it is: the
+  // words are typed in then, while this card still shows (`follow` in the desktop's
+  // voice_agent/dictation.rs).
+  const followed = phase === 'failed' && failure !== null && failure.waitsForHex ? failure : null;
+  useEffect(() => {
+    if (followed === null || machine === null) return undefined;
+    const { kept } = followed;
+    const id = kept.kind === 'local' ? kept.recording.id : kept.id;
+    let busy = false;
+    let live = true;
+    const look = async () => {
+      if (busy) return;
+      busy = true;
+      const found = await readDictation(machine, id);
+      busy = false;
+      if (!live || found === null || phaseRef.current !== 'failed') return;
+      if (found.status === 'transcribed') {
+        clearInterval(timer);
+        // Its text is there already, so this only fetches it and types it in.
+        void transcribeKept(kept, true);
+      } else if (found.status === 'failed') {
+        const now = failureOf(found, kept);
+        if (now.message !== followed.message || !now.waitsForHex) setFailure(now);
+      }
+    };
+    const timer = setInterval(() => void look(), FOLLOW_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [followed, machine, transcribeKept]);
 
   /** Sets a phone recording aside as dismissed: the computer keeps it (Dictation history) once it can be sent. */
   const dismissKeptLocal = useCallback(
@@ -609,16 +648,10 @@ export function useDictation(
         setPhase('unavailable');
         return;
       }
-      setFailure({
-        kept: { kind: 'local', recording },
-        message:
-          fresh.problem?.message ??
-          `Dictation on ${machine === null ? 'your computer' : machineNameById(machine.id)} needs setting up first.`,
-        code: fresh.problem?.code ?? 'notReady',
-      });
-      setPhase('failed');
+      // The computer takes it: it says what is missing, and transcribes it by itself once Hex is ready.
+      await transcribeKept({ kind: 'local', recording });
     });
-  }, [machine, stop, refreshEngine, targets, dismissKeptLocal, dispatch, startOnPhone, offerChoices]);
+  }, [machine, stop, refreshEngine, targets, dismissKeptLocal, dispatch, startOnPhone, offerChoices, transcribeKept]);
 
   /** The microphone button: start, or stop and transcribe. */
   const toggle = useCallback(async () => {
@@ -736,8 +769,8 @@ export function useDictation(
     /** The answer that kept the microphone from recording, while the unavailable card shows. */
     unavailable: phase === 'unavailable' ? unavailable : null,
     notice: phase === 'notice' ? notice : null,
-    /** gxserver's code for the failure; null when the computer never answered. */
-    failureCode: failure?.code ?? null,
+    /** What became of the failed recording ("Your recording is safe in Past recordings."). */
+    kept: failure === null ? null : keptSentence(failure),
     recordingId: phase === 'recording' ? liveRecording : null,
     fix,
     toggle,

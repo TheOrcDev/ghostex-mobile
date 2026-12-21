@@ -73,6 +73,8 @@ export default function SessionsListPage() {
     Object.values(state.categoriesByMachine).some((categories) => categories.includes('spaces')),
   );
   const carrying = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
+  const oneLineCards = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
+  const setSetting = useSettingsStore((state) => state.setSetting);
   const unified = organization.sidebarView === 'unified';
   const toggle = (key: keyof SidebarOrganization, label: string, detail?: string) => (
     <ToggleRow
@@ -148,6 +150,14 @@ export default function SessionsListPage() {
               Session order: recent activity, alphabetical by title, or newest first. A to Z and Created keep a
               session in place when it works or finishes.
             </Caption>
+            {/* CDXC:Sidebar 2026-12-10 DECISION in the desktop's native_sidebar/unified/cards.rs `one_line_cards`
+                (issue #1548): off by default; kept on this phone, like its card details. */}
+            <ToggleRow
+              label="One-line cards"
+              detail="Each session on one line: its agent icon, title and status. Off: cards also show the project and branch."
+              value={oneLineCards}
+              onValueChange={(next) => setSetting('sessionsUnifiedOneLineCards', next)}
+            />
           </>
         ) : (
           <>

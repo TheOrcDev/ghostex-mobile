@@ -47,7 +47,7 @@ export type MachineTools = {
   integrations: Part<MachineIntegrations>;
   /** A read is in flight. */
   reading: boolean;
-  /** What a tap started and has not come back yet, by row key (`agent:codex`, `tool:node`, `skill:ghostex-cli`). */
+  /** What a tap started and has not come back yet, by row key (`agent:codex`, `tool:node`, `skill:ghostex-cli`, `skillagent:ghostex:claude-code`). */
   starting: Record<string, true>;
   /** The last action that failed, in words, by row key. */
   failed: Record<string, string>;
@@ -177,6 +177,11 @@ export async function runRowAction(machine: MachineConnectionTarget, key: string
     answer = await call(machine, 'machineIntegrations', { action: 'addCliFolderToPath' });
   } else if (kind === 'tool') {
     answer = await call(machine, 'managedTools', { action: 'start', tool: id, operation: action.operation });
+  } else if (kind === 'skillagent') {
+    // Fix beside an agent that can't see an installed skill: `<skill>:<agent id>`.
+    const skillName = id.slice(0, id.indexOf(':'));
+    const agentId = id.slice(id.indexOf(':') + 1);
+    answer = await call(machine, 'machineIntegrations', { action: 'linkSkill', skillName, agentId });
   } else {
     answer = await call(machine, 'machineIntegrations', { action: action.operation, skillName: id });
   }
@@ -186,10 +191,11 @@ export async function runRowAction(machine: MachineConnectionTarget, key: string
     const change: Partial<MachineTools> = { starting };
     if ('error' in answer) change.failed = { ...tools.failed, [key]: answer.error };
     else if (kind === 'cli') change.done = { ...tools.done, [key]: cliRepairDone(answer.result) };
-    else if (kind === 'skill') change.integrations = { data: answer.result as MachineIntegrations, error: null };
+    else if (kind === 'skill' || kind === 'skillagent')
+      change.integrations = { data: answer.result as MachineIntegrations, error: null };
     return change;
   });
-  if (kind !== 'skill') {
+  if (kind !== 'skill' && kind !== 'skillagent') {
     // Read everything again; for the Ghostex CLI row that is the integrations with its new PATH.
     patch(machine.id, () => ({ refreshedAt: null }));
     await refreshMachineTools(machine);

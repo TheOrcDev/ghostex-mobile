@@ -11,11 +11,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View, type ViewInstance, type ViewProps } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../modalSafeArea';
 
 import { laptopCoverTop } from '../verticalBar/layout';
 import { useLaptopFold } from '../verticalBar/laptopFold';
-import { stylePadding, useVerticalBarSpace } from '../verticalBar/VerticalBarArea';
+import { stylePadding } from '../verticalBar/VerticalBarArea';
 import { useKeyboardTop } from './keyboardFrame';
 
 /**
@@ -63,8 +63,7 @@ export default function KeyboardAvoidingContainer({
   ...props
 }: KeyboardAvoidingContainerProps) {
   const keyboard = useKeyboardOverlap();
-  const topInset = useSafeAreaInsets().top;
-  const bar = useVerticalBarSpace();
+  const { frame } = useModalSafeArea();
   return (
     <View
       {...props}
@@ -75,9 +74,9 @@ export default function KeyboardAvoidingContainer({
       }}
       style={[
         style,
-        safeAreaTop ? { paddingTop: stylePadding(style, 'paddingTop') + topInset } : null,
-        safeAreaTop && bar.left > 0 ? { paddingLeft: stylePadding(style, 'paddingLeft') + bar.left } : null,
-        safeAreaTop && bar.right > 0 ? { paddingRight: stylePadding(style, 'paddingRight') + bar.right } : null,
+        safeAreaTop ? { paddingTop: stylePadding(style, 'paddingTop') + frame.paddingTop } : null,
+        safeAreaTop && frame.paddingLeft > 0 ? { paddingLeft: stylePadding(style, 'paddingLeft') + frame.paddingLeft } : null,
+        safeAreaTop && frame.paddingRight > 0 ? { paddingRight: stylePadding(style, 'paddingRight') + frame.paddingRight } : null,
         keyboard.overlap > 0 ? { paddingBottom: stylePadding(style, 'paddingBottom') + keyboard.overlap } : null,
       ]}
     />

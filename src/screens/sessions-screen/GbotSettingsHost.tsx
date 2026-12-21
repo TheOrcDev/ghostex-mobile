@@ -22,6 +22,7 @@ import {
   gbotsComputerSetCommand,
   gbotsEditCommand,
   gbotsMemoryShowCommand,
+  gbotsAutoMemoryCommand,
   gbotsMemoryUndoCommand,
   gbotsRoutineActCommand,
   gbotsRoutineListCommand,
@@ -39,6 +40,7 @@ import { parseGbotVoiceAnswer } from '../../contract/gbotVoice';
 import { parseGbotDetails, type GbotFields } from '../../contract/gbots';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import type { GbotDepartmentAction, GbotDepartmentState } from './GbotDepartmentView';
+import { gbotsOp, readGbotsPrefs, saveGbotsPrefs } from './gbotLook';
 import GbotSettingsSheet, { type GbotSettingsTab } from './GbotSettingsSheet';
 
 export type GbotSettingsHostProps = {
@@ -133,6 +135,10 @@ export default function GbotSettingsHost({
         await runGhostexCli(target, gbotsMemoryUndoCommand(botId, change));
         return readMemory();
       }}
+      setAutoMemory={async (on: boolean) => {
+        await runGhostexCli(target, gbotsAutoMemoryCommand(botId, on));
+        return readMemory();
+      }}
       loadRoutines={readRoutines}
       actRoutine={async (verb, id) => {
         await runGhostexCli(target, gbotsRoutineActCommand(verb, id));
@@ -159,6 +165,15 @@ export default function GbotSettingsHost({
       loadDepartments={readDepartments}
       actDepartment={actDepartment}
       initialTab={initialTab}
+      saveFace={async (face, picture) => {
+        await gbotsOp(
+          target,
+          picture === undefined ? { op: 'setFace', bot: botId, face } : { op: 'setFace', bot: botId, face, picture },
+        );
+        onChanged?.();
+      }}
+      loadSharedPrefs={() => readGbotsPrefs(target)}
+      saveSharedPrefs={(text) => saveGbotsPrefs(target, text)}
       saveVoice={async (voice) => {
         const answer = parseGbotVoiceAnswer((await runGhostexCli(target, gbotsVoiceSetCommand(botId, voice))).json);
         if (answer === null) throw new Error(`${name}'s voice could not be read. Try again in a moment.`);

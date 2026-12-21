@@ -12,6 +12,7 @@ import { remoteTerminalCommand, remoteShellCommand } from '../remote/commands';
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { readStartupKey } from '../app/startupStorage';
 import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
@@ -22,6 +23,7 @@ import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useMachinesStore } from '../machines/store';
 import { useSettingsStore, type PreferredAgentInterface } from '../settings/store';
+import { noteAutoReloadEdit } from '../updates/autoApplyGuard';
 import {
   moveTab,
   openSplit,
@@ -43,6 +45,7 @@ import { isSlowOpenFailure, noteSlowOpenFailure } from '../remote/stallWatch';
 import { clearDialBackoff } from '../remote/dialBackoff';
 import { beginLinkTransfer } from '../remote/linkActivity';
 import { dismissUntouchedDraft } from '../chat/native/untouchedDrafts';
+import { isShellWarningTitle } from '../sessions/sessionSearch';
 
 const tabOpenRequests = new Map<string, Promise<unknown>>();
 /** Scrollback rows each warm native entry was opened with (the setting applies to new terminals only). */
@@ -99,7 +102,7 @@ async function openNativeTerminal(
   sessionKey: string,
   machineId: string,
   opts: OpenTerminalOptions,
-  open: TabOpen,
+  open: TabOpen
 ): Promise<void> {
   if (Platform.OS !== 'ios' || open.limitPassed) return GhostexNative.openTerminal(sessionKey, machineId, opts);
   const end = beginLinkTransfer(machineId, Infinity);
@@ -192,7 +195,7 @@ function trackTabOpen<T>(
   sessionKey: string,
   giveUp: () => T,
   noResult: T,
-  work: (open: TabOpen) => Promise<T>,
+  work: (open: TabOpen) => Promise<T>
 ): Promise<T> {
   const open: TabOpen = {
     ended: null,
@@ -211,7 +214,7 @@ function trackTabOpen<T>(
       open.endTransfer?.(false);
       const settled = run.then(
         () => undefined,
-        () => undefined,
+        () => undefined
       );
       unsettledOpens.set(sessionKey, settled);
       void settled.then(() => {
@@ -381,7 +384,7 @@ type TerminalState = {
   attachSession: (
     machine: MachineConnectionTarget,
     session: { sessionId: string; projectId?: string; title?: string; agentId?: string },
-    options?: { select?: boolean; current?: () => boolean },
+    options?: { select?: boolean; current?: () => boolean }
   ) => Promise<string>;
   /**
    * Open (or re-select) a session's tab for its Chat View without attaching its terminal. A tab
@@ -389,7 +392,7 @@ type TerminalState = {
    */
   openChatTab: (
     machine: MachineConnectionTarget,
-    session: { sessionId: string; projectId?: string; title?: string },
+    session: { sessionId: string; projectId?: string; title?: string }
   ) => string;
   /**
    * Rebinds an open draft's attach tab in place after committing a pending target project/computer
@@ -398,7 +401,7 @@ type TerminalState = {
    */
   retargetAttachTab: (
     fromSessionKey: string,
-    next: { machineId: string; projectId: string; sessionId: string },
+    next: { machineId: string; projectId: string; sessionId: string }
   ) => string;
   /** Attach a `detached` tab's terminal (its first switch to the Terminal view). */
   ensureTerminalAttached: (sessionKey: string) => Promise<void>;
@@ -486,7 +489,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       const split = splitView(
         tabs.map((tab) => tab.sessionKey),
         selectedSessionKey,
-        tabSplit,
+        tabSplit
       );
       const beside = split === null ? null : split.focus === 'left' ? split.rightShown : split.leftShown;
       const offScreen = warmOrder.find((key) => key !== selectedSessionKey && key !== paneSessionKey && key !== beside);
@@ -507,7 +510,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       const successor = splitSuccessor(
         get().tabs.map((tab) => tab.sessionKey),
         get().tabSplit,
-        sessionKey,
+        sessionKey
       );
       selectedSessionKey = paneSessionKey ?? successor ?? (tabs.length > 0 ? tabs[tabs.length - 1].sessionKey : null);
       paneSessionKey = null;
@@ -531,7 +534,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
     machine: MachineConnectionTarget,
     tab: TerminalTab,
     command: string | null,
-    select = true,
+    select = true
   ): Promise<string> => {
     const giveUp = (): never => {
       patchTab(tab.sessionKey, { state: 'failed', error: FailureCopy.timedOut });
@@ -599,10 +602,13 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
     hydrate: async () => {
       if (get().hydrated) return;
       let fontSizeBySessionKey: Record<string, number> = {};
+      const [fontSizesRaw, viewModesRaw] = await Promise.all([
+        readStartupKey(FONT_SIZES_STORAGE_KEY).catch(() => null),
+        readStartupKey(SESSION_VIEW_MODES_STORAGE_KEY).catch(() => null),
+      ]);
       try {
-        const raw = await AsyncStorage.getItem(FONT_SIZES_STORAGE_KEY);
-        if (raw !== null) {
-          const parsed: unknown = JSON.parse(raw);
+        if (fontSizesRaw !== null) {
+          const parsed: unknown = JSON.parse(fontSizesRaw);
           if (isFontSizeMap(parsed)) fontSizeBySessionKey = parsed;
         }
       } catch {
@@ -610,9 +616,8 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       }
       let sessionViewModeBySessionKey: Record<string, PreferredAgentInterface> = {};
       try {
-        const raw = await AsyncStorage.getItem(SESSION_VIEW_MODES_STORAGE_KEY);
-        if (raw !== null) {
-          const parsed: unknown = JSON.parse(raw);
+        if (viewModesRaw !== null) {
+          const parsed: unknown = JSON.parse(viewModesRaw);
           if (isSessionViewModeMap(parsed)) sessionViewModeBySessionKey = parsed;
         } else {
           // One-time migration: sessions the user had switched to chat under
@@ -749,10 +754,9 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
                 ghostexSessionId: next.sessionId,
                 ghostexProjectId: next.projectId,
               }
-            : tab,
+            : tab
         );
-      const selectedSessionKey =
-        state.selectedSessionKey === fromSessionKey ? nextKey : state.selectedSessionKey;
+      const selectedSessionKey = state.selectedSessionKey === fromSessionKey ? nextKey : state.selectedSessionKey;
       const paneSessionKey = state.paneSessionKey === fromSessionKey ? nextKey : state.paneSessionKey;
       const sessionViewModeBySessionKey =
         fromSessionKey !== nextKey && state.sessionViewModeBySessionKey[fromSessionKey] !== undefined
@@ -813,7 +817,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
         tabs.map((tab) => tab.sessionKey),
         tabSplit,
         sessionKey,
-        drop,
+        drop
       );
       const byKey = new Map(tabs.map((tab) => [tab.sessionKey, tab]));
       const fromRight = tabSplit?.right.includes(sessionKey) === true;
@@ -833,7 +837,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       const opened = openSplit(
         tabs.map((tab) => tab.sessionKey),
         selectedSessionKey,
-        sessionKey,
+        sessionKey
       );
       if (opened === null) return;
       const byKey = new Map(tabs.map((tab) => [tab.sessionKey, tab]));
@@ -852,7 +856,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       set({
         tabs: splitOrder(
           tabs.map((tab) => tab.sessionKey),
-          tabSplit,
+          tabSplit
         )
           .map((key) => byKey.get(key))
           .filter((tab): tab is TerminalTab => tab !== undefined),
@@ -888,7 +892,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
         const split = splitView(
           tabs.map((tab) => tab.sessionKey),
           selectedSessionKey,
-          tabSplit,
+          tabSplit
         );
         const beside = split === null ? null : split.focus === 'left' ? split.rightShown : split.leftShown;
         return new Set([selectedSessionKey, paneSessionKey, beside].filter((key): key is string => key !== null));
@@ -927,7 +931,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
       if (existing)
         return existing.then(
           () => undefined,
-          () => undefined,
+          () => undefined
         );
       const giveUp = (): void => patchTab(sessionKey, { state: 'failed', error: FailureCopy.timedOut });
       return trackTabOpen(sessionKey, giveUp, undefined, async (open) => {
@@ -1008,7 +1012,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
             // every reconnect to rediscover the project this tab already knows.
             opts.command = await remoteTerminalCommand(
               tab.machineId,
-              attachCommand(tab.ghostexSessionId, tab.ghostexProjectId),
+              attachCommand(tab.ghostexSessionId, tab.ghostexProjectId)
             );
           } else if (tab.kind === 'shell') {
             const command = await remoteShellCommand(tab.machineId, tab.cwd);
@@ -1065,6 +1069,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
     setTextEditorDraft: (sessionKey, text) => {
       const { [sessionKey]: current, ...others } = get().textEditorDraftBySessionKey;
       if (current === text || (current === undefined && text.length === 0)) return;
+      noteAutoReloadEdit();
       set({ textEditorDraftBySessionKey: text.length === 0 ? others : { ...others, [sessionKey]: text } });
     },
   };
@@ -1148,7 +1153,7 @@ export function initTerminalEvents(): void {
     if (tab.state === 'detached' && event.state !== 'open') return;
     useTerminalStore.setState({
       tabs: store.tabs.map((entry) =>
-        entry.sessionKey === event.sessionKey ? { ...entry, state: event.state, error: event.error } : entry,
+        entry.sessionKey === event.sessionKey ? { ...entry, state: event.state, error: event.error } : entry
       ),
     });
     if (event.state === 'open' && tab.kind === 'attach' && Platform.OS === 'ios') {
@@ -1178,6 +1183,7 @@ export function initTerminalEvents(): void {
     if (titled.kind === 'attach' && titled.ghostexSessionId !== undefined) return;
     if (eventOfEndedOpen(event.sessionKey)) return;
     if (event.title.trim().length === 0) return;
+    if (isShellWarningTitle(event.title)) return;
     useTerminalStore.setState({
       tabs: store.tabs.map((tab) => (tab.sessionKey === event.sessionKey ? { ...tab, title: event.title } : tab)),
     });

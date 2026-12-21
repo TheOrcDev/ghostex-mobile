@@ -13,12 +13,14 @@ import { Platform } from 'react-native';
 
 import { GhostexWidgets } from '../../modules/ghostex-widgets/src/GhostexWidgets';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { wasmCoreBridge } from '../chat/rust/wasm-core/bridge';
 import { useInventoryStore } from '../inventory/store';
 import { selectedMachine, useMachinesStore } from '../machines/store';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useSettingsStore } from '../settings/store';
 import { readAccountsAnswer } from '../usage/client';
+import { onMeterChange } from '../usage/meterChanges';
 import { buildUsageBars, withUsageAccounts } from '../usage/usageMeters';
 import { currentSources } from './liveActivity';
 import { createWidgetWriter, type NamesRecord, type WidgetInputs, type WidgetWriter } from './widgetWriter';
@@ -89,6 +91,10 @@ export function initWidgets(): void {
     },
     onError: logAppEvent,
   });
+  onMeterChange((machineId) => {
+    writer?.invalidateUsage(machineId);
+    void syncWidgets();
+  });
   useInventoryStore.subscribe(() => void syncWidgets());
   useMachinesStore.subscribe(() => void syncWidgets());
   // Of the settings only these two reach the snapshot; any other change would rebuild it to write nothing.
@@ -100,7 +106,7 @@ export function initWidgets(): void {
       void syncWidgets();
     }
   });
-  namesRecordRead = AsyncStorage.getItem(NAMES_RECORD_KEY)
+  namesRecordRead = readStartupKey(NAMES_RECORD_KEY)
     .then(
       (stored) => {
         namesRecord = stored === '1' ? 'names' : 'none';

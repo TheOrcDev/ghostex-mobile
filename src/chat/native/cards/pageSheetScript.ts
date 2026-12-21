@@ -35,6 +35,10 @@ export const PAGE_SCRIPT = `(() => {
   Object.defineProperty(window, '__ghostexPageSheetScript', { value: true });
   try { history.scrollRestoration = 'manual'; } catch (_) {}
   const send = (message) => { try { window.ReactNativeWebView.postMessage(JSON.stringify(message)); } catch (_) {} };
+  window.__gxPhoneVideo = (m) => {
+    if (m.type === 'liveVideo' && (m.action === 'browser' || m.action === 'player') &&
+        (!navigator.userActivation || navigator.userActivation.isActive)) send(m);
+  };
   // The page closes itself once its answers are sent (gx-floating=1); the WebView reports no close.
   window.close = () => send({ type: 'close' });
   // The page's Send and Archive hand their answers to the app, which keeps and posts them while the
@@ -92,8 +96,11 @@ export const PAGE_SCRIPT = `(() => {
     if (!(img instanceof HTMLImageElement) || !img.isConnected || !img.complete || !img.naturalWidth) return false;
     if (img.closest(SKIP)) return false;
     const box = img.getBoundingClientRect();
-    return box.width >= 24 && box.height >= 24 && /^(data:image\\/|https:|blob:)/i.test(sourceOf(img));
+    return box.width >= 24 && box.height >= 24 && (/^(data:image\\/|https:|blob:)/i.test(sourceOf(img)) || isPageAsset(sourceOf(img)));
   };
+  // A picture gxserver split out of the page as it served it (\`?gx-assets=1\`,
+  // server/src/visual_pages/assets.rs). It loads with CORS, so \`raster\` can read it.
+  const isPageAsset = (src) => /^https?:\\/\\/[^/]+\\/visual\\/[0-9a-f]{32}\\/asset\\/[0-9a-f]{32}$/i.test(src);
   const nameOf = (src) => {
     if (/^data:/i.test(src)) {
       const type = ((/^data:image\\/([a-z0-9.+-]+)/i.exec(src) || [])[1] || 'png').toLowerCase();
@@ -197,6 +204,7 @@ const IMAGES_MAX = 200;
 export type PageDictateAction = 'toggle' | 'cancel' | 'restore';
 
 export type PageMessage =
+  | { type: 'liveVideo'; action: 'browser' | 'player'; url: string; id: number }
   /** The reader tapped picture `index` of `images` (image values the chat's viewer reads). */
   | { type: 'images'; images: ChatImage[]; index: number }
   /** The page asked to close (`window.close()`). */
@@ -291,6 +299,18 @@ export function readPageMessage(payload: string): PageMessage | null {
     return null;
   }
   if (message === null) return null;
+  if (message.type === 'liveVideo') {
+    const { action, url, id } = message;
+    if (
+      (action !== 'browser' && action !== 'player') ||
+      typeof url !== 'string' ||
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id < 1
+    )
+      return null;
+    return { type: 'liveVideo', action, url, id };
+  }
   if (message.type === 'images') {
     const tapped = message.index;
     if (typeof tapped !== 'number' || !Number.isInteger(tapped) || !Array.isArray(message.images)) return null;

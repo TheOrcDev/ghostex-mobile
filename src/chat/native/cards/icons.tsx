@@ -132,6 +132,8 @@ const GLYPHS = {
     strokeWidth: 1.8,
   },
   check: { paths: ['M5 12l4 4L19 6'] },
+  /** Mark all as read on the Inbox's section headers (desktop `titlebar/checks.svg`, Tabler checks). */
+  checks: { paths: ['M7 12l5 5l10 -10', 'M2 12l5 5m5 -5l5 -5'] },
   /** The Recommended mark's star (desktop `titlebar/star-filled.svg`). */
   star: {
     paths: ['m12 17.27-5.18 3.04 1.4-5.9-4.58-3.98 6.04-.5L12 4.34l2.32 5.59 6.04.5-4.58 3.98 1.4 5.9z'],
@@ -384,6 +386,7 @@ const GLYPHS = {
       'M4 7h3a1 1 0 0 0 1 -1v-1a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0 -1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-1a2 2 0 0 0 -4 0v1a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1h1a2 2 0 0 0 0 -4h-1a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1',
     ],
   },
+  eye: { paths: ['M2 12Q12 -4 22 12Q12 28 2 12Z', 'M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'] },
   'eye-off': {
     paths: [
       'M10.585 10.587a2 2 0 0 0 2.829 2.828',
@@ -591,6 +594,22 @@ const GLYPHS = {
   },
   /** Copy reference (desktop `titlebar/hash.svg`). */
   hash: { paths: ['M5 9l14 0', 'M5 15l14 0', 'M11 4l-4 16', 'M17 4l-4 16'] },
+  /** Ask for changes (desktop `titlebar/edit.svg`). */
+  edit: {
+    paths: [
+      'M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1',
+      'M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415',
+      'M16 5l3 3',
+    ],
+  },
+  /** Withdraw page (desktop `titlebar/file-minus.svg`). */
+  'file-minus': {
+    paths: [
+      'M14 3v4a1 1 0 0 0 1 1h4',
+      'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z',
+      'M9 14l6 0',
+    ],
+  },
 } satisfies Record<string, GlyphSpec>;
 
 export type GlyphName = keyof typeof GLYPHS;

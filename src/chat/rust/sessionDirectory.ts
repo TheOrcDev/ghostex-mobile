@@ -6,24 +6,84 @@
  */
 
 import type { ChatKnownSession } from './core-types';
-import { useInventoryStore } from '../../inventory/store';
-import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
+import { isCoordinatorWorker, type GhostexMobileSummary } from '../../contract/mobileSummary/session';
+import { useInventoryStore, type MachineInventory } from '../../inventory/store';
+import { machineDisplayLabel, useMachinesStore, type MachineRecord } from '../../machines/store';
 
-type Directory = { key: string; sessions: ChatKnownSession[] };
+type MachineDirectoryStamp = { summary: GhostexMobileSummary | null; offline: boolean };
 
-let cached: Directory = { key: '', sessions: [] };
+let cachedSessions: ChatKnownSession[] = [];
+let lastInventories: Record<string, MachineInventory> | null = null;
+let lastMachines: readonly MachineRecord[] | null = null;
+let lastStamps = new Map<string, MachineDirectoryStamp>();
+
+function sameKnownSession(a: ChatKnownSession, b: ChatKnownSession): boolean {
+  return (
+    a.globalRef === b.globalRef &&
+    a.projectId === b.projectId &&
+    a.sessionId === b.sessionId &&
+    a.title === b.title &&
+    a.agentId === b.agentId &&
+    a.agentName === b.agentName &&
+    a.coordinator === b.coordinator &&
+    a.mainCoordinator === b.mainCoordinator &&
+    a.coordinatorWorker === b.coordinatorWorker &&
+    a.activity === b.activity &&
+    a.lifecycleState === b.lifecycleState &&
+    a.activeAt === b.activeAt &&
+    a.computer === b.computer &&
+    a.projectName === b.projectName &&
+    a.offline === b.offline
+  );
+}
+
+function sameKnownSessions(a: readonly ChatKnownSession[], b: readonly ChatKnownSession[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (!sameKnownSession(a[i]!, b[i]!)) return false;
+  }
+  return true;
+}
 
 /** The inventory's sessions as the core reads them. */
 export function currentSessionDirectory(): ChatKnownSession[] {
-  const sessions: ChatKnownSession[] = [];
+  const inventories = useInventoryStore.getState().inventoriesByMachineId;
   const machines = useMachinesStore.getState().machines;
-  for (const [machineId, inventory] of Object.entries(useInventoryStore.getState().inventoriesByMachineId)) {
+  // Shared across every warm chat's subscriber: the first computes once, the rest hit O(1).
+  if (inventories === lastInventories && machines === lastMachines) return cachedSessions;
+  const entries = Object.entries(inventories);
+  // A `loadedAt` heartbeat or `refreshing` toggle leaves every computer's summary and offline bit unchanged.
+  if (machines === lastMachines && entries.length === lastStamps.size) {
+    let unchanged = true;
+    for (let i = 0; i < entries.length; i += 1) {
+      const [machineId, inventory] = entries[i]!;
+      const stamp = lastStamps.get(machineId);
+      const offline = !inventory.hasLoaded || inventory.lastError !== null;
+      if (stamp === undefined || stamp.summary !== inventory.summary || stamp.offline !== offline) {
+        unchanged = false;
+        break;
+      }
+    }
+    if (unchanged) {
+      lastInventories = inventories;
+      return cachedSessions;
+    }
+  }
+
+  const sessions: ChatKnownSession[] = [];
+  const nextStamps = new Map<string, MachineDirectoryStamp>();
+  for (let i = 0; i < entries.length; i += 1) {
+    const [machineId, inventory] = entries[i]!;
     // The `+` picker offers sessions on the other computers by name, and none on a computer whose
     // last poll failed (the sessions list's own test for a computer that is not connected).
     const machine = machines.find((candidate) => candidate.id === machineId);
     const computer = machine !== undefined ? machineDisplayLabel(machine) : '';
     const offline = !inventory.hasLoaded || inventory.lastError !== null;
-    for (const session of inventory.summary?.sessions ?? []) {
+    nextStamps.set(machineId, { summary: inventory.summary, offline });
+    const list = inventory.summary?.sessions;
+    if (list === undefined) continue;
+    for (let j = 0; j < list.length; j += 1) {
+      const session = list[j]!;
       sessions.push({
         globalRef: session.globalRef,
         projectId: session.projectId,
@@ -34,6 +94,8 @@ export function currentSessionDirectory(): ChatKnownSession[] {
         coordinator: session.isCoordinator === true,
         // The `+` picker's "Main" (gx-chat-core `choice_detail`).
         mainCoordinator: session.isMainCoordinator === true,
+        // Its own chat draws messages between agents as bubbles (gx-chat-core `extras::agent_message_bubbles`).
+        coordinatorWorker: isCoordinatorWorker(session),
         // The composer's `+` picker shows each session's state, newest first.
         activity: session.activity,
         // A released Native chat reads like any idle chat (CDXC:SessionSleep 2026-11-27 in components/sessions/SessionRow.tsx).
@@ -45,10 +107,11 @@ export function currentSessionDirectory(): ChatKnownSession[] {
       });
     }
   }
-  // The inventory is replaced on every 5 s poll, so a change is a change to what the core reads.
-  const key = JSON.stringify(sessions);
-  if (key !== cached.key) cached = { key, sessions };
-  return cached.sessions;
+  lastInventories = inventories;
+  lastMachines = machines;
+  lastStamps = nextStamps;
+  if (!sameKnownSessions(sessions, cachedSessions)) cachedSessions = sessions;
+  return cachedSessions;
 }
 
 /** Calls `listener` with the directory whenever a session is added, removed or renamed. */

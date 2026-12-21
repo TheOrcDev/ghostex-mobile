@@ -428,7 +428,7 @@ export function ReceiptRow({
 const useStyles = themedStyles((P) => ({
   card: {
     width: '100%',
-    borderRadius: 14,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: P.inputBorder,
     backgroundColor: P.cardPanel,
@@ -535,7 +535,7 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   radio: {
-    borderRadius: 8,
+    borderRadius: 6,
   },
   checkbox: {
     borderRadius: 4,
@@ -583,7 +583,7 @@ const useStyles = themedStyles((P) => ({
   primary: {
     minHeight: 32,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: P.controlPrimary,
     backgroundColor: P.controlPrimary,
@@ -599,7 +599,7 @@ const useStyles = themedStyles((P) => ({
   soft: {
     minHeight: 32,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },

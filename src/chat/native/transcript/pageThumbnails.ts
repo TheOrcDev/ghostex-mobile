@@ -10,13 +10,16 @@
 import { create } from 'zustand';
 
 export type PageThumbnailTheme = 'dark' | 'light';
+export type PageThumbnailFormat = 'png' | 'webp';
 
 export type PageThumbnail = {
-  /** Base64 PNG, or null while there is none yet. */
+  /** Base64 image data (PNG or WebP), or null while there is none yet. */
   png: string | null;
+  /** Image format of `png`, so data URIs use `image/webp` when gxserver sends WebP. */
+  format: PageThumbnailFormat;
   /** Theme the picture was captured for, or null for an unthemed opaque fallback. */
   theme: PageThumbnailTheme | null;
-  /** True when the stored PNG has a transparent background composited onto the card's backdrop. */
+  /** True when the stored image has a transparent background composited onto the card's backdrop. */
   transparent: boolean;
   /** This is the page's current picture (or there will be none); nothing more to ask. */
   settled: boolean;
@@ -35,13 +38,22 @@ export function pageThumbnailKey(pageId: string, answered: boolean, theme: PageT
   return `${pageId.toLowerCase()}:${answered ? '1' : '0'}:${theme}`;
 }
 
-/** The host's arm for `pageThumbnail` (`{pageId, png, settled, retryInMs, theme?, transparent?}`). */
+function thumbnailFormat(rawFormat: unknown, data: string | null): PageThumbnailFormat {
+  if (rawFormat === 'webp') return 'webp';
+  if (rawFormat === 'png') return 'png';
+  // Base64 RIFF header (`UklGR`) identifies WebP even if an older WASM core omits `format`.
+  if (data !== null && data.startsWith('UklGR')) return 'webp';
+  return 'png';
+}
+
+/** The host's arm for `pageThumbnail` (`{pageId, png, format?, settled, retryInMs, theme?, transparent?}`). */
 export function receivePageThumbnail(fields: Record<string, unknown>): void {
   const pageId = typeof fields.pageId === 'string' ? fields.pageId.toLowerCase() : '';
   if (pageId.length === 0) return;
   const responseTheme: PageThumbnailTheme | null =
     fields.theme === 'light' || fields.theme === 'dark' ? fields.theme : null;
   const png = typeof fields.png === 'string' && fields.png.length > 0 ? fields.png : null;
+  const format = thumbnailFormat(fields.format, png);
   const transparent = fields.transparent === true;
   const settled = fields.settled !== false;
   const retryInMs = typeof fields.retryInMs === 'number' ? fields.retryInMs : null;
@@ -64,6 +76,7 @@ export function receivePageThumbnail(fields: Record<string, unknown>): void {
       nextPages[key] = {
         // A stale picture stays up until its replacement arrives.
         png: png ?? previous?.png ?? null,
+        format: png !== null ? format : (previous?.format ?? 'png'),
         theme: responseTheme ?? previous?.theme ?? null,
         transparent: png !== null ? transparent : (previous?.transparent ?? false),
         settled,

@@ -354,7 +354,7 @@ export function StepNumber({ number, size = 22 }: { number: number; size?: numbe
   const stepStyles = useMemo(() => createStepStyles(appearance), [appearance]);
   return (
     <View style={[stepStyles.circle, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Text style={[stepStyles.number, { fontSize: size <= 18 ? 10.5 : 11.5 }]}>{number}</Text>
+      <Text style={[stepStyles.number, { fontSize: size <= 18 ? 11 : 11.5 }]}>{number}</Text>
     </View>
   );
 }

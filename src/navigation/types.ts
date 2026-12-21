@@ -126,6 +126,12 @@ export type RootStackParamList = {
         projectPath?: string;
       }
     | undefined;
+  /** Media Gen gallery & quick generator backed by the main computer. */
+  MediaGen:
+    | {
+        machineId?: string;
+      }
+    | undefined;
   /**
    * One file from the computer, by absolute path. `fragment` scrolls to an anchor
    * (a link such as `other.md#setup`). Files uses the same viewer for rendered documents, source and metadata.
@@ -144,7 +150,7 @@ export type RootStackParamList = {
     session?: ContextSession;
   };
   /**
-   * Send Bug / Feedback; `machineId` is the computer the "Collect more data with an agent" switch uses,
+   * Send Bug / Feedback; `machineId` is the computer the "Collect details with AI to help the developer" switch uses,
    * `crashReportId` a stored crash report to attach (the next-launch crash prompt), `collectWithAgent`
    * starts with that switch on (the chat's Copy Report).
    */

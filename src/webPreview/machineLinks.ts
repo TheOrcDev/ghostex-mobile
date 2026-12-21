@@ -108,12 +108,21 @@ export type ComputerForward = {
  * `127.0.0.1`, the only address it binds and the forward the chat link already holds (a forward for
  * the same port that dials another host replaces it, under the chat's socket); every other port
  * dials the host the link named.
+ *
+ * CDXC:RemoteMachines 2026-12-08 WHY: a published page (`/visual/<id>`) always lives on the
+ * computer's gxserver, so it opens on gxserver's current port whatever port its link was written
+ * with: pages published before gxserver moved (Windows pages from port 58746) still open.
  */
 export async function openComputerForward(
   machine: MachineConnectionTarget,
   address: Pick<ComputerAddress, 'remotePort' | 'host' | 'path'>,
 ): Promise<ComputerForward> {
   await ensureConnected(machine, { dialNow: true, reason: 'opening a web preview link' });
+  if (VISUAL_PAGE_PATH.test(address.path)) {
+    const port = await gxserverComputerPort(machine);
+    const { localPort } = await GhostexNative.startPortForward(machine.id, port, GXSERVER_FORWARD_HOST);
+    return { localPort, gxserver: true };
+  }
   const gxserver = await isGxserverAddress(machine, address.remotePort, address.path);
   const host = gxserver ? GXSERVER_FORWARD_HOST : computerDialHost(address.host);
   const { localPort } = await GhostexNative.startPortForward(machine.id, address.remotePort, host);

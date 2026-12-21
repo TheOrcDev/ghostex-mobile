@@ -1,11 +1,13 @@
 /**
- * What the Sessions screen does for Main Hub's GBots (contract/gbots.ts): the bot's long-press menu (New Chat, Call
- * (voice/gbotCall.ts), GBot Settings, Department, Remove GBot), the heading's (New GBot, Import Team, Export Team), a department's (Department Settings, Remove
- * Department), the remove confirms, GBot Settings and the New GBot form, each run as a `ghostex gbots` command on the
- * bot's computer. Kept out of SessionsScreen.tsx, which only wires it in.
+ * What the Sessions screen does for the GBots list (contract/gbots.ts): opening a bot's main chat (making it when it
+ * has none), the bot's long-press menu (New Chat, Call (voice/gbotCall.ts), Pin, Pause, Clear Chat, Change Face, GBot
+ * Settings, Memory, Department, Computer, Remove GBot), the + button's long press (New GBot, Import Team, Export Team),
+ * a department's (Department Settings, Remove Department), the confirms, GBot Settings and the New GBot form. Persona
+ * edits run as `ghostex gbots` commands on the bot's computer; the list's own ops (pin, pause, face, main chat) go
+ * through `/api/gbots` (gbotLook.ts). Kept out of SessionsScreen.tsx, which only wires it in.
  *
- * CDXC:GBots 2026-11-09 SEE-ALSO: the DECISION in contract/gbots.ts (the menus' rows); Pause Routines joins the bot's
- * menu with routines in a later milestone.
+ * CDXC:GBots 2026-12-10 SEE-ALSO: the DECISION in contract/gbots.ts (the menus' rows), the desktop's menu
+ * (apps/desktop/src/app/native_sidebar/gbots_rows.rs `gbot_menu`).
  */
 
 import * as DocumentPicker from 'expo-document-picker';
@@ -16,13 +18,21 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { reportMissingAgentError } from '../../agents/missingAgent';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import { runGhostexCli } from '../../components/sessions/cli';
+import { GbotGhost } from '../../components/sessions/GbotFace';
 import {
+  BookGlyph,
   CrewGlyph,
   DownloadGlyph,
   FileExportGlyph,
   HeadsetGlyph,
+  MachinesGlyph,
+  PinnedGlyph,
+  PinnedOffGlyph,
+  PlayGlyph,
   PlusGlyph,
+  RefreshGlyph,
   SettingsGlyph,
+  SleepGlyph,
   TrashGlyph,
 } from '../../components/sessions/icons';
 import {
@@ -35,12 +45,13 @@ import {
   gbotsTeamPreviewCommand,
 } from '../../commands/ghostexCli';
 import { parseGbotPresets, parseTeamPreview, type GbotPreset } from '../../contract/gbotTeam';
-import { gbotsOnIn, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
-import type { GhostexMobileSummary } from '../../contract/mobileSummary';
+import { gbotMenuSubtitle, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
+import type { GhostexSession } from '../../contract/mobileSummary';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineRecord } from '../../machines/store';
 import { useAppearance } from '../../theme/useAppearance';
 import { callGbot, gbotRowCall } from '../../voice/gbotCall';
+import { chatOfAnswer, gbotsOp, openGbotMain } from './gbotLook';
 import GbotSettingsHost from './GbotSettingsHost';
 import GbotTeamSheet, { type GbotTeamSheetProps } from './GbotTeamSheet';
 import type { GbotSettingsTab } from './GbotSettingsSheet';
@@ -54,7 +65,14 @@ type GbotRef = { botId: string; name: string };
 export type GbotsScreenDeps = {
   machineById: (machineId: string) => MachineRecord | null;
   /** Opens a session the computer just created, as Chief's New Chat does. */
-  attachCreated: (target: MachineRecord, sessionId: string) => Promise<void>;
+  attachCreated: (
+    target: MachineRecord,
+    sessionId: string,
+    chatLaunch?: undefined,
+    options?: { projectId?: string },
+  ) => Promise<void>;
+  /** Opens a session the list already has, as a tap on its row does. */
+  openSession: (target: MachineRecord, session: GhostexSession) => Promise<void>;
   refreshMachine: (target: MachineRecord) => Promise<void> | void;
   setProgress: (message: string | null) => void;
   setTransientStatus: (message: string | null, options?: { title?: string; error?: boolean }) => void;
@@ -63,12 +81,18 @@ export type GbotsScreenDeps = {
 };
 
 export function useGbots(deps: GbotsScreenDeps) {
-  const { machineById, attachCreated, refreshMachine, setProgress, setTransientStatus, showVoice } = deps;
+  const { machineById, attachCreated, openSession, refreshMachine, setProgress, setTransientStatus, showVoice } = deps;
   const appearance = useAppearance();
-  const [menu, setMenu] = useState<{ title: string; items: ContextMenuItem[]; anchor?: MenuAnchor } | null>(null);
+  const [menu, setMenu] = useState<{
+    title: string;
+    subtitle?: string;
+    items: ContextMenuItem[];
+    anchor?: MenuAnchor;
+  } | null>(null);
   const [removing, setRemoving] = useState<{ target: MachineRecord; bot: GbotRef } | null>(null);
   const [settings, setSettings] = useState<{ target: MachineRecord; bot: GbotRef; tab?: GbotSettingsTab } | null>(null);
   const [adding, setAdding] = useState<MachineRecord | null>(null);
+  const [clearing, setClearing] = useState<{ target: MachineRecord; bot: GbotRef } | null>(null);
   const [team, setTeam] = useState<{ target: MachineRecord; start: GbotTeamSheetProps['start'] } | null>(null);
 
   const failed = useCallback(
@@ -94,6 +118,73 @@ export function useGbots(deps: GbotsScreenDeps) {
       }
     },
     [attachCreated, failed, refreshMachine, setProgress],
+  );
+
+  /** Opens a chat the computer answered with (`openMain`, `clearMain`). */
+  const openAnswered = useCallback(
+    async (target: MachineRecord, chat: { projectId: string; sessionId: string } | null): Promise<void> => {
+      if (chat === null) return;
+      await attachCreated(target, chat.sessionId, undefined, {
+        projectId: chat.projectId.length > 0 ? chat.projectId : undefined,
+      });
+      void refreshMachine(target);
+    },
+    [attachCreated, refreshMachine],
+  );
+
+  /** A tap on a bot's row: its main chat, made (`openMain`) when it has none. */
+  const openBot = useCallback(
+    (machineId: string, row: GbotRowModel): void => {
+      const target = machineById(machineId);
+      if (target === null) return;
+      if (row.main !== null) {
+        void openSession(target, row.main.session);
+        return;
+      }
+      const bot = { botId: row.bot.id, name: row.bot.name };
+      setProgress(`Opening your chat with ${bot.name}…`);
+      openGbotMain(target, bot.botId).then(
+        async (chat) => {
+          setProgress(null);
+          await openAnswered(target, chat);
+        },
+        () => {
+          setProgress(null);
+          // A computer from before the GBots list has no main chat: a new chat stands in.
+          void newChat(target, bot);
+        },
+      );
+    },
+    [machineById, newChat, openAnswered, openSession, setProgress],
+  );
+
+  /** Pin, Pause and Clear Chat: one `/api/gbots` op, then the list reads the computer again. */
+  const lookOp = useCallback(
+    async (
+      target: MachineRecord,
+      params: Record<string, unknown>,
+      failure: string,
+    ): Promise<Record<string, unknown> | null> => {
+      try {
+        const answer = await gbotsOp(target, params);
+        void refreshMachine(target);
+        return answer;
+      } catch (error) {
+        failed(failure, error);
+        return null;
+      }
+    },
+    [failed, refreshMachine],
+  );
+
+  const clearMain = useCallback(
+    async (target: MachineRecord, bot: GbotRef): Promise<void> => {
+      setProgress(`Clearing your chat with ${bot.name}…`);
+      const answer = await lookOp(target, { op: 'clearMain', bot: bot.botId }, 'Chat not cleared');
+      setProgress(null);
+      if (answer !== null) await openAnswered(target, chatOfAnswer(answer));
+    },
+    [lookOp, openAnswered, setProgress],
   );
 
   const remove = useCallback(
@@ -131,15 +222,26 @@ export function useGbots(deps: GbotsScreenDeps) {
   const refOf = (row: GbotRowModel): GbotRef => ({ botId: row.bot.id, name: row.bot.name });
   const iconColor = appearance.foreground;
 
-  /** Long press on a bot. */
+  /** Long press on a bot: the desktop's menu (gbots_rows.rs `gbot_menu`); its next run in the quiet line under the title. */
   const openBotMenu = useCallback(
     (machineId: string, row: GbotRowModel, anchor?: MenuAnchor): void => {
       const target = machineById(machineId);
       if (target === null) return;
       const bot = refOf(row);
-      const call = gbotRowCall(target, useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary, row.bot);
+      const paused = row.bot.paused === true;
+      const pinned = row.bot.pinned === true;
+      const call = gbotRowCall(
+        target,
+        useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary,
+        row.bot,
+      );
+      const openSettings = (tab?: GbotSettingsTab) => (): void => {
+        setMenu(null);
+        setSettings({ target, bot, tab });
+      };
       setMenu({
         title: row.bot.title.length > 0 ? `${row.bot.name} · ${row.bot.title}` : row.bot.name,
+        subtitle: gbotMenuSubtitle(row.bot),
         anchor,
         items: [
           {
@@ -147,6 +249,7 @@ export function useGbots(deps: GbotsScreenDeps) {
             key: 'gbot-new-chat',
             label: 'New Chat',
             icon: <PlusGlyph size={14} color={iconColor} />,
+            disabled: paused,
             onPress: () => void newChat(target, bot),
           },
           ...(call.kind === 'hidden'
@@ -166,23 +269,78 @@ export function useGbots(deps: GbotsScreenDeps) {
               ]),
           {
             kind: 'item',
+            key: 'gbot-pin',
+            label: pinned ? 'Unpin' : 'Pin',
+            icon: pinned ? <PinnedOffGlyph size={14} color={iconColor} /> : <PinnedGlyph size={14} color={iconColor} />,
+            onPress: () => {
+              setMenu(null);
+              void lookOp(
+                target,
+                { op: 'pin', bot: bot.botId, pinned: !pinned },
+                pinned ? 'Not unpinned' : 'Not pinned',
+              );
+            },
+          },
+          {
+            kind: 'item',
+            key: 'gbot-pause',
+            label: paused ? 'Resume' : 'Pause',
+            icon: paused ? <PlayGlyph size={14} color={iconColor} /> : <SleepGlyph size={14} color={iconColor} />,
+            onPress: () => {
+              setMenu(null);
+              void lookOp(
+                target,
+                { op: 'pause', bot: bot.botId, paused: !paused },
+                paused ? 'Not resumed' : 'Not paused',
+              );
+            },
+          },
+          {
+            kind: 'item',
+            key: 'gbot-clear',
+            label: 'Clear Chat',
+            icon: <RefreshGlyph size={14} color={iconColor} />,
+            disabled: paused,
+            onPress: () => {
+              setMenu(null);
+              setClearing({ target, bot });
+            },
+          },
+          {
+            kind: 'item',
+            key: 'gbot-face',
+            label: 'Change Face',
+            icon: <GbotGhost color={iconColor} size={14} features={false} />,
+            onPress: openSettings('profile'),
+          },
+          { kind: 'separator', key: 'gbot-settings-separator' },
+          {
+            kind: 'item',
             key: 'gbot-settings',
             label: 'GBot Settings',
             icon: <SettingsGlyph size={14} color={iconColor} />,
-            onPress: () => {
-              setMenu(null);
-              setSettings({ target, bot });
-            },
+            onPress: openSettings(),
+          },
+          {
+            kind: 'item',
+            key: 'gbot-memory',
+            label: 'Memory',
+            icon: <BookGlyph size={14} color={iconColor} />,
+            onPress: openSettings('memory'),
           },
           {
             kind: 'item',
             key: 'gbot-department',
             label: 'Department',
             icon: <CrewGlyph size={14} color={iconColor} />,
-            onPress: () => {
-              setMenu(null);
-              setSettings({ target, bot, tab: 'department' });
-            },
+            onPress: openSettings('department'),
+          },
+          {
+            kind: 'item',
+            key: 'gbot-computer',
+            label: 'Computer',
+            icon: <MachinesGlyph size={14} color={iconColor} />,
+            onPress: openSettings('computer'),
           },
           { kind: 'separator', key: 'gbot-remove-separator' },
           {
@@ -199,10 +357,10 @@ export function useGbots(deps: GbotsScreenDeps) {
         ],
       });
     },
-    [appearance.danger, iconColor, machineById, newChat, showVoice],
+    [appearance.danger, iconColor, lookOp, machineById, newChat, showVoice],
   );
 
-  /** The New GBot row, for the GBots heading's menu and Main Hub's while GBots are on. */
+  /** The New GBot row, for the + button's long-press menu. */
   const newGbotItem = useCallback(
     (target: MachineRecord, close: () => void): ContextMenuItem => ({
       kind: 'item',
@@ -279,7 +437,7 @@ export function useGbots(deps: GbotsScreenDeps) {
     [failed, setProgress],
   );
 
-  /** Long press on the GBots heading. */
+  /** Long press on the GBots list's + button. */
   const openHeadingMenu = useCallback(
     (machineId: string): void => {
       const target = machineById(machineId);
@@ -348,27 +506,13 @@ export function useGbots(deps: GbotsScreenDeps) {
     [appearance.danger, iconColor, machineById, removeDepartment],
   );
 
-  /** Main Hub's menu offers New GBot while GBots are on, so the first GBot can be added before the heading exists. */
-  const homeMenuItems = useCallback(
-    (target: MachineRecord, summary: GhostexMobileSummary | null | undefined, close: () => void): ContextMenuItem[] =>
-      gbotsOnIn(summary) ? [newGbotItem(target, close)] : [],
-    [newGbotItem],
-  );
-
-  const toggleBotChatOnEmpty = useCallback(
-    (machineId: string, row: GbotRowModel): void => {
-      const target = machineById(machineId);
-      if (target !== null) void newChat(target, refOf(row));
-    },
-    [machineById, newChat],
-  );
-
   const overlays: ReactElement = (
     <>
       {menu !== null ? (
         <ContextMenu
           visible
           title={menu.title}
+          subtitle={menu.subtitle}
           items={menu.items}
           rowAnchor={menu.anchor}
           onClose={() => setMenu(null)}
@@ -387,6 +531,20 @@ export function useGbots(deps: GbotsScreenDeps) {
             void remove(pending.target, pending.bot);
           }}
           onCancel={() => setRemoving(null)}
+        />
+      ) : null}
+      {clearing !== null ? (
+        <ConfirmDialog
+          visible
+          title={`Clear your chat with ${clearing.bot.name}?`}
+          body="This chat closes and a fresh one starts. What it remembers stays."
+          confirmLabel="Clear Chat"
+          onConfirm={() => {
+            const pending = clearing;
+            setClearing(null);
+            void clearMain(pending.target, pending.bot);
+          }}
+          onCancel={() => setClearing(null)}
         />
       ) : null}
       {settings !== null ? (
@@ -416,12 +574,22 @@ export function useGbots(deps: GbotsScreenDeps) {
           loadPresets={loadPresets}
           onCreate={async (fields) => {
             const target = adding;
-            await runGhostexCli(target, gbotsCreateCommand(fields), { timeoutMs: CREATE_TIMEOUT_MS });
+            const result = await runGhostexCli(target, gbotsCreateCommand(fields), { timeoutMs: CREATE_TIMEOUT_MS });
             setAdding(null);
-            setTransientStatus('Long-press it under GBots to open a chat or change its settings.', {
+            void refreshMachine(target);
+            // "when i start a new bot it should send me a message": it says hello in its main chat, which opens.
+            const created = result.json?.bot;
+            const fieldsOf =
+              typeof created === 'object' && created !== null ? (created as Record<string, unknown>) : {};
+            const botId = String(fieldsOf.botId ?? fieldsOf.id ?? '');
+            const chat = botId.length > 0 ? await openGbotMain(target, botId, true).catch(() => null) : null;
+            if (chat !== null) {
+              await openAnswered(target, chat);
+              return;
+            }
+            setTransientStatus('Tap it in GBots to chat, or long-press it for its settings.', {
               title: `${fields.name} added`,
             });
-            void refreshMachine(target);
           }}
           onCancel={() => setAdding(null)}
         />
@@ -430,11 +598,14 @@ export function useGbots(deps: GbotsScreenDeps) {
   );
 
   return {
+    openBot,
     openBotMenu,
     openHeadingMenu,
     openDepartmentMenu,
-    homeMenuItems,
-    newChatFor: toggleBotChatOnEmpty,
+    newGbot: (machineId: string): void => {
+      const target = machineById(machineId);
+      if (target !== null) setAdding(target);
+    },
     overlays,
   };
 }

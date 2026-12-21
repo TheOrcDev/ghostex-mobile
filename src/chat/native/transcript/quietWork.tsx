@@ -154,12 +154,15 @@ export function QuietLine({
   open,
   expandable,
   onPress,
+  trailing,
 }: {
   icons: (tone: string) => ReactNode;
   segments: readonly QuietSegment[];
   open: boolean;
   expandable: boolean;
   onPress(): void;
+  /** Buttons right after the line, outside its own press (an answers line's open-page button). */
+  trailing?: ReactNode;
 }) {
   const { theme } = useTranscriptEnv();
   const spoken = segments.map((segment) => segment.text).join('');
@@ -190,6 +193,7 @@ export function QuietLine({
           );
         }}
       </Pressable>
+      {trailing}
     </View>
   );
 }

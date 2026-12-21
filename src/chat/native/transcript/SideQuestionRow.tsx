@@ -32,6 +32,7 @@ import { Glyph } from '../cards/icons';
 import { useDisclosure } from './state';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
+import { GhostexUiScale } from '../../../theme/palette';
 
 /** The gap under a side question at Message spacing Default (desktop `side_question.rs`). */
 const GAP_BELOW = 13;
@@ -108,7 +109,7 @@ const styles = chatTextSheet({
     height: SINGLE_LINE_HEADER_HEIGHT,
   },
   question: { flex: 1, minWidth: 0 },
-  time: { flexShrink: 0, fontSize: 12, lineHeight: 16 },
+  time: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16 },
   body: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 },
   note: { fontSize: 13 },
 });

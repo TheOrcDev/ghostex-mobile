@@ -206,6 +206,49 @@ export function engineCaption(
   return `Recordings go to ${provider} with the key saved on ${computer}.`;
 }
 
+/**
+ * The engine's warning while it can't transcribe yet: a stable `code` for what is wrong and a two to six word `title`
+ * for Settings › Voice's card on the engine row, whose sentence is `engineCaption`. Null while the engine is ready.
+ */
+export function engineProblem(
+  overview: Pick<DictateOverview, 'engine' | 'keys' | 'hex' | 'superwhisper'>,
+): { code: string; title: string } | null {
+  const { engine, keys } = overview;
+  if (engine.engine === 'hex') {
+    const hex = overview.hex;
+    if (hex === undefined) return { code: 'hexOutdated', title: 'Hex needs a newer Ghostex' };
+    switch (hex.state) {
+      case 'unsupported':
+        return { code: 'hexUnsupported', title: "Hex can't run there" };
+      case 'notInstalled':
+        return hex.olderVersion
+          ? { code: 'hexOlderVersion', title: "Hex 3 isn't installed" }
+          : { code: 'hexNotInstalled', title: "Hex isn't installed" };
+      case 'notRunning':
+        return { code: 'hexNotRunning', title: "Hex isn't running" };
+      case 'ready':
+        if (hex.problem === null) return null;
+        return hex.problem.code === 'hexNoModels'
+          ? { code: 'hexNoModels', title: 'Hex has no model ready' }
+          : { code: 'hexModelNotReady', title: "The Hex model isn't ready" };
+      default:
+        return hex.problem !== null && hex.problem.message.length > 0
+          ? { code: hex.problem.code || 'hexProblem', title: 'Hex has a problem' }
+          : null;
+    }
+  }
+  if (engine.engine === 'superwhisper')
+    return overview.superwhisper?.available === true
+      ? null
+      : { code: 'superwhisperNotInstalled', title: "Superwhisper isn't installed" };
+  if (engine.engine === 'local') return { code: 'local', title: 'Dictate needs a newer Ghostex' };
+  const provider = engine.engine === 'xai' ? 'xAI' : 'OpenAI';
+  const key = keys[engine.engine];
+  if (key?.unreadable) return { code: 'keyUnreadable', title: `Can't read the ${provider} key` };
+  if (key?.configured !== true) return { code: 'noKey', title: `${provider} needs an API key` };
+  return null;
+}
+
 /** Codes that say the computer's engine is Hex 3 or Superwhisper and it isn't there. */
 const LOCAL_ENGINE_MISSING: ReadonlySet<string> = new Set([
   'hexNotInstalled',

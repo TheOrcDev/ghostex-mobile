@@ -88,7 +88,12 @@ const STORES: readonly CatalogStore[] = [
     backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 1, maxAgeMs: 30 * DAY_MS },
   },
   { id: 'modelOutbox', prefix: 'ghostex.model-selection-outbox.', collection: true, backend: protectedDisk() },
-  { id: 'retiredQuestions', prefix: 'ghostex:async-questions:', collection: true, backend: protectedDisk() },
+  {
+    id: 'retiredQuestions',
+    prefix: 'ghostex:async-questions:',
+    collection: true,
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: 180 * DAY_MS },
+  },
   { id: 'questionDrafts', prefix: 'ghostex.sessionChat.questionDraft.', collection: true, backend: protectedDisk() },
   { id: 'chatClient', prefix: 'ghostex.sessionChat.clientId', collection: false, backend: LOCAL },
   { id: 'statusLineDefault', prefix: 'ghostex.chat.statusLineDefault.v1', collection: false, backend: LOCAL },
@@ -99,9 +104,14 @@ const STORES: readonly CatalogStore[] = [
     id: 'sentHistory',
     prefix: 'ghostex.sessionChat.sent.',
     collection: true,
-    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: null, maxAgeMs: null },
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: null },
   },
-  { id: 'deliveryReceipts', prefix: 'ghostex.sessionChat.delivered.', collection: true, backend: protectedDisk() },
+  {
+    id: 'deliveryReceipts',
+    prefix: 'ghostex.sessionChat.delivered.',
+    collection: true,
+    backend: { kind: 'records', maxEntryBytes: 2 * MIB, maxEntries: 200, maxAgeMs: 90 * DAY_MS },
+  },
 ];
 
 /** Why a read or write was refused. Short codes, never user data. */
@@ -181,6 +191,60 @@ export async function readRecords(keys: readonly ChatStorageKey[], nowMs: number
   });
 }
 
+const storeWriteListeners = new Set<(storeId: string) => void>();
+
+/** Subscribes to writes/deletes on any catalog store (used by `boot.ts` to invalidate memoized global records). */
+export function onStorageStoreWritten(listener: (storeId: string) => void): () => void {
+  storeWriteListeners.add(listener);
+  return () => storeWriteListeners.delete(listener);
+}
+
+/**
+ * In-memory index of AsyncStorage keys populated once on first scan and kept in sync write-through
+ * by `writeRecord` / `evictOldest`. Eliminates repeated full-database `AsyncStorage.getAllKeys()`
+ * scans on every chat open (`sessionOptions`, `modelOutbox`, `draftOutbox`).
+ */
+let cachedAllKeys: Set<string> | null = null;
+let loadingAllKeys: Promise<Set<string>> | null = null;
+let allKeysGeneration = 0;
+
+/** Drops the cached key index (e.g. after `healDuplicateComputers` migrates keys directly in AsyncStorage). */
+export function invalidateStorageKeyCache(): void {
+  allKeysGeneration += 1;
+  cachedAllKeys = null;
+  loadingAllKeys = null;
+}
+
+function noteAllKeysMutated(mutate: (keys: Set<string>) => void): void {
+  if (cachedAllKeys !== null) {
+    mutate(cachedAllKeys);
+  } else {
+    // A write/delete landed while `allStorageKeys()` may be in flight: prevent its pre-write
+    // snapshot from populating `cachedAllKeys` when it resolves.
+    allKeysGeneration += 1;
+    loadingAllKeys = null;
+  }
+}
+
+async function allStorageKeys(): Promise<Set<string>> {
+  if (cachedAllKeys !== null) return cachedAllKeys;
+  if (loadingAllKeys !== null) return loadingAllKeys;
+  const startGeneration = allKeysGeneration;
+  const load = AsyncStorage.getAllKeys()
+    .then((keys) => {
+      const set = new Set<string>(keys);
+      if (allKeysGeneration === startGeneration) {
+        cachedAllKeys = set;
+      }
+      return set;
+    })
+    .finally(() => {
+      if (loadingAllKeys === load) loadingAllKeys = null;
+    });
+  loadingAllKeys = load;
+  return load;
+}
+
 /**
  * Writes one record, or deletes it when `value` is null. A value over the entry bound is REFUSED,
  * never truncated, the rule the desktop door keeps.
@@ -192,16 +256,22 @@ export async function writeRecord(key: ChatStorageKey, value: string | null, now
   try {
     if (value === null) {
       await AsyncStorage.removeItem(name);
+      noteAllKeysMutated((keys) => keys.delete(name));
+      for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (store.backend.kind === 'local') {
       if (storageBytes(name, value) > 64 * KIB) throw new StorageRefused('entry');
       await AsyncStorage.setItem(name, value);
+      noteAllKeysMutated((keys) => keys.add(name));
+      for (const listener of storeWriteListeners) listener(key.store);
       return;
     }
     if (storageBytes(name, value) > store.backend.maxEntryBytes) throw new StorageRefused('entry');
     const wrapped: Wrapped = { w: nowMs, v: value };
     await AsyncStorage.setItem(name, JSON.stringify(wrapped));
+    noteAllKeysMutated((keys) => keys.add(name));
+    for (const listener of storeWriteListeners) listener(key.store);
     if (store.backend.maxEntries !== null && store.collection) {
       await evictOldest(store, store.backend.maxEntries);
     }
@@ -212,7 +282,9 @@ export async function writeRecord(key: ChatStorageKey, value: string | null, now
 }
 
 async function evictOldest(store: CatalogStore, maxEntries: number): Promise<void> {
-  const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(store.prefix));
+  const all = await allStorageKeys();
+  const keys: string[] = [];
+  for (const key of all) if (key.startsWith(store.prefix)) keys.push(key);
   if (keys.length <= maxEntries) return;
   const rows = await AsyncStorage.multiGet(keys);
   const stamped = rows.map(([key, raw]) => {
@@ -225,7 +297,11 @@ async function evictOldest(store: CatalogStore, maxEntries: number): Promise<voi
     return { key, written };
   });
   stamped.sort((left, right) => left.written - right.written);
-  await AsyncStorage.multiRemove(stamped.slice(0, stamped.length - maxEntries).map((row) => row.key));
+  const toRemove = stamped.slice(0, stamped.length - maxEntries).map((row) => row.key);
+  await AsyncStorage.multiRemove(toRemove);
+  noteAllKeysMutated((allKeys) => {
+    for (const removed of toRemove) allKeys.delete(removed);
+  });
 }
 
 /**
@@ -239,7 +315,10 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
   const prefix = `${store.prefix}${suffixPrefix}`;
   let rows: readonly (readonly [string, string | null])[];
   try {
-    const keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(prefix));
+    const all = await allStorageKeys();
+    const keys: string[] = [];
+    for (const key of all) if (key.startsWith(prefix)) keys.push(key);
+    if (keys.length === 0) return [];
     rows = await AsyncStorage.multiGet(keys);
   } catch {
     throw new StorageRefused('read');
@@ -248,6 +327,56 @@ export async function scanRecords(storeId: string, suffixPrefix: string, nowMs: 
   for (const [key, stored] of rows) {
     const raw = store.backend.kind === 'local' ? stored : unwrap(stored, store.backend, nowMs);
     if (raw !== null) out.push([key.slice(store.prefix.length), raw]);
+  }
+  return out;
+}
+
+/**
+ * Scans multiple collection stores for `suffixPrefix` in one pass over the cached key index
+ * and at most one `AsyncStorage.multiGet` round trip (zero `multiGet` when no keys match).
+ */
+export async function scanMultipleStores(
+  storeIds: readonly string[],
+  suffixPrefix: string,
+  nowMs: number,
+): Promise<Record<string, [string, string][]>> {
+  const descriptors: { id: string; store: CatalogStore; prefix: string }[] = [];
+  const out: Record<string, [string, string][]> = {};
+  for (const id of storeIds) {
+    const store = catalogStore(id);
+    if (store === undefined) throw new StorageRefused('unregistered');
+    out[id] = [];
+    if (store.collection) descriptors.push({ id, store, prefix: `${store.prefix}${suffixPrefix}` });
+  }
+  if (descriptors.length === 0) return out;
+  let all: Set<string>;
+  try {
+    all = await allStorageKeys();
+  } catch {
+    throw new StorageRefused('read');
+  }
+  const matched: { key: string; descriptor: (typeof descriptors)[number] }[] = [];
+  for (const key of all) {
+    for (const descriptor of descriptors) {
+      if (key.startsWith(descriptor.prefix)) {
+        matched.push({ key, descriptor });
+        break;
+      }
+    }
+  }
+  if (matched.length === 0) return out;
+  let rows: readonly (readonly [string, string | null])[];
+  try {
+    rows = await AsyncStorage.multiGet(matched.map((entry) => entry.key));
+  } catch {
+    throw new StorageRefused('read');
+  }
+  for (let i = 0; i < matched.length; i += 1) {
+    const stored = rows[i]?.[1] ?? null;
+    const { key, descriptor } = matched[i]!;
+    const raw =
+      descriptor.store.backend.kind === 'local' ? stored : unwrap(stored, descriptor.store.backend, nowMs);
+    if (raw !== null) out[descriptor.id]!.push([key.slice(descriptor.store.prefix.length), raw]);
   }
   return out;
 }
@@ -277,8 +406,43 @@ function snapshotFileName(retainedKey: string): string {
   return `${hash.toString(16).padStart(8, '0')}${second.toString(16).padStart(8, '0')}.json`;
 }
 
+/**
+ * Matches `StoredSnapshot`'s leading `{"key":"...","savedAt":123...` layout emitted by
+ * `packages/gx-chat-core/src/session/persistence.rs`, avoiding full 2 MiB `JSON.parse` calls.
+ */
+const SNAPSHOT_SAVED_AT_HEAD_RE = /^\{"key":"(?:[^"\\]|\\.)*","savedAt":(-?\d+(?:\.\d+)?)[,}]/u;
+
+function endsWithClosingBrace(raw: string): boolean {
+  for (let i = raw.length - 1; i >= 0; i -= 1) {
+    const code = raw.charCodeAt(i);
+    if (code === 125) return true;
+    if (code !== 32 && code !== 9 && code !== 10 && code !== 13) return false;
+  }
+  return false;
+}
+
+function snapshotKeyMatches(raw: string, retainedKey: string): boolean {
+  const expectedPrefix = `{"key":${JSON.stringify(retainedKey)}`;
+  if (raw.startsWith(expectedPrefix) && endsWithClosingBrace(raw)) {
+    const next = raw.charCodeAt(expectedPrefix.length);
+    if (next === 44 || next === 125) return true;
+  }
+  try {
+    return (JSON.parse(raw) as { key?: unknown }).key === retainedKey;
+  } catch {
+    return false;
+  }
+}
+
 function savedAtOf(raw: string | null): number | null {
-  if (raw === null) return null;
+  if (raw === null || raw.length === 0) return null;
+  if (endsWithClosingBrace(raw)) {
+    const match = SNAPSHOT_SAVED_AT_HEAD_RE.exec(raw.slice(0, 2048));
+    if (match !== null) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
   try {
     const savedAt = (JSON.parse(raw) as { savedAt?: unknown }).savedAt;
     return typeof savedAt === 'number' ? savedAt : null;
@@ -293,17 +457,13 @@ export async function readRetainedSnapshot(retainedKey: string, nowMs: number): 
   const file = new File(snapshotDirectory(), snapshotFileName(retainedKey));
   if (!file.exists) return null;
   const modified = file.modificationTime;
-  if (typeof modified === 'number' && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
+  if (typeof modified === 'number' && modified > 0 && nowMs - modified > SNAPSHOT_MAX_AGE_MS) {
     file.delete();
     return null;
   }
   const raw = await file.text();
   // A hash collision is another chat's record, which must not be adopted.
-  try {
-    if ((JSON.parse(raw) as { key?: unknown }).key !== retainedKey) return null;
-  } catch {
-    return null;
-  }
+  if (!snapshotKeyMatches(raw, retainedKey)) return null;
   return raw;
 }
 
@@ -335,10 +495,82 @@ function pruneSnapshots(directory: Directory, nowMs: number): void {
   const files = directory.list().filter((entry): entry is File => entry instanceof File);
   const dated = files.map((file) => ({ file, modified: file.modificationTime ?? 0 }));
   for (const entry of dated) {
-    if (nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
+    if (entry.modified > 0 && nowMs - entry.modified > SNAPSHOT_MAX_AGE_MS) entry.file.delete();
   }
-  const live = dated.filter((entry) => nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
+  const live = dated.filter((entry) => entry.modified <= 0 || nowMs - entry.modified <= SNAPSHOT_MAX_AGE_MS);
   if (live.length <= SNAPSHOT_MAX_ENTRIES) return;
-  live.sort((left, right) => left.modified - right.modified);
+  live.sort((left, right) => {
+    const lm = left.modified > 0 ? left.modified : nowMs;
+    const rm = right.modified > 0 ? right.modified : nowMs;
+    return lm - rm;
+  });
   for (const entry of live.slice(0, live.length - SNAPSHOT_MAX_ENTRIES)) entry.file.delete();
+}
+
+/**
+ * Startup hygiene for AsyncStorage chat records and retained transcript snapshots (Q1708, 2026-12-16):
+ * actively deletes expired records from every store with `maxAgeMs` (`sessionOptions`, `modelCatalog`,
+ * `deliveryReceipts`, `retiredQuestions`), trims bounded collections over `maxEntries` (oldest first),
+ * and prunes expired `gx-chat-snapshots` files. Never touches unsent drafts or outbox queues.
+ */
+export async function sweepChatStorage(nowMs = Date.now()): Promise<number> {
+  let removed = 0;
+  try {
+    const all = await allStorageKeys();
+    const toRemove: string[] = [];
+    for (const store of STORES) {
+      if (store.backend.kind !== 'records') continue;
+      const { maxAgeMs, maxEntries } = store.backend;
+      if (maxAgeMs === null && maxEntries === null) continue;
+      const keys: string[] = [];
+      if (store.collection) {
+        for (const key of all) {
+          if (key.startsWith(store.prefix)) keys.push(key);
+        }
+      } else if (all.has(store.prefix)) {
+        keys.push(store.prefix);
+      }
+      if (keys.length === 0) continue;
+      const needsAgeScan = maxAgeMs !== null;
+      const needsCountTrim = store.collection && maxEntries !== null && keys.length > maxEntries;
+      if (!needsAgeScan && !needsCountTrim) continue;
+      const rows = await AsyncStorage.multiGet(keys);
+      const live: { key: string; written: number }[] = [];
+      for (const [key, raw] of rows) {
+        if (raw === null) continue;
+        let written: number | null = null;
+        try {
+          const parsed = JSON.parse(raw) as Partial<Wrapped>;
+          if (typeof parsed.v === 'string' && typeof parsed.w === 'number') written = parsed.w;
+        } catch {
+          written = null;
+        }
+        if (written === null || (maxAgeMs !== null && nowMs - written > maxAgeMs)) {
+          toRemove.push(key);
+        } else {
+          live.push({ key, written });
+        }
+      }
+      if (store.collection && maxEntries !== null && live.length > maxEntries) {
+        live.sort((left, right) => left.written - right.written);
+        for (const entry of live.slice(0, live.length - maxEntries)) toRemove.push(entry.key);
+      }
+    }
+    if (toRemove.length > 0) {
+      await AsyncStorage.multiRemove(toRemove);
+      noteAllKeysMutated((allKeys) => {
+        for (const key of toRemove) allKeys.delete(key);
+      });
+      removed = toRemove.length;
+    }
+  } catch {
+    // Best-effort startup hygiene must never disturb chat startup.
+  }
+  try {
+    const directory = new Directory(Paths.document, 'gx-chat-snapshots');
+    if (directory.exists) pruneSnapshots(directory, nowMs);
+  } catch {
+    // Best-effort snapshot cleanup.
+  }
+  return removed;
 }

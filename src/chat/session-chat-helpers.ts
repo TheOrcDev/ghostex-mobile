@@ -4,6 +4,9 @@
  * HTTP path to gxserver.
  */
 
+import { File } from 'expo-file-system';
+
+import { logAppEvent } from '../app/appLog';
 import {
   localPathFromUri,
   logUploadFailure,
@@ -12,11 +15,13 @@ import {
   sanitizeSessionChatAttachmentName,
   sendUploadBytes,
   sessionChatImageExtension,
+  uploadSizeText,
   UploadStepError,
   type UploadOrigin,
 } from '../components/terminal/uploads';
 import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { cachedRemoteEnvironment, type RemoteEnvironment } from '../remote/commands';
 import { windowsChatUploadPath } from '../remote/files';
 import { SESSION_CHAT_SUPPORTED_AGENT_IDS } from './session-chat-agents.generated';
 
@@ -99,11 +104,44 @@ export async function uploadSessionChatLocalFile(
     localUri,
     localPathFromUri(localUri),
   ];
+  const startedAt = Date.now();
+  logAppEvent(`Upload: ${machine.id}: ${log.origin}: started (${uploadStartDetail(machine.id, localUri, kind)})`);
   try {
-    return await uploadStagedChatFile(machine, localUri, kind, prefix, tail, fileNames);
+    const remotePath = await uploadStagedChatFile(machine, localUri, kind, prefix, tail, fileNames);
+    logAppEvent(`Upload: ${machine.id}: ${log.origin}: sent in ${Math.round((Date.now() - startedAt) / 1000)} s`);
+    return remotePath;
   } catch (error) {
     if (error instanceof UploadStepError) logUploadFailure(machine.id, log.origin, error, fileNames, log.retry);
     throw error;
   }
+}
+
+/** The computer's side as the app log names it, once the phone has learned it. */
+const ENVIRONMENT_NAMES: { [kind in RemoteEnvironment['kind']]: string } = {
+  posix: 'Mac or Linux',
+  powershell: 'Windows',
+  wsl: 'Windows WSL',
+};
+
+/**
+ * CDXC:SessionChat 2026-12-16 WHY: a Windows computer's log showed no upload from a Xiaomi phone (issue #1694)
+ * because the phone never calls gxserver to save a picture: it copies the file over its own connection. The phone's
+ * log now says each chat upload started (kind, size, which kind of computer) and when it arrived, beside the failure
+ * line `logUploadFailure` already wrote, so Logs › Send to developer shows where a picture stopped.
+ */
+function uploadStartDetail(machineId: string, localUri: string, kind: 'image' | 'file'): string {
+  let size: number | null = null;
+  try {
+    const bytes = new File(localUri).size;
+    size = typeof bytes === 'number' && bytes >= 0 ? bytes : null;
+  } catch {
+    // An address the file API cannot read; the send step says what is wrong with it.
+  }
+  const environment = cachedRemoteEnvironment(machineId);
+  return [
+    kind,
+    size === null ? 'size unknown' : uploadSizeText(size),
+    ...(environment === undefined ? [] : [`to ${ENVIRONMENT_NAMES[environment.kind]}`]),
+  ].join(', ');
 }
 

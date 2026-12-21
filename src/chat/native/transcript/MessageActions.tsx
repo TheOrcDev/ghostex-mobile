@@ -23,6 +23,7 @@ import { compactSpacing, FOOTER_DIM, FOOTER_HEIGHT } from './messageSpacing';
 import { PROSE_COLUMN } from './theme';
 import type { MessageMenuAction } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
+import { GhostexUiScale } from '../../../theme/palette';
 
 /** One action of a message: a row of its menu. */
 type ActionItem = MessageMenuAction;
@@ -37,7 +38,12 @@ function MessageTime({ message, footer = false }: { message: ProjectedMessage; f
   if (label.length === 0) return null;
   return (
     <Text
-      style={[styles.time, footer ? { color: theme.mutedInk(FOOTER_DIM), fontSize: 11.5 } : { color: theme.muted }]}
+      style={[
+        styles.time,
+        footer
+          ? { color: theme.mutedInk(FOOTER_DIM), fontSize: GhostexUiScale.textTime - 0.5 }
+          : { color: theme.muted },
+      ]}
       accessibilityLabel={str(message.time, 'title') || label}
     >
       {label}
@@ -436,5 +442,5 @@ const styles = chatTextSheet({
   inlineIndicator: { marginVertical: -2 },
   indicatorRow: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   button: { width: 26, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
-  time: { fontSize: 12 },
+  time: { fontSize: GhostexUiScale.textTime },
 });

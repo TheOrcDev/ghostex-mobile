@@ -30,7 +30,6 @@ import { coordinatorRowKey } from '../../contract/coordinatorTree';
 import { creatingCopy, mergeComputers, type MergedComputers } from '../../contract/mergedComputers';
 import { matchesTagFilters } from '../../contract/sessionTagList';
 import { effectiveSessionTag } from '../../contract/sessionTags';
-import { gbotsSection, type GbotsSectionModel } from '../../contract/gbots';
 import { visibleSessions, type GhostexMobileSummary } from '../../contract/mobileSummary';
 import { StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
@@ -42,8 +41,6 @@ import { filterSummaryForWorkspace } from '../../workspaces/workspaceFilter';
 export type ProjectCardBlock = {
   header: ProjectHeaderItem;
   children: DrawerItem[];
-  /** Main Hub's GBots section (contract/gbots.ts), on the home project's card only. */
-  gbots?: GbotsSectionModel | null;
 };
 
 export type DrawerBlock =
@@ -279,46 +276,9 @@ function machineBlocks(
       ),
     ];
   }
-  return withGbotsSection(
-    // One computer: its Ghostex AI and Autopilot rows still read the computer's name (`nameHomeMachineRows`).
-    nameHomeMachineRows(blocksFromItems(machine.id, items), machine.id, [machine], pickedShortNames),
-    machine.id,
-    inventory.summary,
-    collapse,
-    nowMs,
-    selectedSessionKey,
-  );
-}
-
-/**
- * The drawn home project's card carries Main Hub's GBots section, read from the computer's whole summary: a GBot
- * belongs to no Space or workspace and shows wherever Main Hub does (gx-core sidebar_view/gbots.rs).
- */
-function withGbotsSection(
-  blocks: DrawerBlock[],
-  machineId: string,
-  summary: GhostexMobileSummary,
-  collapse: DrawerCollapseInput,
-  nowMs: number,
-  selectedSessionKey: string | null,
-): DrawerBlock[] {
-  return blocks.map((block) => {
-    if (block.kind !== 'project' || block.card.header.isHome !== true) return block;
-    const gbots = gbotsSection({
-      machineId,
-      summary,
-      homeProjectId: block.card.header.projectId,
-      fold: {
-        expandedProjectKeys: new Set(collapse.expandedProjectsByMachine[machineId] ?? []),
-        collapsedSessionKindKeys: new Set(collapse.collapsedSessionKindsByMachine[machineId] ?? []),
-      },
-      activeSessionId: selectedSessionKey?.startsWith(`${machineId}:`)
-        ? selectedSessionKey.slice(machineId.length + 1)
-        : null,
-      nowMs,
-    });
-    return gbots === null ? block : { ...block, card: { ...block.card, gbots } };
-  });
+  // One computer: its Ghostex AI and Autopilot rows still read the computer's name (`nameHomeMachineRows`).
+  // GBots have their own list since 2026-12-10 (contract/gbots.ts), so Main Hub carries none.
+  return nameHomeMachineRows(blocksFromItems(machine.id, items), machine.id, [machine], pickedShortNames);
 }
 
 /**
@@ -642,14 +602,7 @@ function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: M
     input.machines,
     input.pickedShortNames,
   );
-  return withGbotsSection(
-    namedBlocks,
-    selected.id,
-    input.inventoriesByMachineId[selected.id]!.summary!,
-    collapse,
-    nowMs,
-    focused,
-  );
+  return namedBlocks;
 }
 
 /**

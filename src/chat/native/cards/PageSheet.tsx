@@ -30,14 +30,14 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
+import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { foldUpperHalfInset } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
 import { WebPreviewCopy } from '../../../copy';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { describeForwardFailure, type WebPreviewFailure } from '../../../webPreview/forwards';
@@ -57,6 +57,8 @@ import { ImageViewerModal, type ImageViewerList } from './ImageViewer';
 import { CardMoreMenu, pageMenuRows } from './CardMoreMenu';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
+import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
+import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers } from './pageAnswers';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
@@ -72,11 +74,21 @@ import {
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** How long the first back press keeps the sheet armed for a second one to close it. */
 const CLOSE_ARMED_FOR_MS = 2_000;
-/** How often the open sheet asks whether the page's file changed (the desktop's interval). */
-const SOURCE_CHECK_EVERY_MS = 2_000;
+/**
+ * Adaptive polling for whether the Live page's source file changed on the computer: starts at 2 s
+ * (matching the desktop) so a freshly edited page shows Refresh promptly, then backs off to 5 s
+ * and 10 s while unchanged, already flagged as changed, or transiently unreachable; paused
+ * completely while the app is not active.
+ */
+const SOURCE_CHECK_FAST_MS = 2_000;
+const SOURCE_CHECK_MEDIUM_MS = 5_000;
+const SOURCE_CHECK_SLOW_MS = 10_000;
+const SOURCE_CHECK_FAST_CHECKS = 5;
+const SOURCE_CHECK_MEDIUM_CHECKS = 15;
 const SOURCE_CHECK_TIMEOUT_MS = 10_000;
 const REFRESH_TIMEOUT_MS = 30_000;
 /** How long the page has to hand over the draft it had not saved, when it closes or moves port. */
@@ -138,15 +150,18 @@ const PAGE_LINK_PATH = /^\/visual\/[0-9a-f]{32}\/link\?/u;
 
 /**
  * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
- * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`). A gxserver from
- * before it ignores the query and keeps the switch on the page.
+ * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
+ * pictures as their own files the WebView caches, which the page script's viewer takes
+ * (`?gx-assets=1`, server/src/visual_pages/assets.rs). A gxserver from before either ignores it.
  */
 function withThemeMenuQuery(path: string): string {
   const hash = path.indexOf('#');
-  const base = hash < 0 ? path : path.slice(0, hash);
+  let base = hash < 0 ? path : path.slice(0, hash);
   const fragment = hash < 0 ? '' : path.slice(hash);
-  if (/[?&]gx-theme-menu=1(&|$)/u.test(base)) return path;
-  return `${base}${base.includes('?') ? '&' : '?'}gx-theme-menu=1${fragment}`;
+  for (const wanted of ['gx-theme-menu=1', 'gx-assets=1']) {
+    if (!new RegExp(`[?&]${wanted}(&|$)`, 'u').test(base)) base = `${base}${base.includes('?') ? '&' : '?'}${wanted}`;
+  }
+  return `${base}${fragment}`;
 }
 
 /**
@@ -188,10 +203,10 @@ export type PageSheetProps = {
 };
 
 export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
+  useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const windowDims = useWindowDimensions();
   const canShare = useShareLinksSupported(machine);
   const { pages: sharedPages } = useMachineShares(machine.id);
@@ -207,8 +222,8 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [measuredSheetSize, windowDims.width, windowDims.height],
   );
   const pageOrigin = useMemo<PageOrigin>(
-    () => measuredPageOrigin ?? { x: bar.left, y: insets.top + SHEET_BAR_MIN_HEIGHT },
-    [measuredPageOrigin, bar.left, insets.top],
+    () => measuredPageOrigin ?? { x: safe.page.paddingLeft, y: safe.page.paddingTop + SHEET_BAR_MIN_HEIGHT },
+    [measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
   );
   const webviewRef = useRef<WebView<object>>(null);
   // The machine record is rebuilt on every connection the inventory records; only its id matters.
@@ -227,6 +242,10 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
   const [pictures, setPictures] = useState<ImageViewerList | null>(null);
   const [armed, setArmed] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [canSnooze, setCanSnooze] = useState(true);
+  const [canAskForChanges, setCanAskForChanges] = useState(false);
+  const [canWithdraw, setCanWithdraw] = useState(false);
+  const [sourceCheckEpoch, setSourceCheckEpoch] = useState(0);
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
   useEffect(() => setPageTheme(null), [pageId]);
@@ -269,7 +288,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
-    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}`,
+    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}`,
     [artBackdrop.glassScript],
   );
   /** Takes the page's answer to {@link PENDING_DRAFT_SCRIPT} while one is awaited. */
@@ -329,41 +348,68 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     };
   }, [attempt, page, pageId]);
 
-  // Asks the page's gxserver whether the file it was published from changed, while the app is in front.
+  // Reset source flags only when switching pages, not on background/foreground transitions.
   useEffect(() => {
     setChanged(false);
-    if (page === null || pageId === null) return undefined;
+    setCanSnooze(true);
+    setCanAskForChanges(false);
+    setCanWithdraw(false);
+  }, [page, pageId]);
+
+  // Asks the page's gxserver whether the file it was published from changed, only while the app is active.
+  useEffect(() => {
+    if (page === null || pageId === null || !appActive) return undefined;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let unchangedChecks = 0;
     const link = chatMachineLink(machineRef.current);
+    const nextDelay = (alreadyChanged: boolean, transientError: boolean): number => {
+      if (alreadyChanged || transientError) return SOURCE_CHECK_SLOW_MS;
+      unchangedChecks += 1;
+      if (unchangedChecks <= SOURCE_CHECK_FAST_CHECKS) return SOURCE_CHECK_FAST_MS;
+      if (unchangedChecks <= SOURCE_CHECK_MEDIUM_CHECKS) return SOURCE_CHECK_MEDIUM_MS;
+      return SOURCE_CHECK_SLOW_MS;
+    };
     const check = async (): Promise<void> => {
       if (!live) return;
-      if (AppState.currentState === 'active') {
-        const route = await link.route();
-        // An older Ghostex, or an sshd without forwarding: no Refresh rather than an exec a turn.
-        if (route === 'legacy') return;
-        if (route === 'socket') {
-          const answer = await link.rpc('readVisualPageSource', { pageId }, SOURCE_CHECK_TIMEOUT_MS);
-          if (!live) return;
-          if (answer.error !== null) {
-            // gxserver refused (no such page, or a gxserver older than the route): ask no more.
-            if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
-          } else {
-            const status = (answer.result ?? {}) as { refreshable?: unknown; changed?: unknown };
-            // A page published without its file's path (an older `ghostex show`) never changes.
-            if (status.refreshable !== true) return;
-            if (!refreshingRef.current) setChanged(status.changed === true);
-          }
+      let alreadyChanged = false;
+      let transientError = false;
+      const route = await link.route();
+      if (!live) return;
+      // An older Ghostex, or an sshd without forwarding: no Refresh rather than an exec a turn.
+      if (route === 'legacy') return;
+      if (route === 'socket') {
+        const answer = await link.rpc('readVisualPageSource', { pageId }, SOURCE_CHECK_TIMEOUT_MS);
+        if (!live) return;
+        if (answer.error !== null) {
+          // gxserver refused (no such page, or a gxserver older than the route): ask no more.
+          if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
+          transientError = true;
+        } else {
+          const status = (answer.result ?? {}) as {
+            refreshable?: unknown;
+            changed?: unknown;
+            questionsLeft?: unknown;
+            canAskForChanges?: unknown;
+            canWithdraw?: unknown;
+          };
+          if (typeof status.questionsLeft === 'boolean') setCanSnooze(status.questionsLeft);
+          if (typeof status.canAskForChanges === 'boolean') setCanAskForChanges(status.canAskForChanges);
+          if (typeof status.canWithdraw === 'boolean') setCanWithdraw(status.canWithdraw);
+          // A page published without its file's path (an older `ghostex show`) never changes.
+          if (status.refreshable !== true && typeof status.questionsLeft !== 'boolean') return;
+          alreadyChanged = status.refreshable === true && status.changed === true;
+          if (!refreshingRef.current) setChanged(alreadyChanged);
         }
       }
-      timer = setTimeout(() => void check(), SOURCE_CHECK_EVERY_MS);
+      timer = setTimeout(() => void check(), nextDelay(alreadyChanged, transientError));
     };
-    timer = setTimeout(() => void check(), SOURCE_CHECK_EVERY_MS);
+    timer = setTimeout(() => void check(), 50);
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [page, pageId]);
+  }, [page, pageId, appActive, sourceCheckEpoch]);
 
   /**
    * Keeps what the page typed but has not saved on its computer yet (pageDrafts.ts), asking the page
@@ -495,6 +541,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       return;
     }
     setChanged(false);
+    setSourceCheckEpoch((epoch) => epoch + 1);
     webviewRef.current?.injectJavaScript(RELOAD_SCRIPT);
   }, [pageId]);
 
@@ -541,10 +588,44 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [onOpenLink, page, pageId],
   );
 
+  // Touch and hold a link for Open link in default browser and Copy link (webPreview/linkLongPress.ts).
+  const heldLinkMenu = useHeldLinkMenu();
   const received = useCallback(
     (event: WebViewMessageEvent) => {
+      if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const message = readPageMessage(event.nativeEvent.data);
       if (message === null) return;
+      if (message.type === 'liveVideo') {
+        // Keep the sheet (and its private forward) alive while the reader switches apps.
+        const uri = uriRef.current;
+        if (!uri) return;
+        const open = async () => {
+          const current = new URL(uri);
+          if (new URL(event.nativeEvent.url).origin !== current.origin) return;
+          if (message.action === 'browser') {
+            current.hash = 'watch-' + message.id;
+            current.searchParams.delete('gx-floating');
+            await Linking.openURL(current.href);
+            return;
+          }
+          const video = new URL(message.url);
+          if (video.username || video.password || video.href.length > 8192) return;
+          if (video.origin === current.origin) {
+            if (!/^\/visual\/video\/[a-f0-9]{32}\/[^/]+$/.test(video.pathname)) return;
+          } else if (video.protocol !== 'https:') return;
+          if (Platform.OS === 'android') {
+            await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+              data: video.href,
+              type: 'video/*',
+            });
+          } else {
+            // iOS hands a direct movie URL to its browser's system media player.
+            await Linking.openURL(video.href);
+          }
+        };
+        void open().catch(() => showAlert('Couldn’t open the video', 'Try opening the Live page in your browser.'));
+        return;
+      }
       if (message.type === 'images') setPictures({ images: message.images, index: message.index });
       else if (message.type === 'draft') draftReplyRef.current?.({ draft: message.draft, editedAt: message.editedAt });
       else if (message.type === 'sending') sendingRef.current = message.body;
@@ -555,7 +636,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
       else close();
     },
-    [askDictation, close, handOff, receiveBlurredArt],
+    [askDictation, close, handOff, heldLinkMenu, receiveBlurredArt],
   );
 
   if (page === null) return null;
@@ -572,7 +653,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       navigationBarTranslucent
     >
       <View
-        style={[styles.sheet, { paddingTop: insets.top, paddingBottom: insets.bottom }, bar.padding]}
+        style={[styles.sheet, safe.page]}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
@@ -642,16 +723,24 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
             // sheet closes, and so does one put in the chat box, which then shows its pill.
             <CardMoreMenu
               rows={pageMenuRows(pageId, {
-                snooze: true,
+                snooze: canSnooze,
                 starred: starredPages?.includes(pageId) ?? false,
                 shared: canShare ? sharedPages.has(pageId) : null,
                 title,
                 theme: pageTheme,
+                askForChanges: canAskForChanges,
+                withdraw: canWithdraw,
               })}
               onTheme={(theme) => {
                 webviewRef.current?.injectJavaScript(setThemeScript(theme));
                 setPageTheme(theme);
               }}
+              onAskForChanges={() => {
+                webviewRef.current?.injectJavaScript(
+                  'window.__ghostexKit&&window.__ghostexKit.openChangeBox&&window.__ghostexKit.openChangeBox();true;',
+                );
+              }}
+              onWithdrawn={close}
               dispatch={chat.dispatch}
               color={P.primary}
               onSnoozed={close}
@@ -727,6 +816,9 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
                   });
                 }}
                 renderError={() => <View style={[styles.webview, artBackdrop.active && styles.transparent]} />}
+                // CDXC:SessionChat 2026-12-12 DECISION: User (Live pages Q1413): a Live page's videos play inside the page on the phone, as on the computer; without these iOS opens its fullscreen player on Play and Android's fullscreen button does nothing.
+                allowsInlineMediaPlayback
+                allowsFullscreenVideo
                 // Links the page opens leave through `onOpenLink`, never as a window of their own.
                 setSupportMultipleWindows={false}
                 allowsLinkPreview={false}
@@ -763,6 +855,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
           onClose={() => setShareOpen(false)}
         />
       ) : null}
+      {heldLinkMenu.menu}
       <AlertOutlet active />
     </Modal>
   );

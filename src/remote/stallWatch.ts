@@ -72,6 +72,20 @@ type Watch = {
 };
 
 const watches = new Map<string, Watch>();
+
+/** A timeout alone cannot condemn a new connection during its first bounded chat handshake (#1924). */
+const opening = new Map<string, { until: number }>();
+export function protectOpeningHandshake(machineId: string, done: Promise<unknown>, until: number): void {
+  const current = { until };
+  opening.set(machineId, current);
+  const timer = setTimeout(clear, Math.max(0, until - Date.now()));
+  function clear() {
+    clearTimeout(timer);
+    if (opening.get(machineId) === current) opening.delete(machineId);
+  }
+  void done.then(clear, clear);
+}
+
 let handlers: StallWatchHandlers | null = null;
 let nextOperationId = 1;
 
@@ -263,7 +277,7 @@ function runCheck(machineId: string, watch: Watch, reason: string): Promise<void
       watch.owed ??= reason;
       return;
     }
-    if (linkTransferring(machineId)) {
+    if (Date.now() < (opening.get(machineId)?.until ?? 0) || linkTransferring(machineId)) {
       watch.owed ??= reason;
       return;
     }

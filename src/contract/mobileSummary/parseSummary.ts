@@ -29,8 +29,13 @@ import type {
 import { parseSession } from './parseSession';
 import type { GhostexMobileSummary, GhostexSession, GhostexSummaryCapabilities } from './session';
 
+const parsedSessionCache = new WeakMap<JsonObject, GhostexSession | null>();
+const parsedProjectsCache = new WeakMap<readonly unknown[], GhostexProject[]>();
+
 function parseProjects(value: unknown): GhostexProject[] {
   if (!Array.isArray(value)) return [];
+  const cached = parsedProjectsCache.get(value);
+  if (cached !== undefined) return cached;
   const projects: GhostexProject[] = [];
   for (const entry of value) {
     if (!isObject(entry)) continue;
@@ -60,13 +65,25 @@ function parseProjects(value: unknown): GhostexProject[] {
       workspaceId: trimmedValue(entry, 'workspaceId') || undefined,
       everyWorkspace: entry.everyWorkspace === true ? true : undefined,
       gitRemoteOriginUrl: trimmedValue(entry, 'gitRemoteOriginUrl') || undefined,
+      gitProvider: trimmedValue(entry, 'gitProvider') || undefined,
       gitWorkTree: 'gitRemoteOriginUrl' in entry,
       gitRepositoryRootPath: trimmedValue(entry, 'gitRepositoryRootPath') || undefined,
       pathState: trimmedValue(entry, 'pathState') || undefined,
       pathProblem: parsePathProblem(entry.pathProblem),
+      extraFolders: parseExtraFolders(entry.extraFolders),
     });
   }
+  parsedProjectsCache.set(value, projects);
   return projects;
+}
+
+/** `extraFolders: [path, …]`, the non-empty strings kept, or undefined when there are none. */
+function parseExtraFolders(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const folders = value.flatMap((folder) =>
+    typeof folder === 'string' && folder.trim().length > 0 ? [folder.trim()] : [],
+  );
+  return folders.length > 0 ? folders : undefined;
 }
 
 /** `repos: [{name, rel, kind}]` to the repos' names, or undefined when the project has one repo. */
@@ -97,7 +114,20 @@ function parseGbotsBot(value: unknown): GhostexGbotsBot | undefined {
     isLead: value.isLead === true ? true : undefined,
     paused: value.paused === true ? true : undefined,
     computer: parseGbotsComputer(value.computer),
+    face: trimmedValue(value, 'face') || undefined,
+    picture: /^data:image\/(png|jpeg|webp);base64,/.test(trimmedValue(value, 'picture'))
+      ? trimmedValue(value, 'picture')
+      : undefined,
+    pinned: value.pinned === true ? true : undefined,
+    nextRun: parseGbotsNextRun(value.nextRun),
   };
+}
+
+function parseGbotsNextRun(value: unknown): GhostexGbotsBot['nextRun'] {
+  if (!isObject(value)) return undefined;
+  const at = trimmedValue(value, 'at');
+  if (at.length === 0 || Number.isNaN(Date.parse(at))) return undefined;
+  return { at, name: trimmedValue(value, 'name'), schedule: trimmedValue(value, 'schedule') };
 }
 
 function parseGbotsComputer(value: unknown): GhostexGbotsComputer | undefined {
@@ -139,7 +169,7 @@ function normalizedHexColor(value: string): string {
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value) ? value : '';
 }
 
-function parseRecentProjects(value: unknown): GhostexRecentProject[] {
+export function parseRecentProjects(value: unknown): GhostexRecentProject[] {
   if (!Array.isArray(value)) return [];
   const projects: GhostexRecentProject[] = [];
   for (const entry of value) {
@@ -164,7 +194,21 @@ function parseAgents(value: unknown): GhostexAgentLauncher[] {
     if (!isObject(entry)) continue;
     const agentId = trimmedValue(entry, 'agentId');
     if (agentId.length === 0) continue;
-    agents.push({ agentId, icon: trimmedValue(entry, 'icon'), name: trimmedValue(entry, 'name') });
+    const defaultModel = trimmedValue(entry, 'defaultModel');
+    const defaultModelLabel = trimmedValue(entry, 'defaultModelLabel');
+    const defaultEffort = trimmedValue(entry, 'defaultEffort');
+    const defaultEffortLabel = trimmedValue(entry, 'defaultEffortLabel');
+    const nonCliMode = entry.nonCliMode === true;
+    agents.push({
+      agentId,
+      icon: trimmedValue(entry, 'icon'),
+      name: trimmedValue(entry, 'name'),
+      ...(defaultModel.length > 0 ? { defaultModel } : {}),
+      ...(defaultModelLabel.length > 0 ? { defaultModelLabel } : {}),
+      ...(defaultEffort.length > 0 ? { defaultEffort } : {}),
+      ...(defaultEffortLabel.length > 0 ? { defaultEffortLabel } : {}),
+      ...(nonCliMode ? { nonCliMode: true } : {}),
+    });
   }
   return agents;
 }
@@ -503,10 +547,43 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     if (isObject(entry) && typeof entry.sortOrder === 'number' && Number.isFinite(entry.sortOrder)) {
       anySortOrder = true;
     }
-    const session = parseSession(entry);
-    if (session !== null && !sessionNotesOn) session.sessionNote = '';
-    if (session !== null && !sessionTagsOn && session.sessionTag !== 'favorite') session.sessionTag = '';
-    if (session !== null && session.provider === 'zmx') sessions.push(session);
+    let session: GhostexSession | null;
+    if (isObject(entry)) {
+      const cached = parsedSessionCache.get(entry);
+      if (cached !== undefined) {
+        session = cached;
+      } else {
+        session = parseSession(entry);
+        parsedSessionCache.set(entry, session);
+      }
+    } else {
+      session = parseSession(entry);
+    }
+    if (session !== null && session.provider === 'zmx') {
+      const stripNote = !sessionNotesOn && session.sessionNote.length > 0;
+      const stripTag = !sessionTagsOn && session.sessionTag.length > 0 && session.sessionTag !== 'favorite';
+      // Apply the computer's flag after the raw-session cache so changing it takes effect
+      // even when a delta reuses every session. Chat (including split panes) reads links here.
+      const hideLinks = session.isCoordinator && root.showCoordinatorLinks !== true;
+      if (stripNote || stripTag || hideLinks) {
+        sessions.push({
+          ...session,
+          // Copy and cleanup read work independently of links. Keep the checkout branch.
+          ...(hideLinks
+            ? {
+                gitBranch: session.work?.branch || session.gitBranch,
+                work: undefined,
+                links: undefined,
+                linksHidden: true,
+              }
+            : {}),
+          ...(stripNote ? { sessionNote: '' } : {}),
+          ...(stripTag ? { sessionTag: '' } : {}),
+        });
+      } else {
+        sessions.push(session);
+      }
+    }
   }
   const workspaceGroups = parseWorkspaceGroups(root.workspaceGroups);
   const globalQuickActionsSupported = isObject(root.capabilities) && root.capabilities.globalQuickActions === true;
@@ -514,6 +591,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     sessions,
     projects: parseProjects(root.projects),
     recentProjects: parseRecentProjects(root.recentProjects),
+    ...(root.moreRecentProjects === true ? { moreRecentProjects: true } : {}),
     agents: parseAgents(root.agents),
     quickActionsByProject: parseQuickActionsByProject(root.quickActionsByProject),
     globalQuickActions: globalQuickActionsSupported ? parseQuickActions(root.globalQuickActions) : [],
@@ -526,6 +604,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     customSessionTags: parseCustomSessionTags(root.customSessionTags),
     workspaces: parseWorkspaces(root.sidebarWorkspaces),
     extensionPanels: parseExtensionPanels(root.extensionPanels),
+    chatExtensions: isObject(root.chatExtensions) ? root.chatExtensions : null,
     preserveSessionOrder: workspaceGroups !== null || anySortOrder,
     builtInFeatures: Array.isArray(root.builtInFeatures)
       ? root.builtInFeatures.filter((id): id is string => typeof id === 'string')
@@ -538,6 +617,10 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     newSessionAgentScope:
       root.newSessionAgentScope === 'space' || root.newSessionAgentScope === 'everywhere'
         ? root.newSessionAgentScope
+        : undefined,
+    defaultAgentId:
+      typeof root.defaultAgentId === 'string' && root.defaultAgentId.trim().length > 0
+        ? root.defaultAgentId.trim()
         : undefined,
     sidebarView: root.sidebarView === 'unified' ? 'unified' : 'project',
     unifiedWorkingSection: root.unifiedWorkingSection !== false,
@@ -584,12 +667,37 @@ function parseCapabilities(value: unknown): GhostexSummaryCapabilities {
 }
 
 /**
- * Scan stdout for the first complete JSON object containing a `sessions` array
- * (brace-matching scan tolerant of shell banners before/after) and normalize
- * it. Returns null when no such object exists.
+ * Normalize an already-parsed summary root object (e.g. from `sessionsListStream` after
+ * `foldListFrame`) without serializing back to JSON and re-parsing. Returns null when `root`
+ * is not an object containing a `sessions` array.
  */
-export function parseMobileSummary(stdout: string): GhostexMobileSummary | null {
-  return scanJsonObjects<GhostexMobileSummary>(stdout, (text, start) => {
+export function normalizeMobileSummary(root: unknown): GhostexMobileSummary | null {
+  if (!isObject(root) || !Array.isArray(root.sessions)) return null;
+  return normalizeRoot(root);
+}
+
+/**
+ * Scan stdout for the first complete JSON object containing a `sessions` array
+ * (fast-pathing clean JSON stdout without char-by-char brace scanning, falling
+ * back to a brace-matching scan tolerant of shell banners before/after) and
+ * return both the normalized summary and its matched JSON text fingerprint in
+ * a single pass. Returns null when no such object exists.
+ */
+export function parseMobileSummaryWithFingerprint(
+  stdout: string,
+): { summary: GhostexMobileSummary; fingerprint: string } | null {
+  const trimmed = stdout.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (isObject(parsed) && Array.isArray(parsed.sessions)) {
+        return { summary: normalizeRoot(parsed), fingerprint: trimmed };
+      }
+    } catch {
+      // Multiple JSON objects or shell banner around braces; fall through to brace scan.
+    }
+  }
+  return scanJsonObjects<{ summary: GhostexMobileSummary; fingerprint: string }>(stdout, (text, start) => {
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -597,8 +705,17 @@ export function parseMobileSummary(stdout: string): GhostexMobileSummary | null 
       return { done: false, nextIndex: start + 1 };
     }
     if (isObject(parsed) && Array.isArray(parsed.sessions)) {
-      return { done: true, result: normalizeRoot(parsed) };
+      return { done: true, result: { summary: normalizeRoot(parsed), fingerprint: text } };
     }
     return { done: false, nextIndex: start + text.length };
   });
+}
+
+/**
+ * Scan stdout for the first complete JSON object containing a `sessions` array
+ * (brace-matching scan tolerant of shell banners before/after) and normalize
+ * it. Returns null when no such object exists.
+ */
+export function parseMobileSummary(stdout: string): GhostexMobileSummary | null {
+  return parseMobileSummaryWithFingerprint(stdout)?.summary ?? null;
 }

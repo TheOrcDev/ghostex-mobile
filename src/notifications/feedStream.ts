@@ -1,6 +1,6 @@
 /**
  * The live announcement of feed changes: `/api/events?stream=notifications`, a socket
- * that passes only `notificationFeedChanged`, `serverStarted` and `serverStopping`. The announcement
+ * for feed changes, lifecycle, approvals, switches and account meter changes. The announcement
  * carries no rows; the phone reads the feed again (`api.rs`: `/api/readNotificationFeed` stays the one
  * projection).
  *
@@ -39,6 +39,7 @@ export function openFeedStream(
   onStarted?: () => void,
   onApproval?: (frame: { change?: unknown; request?: unknown }) => void,
   onSwitchRequest?: (frame: { request?: unknown }) => void,
+  onMetersChanged?: () => void,
 ): () => void {
   const url = `ws://127.0.0.1:${link.localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=notifications`;
   // React Native's WebSocket takes headers, so the token never travels in the URL. The cast holds: React
@@ -61,6 +62,7 @@ export function openFeedStream(
       else if (frame?.type === 'serverStopping') onStopping?.();
       if (frame?.type === 'serverStarted') onStarted?.();
       if (frame?.type === 'approvalRequestsChanged') onApproval?.(frame);
+      if (frame?.type === 'accountMetersChanged') onMetersChanged?.();
       if (frame?.type === 'switchRequest') onSwitchRequest?.(frame);
     } catch {
       // Not a frame of this stream.
