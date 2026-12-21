@@ -1168,6 +1168,8 @@ export const ChangesCopy = localized({
   against: (base: string) => `against ${base}`,
   unchangedLines: (count: number) => (count === 1 ? '1 unchanged line' : `${count} unchanged lines`),
   lineCopied: 'Line copied',
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
   foldFile: 'Fold file',
   unfoldFile: 'Unfold file',
   hideTestFiles: 'Hide test files',

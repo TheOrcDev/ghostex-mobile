@@ -89,6 +89,8 @@ export type ChangedFile = {
   additions: number;
   deletions: number;
   hunks: Hunk[];
+  /** Large branch summaries keep the patch instead of one JS object per line. */
+  deferredPatch?: string;
   /** Left out of the patch because it is too large (`tooLargePaths`). */
   tooLarge: boolean;
 };
@@ -102,6 +104,8 @@ export type RepoGroup = {
 };
 
 export type ChangesData = {
+  /** Large patches start with the file list and expand one file at a time. */
+  paged: boolean;
   files: ChangedFile[];
   /** The repos of a project that spans several, in the project's order; empty for one repo. */
   repos: RepoGroup[];
@@ -161,7 +165,9 @@ export function changesAnswerFrom(answer: unknown): ChangesAnswer {
   const record = typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
   if (record.isRepo === false) return { kind: 'notRepo' };
   const text = (key: string): string | null => (typeof record[key] === 'string' ? (record[key] as string) : null);
-  const files = parsePatch(text('patch') ?? '');
+  const patch = text('patch') ?? '';
+  const large = patch.length > 128 * 1024 || hasManyLines(patch);
+  const files = large ? summarizePatch(patch) : parsePatch(patch);
   for (const path of stringList(record.tooLargePaths)) {
     files.push({ path, status: 'added', binary: true, additions: 0, deletions: 0, hunks: [], tooLarge: true });
   }
@@ -188,6 +194,7 @@ export function changesAnswerFrom(answer: unknown): ChangesAnswer {
     kind: 'repo',
     data: {
       files,
+      paged: large || files.length > 40,
       repos,
       uncommittedPaths: stringList(record.uncommittedPaths),
       baseLabel: text('baseLabel') ?? 'HEAD',
@@ -241,6 +248,49 @@ function pathFromDiffLine(line: string): string {
   const rest = line.startsWith('diff --git ') ? line.slice('diff --git '.length) : line;
   const index = rest.indexOf(' b/');
   return index >= 0 ? rest.slice(index + 3) : rest.replace(/^a\//u, '');
+}
+
+function hasManyLines(patch: string): boolean {
+  let offset = 0;
+  for (let count = 0; count < 1500; count += 1) {
+    const end = patch.indexOf('\n', offset);
+    if (end < 0) return false;
+    offset = end + 1;
+  }
+  return true;
+}
+
+/** Read headers with the normal parser. After the first @@ only the line markers
+ * matter for the file list, including in later hunks. Avoid splitting a whole
+ * branch into strings and allocating every hunk before the first frame. */
+function summarizePatch(patch: string): ChangedFile[] {
+  const files: ChangedFile[] = [];
+  for (let start = 0; start < patch.length;) {
+    const end = patch.indexOf('\ndiff --git ', start);
+    const part = end < 0 ? patch.slice(start) : patch.slice(start, end);
+    start = end < 0 ? patch.length : end + 1;
+    const body = part.indexOf('\n@@');
+    const [file] = parsePatch(body < 0 ? part : part.slice(0, body));
+    if (!file) continue;
+    if (body >= 0) {
+      file.deferredPatch = part;
+      for (let i = body; i >= 0; i = part.indexOf('\n', i + 1)) {
+        if (part[i + 1] === '+') file.additions += 1;
+        if (part[i + 1] === '-') file.deletions += 1;
+      }
+    }
+    files.push(file);
+  }
+  return files;
+}
+
+export function expandFile(data: ChangesData, path: string): ChangesData {
+  const index = data.files.findIndex((file) => file.path === path);
+  const patch = data.files[index]?.deferredPatch;
+  if (!patch) return data;
+  const files = data.files.slice();
+  files[index] = parsePatch(patch)[0];
+  return { ...data, files };
 }
 
 export function parsePatch(patch: string): ChangedFile[] {
@@ -540,7 +590,9 @@ export type LineSegment = { text: string; kind: TokenKind; changed: boolean };
 
 /** Splits a line into runs at every token edge and at the changed span's two edges. */
 export function lineSegments(line: HunkLine): LineSegment[] {
-  const text = line.text.replace(/\t/gu, '  ');
+  const text = displayText(line.text);
+  // Tokenizing a minified line can cost more than the rest of the file combined.
+  if (text.length > 4096) return [{ text, kind: 'plain', changed: false }];
   // Tabs became two spaces, so the changed span shifts with them.
   const shift = (position: number): number => {
     let tabs = 0;
@@ -622,6 +674,7 @@ export type ChangesRow =
       start: number;
       end: number;
     }
+  | { kind: 'page'; key: string; fileIndex: number; page: number; forward: boolean }
   | { kind: 'note'; key: string; text: string };
 
 /**
@@ -644,6 +697,7 @@ export const ROW_HEIGHTS: Record<ChangesRow['kind'], number> = {
   gap: 24,
   line: 19,
   note: 38,
+  page: 44,
 };
 
 /** Each row's offset from the top of the list, plus the total height as the last entry. */
@@ -675,6 +729,7 @@ export function buildRows(
   listOpen: boolean,
   folded: ReadonlySet<string>,
   columns: number,
+  selected: { path: string; page: number; columns: number } | null = null,
 ): ChangesRow[] {
   const width = Math.max(8, Math.floor(columns));
   const rows: ChangesRow[] = [{ kind: 'listHeading', key: 'list', open: listOpen }];
@@ -687,38 +742,60 @@ export function buildRows(
       rows.push({ kind: 'repo', key: `${where}:${data.repos[repo].rel}`, repoIndex: repo });
     }
   };
-  if (listOpen) {
+  if (listOpen && !data.paged) {
     data.files.forEach((file, fileIndex) => {
       repoBefore(fileIndex, 'repo-list');
       rows.push({ kind: 'listItem', key: `item:${file.path}`, fileIndex });
     });
   }
+  if (data.paged && !listOpen) return rows;
   data.files.forEach((file, fileIndex) => {
     repoBefore(fileIndex, 'repo');
-    const isFolded = folded.has(file.path);
+    const isFolded = data.paged ? selected?.path !== file.path : folded.has(file.path);
     rows.push({ kind: 'file', key: `file:${file.path}`, fileIndex, folded: isFolded });
     if (isFolded) return;
     if (file.binary || file.hunks.length === 0) {
       rows.push({ kind: 'note', key: `note:${file.path}`, text: emptyFileNote(file) });
       return;
     }
+    // CDXC:Changes 2026-12-21 WHY: FlatList virtualizes mounted views, but the row
+    // keys, offsets and sticky headers for a whole branch still live on the JS heap (#1972).
+    // Count wrapped rows, not source lines, so one minified line cannot defeat the limit.
+    const page = data.paged && selected?.columns === columns ? selected.page : 0;
+    const pageSize = 500;
+    let skip = page * pageSize;
+    const pageRow = (forward: boolean): void => {
+      rows.push({
+        kind: 'page',
+        key: `page:${file.path}:${forward}`,
+        fileIndex,
+        page: page + (forward ? 1 : -1),
+        forward,
+      });
+    };
+    if (page > 0) pageRow(false);
+    const limit = data.paged ? rows.length + pageSize : Infinity;
     let previousEnd = 1;
-    file.hunks.forEach((hunk, hunkIndex) => {
+    for (const [hunkIndex, hunk] of file.hunks.entries()) {
       // A new file's hunk starts at old line 0, with nothing before it.
       const count = hunk.oldStart === 0 ? 0 : Math.max(0, hunk.oldStart - previousEnd);
       if (count > 0 || hunk.context.length > 0 || hunkIndex > 0) {
-        rows.push({ kind: 'gap', key: `gap:${file.path}:${hunkIndex}`, count, context: hunk.context });
+        if (rows.length >= limit) return pageRow(true);
+        if (skip > 0) skip -= 1;
+        else rows.push({ kind: 'gap', key: `gap:${file.path}:${hunkIndex}`, count, context: hunk.context });
       }
       previousEnd = hunk.oldStart + hunk.oldCount;
-      hunk.lines.forEach((line, lineIndex) => {
+      for (const [lineIndex, line] of hunk.lines.entries()) {
         const text = displayText(line.text);
         let start = 0;
         let part = 0;
         do {
+          if (rows.length >= limit) return pageRow(true);
           let end = Math.min(text.length, start + width);
           // Never split a surrogate pair across two rows.
           if (end < text.length && end > start + 1 && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
-          rows.push({
+          if (skip > 0) skip -= 1;
+          else rows.push({
             kind: 'line',
             key: `line:${file.path}:${hunkIndex}:${lineIndex}:${part}`,
             fileIndex,
@@ -731,8 +808,8 @@ export function buildRows(
           start = end;
           part += 1;
         } while (start < text.length);
-      });
-    });
+      }
+    }
   });
   return rows;
 }
