@@ -6,7 +6,7 @@
  *
  * The desktop's dialog is apps/desktop/src/app/window/new_coordinator_modal.rs; the copy matches
  * it. The coordinator is created by `ghostex coordinator create`, so its start model and effort
- * (Opus 5.5 at High on Claude) and an unnamed coordinator's placeholder title are gxserver's
+ * (Opus 5.6 at High on Claude) and an unnamed coordinator's placeholder title are gxserver's
  * (server/src/ghostex_cli/coordinator/command.rs). Half folded like a laptop the card keeps off the
  * fold (`useFoldCardPlacement`).
  *
@@ -44,7 +44,7 @@ export const NEW_ORCHESTRATOR_BENEFITS = `Recommended
 • The main way Ghostex itself is built
 • You talk to one agent and the work gets done
 • It keeps improving as it saves memories about your project
-• Needs a very good model, e.g. Opus 5.5 at high or xhigh`;
+• Needs a very good model, e.g. Opus 5.6 at high or xhigh`;
 
 /**
  * The locked first line every coordinator's first message starts with (gx-chat-core `COORDINATOR_GUIDE_LINE`).
