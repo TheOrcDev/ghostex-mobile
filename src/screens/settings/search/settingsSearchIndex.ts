@@ -1530,6 +1530,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'advanced',
+    section: 'settings:advanced:chat',
+    group: 'Chat',
+    title: 'Queue while working',
+    catalog: 'chatQueueWhileWorking',
+    description: 'Queue follow-ups for the next turn. Hold the clock and choose Send now to send right away.',
+  },
+  {
+    page: 'advanced',
     section: 'settings:advanced:chat-transcript',
     group: 'Chat transcript',
     title: 'New chats open in',
@@ -1713,6 +1721,7 @@ export function searchSettings(
   query: string,
   pages: readonly SettingsPageId[],
   sidebarView: SidebarOrganization['sidebarView'],
+  advanced = false,
 ): SettingsSearchResult[] {
   const trimmed = searchTrim(query);
   if (trimmed === '') return [];
@@ -1732,6 +1741,7 @@ export function searchSettings(
   });
 
   SETTINGS_SEARCH_ENTRIES.forEach((entry, index) => {
+    if (!advanced && entry.catalog === 'chatQueueWhileWorking') return;
     const pageOrder = order.get(SUB_PAGE_PARENT[entry.page] ?? entry.page);
     if (pageOrder === undefined) return;
     const { titles, names, prose } = entryTexts(entry);

@@ -228,7 +228,7 @@ export type ActionFields = {
   // ---- sending ------------------------------------------------------------------------------
   /** `interrupt`: interrupt and send, which stops the agent's running turn first (the core's `interrupts_turn`). */
   /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). */
-  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; interrupt?: boolean; caret?: number };
+  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number };
   queue: { text: string; draftVersion: DraftVersion; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */

@@ -78,6 +78,7 @@ export type ChatCoreEvent =
       settings: {
         hideAccountEmails: boolean;
         title: string | null;
+        queueWhileWorking?: boolean;
         toolCards?: boolean;
         detailedDefault?: boolean;
         composerRow?: {

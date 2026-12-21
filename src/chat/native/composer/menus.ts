@@ -275,6 +275,7 @@ export const TRIGGER_ROWS: readonly MenuRow[] = [
 ];
 
 export function sendMenuRows({
+  sendWillQueue,
   ready,
   canQueue,
   hasDraft,
@@ -282,6 +283,7 @@ export function sendMenuRows({
   working,
 }: {
   ready: boolean;
+  sendWillQueue?: boolean;
   canQueue: boolean;
   hasDraft: boolean;
   /** The draft has text, which Compact & Send needs. */
@@ -290,7 +292,16 @@ export function sendMenuRows({
 }): MenuRow[] {
   const rows: MenuRow[] = TRIGGER_ROWS.map((row) => ({ ...row, disabled: !ready }));
   if (!hasDraft) return rows;
-  return [...rows, { separator: true }, ...sendChoiceRows({ ready, canQueue, working, compact: hasText })];
+  rows.push({ separator: true });
+  if (sendWillQueue) {
+    rows.push({
+      label: 'Send now',
+      iconPath: 'titlebar/arrow-up.svg',
+      disabled: !ready,
+      command: { type: 'submit', mode: 'sendNow' },
+    });
+  }
+  return [...rows, ...sendChoiceRows({ ready, canQueue, working, compact: hasText })];
 }
 
 /**

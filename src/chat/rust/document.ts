@@ -767,6 +767,7 @@ export type ChatDocument = {
   draftKeptOnDevice?: boolean;
   /** Why sending is blocked, or null. Send shows the `sendBlockedToast` query's text instead.
    * Desktop: `composer.rs`, `send_control.rs`. */
+  sendWillQueue?: boolean;
   sendBlockedReason: string | null;
   /** Whether the composer may collapse while the transcript scrolls. Desktop: `composer_scroll.rs`. */
   composerCollapseEligible: boolean;
