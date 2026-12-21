@@ -1,6 +1,7 @@
 /**
  * The app's own date and time picker: a dialog sheet with a row of quick picks that scrolls sideways and three
- * wheels (day, hour, minute), then Set and Cancel. Delayed Send's "At a specific time" uses it on both phones.
+ * wheels (day, hour, minute), then Set and Cancel. Delayed Send's "At a specific time" and Snooze's Custom…
+ * (`pickSnoozeEnd.ts`) use it on both phones.
  *
  * CDXC:PhoneDialogs 2026-11-28 DECISION:
  * User, picking from the picker page: one sheet with three wheels (not a month calendar), quick picks above them
@@ -44,6 +45,12 @@ export type DateTimeWheelSheetProps = {
   onCancel: () => void;
   /** Drawn inside the Modal that is already open (Delayed Send's own dialog). */
   inline?: boolean;
+  /** The primary button, "Set" when not given. */
+  confirm?: string;
+  /** The line above the wheels says when something comes back ("Back Thu 24 Dec, 09:00"). */
+  returns?: boolean;
+  onShow?: () => void;
+  onClosed?: () => void;
 };
 
 /** Whether this phone's locale writes the time with a 24-hour clock. */
@@ -85,6 +92,17 @@ function clockLabel(date: Date, hour24: boolean): string {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !hour24 });
 }
 
+/** "Thu 24 Dec, 09:00", with the year when it is another one. */
+function returnLabel(target: Date, now: Date, hour24: boolean): string {
+  const day = target.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(target.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+  return `${day}, ${clockLabel(target, hour24)}`;
+}
+
 function inLabel(target: Date, now: Date): string {
   const minutes = Math.max(1, Math.round((target.getTime() - now.getTime()) / MINUTE_MS));
   const hours = Math.floor(minutes / 60);
@@ -103,6 +121,10 @@ export default function DateTimeWheelSheet({
   onSet,
   onCancel,
   inline = false,
+  confirm = 'Set',
+  returns = false,
+  onShow,
+  onClosed,
 }: DateTimeWheelSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -152,7 +174,9 @@ export default function DateTimeWheelSheet({
     return picks.filter((entry) => entry.at.getTime() <= max.getTime());
   }, [min, max, hour24]);
 
-  const summary = `${dayLabel(draft, today)} at ${clockLabel(draft, hour24)}, ${inLabel(draft, min)}`;
+  const summary = returns
+    ? `Back ${returnLabel(draft, min, hour24)}`
+    : `${dayLabel(draft, today)} at ${clockLabel(draft, hour24)}, ${inLabel(draft, min)}`;
   const hourLabels = useMemo(
     () =>
       Array.from({ length: 24 }, (_, hour) =>
@@ -166,7 +190,14 @@ export default function DateTimeWheelSheet({
   );
 
   return (
-    <DialogSheet visible={visible} inline={inline} onDismiss={onCancel} accessibilityLabel={title}>
+    <DialogSheet
+      visible={visible}
+      inline={inline}
+      onDismiss={onCancel}
+      accessibilityLabel={title}
+      {...(onShow !== undefined ? { onShow } : {})}
+      {...(onClosed !== undefined ? { onClosed } : {})}
+    >
       <DialogTitle>{title}</DialogTitle>
       <DialogMessage>{summary}</DialogMessage>
       <ScrollView
@@ -221,7 +252,7 @@ export default function DateTimeWheelSheet({
         />
       </View>
       <DialogButtons>
-        <DialogButton label="Set" kind="primary" onPress={() => onSet(draft)} />
+        <DialogButton label={confirm} kind="primary" onPress={() => onSet(draft)} />
         <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
       </DialogButtons>
     </DialogSheet>

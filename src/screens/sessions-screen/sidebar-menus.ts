@@ -21,7 +21,7 @@
 import { coordinatorMergedWorktrees } from '../../chat/native/sessionLinks';
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
 import { gitHostTerms, resolveGitHostProvider } from '../../contract/gitProvider';
-import { SNOOZE_PRESETS, type SnoozePreset } from '../../contract/unified/snooze';
+import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, type SnoozeLength } from '../../contract/unified/snooze';
 import {
   displayStatus,
   EMPTY_CUSTOM_SESSION_TAGS,
@@ -106,8 +106,8 @@ export type SidebarMenuCommand =
   | { type: 'moveToProject'; sessionId: string }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
-  /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` at the preset's wake time, then a sleep (`contract/unified/snooze.ts`). */
-  | { type: 'snooze'; sessionId: string; preset: SnoozePreset }
+  /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` for the length (`null` asks for the end first), then a sleep (`contract/unified/snooze.ts`). */
+  | { type: 'snooze'; sessionId: string; length: SnoozeLength }
   /** The Unified list's Unsnooze row: gxserver's `/api/unsnoozeSession`. */
   | { type: 'unsnooze'; sessionId: string }
   /** Clean Up Worktree / Keep Worktree: answers the merged PR's offer as the row's sheet does (`WorkChipActions.answerCleanup`). */
@@ -901,6 +901,11 @@ function layoutSubmenu(layout: SessionMenuLayout, id: string, children: SidebarM
   return submenu(entryLabel(layout, id, alt), entryIcon(layout, id, alt), children);
 }
 
+/** "1 hour" as the session menus write it: "1 Hour" (gx-core sidebar_menu/session.rs `title_case`). */
+function titleCase(label: string): string {
+  return label.replace(/(^|\s)\p{Ll}/gu, (letter) => letter.toUpperCase());
+}
+
 /** A wake time still ahead (gx-core `session_is_snoozed`). */
 function isSnoozedNow(session: GhostexSession): boolean {
   const wake = Date.parse(session.snoozedUntil ?? '');
@@ -993,7 +998,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'markUnread', command({ type: 'markSessionUnread', sessionId: id }))]
           : [];
       case 'snooze':
-        // CDXC:Sidebar 2026-10-30 SEE-ALSO: gx-core `session.rs` `snooze`: Unsnooze on a snoozed session, else the presets.
+        // CDXC:Sidebar 2026-10-30 SEE-ALSO: gx-core `session.rs` `snooze`: Unsnooze on a snoozed session, else the lengths.
         if (!snooze || caps.isBrowser || !shown('snooze') || (thread && !isSnoozedNow(session))) return [];
         return isSnoozedNow(session)
           ? [layoutRow(layout, 'snooze', { type: 'unsnooze', sessionId: id }, true)]
@@ -1001,9 +1006,13 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
               layoutSubmenu(
                 layout,
                 'snooze',
-                SNOOZE_PRESETS.map(({ preset, label }) =>
-                  row(label, entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, preset }),
-                ),
+                [
+                  ...SNOOZE_CHOICES.map(({ length, label }) =>
+                    row(titleCase(label), entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, length }),
+                  ),
+                  separator(),
+                  row(CUSTOM_SNOOZE_LABEL, entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, length: null }),
+                ],
               ),
             ];
       case 'park': {

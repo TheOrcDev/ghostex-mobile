@@ -23,6 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 import {
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -32,6 +33,7 @@ import {
 } from 'react-native';
 
 import { SidebarPalette } from '../../../theme/palette';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { Sheet } from '../composer/Sheet';
@@ -1232,6 +1234,19 @@ export function workMenuRows(
   return rows;
 }
 
+/** What a screen reader says for one of Snooze's rows. */
+export function snoozeChoiceSpoken(choice: JsonRecord): string {
+  const label = str(choice, 'label');
+  if (choice.custom === true) return 'Snooze until a time you pick';
+  return choice.indefinite === true ? 'Snooze until you bring it back' : `Snooze for ${label}`;
+}
+
+/** The line above Custom… in a list of Snooze's lengths. */
+export function SnoozeLine() {
+  const styles = useStyles();
+  return <View style={styles.snoozeLine} />;
+}
+
 /**
  * An item's menu as a list: its rows, and Snooze opening its lengths in place with a back row, as
  * the desktop's dropdown opens its submenu. `onPick` runs a row's command.
@@ -1258,22 +1273,27 @@ export function WorkMenuList({
           <Glyph name="chevron-left" size={15} color={P.cardMuted} />
           <Text style={[styles.menuText, { color: P.cardMuted }]}>Snooze for</Text>
         </Pressable>
-        {snoozing.map((choice, index) => (
-          <Pressable
-            key={`snooze:${index}`}
-            accessibilityRole="button"
-            accessibilityLabel={`Snooze for ${str(choice, 'label')}`}
-            onPress={() => {
-              const command = obj(choice.command);
-              setSnoozing(null);
-              if (command !== null) onPick(command);
-            }}
-            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
-          >
-            <Glyph name="moon" size={15} color={P.cardMuted} />
-            <Text style={styles.menuText}>{str(choice, 'label')}</Text>
-          </Pressable>
-        ))}
+        {snoozing.map((choice, index) =>
+          choice.separator === true ? (
+            <SnoozeLine key="line" />
+          ) : (
+            <Pressable
+              key={`snooze:${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={snoozeChoiceSpoken(choice)}
+              onPress={() =>
+                runSnoozeChoice<JsonRecord>(choice, (command) => {
+                  setSnoozing(null);
+                  onPick(command);
+                })
+              }
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <Glyph name="moon" size={15} color={P.cardMuted} />
+              <Text style={styles.menuText}>{str(choice, 'label')}</Text>
+            </Pressable>
+          ),
+        )}
       </View>
     );
   }
@@ -1310,6 +1330,7 @@ export function WorkMenuList({
 }
 
 const useStyles = themedStyles((P) => ({
+  snoozeLine: { height: StyleSheet.hairlineWidth, marginVertical: 6, marginHorizontal: 10, backgroundColor: P.ink(0.14) },
   column: { width: '100%', minWidth: 0, gap: 6 },
   columnFit: { maxWidth: '100%', minWidth: 0, gap: 6 },
   // One line: choices, Details and Reply align to the right; leading items stay on the left.
