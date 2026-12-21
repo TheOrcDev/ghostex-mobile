@@ -562,9 +562,13 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     if (session !== null && session.provider === 'zmx') {
       const stripNote = !sessionNotesOn && session.sessionNote.length > 0;
       const stripTag = !sessionTagsOn && session.sessionTag.length > 0 && session.sessionTag !== 'favorite';
-      if (stripNote || stripTag) {
+      // Apply the computer's flag after the raw-session cache so changing it takes effect
+      // even when a delta reuses every session. Chat (including split panes) reads links here.
+      const hideLinks = session.isCoordinator && root.showCoordinatorLinks !== true;
+      if (stripNote || stripTag || hideLinks) {
         sessions.push({
           ...session,
+          ...(hideLinks ? { links: undefined, linksHidden: true } : {}),
           ...(stripNote ? { sessionNote: '' } : {}),
           ...(stripTag ? { sessionTag: '' } : {}),
         });

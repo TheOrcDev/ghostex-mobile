@@ -112,6 +112,8 @@ export type GhostexSession = {
   claudeCloud?: GhostexClaudeCloud;
   /** Every PR, issue and Linear link of the session; absent when it has none and nothing to suggest. */
   links?: GhostexSessionLinks;
+  /** Coordinator Links are opt-in on the computer, including its menu and Unified card. */
+  linksHidden?: boolean;
   /**
    * Current session tag ('' when untagged): a built-in SIDEBAR_SESSION_TAGS
    * value or a `custom-…` id resolved against the machine's `customSessionTags`.

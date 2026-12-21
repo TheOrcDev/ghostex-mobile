@@ -385,21 +385,14 @@ function sessionRowHeight(linesUnder: number): number {
   );
 }
 
-/**
- * What a row shows of its links (`sessionLinksRow`), nothing on a coordinator's row.
- *
- * CDXC:SessionLinks 2026-12-01 DECISION: User, pointing at "#975" on a coordinator row: "pls don't show the linked
- * linear or github etc issue here for coordinators", then Q5597 "hide-all": a coordinator row never shows its links in
- * the sessions list. No badge (any tracker, "+N" too) and no links line under the title (Always, Selected session, Open
- * work only, pinned links included); threads and ordinary sessions keep both (desktop link_chips.rs
- * `native_session_links_row`).
- */
+/** CDXC:SessionLinks 2026-12-22 DECISION: Coordinator links are off by default and
+ * follow the computer's Sidebar flag (supersedes Q5597's unconditional badge hiding). */
 function rowLinks(
   session: GhostexSession,
   display: SessionLinksDisplay,
   showSuggestedBadge = true,
 ): SessionLinksRow {
-  if (session.isCoordinator === true) return { line: [], badge: null };
+  if (session.linksHidden) return { line: [], badge: null };
   return sessionLinksRow(session.links, display, session.isFocused, showSuggestedBadge);
 }
 
@@ -635,7 +628,7 @@ export default function SessionRow({
    */
   // A thread whose coordinator's banner answers its offer draws none of its own (CleanupBanner.tsx).
   const cleanupInBanner = nesting?.cleanupInBanner === true;
-  const offerCleanup = session.work?.offerCleanup === true && !cleanupInBanner;
+  const offerCleanup = !session.linksHidden && session.work?.offerCleanup === true && !cleanupInBanner;
   // The badge needs the chips' actions to answer the offer, as the old Clean up / Keep chips did.
   const mergeBadge = offerCleanup && workActions !== undefined;
   const [mergeSheetOpen, setMergeSheetOpen] = useState(false);

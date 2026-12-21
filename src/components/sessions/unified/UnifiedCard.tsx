@@ -335,7 +335,7 @@ export function UnifiedCard({
   const computerIcon = useSessionComputerIcon(row.machine);
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const branch = session.gitBranch !== undefined && session.gitBranch.length > 0 ? session.gitBranch : (session.work?.branch ?? '');
-  const prNumber = session.work?.pullRequestNumber ?? null;
+  const prNumber = session.linksHidden ? null : (session.work?.pullRequestNumber ?? null);
   const prPrefix = gitHostTerms(
     resolveGitHostProvider({
       provider: session.work?.pullRequestProvider,
