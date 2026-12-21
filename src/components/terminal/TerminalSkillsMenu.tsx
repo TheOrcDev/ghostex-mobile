@@ -1,6 +1,6 @@
 /**
  * The terminal ⋯ menu's Skills list: the Ghostex skills the session's agent has installed, each
- * typing its invocation into the agent's input (never Enter), then Configure / Install more. The
+ * typing its invocation into the agent's input (never Enter), then Manage skills (Settings › Agents Hub). The
  * desktop terminal shows the same list as a flyout (`terminal_agent_action_bar/skills_flyout.rs`);
  * the phone's menu has no flyouts, so the list is a menu of its own.
  */
@@ -47,7 +47,7 @@ export default function TerminalSkillsMenu({
     {
       kind: 'item',
       key: 'configure',
-      label: 'Configure / Install more',
+      label: 'Manage skills',
       icon: <SettingsGlyph size={14} color={appearance.foreground} />,
       onPress: onConfigure,
     },

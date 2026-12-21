@@ -64,6 +64,7 @@ import { startVoice, useVoiceStore, voiceActive } from '../../voice/conversation
 import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
+import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
@@ -621,6 +622,10 @@ export default function NativeChatScreen({
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
         voiceNavigation.navigate('SettingsPage', { page: 'autopilot' });
+      } else if (action === 'openAgentsHub') {
+        // The Skills menu's Manage skills: Settings › Agents Hub on this chat's computer and project.
+        openAgentsHubAt(machine.id, agentsHubProjectPath(machine.id, projectId));
+        voiceNavigation.navigate('SettingsPage', { page: 'agentsHub' });
       } else if (action === 'voiceSettings') {
         // The Dictate menu's Voice settings: Settings › Voice, already on this chat's computer.
         chooseVoiceComputer(machine.id);
@@ -1431,13 +1436,17 @@ function useChatViewRequests(
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
             } else if (request.action === 'openAgentsHubSkill') {
-              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any
-              // other document of the computer; the phone has no Agents Hub.
-              const path = (request.params as { path?: unknown } | null)?.path;
+              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any other document
+              // of the computer (an older computer has no Agents Hub to show it in); one without a file opens its
+              // page in Settings › Agents Hub.
+              const params = request.params as { path?: unknown; name?: unknown } | null;
+              const path = params?.path;
               if (typeof path === 'string' && path.length > 0) {
                 openComputerFile(navigation, machineId, path, { projectId, notify: show, openPage: onOpenPage });
               } else {
-                show('Open it in Agents Hub in Ghostex on your computer.', false, 'Skill');
+                const name = typeof params?.name === 'string' ? params.name : '';
+                openAgentsHubAt(machineId, agentsHubProjectPath(machineId, projectId), name);
+                navigation.navigate('SettingsPage', { page: 'agentsHub' });
               }
             } else if (request.action === 'reviewChanges') {
               // The Session details sheet's Changes: the phone's Changes view of this project, which
