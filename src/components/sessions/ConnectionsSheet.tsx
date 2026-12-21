@@ -234,17 +234,19 @@ export default function ConnectionsSheet({
             </Text>
           </View>
           {heading !== null ? (
-            <SetupButton
-              small
-              variant={heading.variant}
-              label={heading.label}
-              busy={heading.busyLabel !== undefined && problem.entries.some((entry) => entry.retrying)}
-              busyLabel={heading.busyLabel}
-              icon={
-                heading.busyLabel !== undefined ? <RefreshGlyph size={13} color={appearance.foreground} /> : undefined
-              }
-              onPress={heading.onPress}
-            />
+            <View style={{ alignSelf: 'flex-end', maxWidth: '100%' }}>
+              <SetupButton
+                small
+                variant={heading.variant}
+                label={heading.label}
+                busy={heading.busyLabel !== undefined && problem.entries.some((entry) => entry.retrying)}
+                busyLabel={heading.busyLabel}
+                icon={
+                  heading.busyLabel !== undefined ? <RefreshGlyph size={13} color={appearance.foreground} /> : undefined
+                }
+                onPress={heading.onPress}
+              />
+            </View>
           ) : null}
         </View>
         {problem.entries.map((entry) => row(entry, false, actions.row))}
@@ -378,15 +380,12 @@ const createStyles = (appearance: Appearance) =>
       overflow: 'hidden',
     },
     groupHead: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
       gap: 10,
       paddingHorizontal: 12,
       paddingVertical: 10,
     },
     groupHeadText: {
-      flex: 1,
-      minWidth: 0,
+      alignSelf: 'stretch',
     },
     groupTitle: {
       color: appearance.foreground,

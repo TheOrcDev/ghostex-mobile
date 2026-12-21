@@ -1606,9 +1606,7 @@ function DockRow({
   // staying beside it. A computer too old to send `hasDetail` keeps today's row. `DockRow` is only
   // the Inbox: the Work sheet's cards (`CoordinatorBoard`) still draw the short detail as text.
   // CDXC:Coordinators 2026-12-15 DECISION:
-  // User (Q1636) picked "Posted by title, Details as icon" for the opened card: the availability
-  // chip follows the title and a Details icon beside Seen and Reply opens the details under the
-  // text (desktop dock_ask_modal.rs).
+  // Details stays in the footer beside Seen and Reply (Q1636).
   const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
   const statusDetails = opened ? str(row, 'detailsBody') : '';
   const details =
@@ -1704,7 +1702,13 @@ function DockRow({
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
     str(row, 'openLabel') ||
-    (threadWaitSecret ? 'Open secret card' : threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
+    (threadWaitSecret
+      ? 'Open secret card'
+      : threadWaitApproval
+        ? 'Open approval'
+        : isThreadWait
+          ? 'Open thread'
+          : 'Open');
   // CDXC:Coordinators 2026-12-05 DECISION:
   // User (Q479): a thread-wait row answers in the coordinator's chat instead of opening the thread:
   // while the thread's relayed card waits, its own buttons take "Open approval"'s place, as on the
@@ -1779,6 +1783,38 @@ function DockRow({
     ) : null;
   const showMenu = !settled && menuRows.length > 0 ? () => setMenu(true) : undefined;
   const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
+  // CDXC:Coordinators 2026-12-21 DECISION: Give the title its own full row below the
+  // icon, chips and time. Keep plain collapsed Inbox entries compact.
+  const stackTitle =
+    opened || (direct && count.length > 0) || duplicates.length > 0 || str(row, 'answeredBy').length > 0;
+  const titleLine = (
+    <Pressable
+      accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
+      disabled={settled}
+      onPress={tapRow ?? showMenu}
+      {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
+      style={stackTitle ? undefined : styles.dockTitleFlex}
+    >
+      {hasApprovalSpans(row.titleDisplay) ? (
+        <ApprovalSpansText
+          display={row.titleDisplay}
+          fallback={str(row, 'title')}
+          numberOfLines={opened ? undefined : 2}
+          style={[styles.dockTitle, { color: titleColor }]}
+        />
+      ) : direct && count.length > 0 ? (
+        <Text numberOfLines={1} style={[styles.dockTitle, { color: titleColor }]}>
+          {str(row, 'title')}
+        </Text>
+      ) : opened ? (
+        <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
+      ) : (
+        <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
+          {str(row, 'title')}
+        </Text>
+      )}
+    </Pressable>
+  );
   return (
     <View>
       <Pressable
@@ -1830,32 +1866,7 @@ function DockRow({
           </View>
           <View style={styles.dockMain}>
             <View style={styles.dockTitleRow}>
-              <Pressable
-                accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
-                disabled={settled}
-                onPress={tapRow ?? showMenu}
-                {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
-                style={styles.dockTitleFlex}
-              >
-                {hasApprovalSpans(row.titleDisplay) ? (
-                  <ApprovalSpansText
-                    display={row.titleDisplay}
-                    fallback={str(row, 'title')}
-                    numberOfLines={opened ? undefined : 2}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  />
-                ) : direct && count.length > 0 ? (
-                  <Text numberOfLines={1} style={[styles.dockTitle, { color: titleColor }]}>
-                    {str(row, 'title')}
-                  </Text>
-                ) : opened ? (
-                  <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
-                ) : (
-                  <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
-                    {str(row, 'title')}
-                  </Text>
-                )}
-              </Pressable>
+              {stackTitle ? null : titleLine}
               {opened && str(row, 'availability').trim().length > 0 ? (
                 <StatusAvailabilityPill text={str(row, 'availability')} inline />
               ) : null}
@@ -1906,20 +1917,6 @@ function DockRow({
                 </Pressable>
               ) : null}
             </View>
-            {/* CDXC:Coordinators 2026-11-25 DECISION:
-                User, of Inbox rows above the composer drawing a second, dimmer preview line under
-                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
-                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
-                Inbox preview line: Inbox rows show only their title line (full detail text stays
-                reachable through Details / tapping the row). */}
-            {noteText.length > 0 ? (
-              <ApprovalSpansText
-                display={note?.display}
-                fallback={noteText}
-                style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
-              />
-            ) : null}
-            {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
           </View>
           {/* A page or form's answered/total ("0/1"), quiet, at the title line's right end before
               the age (desktop `dock_row_look`; CDXC:Coordinators 2026-11-20: the user wants it on
@@ -1929,12 +1926,23 @@ function DockRow({
             <Text style={styles.foldTime}>{str(row, 'age')}</Text>
           </View>
         </View>
+        {stackTitle ? titleLine : null}
+        {/* CDXC:Coordinators 2026-11-25 DECISION:
+                User, of Inbox rows above the composer drawing a second, dimmer preview line under
+                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
+                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
+                Inbox preview line: Inbox rows show only their title line (full detail text stays
+                reachable through Details / tapping the row). */}
+        {noteText.length > 0 ? (
+          <ApprovalSpansText
+            display={note?.display}
+            fallback={noteText}
+            style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
+          />
+        ) : null}
+        {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
       </Pressable>
-      {/* Opened, only the title line shares its width with the age; the work item line,
-          the description and the lines under them run to the card's right edge, from the title's
-          left edge (user, 2026-11-12: "It should take up the full width of this card when I expand").
-          They sit outside the row's press, so only the title line shuts it; a tap under it does
-          nothing and a long press on the description offers Copy (`WorkDescription`). */}
+      {/* Keep details outside the title press so long press still offers Copy. */}
       {opened ? (
         <TextArea
           style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}
@@ -1954,7 +1962,6 @@ function DockRow({
                 <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
               </View>
             ) : null}
-            {opened ? null : <StatusAvailabilityPill text={str(row, 'availability')} />}
             {opened ? (
               statusDetailsOpen ? (
                 <StatusDetailsBox details={statusDetails} title={str(row, 'title')} dispatch={dispatch} />
@@ -2613,7 +2620,7 @@ function DockQuestionsCard({ card, dispatch }: { card: JsonRecord; dispatch: Dis
       <View style={styles.questionsCard}>
         <Glyph name="help-circle" size={14} color={SidebarPalette.ROW_QUESTION} />
         <View style={styles.movingText}>
-          <Text style={[styles.title, { color: body, minWidth: 0 }]}>{str(card, 'title')}</Text>
+          <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
           <Text style={styles.chipText}>{str(card, 'line')}</Text>
         </View>
         <ToneButton kind="secondary" label="Open" onPress={() => dispatch(card.command as never)} />
@@ -2643,9 +2650,9 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
         <View style={styles.marker}>
           <StatusMarker status={str(card, 'status')} size={13} />
         </View>
-        <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
         {right.length > 0 ? <Text style={styles.right}>{right}</Text> : null}
       </View>
+      <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
       {line.length > 0 ? <Text style={styles.line}>{line}</Text> : null}
       {chips.length > 0 || buttons.length > 0 ? (
         <View style={styles.meta}>
@@ -2833,10 +2840,10 @@ function WorkMovingRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatc
                       <Text numberOfLines={1} style={styles.whoText}>
                         {who ? str(who, 'label') : ''}
                       </Text>
+                      <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                     </View>
                     {line.length > 0 ? <Text style={styles.movingRowLine}>{line}</Text> : null}
                   </View>
-                  <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                 </Pressable>
               </View>
             );
@@ -3077,7 +3084,7 @@ const useStyles = themedStyles((P) => ({
   },
   dockCountNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
   dockCountName: { fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
-  dockTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dockTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   dockTitleFlex: { flex: 1, minWidth: 0 },
   sourcesChip: {
     flexDirection: 'row',
@@ -3295,8 +3302,7 @@ const useStyles = themedStyles((P) => ({
   ageSlot: { flexDirection: 'row', alignItems: 'center', gap: 4, height: PROSE_LINE },
   dockAnswers: { paddingLeft: 31, paddingRight: 8, paddingBottom: 6 },
   dockAnswersOpen: { paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
-  // Under the title's text, not the mark: the mark and its gap (DOCK_LEAD).
-  dockDetail: { gap: 4, marginLeft: DOCK_LEAD },
+  dockDetail: { gap: 4 },
   threadLogos: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   threadLogoSlot: { width: THREAD_LOGO, height: THREAD_LOGO },
   threadLogo: {
@@ -3357,12 +3363,11 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.inputBorder,
     backgroundColor: P.cardPanel,
   },
-  // On a narrow screen the status and age wrap under the title rather than squeeze it.
   top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 8 },
   marker: { width: 14, height: PROSE_LINE, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, minWidth: 140, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
-  right: { marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  line: { paddingLeft: 22, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
+  title: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
+  right: { flexShrink: 1, marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
+  line: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
   meta: {
     flexDirection: 'row',
     flexWrap: 'wrap',

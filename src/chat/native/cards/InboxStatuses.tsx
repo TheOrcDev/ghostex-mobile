@@ -179,18 +179,14 @@ export function StatusesSection({
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <StatusRowMark row={row} inFinished={finished} size={13} />
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {str(row, 'title')}
+                  <View style={styles.rowMeta}>
+                    <StatusRowMark row={row} inFinished={finished} size={13} />
+                    <Text style={styles.rowThread} numberOfLines={1}>
+                      {thread}
                     </Text>
-                    {thread.length > 0 ? (
-                      <Text style={styles.rowThread} numberOfLines={1}>
-                        {thread}
-                      </Text>
-                    ) : null}
+                    {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
                   </View>
-                  {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
+                  <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
                 </Pressable>
                 {/* Seen, at the row's end: the phone has no hover, so it always shows (Q706). */}
                 {seenCommand !== null ? (
@@ -453,21 +449,29 @@ const useStyles = themedStyles((P) => ({
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  rowLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  rowLine: { position: 'relative' },
   row: {
-    flex: 1,
+    alignSelf: 'stretch',
     minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    gap: 3,
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  seen: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 7, flexShrink: 0 },
-  rowText: { flex: 1, minWidth: 0 },
+  seen: {
+    position: 'absolute',
+    top: 4,
+    right: 0,
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 7,
+    flexShrink: 0,
+  },
+  rowMeta: { paddingRight: 28, flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
-  rowThread: { fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
+  rowThread: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
   rowSent: {
     flexShrink: 0,
     fontSize: PROSE_SIZE,
@@ -489,8 +493,9 @@ const useStyles = themedStyles((P) => ({
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
-  availabilityInline: { flexDirection: 'row', flexShrink: 0, marginLeft: 8, alignSelf: 'flex-start' },
+  availabilityInline: { flexDirection: 'row', flexShrink: 1, maxWidth: '100%' },
   availabilityPill: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -500,7 +505,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.ink(0.06),
   },
   availabilityDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: P.muted },
-  availabilityText: { fontSize: 12, lineHeight: 16, color: P.muted },
+  availabilityText: { flexShrink: 1, fontSize: 12, lineHeight: 16, color: P.muted },
   detailsWrap: { marginTop: 8, gap: 6 },
   detailsToggle: {
     alignSelf: 'flex-start',
