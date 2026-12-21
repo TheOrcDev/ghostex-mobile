@@ -30,7 +30,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -38,7 +38,6 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { foldUpperHalfInset } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
 import { WebPreviewCopy } from '../../../copy';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { describeForwardFailure, type WebPreviewFailure } from '../../../webPreview/forwards';
@@ -205,8 +204,7 @@ export type PageSheetProps = {
 export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const windowDims = useWindowDimensions();
   const canShare = useShareLinksSupported(machine);
   const { pages: sharedPages } = useMachineShares(machine.id);
@@ -222,8 +220,8 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [measuredSheetSize, windowDims.width, windowDims.height],
   );
   const pageOrigin = useMemo<PageOrigin>(
-    () => measuredPageOrigin ?? { x: bar.left, y: insets.top + SHEET_BAR_MIN_HEIGHT },
-    [measuredPageOrigin, bar.left, insets.top],
+    () => measuredPageOrigin ?? { x: safe.page.paddingLeft, y: safe.page.paddingTop + SHEET_BAR_MIN_HEIGHT },
+    [measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
   );
   const webviewRef = useRef<WebView<object>>(null);
   // The machine record is rebuilt on every connection the inventory records; only its id matters.
@@ -638,7 +636,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       navigationBarTranslucent
     >
       <View
-        style={[styles.sheet, { paddingTop: insets.top, paddingBottom: insets.bottom }, bar.padding]}
+        style={[styles.sheet, safe.page]}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));

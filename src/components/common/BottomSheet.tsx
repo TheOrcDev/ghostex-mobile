@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import { useKeyboardTop } from './keyboard/keyboardFrame';
-import { useVerticalBarSpace } from './verticalBar/VerticalBarArea';
 import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from './keyboard/KeyboardAwareScrollView';
 import { AlertOutlet, closeOrCancelAlert } from './dialog/AlertHost';
@@ -35,7 +34,6 @@ export default function BottomSheet({ visible, onClose, children, scrollRef }: B
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
   // The navigation bar's inset is under the keyboard while it is open; the sheet sits right on top of it.
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
@@ -52,7 +50,7 @@ export default function BottomSheet({ visible, onClose, children, scrollRef }: B
       onRequestClose={closeOrCancelAlert(onClose)}
       statusBarTranslucent
     >
-      <KeyboardAvoidingContainer style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>
+      <KeyboardAvoidingContainer safeAreaTop style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button">
           <Animated.View style={[styles.backdrop, { opacity: progress }]} />
         </Pressable>
@@ -61,7 +59,6 @@ export default function BottomSheet({ visible, onClose, children, scrollRef }: B
           onLayout={onPanelLayout}
           style={[
             styles.sheet,
-            bar.margin,
             {
               paddingBottom: Math.max(bottomInset, 16) + 12,
               transform: [{ translateY: Animated.add(translateY, drag.offset) }],

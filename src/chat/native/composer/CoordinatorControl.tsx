@@ -8,7 +8,11 @@ import {
   SectionHeader,
   useSettingsStyles,
 } from '../../../screens/settings/SettingsControls';
-import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
+import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { useTranscriptTheme } from '../transcript/theme';
@@ -76,6 +80,19 @@ function diff(a: unknown, b: unknown, key = ''): string[] {
     );
   }
   return [key.trim() + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
+}
+
+// Measure inside the modal. An iOS page sheet already starts below the
+// clock, while the same presentation fills the Android window.
+function ControlPanelPage({ children }: React.PropsWithChildren) {
+  const styles = useSettingsStyles();
+  const { bottom } = useModalSafeArea();
+  const keyboardTop = useKeyboardTop();
+  return (
+    <KeyboardAvoidingContainer safeAreaTop style={[styles.container, { paddingBottom: keyboardTop === null ? bottom : 0 }]}>
+      {children}
+    </KeyboardAvoidingContainer>
+  );
 }
 
 export function CoordinatorControl({
@@ -557,63 +574,62 @@ export function CoordinatorControl({
         ) : null}
       </Pressable>
       <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.container}
-        >
-          <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
-            <View style={{ flex: 1 }}>
-              <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
-                Control panel
-              </Text>
-              <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+        <SafeAreaProvider>
+          <ControlPanelPage>
+            <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
+                  Control panel
+                </Text>
+                <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+              </View>
+              {button('Close', () => setOpen(false))}
             </View>
-            {button('Close', () => setOpen(false))}
-          </View>
-          <ScrollView
-            ref={scroll}
-            keyboardShouldPersistTaps="handled"
-            style={READABLE_COLUMN}
-            contentContainerStyle={[styles.list, { paddingTop: 0 }]}
-          >
-            {busy ? label('Working…') : null}
-            {error ? (
-              <>
-                {label(error)}
-                {button('Discard and reload', () => void call('read'))}
-              </>
+            <ScrollView
+              ref={scroll}
+              keyboardShouldPersistTaps="handled"
+              style={READABLE_COLUMN}
+              contentContainerStyle={[styles.list, { paddingTop: 0 }]}
+            >
+              {busy ? label('Working…') : null}
+              {error ? (
+                <>
+                  {label(error)}
+                  {button('Discard and reload', () => void call('read'))}
+                </>
+              ) : null}
+              {page && draft ? content(draft, page) : null}
+            </ScrollView>
+            {page && draft && (review || edited) ? (
+              <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}>
+                {review ? (
+                  <>
+                    {button('Back', () => {
+                      setReview(false);
+                      setEdit(null);
+                      setTry(null);
+                      setPicker('');
+                      setError('');
+                    })}
+                    {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
+                  </>
+                ) : (
+                  <>
+                    {button('Discard draft', () => {
+                      setDraft(page.draft);
+                      setProposal(false);
+                      setEdit(null);
+                      setPicker('');
+                      setTry(null);
+                      setError('');
+                    })}
+                    {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
+                  </>
+                )}
+              </View>
             ) : null}
-            {page && draft ? content(draft, page) : null}
-          </ScrollView>
-          {page && draft && (review || edited) ? (
-            <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, paddingBottom: 28, gap: 8 }]}>
-              {review ? (
-                <>
-                  {button('Back', () => {
-                    setReview(false);
-                    setEdit(null);
-                    setTry(null);
-                    setPicker('');
-                    setError('');
-                  })}
-                  {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
-                </>
-              ) : (
-                <>
-                  {button('Discard draft', () => {
-                    setDraft(page.draft);
-                    setProposal(false);
-                    setEdit(null);
-                    setPicker('');
-                    setTry(null);
-                    setError('');
-                  })}
-                  {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
-                </>
-              )}
-            </View>
-          ) : null}
-        </KeyboardAvoidingView>
+          </ControlPanelPage>
+        </SafeAreaProvider>
       </Modal>
     </>
   );

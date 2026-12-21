@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -23,8 +23,7 @@ import {
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import type { Appearance } from '../theme/useAppearance';
 import { useFoldCardPlacement } from '../components/common/foldAvoidance';
-import { barPadding } from '../components/common/verticalBar/layout';
-import { useVerticalBarSpace } from '../components/common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../components/common/modalSafeArea';
 import { SettingsCopy } from '../copy';
 import { SettingsColumnsFrame } from './settings/SettingsColumns';
 import { SettingsPageScrollView } from './settings/SettingsControls';
@@ -39,7 +38,7 @@ function makeHotkeyId(agentId: ConfigurableAgentId): string {
 export default function AgentHotkeysEditorScreen() {
   const appearance = useAppearanceHeader();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const profiles = useAgentHotkeysStore((state) => state.profiles);
   const saveProfile = useAgentHotkeysStore((state) => state.saveProfile);
   const resetAgent = useAgentHotkeysStore((state) => state.resetAgent);
@@ -278,10 +277,10 @@ export default function AgentHotkeysEditorScreen() {
           onRequestClose={() => setAgentPickerVisible(false)}
         >
           <Pressable
-            style={[styles.backdrop, barPadding(bar, 24), pickerPlacement.style]}
+            style={[styles.backdrop, safe.cardPadding(24), pickerPlacement.style]}
             onPress={() => setAgentPickerVisible(false)}
           >
-            <Pressable style={styles.pickerCard} onLayout={pickerPlacement.onCardLayout} onPress={() => undefined}>
+            <ScrollView style={styles.pickerCard} onLayout={pickerPlacement.onCardLayout} contentContainerStyle={{ padding: 14, gap: 6 }}>
               <Text style={styles.pickerTitle}>Select agent</Text>
               {CONFIGURABLE_AGENT_IDS.map((option) => (
                 <Pressable
@@ -295,7 +294,7 @@ export default function AgentHotkeysEditorScreen() {
                   {option === agentId ? <Text style={styles.selectedMark}>✓</Text> : null}
                 </Pressable>
               ))}
-            </Pressable>
+            </ScrollView>
           </Pressable>
         </Modal>
       </SafeAreaView>
@@ -505,8 +504,7 @@ function createStyles(appearance: Appearance) {
     pickerCard: {
       width: '100%',
       maxWidth: 420,
-      padding: 14,
-      gap: 6,
+      flexGrow: 0,
       borderRadius: GhostexRadii.card,
       backgroundColor: appearance.card,
       borderWidth: GhostexStrokeWidth,
