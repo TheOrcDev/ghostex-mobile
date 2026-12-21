@@ -9,6 +9,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../../app/startupStorage';
+
 import { EMPTY_UNIFIED_FILTER, type UnifiedFilter, type UnifiedShelf } from '../../contract/unified/build';
 import { widenFilterForNewSession } from '../../contract/unified/choices';
 import {
@@ -34,6 +36,7 @@ type UnifiedListState = {
   /** The saved state has been read (`hydrated` only says the read started). */
   ready: boolean;
   hydrate: () => void;
+  hydrateAsync: () => Promise<void>;
   setFilter: (filter: UnifiedFilter) => void;
   setQuery: (query: string) => void;
   toggleShelf: (key: string) => void;
@@ -98,21 +101,23 @@ export const useUnifiedListStore = create<UnifiedListState>((set, get) => {
     hydrated: false,
     ready: false,
     hydrate: () => {
+      void get().hydrateAsync();
+    },
+    hydrateAsync: async () => {
       if (get().hydrated) return;
       set({ hydrated: true });
-      void AsyncStorage.getItem(UNIFIED_SAVED_STATE_KEY).then((raw) => {
-        const saved = parseUnifiedSaved(raw);
-        set((state) => ({
-          filter: { ...saved.filter, query: state.filter.query ?? '' },
-          toggledShelves: saved.toggledShelves,
-          foldedGroups: saved.foldedGroups,
-          lastMachines: saved.lastMachines,
-          recentRepos: saved.recentRepos,
-          unfoldedCoordinators: saved.unfoldedCoordinators,
-          olderShownCoordinators: saved.olderShownCoordinators,
-          ready: true,
-        }));
-      });
+      const raw = await readStartupKey(UNIFIED_SAVED_STATE_KEY);
+      const saved = parseUnifiedSaved(raw);
+      set((state) => ({
+        filter: { ...saved.filter, query: state.filter.query ?? '' },
+        toggledShelves: saved.toggledShelves,
+        foldedGroups: saved.foldedGroups,
+        lastMachines: saved.lastMachines,
+        recentRepos: saved.recentRepos,
+        unfoldedCoordinators: saved.unfoldedCoordinators,
+        olderShownCoordinators: saved.olderShownCoordinators,
+        ready: true,
+      }));
     },
     setFilter: (filter) => {
       set((state) => ({ filter: { ...filter, query: state.filter.query ?? '' } }));

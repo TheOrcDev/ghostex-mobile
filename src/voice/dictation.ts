@@ -274,6 +274,11 @@ export async function startRecording(
 
 let stopListening: (() => void) | null = null;
 
+/** Whether dictation is currently recording, uploading, transcribing, or inserting words into a draft. */
+export function isDictationBusy(): boolean {
+  return stopListening !== null || handling.size > 0 || sending.size > 0 || asked.size > 0;
+}
+
 /** Stops recording and closes the file (marked dismissed when the reader cancelled). */
 export async function stopRecording(dismissed: boolean): Promise<LocalDictation | null> {
   stopListening?.();

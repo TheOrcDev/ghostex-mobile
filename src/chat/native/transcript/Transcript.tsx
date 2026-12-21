@@ -72,6 +72,11 @@ import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail, statusTailShown } from '../cards/WorkingCard';
 import { quietLinesOf } from './quietLines';
 import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import {
+  clearActiveTranscriptOffset,
+  noteActiveTranscriptOffset,
+  takePendingRestoreScrollOffset,
+} from '../../../updates/reloadRestore';
 
 /**
  * `scroll-bottom.json`: the pill's look and how far from the bottom it appears.
@@ -120,6 +125,8 @@ export type NativeTranscriptProps = {
    * the other pane) never takes it over, and its unmount never clears it.
    */
   active?: boolean;
+  /** Stable `${machineId}:${sessionId}` key used to save and restore scroll offset across OTA reloads. */
+  sessionKey?: string;
 };
 
 type Row = { item: TranscriptItem; index: number };
@@ -258,7 +265,7 @@ function SubagentRow({ item }: { item: TranscriptItem }) {
 const QUESTION_SETTLE_MS = 80;
 const QUESTION_SETTLE_TRIES = 15;
 
-export function NativeTranscript({ chat, items, main = true, active = true }: NativeTranscriptProps) {
+export function NativeTranscript({ chat, items, main = true, active = true, sessionKey }: NativeTranscriptProps) {
   const theme = useTranscriptTheme();
   const state = chat.state;
   const document = state?.document ?? null;
@@ -443,6 +450,27 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
   const listOffset = useRef(0);
   const revealFocusedField = useTranscriptFieldReveal(listRef, listOffset);
 
+  // Restore scroll position once rows arrive right after an over-the-air reload (Q2155 `state-restore`).
+  const restoredScrollFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!main || !active || !sessionKey || rows.length === 0) return;
+    if (restoredScrollFor.current === sessionKey) return;
+    const saved = takePendingRestoreScrollOffset(sessionKey);
+    if (saved === null) return;
+    restoredScrollFor.current = sessionKey;
+    listOffset.current = saved;
+    setAwayFromBottom(saved > SCROLL_BOTTOM.edgeThreshold);
+    noteActiveTranscriptOffset(sessionKey, saved);
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToOffset({ offset: saved, animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, main, rows.length, sessionKey]);
+  useEffect(() => {
+    if (!main || !sessionKey) return undefined;
+    return () => clearActiveTranscriptOffset(sessionKey);
+  }, [main, sessionKey]);
+
   const answerHeld = useAnswerHold((hold) => hold.held);
   const { fadeKey, newestKey, newestRowRef, onNewestLayout, releaseReplyHold, replyHeld } = useReplyArrival({
     rows,
@@ -472,12 +500,13 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
       const offset = contentOffset.y;
       setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
       listOffset.current = offset;
+      if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
       if (!main) return;
       // Following the newest turn again opens a collapsed box (desktop's scroll handler).
       if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
     },
-    [collapsed, dispatch, main, place],
+    [active, collapsed, dispatch, main, place, sessionKey],
   );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();

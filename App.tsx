@@ -5,7 +5,7 @@
  * moment the first machine is saved mid-flow.
  */
 
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
@@ -51,6 +51,15 @@ import { initZmxDisplayPolicy } from './src/terminal/zmxDisplay';
 import { initAppUpdates } from './src/updates/appUpdateStore';
 import { initTestFlightNotice } from './src/updates/testFlightNotice';
 import { initOverTheAirUpdates } from './src/updates/overTheAir';
+import { OverTheAirWatcher } from './src/updates/OverTheAirWatcher';
+import { RELOAD_RESTORE_STORAGE_KEY, restoreAfterReload } from './src/updates/reloadRestore';
+import { useCollapseStore } from './src/components/sessions/collapseStore';
+import { useLauncherStore } from './src/components/sessions/launcherStore';
+import { useSpacesStore } from './src/spaces/store';
+import { useWorkspacesStore } from './src/workspaces/store';
+import { useUnifiedListStore } from './src/screens/sessions-screen/unified-list-store';
+import { UNIFIED_SAVED_STATE_KEY } from './src/contract/unified/saved';
+import { hydrateVoiceCapabilities, VOICE_CAPABLE_STORAGE_KEY } from './src/voice/VoiceButton';
 import { addProjectSourceLabel } from './src/addProject/sources';
 
 import CrashReportPrompt from './src/components/common/CrashReportPrompt';
@@ -175,12 +184,16 @@ export default function App() {
       },
     };
   }, [appearance]);
-  const hydrated = useMachinesStore((state) => state.hydrated);
+  const machinesHydrated = useMachinesStore((state) => state.hydrated);
+  const settingsHydrated = useSettingsStore((state) => state.hydrated);
+  const [startupUiReady, setStartupUiReady] = useState(false);
+  const hydrated = machinesHydrated && settingsHydrated && startupUiReady;
   const hasMachines = useMachinesStore((state) => state.machines.length > 0);
+  const storesReadyRef = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     // One batched AsyncStorage.multiGet for all small startup stores & caches before they hydrate,
-    // replacing ~13 separate AsyncStorage/SQLite bridge round trips with a single transaction.
+    // replacing ~20 separate AsyncStorage/SQLite bridge round trips with a single transaction.
     void preloadStartupStorage([
       'machines.v1',
       'machines.selectedId',
@@ -196,6 +209,13 @@ export default function App() {
       'widgets.snapshotMayHoldNames.v1',
       'remoteEnv.cache.v1',
       'serverEndpoint.cache.v1',
+      'drawer.disclosure.v2',
+      'drawer.launcher.v1',
+      'spaces.selectedIdByMachine',
+      'workspaces.selectedIdByMachine',
+      UNIFIED_SAVED_STATE_KEY,
+      RELOAD_RESTORE_STORAGE_KEY,
+      VOICE_CAPABLE_STORAGE_KEY,
     ]);
     initTerminalEvents();
     initTabTitleSync();
@@ -226,11 +246,32 @@ export default function App() {
     initOverTheAirUpdates();
     initVoice();
     void checkForCrashReport().catch(() => undefined);
-    // Hydrate slim per-machine session inventory cache and remote endpoint/env caches in parallel
-    // with machine/settings stores so the Sessions list paints immediately and connects skip probes.
+    // Hydrate slim per-machine session inventory cache and local UI stores in parallel so frame 1
+    // renders with the saved theme, cached sessions, spaces/groups, and 5 stable bottom-bar icons.
     const cachedInventoryLoaded = useInventoryStore.getState().hydrateFromCache();
     void hydrateRemoteEnvironments();
     void hydrateServerEndpointCache();
+    const localUiLoaded = Promise.allSettled([
+      cachedInventoryLoaded,
+      useCollapseStore.getState().hydrate(),
+      useLauncherStore.getState().hydrate(),
+      useSpacesStore.getState().hydrate(),
+      useWorkspacesStore.getState().hydrate(),
+      useUnifiedListStore.getState().hydrateAsync(),
+      hydrateVoiceCapabilities(),
+    ]);
+    // Cap splash hold at 500 ms so slow storage never blocks startup.
+    let settled = false;
+    const finishUi = () => {
+      if (settled) return;
+      settled = true;
+      setStartupUiReady(true);
+    };
+    const uiTimeout = setTimeout(finishUi, 500);
+    void localUiLoaded.finally(() => {
+      clearTimeout(uiTimeout);
+      finishUi();
+    });
     // Stores keyed by machine id load after the machine list, whose load may merge duplicate
     // records and move their saved data to the record it keeps (healDuplicateComputers).
     const terminalsLoaded = useMachinesStore
@@ -253,12 +294,16 @@ export default function App() {
       .then(() => initSettingsNativeSync());
     // What native kept from before a JavaScript restart (an over-the-air update) is settled once the computers, the
     // terminals and the auto-reconnect setting have loaded (src/app/inheritedNative.ts).
-    void Promise.allSettled([terminalsLoaded, settingsLoaded]).then(() => reconcileInheritedNative());
+    storesReadyRef.current = Promise.allSettled([terminalsLoaded, settingsLoaded]);
+    void storesReadyRef.current.then(() => reconcileInheritedNative());
+    return () => clearTimeout(uiTimeout);
   }, []);
 
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
+        {/* Syncs natively downloaded OTA updates into overTheAir.ts without rendering UI. */}
+        <OverTheAirWatcher />
         {/* The chat core's hidden WebView, the phone's chat brain: 1×1, under the screens, never touched.
             Mounted immediately (never gated behind `hydrated`) so the hidden WebView and WASM warm
             in parallel with startup hydration, keeping the exact same fiber position across renders. */}
@@ -274,6 +319,8 @@ export default function App() {
             theme={navigationTheme}
             onReady={() => {
               flushPendingDeepLink();
+              // Restore open chat + scroll position if we just reloaded into an OTA update.
+              void storesReadyRef.current.then(() => restoreAfterReload());
               const current = navigationRef.getCurrentRoute();
               noteCrashRoute(current?.name);
               reportMobileView(current);

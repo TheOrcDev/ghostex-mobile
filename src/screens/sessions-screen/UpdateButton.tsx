@@ -39,7 +39,10 @@ function UpdatePill() {
   const action = useUpdateAction();
   // The Update the Ghostex app card shows the same action while it is up (src/updates/storeUpdateCard.ts).
   const cardShown = useStoreUpdateCard() !== null;
-  if (action === null || cardShown) return null;
+  // Routine over-the-air updates apply quietly on a break or next launch without showing the
+  // header pill (Q2154 `return-after-break`); urgent OTAs (`--urgent`) and native store/APK
+  // updates still surface the pill right away.
+  if (action === null || cardShown || (action.kind === 'restart' && !action.urgent)) return null;
   const downloading = action.kind === 'newApp' && action.downloadPercent !== null;
   return (
     <Pressable
