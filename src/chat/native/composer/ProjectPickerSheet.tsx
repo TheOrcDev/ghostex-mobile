@@ -5,9 +5,9 @@
  * Each opening starts with an empty search.
  *
  * CDXC:Sidebar 2026-12-06 DECISION:
- * User (phone menus survey, Q668 B): "pick the computer first". With more than one computer a segmented strip under the
+ * User (phone menus survey, Q668 B): "pick the computer first". With more than one computer a compact picker under the
  * search picks the computer (the chat's own, else the one the most recent project starts on), and the list shows that computer's projects
- * only, one line each, with no computer names in the rows. A computer that isn't connected stays in the strip and says
+ * only, one line each, with no computer names in the rows. A computer that isn't connected stays in the picker and says
  * so instead of a list. Searching looks on every computer: matches on the picked computer first, then "On other
  * computers" with the computer's name at the right of each row; tapping one takes the project on that computer.
  * Supersedes 2026-11-04 (Q1224), the computers as chips under each project's name, which made rows tall.
@@ -22,16 +22,14 @@
  */
 
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 
-import SegmentedStrip from '../../../components/common/SegmentedStrip';
+import { type Computer, ProjectComputer, useProjectComputers } from './ProjectComputer';
 import { MessageGlyph } from '../../../components/sessions/icons';
 import { type UnifiedChoiceWorktree, type UnifiedProjectChoice } from '../../../contract/unified/choices';
 import { projectPickerRows } from '../../../contract/unified/projectList';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Sheet } from './Sheet';
-
-type Computer = { machineId: string; label: string; connected: boolean };
 
 type PickerRow =
   | { kind: 'heading'; key: string; label: string }
@@ -58,6 +56,7 @@ function onComputer(choice: UnifiedProjectChoice, machineId: string): UnifiedPro
 
 export function ProjectPickerSheet({
   visible,
+  allComputers = false,
   choices,
   title = 'Move to project',
   newChat = null,
@@ -68,6 +67,7 @@ export function ProjectPickerSheet({
   onPickWorktree,
 }: {
   visible: boolean;
+  allComputers?: boolean;
   choices: UnifiedProjectChoice[];
   title?: string;
   /**
@@ -75,7 +75,7 @@ export function ProjectPickerSheet({
    * projects with the message icon, on the picked computer like a project.
    */
   newChat?: UnifiedProjectChoice | null;
-  /** The computer the strip starts on (the chat's own), when it is one of the choices' computers. */
+  /** The computer the picker starts on (the chat's own), when it is one of the choices' computers. */
   computer?: string | null;
   onClose: () => void;
   /** iOS: the sheet finished going away (`Sheet`). */
@@ -87,6 +87,7 @@ export function ProjectPickerSheet({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [pickedComputer, setPickedComputer] = useState<string | null>(null);
   // Each opening starts with an empty search (issue #558: the last search stayed typed in) on the default computer.
@@ -95,11 +96,12 @@ export function ProjectPickerSheet({
   if (visible !== shownOpen) {
     setShownOpen(visible);
     if (visible) {
+      setOpen(false);
       setQuery('');
       setPickedComputer(null);
     }
   }
-  const computers = useMemo(() => {
+  const available = useMemo(() => {
     const seen = new Map<string, Computer>();
     for (const choice of newChat === null ? choices : [newChat, ...choices]) {
       for (const machine of choice.machines) {
@@ -114,6 +116,7 @@ export function ProjectPickerSheet({
     }
     return [...seen.values()];
   }, [choices, newChat]);
+  const computers = useProjectComputers(available, visible && allComputers);
   // The chat's own computer, else the one the most recent project starts on, else the first connected one.
   const defaultComputer = useMemo(() => {
     if (startComputer !== null && computers.some((item) => item.machineId === startComputer)) return startComputer;
@@ -122,7 +125,11 @@ export function ProjectPickerSheet({
     return (computers.find((computer) => computer.connected) ?? computers[0])?.machineId ?? null;
   }, [choices, computers, startComputer]);
   const several = computers.length > 1;
-  const shownComputer = several ? (pickedComputer ?? defaultComputer) : null;
+  const shownComputer = several
+    ? computers.some((item) => item.machineId === pickedComputer)
+      ? pickedComputer
+      : defaultComputer
+    : null;
   const computer = computers.find((item) => item.machineId === shownComputer) ?? null;
   const withWorktrees = onPickWorktree !== undefined;
   const rows = useMemo((): PickerRow[] => {
@@ -131,9 +138,10 @@ export function ProjectPickerSheet({
       if (newChat === null || !nameMatches(newChat, query)) return projects;
       return [{ kind: 'project', key: newChat.repoKey, choice: newChat }, ...projects];
     }
-    if (computer !== null && !computer.connected) return [];
-    const here = choices.flatMap((choice) => onComputer(choice, shownComputer) ?? []);
-    const newChatHere = newChat === null ? null : onComputer(newChat, shownComputer);
+    if (computer !== null && !computer.connected && !query.trim()) return [];
+    const here =
+      computer && !computer.connected ? [] : choices.flatMap((choice) => onComputer(choice, shownComputer) ?? []);
+    const newChatHere = newChat === null || !computer?.connected ? null : onComputer(newChat, shownComputer);
     const lead: PickerRow[] =
       newChatHere !== null && nameMatches(newChatHere, query)
         ? [{ kind: 'project', key: newChatHere.repoKey, choice: newChatHere }]
@@ -144,20 +152,22 @@ export function ProjectPickerSheet({
       : here
           .filter((choice) => nameMatches(choice, query))
           .map((choice) => ({ kind: 'project', key: choice.repoKey, choice }));
+    const byId = new Map(computers.map((item) => [item.machineId, item]));
     const elsewhere: PickerRow[] = choices.flatMap((choice) =>
       nameMatches(choice, query)
-        ? choice.machines.flatMap((machine, index): PickerRow[] =>
-            machine.machineId === shownComputer
-              ? []
-              : [
-                  {
-                    kind: 'project',
-                    key: `${choice.repoKey}@${machine.machineId}`,
-                    choice: { ...choice, selected: index },
-                    place: machine.connected ? machine.label : `${machine.label}, not connected`,
-                  },
-                ],
-          )
+        ? choice.machines.flatMap((machine, index): PickerRow[] => {
+            if (machine.machineId === shownComputer) return [];
+            const target = byId.get(machine.machineId);
+            const label = target?.short ?? machine.label;
+            return [
+              {
+                kind: 'project',
+                key: `${choice.repoKey}@${machine.machineId}`,
+                choice: { ...choice, selected: index },
+                place: machine.connected && target?.connected !== false ? label : `${label}, not connected`,
+              },
+            ];
+          })
         : [],
     );
     return [
@@ -167,111 +177,148 @@ export function ProjectPickerSheet({
         ? [{ kind: 'heading' as const, key: 'heading:elsewhere', label: 'On other computers' }, ...elsewhere]
         : []),
     ];
-  }, [choices, computer, newChat, query, shownComputer, withWorktrees]);
+  }, [choices, computer, computers, newChat, query, shownComputer, withWorktrees]);
   const away = computer !== null && !computer.connected;
+  const choosing = open && several;
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} title={title} maxHeight="70%">
+    <Sheet
+      onBack={choosing ? () => setOpen(false) : undefined}
+      visible={visible}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      title={title}
+      maxHeight="70%"
+    >
       <View style={styles.search}>
         <TextInput
           accessibilityLabel="Search projects"
           placeholder="Search projects"
           placeholderTextColor={P.muted}
           value={query}
+          onPressIn={() => setOpen(false)}
+          onFocus={() => setOpen(false)}
           onChangeText={setQuery}
           autoCorrect={false}
           autoCapitalize="none"
           style={styles.searchInput}
         />
       </View>
-      {several && shownComputer !== null ? (
-        <View style={styles.computers}>
-          <SegmentedStrip
-            accessibilityLabel="Computer"
-            items={computers.map((item) => ({ key: item.machineId, label: item.label }))}
-            selected={shownComputer}
-            onSelect={setPickedComputer}
-          />
-        </View>
+      {computer ? (
+        <ProjectComputer
+          item={computer}
+          count={computers.length}
+          selected={choosing}
+          onPress={() => {
+            Keyboard.dismiss();
+            setOpen(!choosing);
+          }}
+        />
       ) : null}
-      <FlatList
-        data={rows}
-        keyboardShouldPersistTaps="handled"
-        keyExtractor={(row) => row.key}
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            {away && query.trim().length === 0 ? `${computer.label} isn't connected` : 'No projects match'}
-          </Text>
-        }
-        renderItem={({ item }) => {
-          if (item.kind === 'heading') return <Text style={styles.heading}>{item.label}</Text>;
-          if (item.kind === 'worktree') {
-            const { worktree } = item;
+      {choosing ? (
+        <FlatList
+          key="computers"
+          data={computers}
+          keyExtractor={(item) => item.machineId}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item }) => (
+            <ProjectComputer
+              item={item}
+              selected={item.machineId === shownComputer}
+              onPress={() => {
+                setPickedComputer(item.machineId);
+                setOpen(false);
+              }}
+            />
+          )}
+        />
+      ) : (
+        <FlatList
+          data={rows}
+          keyboardShouldPersistTaps="handled"
+          keyExtractor={(row) => row.key}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              {away && query.trim().length === 0
+                ? `${computer.short} isn't connected. Choose another computer or search all.`
+                : 'No projects match'}
+            </Text>
+          }
+          renderItem={({ item }) => {
+            if (item.kind === 'heading') return <Text style={styles.heading}>{item.label}</Text>;
+            if (item.kind === 'worktree') {
+              const { worktree } = item;
+              const machine = item.choice.machines[item.choice.selected];
+              const away = machine !== undefined && !machine.connected;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    worktree.branch !== null
+                      ? `${worktree.label}, worktree of ${item.choice.label}, on ${worktree.branch}`
+                      : `${worktree.label}, worktree of ${item.choice.label}`
+                  }
+                  accessibilityState={{ disabled: away }}
+                  disabled={away}
+                  onPress={() => onPickWorktree?.(item.choice, worktree)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    styles.worktreeRow,
+                    pressed ? styles.pressed : null,
+                    away ? styles.away : null,
+                  ]}
+                >
+                  <Text numberOfLines={1} style={styles.label}>
+                    {worktree.label}
+                  </Text>
+                  {worktree.branch !== null ? (
+                    <Text numberOfLines={1} ellipsizeMode="middle" style={styles.place}>
+                      {worktree.branch}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              );
+            }
             const machine = item.choice.machines[item.choice.selected];
-            const away = machine !== undefined && !machine.connected;
+            const disabled =
+              machine !== undefined &&
+              (!machine.connected ||
+                computers.some((entry) => entry.machineId === machine.machineId && !entry.connected));
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  worktree.branch !== null
-                    ? `${worktree.label}, worktree of ${item.choice.label}, on ${worktree.branch}`
-                    : `${worktree.label}, worktree of ${item.choice.label}`
+                  item.place !== undefined ? `${item.choice.label} on ${item.place}` : item.choice.label
                 }
-                accessibilityState={{ disabled: away }}
-                disabled={away}
-                onPress={() => onPickWorktree?.(item.choice, worktree)}
-                style={({ pressed }) => [
-                  styles.row,
-                  styles.worktreeRow,
-                  pressed ? styles.pressed : null,
-                  away ? styles.away : null,
-                ]}
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                onPress={() => onPick(item.choice, item.choice.selected)}
+                style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, disabled ? styles.away : null]}
               >
+                {item.choice === newChat || item.choice.repoKey === newChat?.repoKey ? (
+                  <View style={styles.iconTile}>
+                    <MessageGlyph size={16} color={P.muted} />
+                  </View>
+                ) : (
+                  <View style={styles.tile}>
+                    <Text style={styles.tileText}>{item.choice.label.slice(0, 1).toUpperCase()}</Text>
+                  </View>
+                )}
                 <Text numberOfLines={1} style={styles.label}>
-                  {worktree.label}
+                  {item.choice.label}
+                  {item.choice.detail !== null ? <Text style={styles.detail}>{`  ${item.choice.detail}`}</Text> : null}
                 </Text>
-                {worktree.branch !== null ? (
-                  <Text numberOfLines={1} ellipsizeMode="middle" style={styles.place}>
-                    {worktree.branch}
+                {item.place !== undefined ? (
+                  <Text numberOfLines={1} style={styles.place}>
+                    {item.place}
                   </Text>
-                ) : null}
+                ) : item.choice.hasSessions ? null : (
+                  <Text style={styles.note}>No sessions</Text>
+                )}
               </Pressable>
             );
-          }
-          const machine = item.choice.machines[item.choice.selected];
-          const disabled = machine !== undefined && !machine.connected;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={item.place !== undefined ? `${item.choice.label} on ${item.place}` : item.choice.label}
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              onPress={() => onPick(item.choice, item.choice.selected)}
-              style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, disabled ? styles.away : null]}
-            >
-              {item.choice === newChat || item.choice.repoKey === newChat?.repoKey ? (
-                <View style={styles.iconTile}>
-                  <MessageGlyph size={16} color={P.muted} />
-                </View>
-              ) : (
-                <View style={styles.tile}>
-                  <Text style={styles.tileText}>{item.choice.label.slice(0, 1).toUpperCase()}</Text>
-                </View>
-              )}
-              <Text numberOfLines={1} style={styles.label}>
-                {item.choice.label}
-                {item.choice.detail !== null ? <Text style={styles.detail}>{`  ${item.choice.detail}`}</Text> : null}
-              </Text>
-              {item.place !== undefined ? (
-                <Text numberOfLines={1} style={styles.place}>
-                  {item.place}
-                </Text>
-              ) : item.choice.hasSessions ? null : (
-                <Text style={styles.note}>No sessions</Text>
-              )}
-            </Pressable>
-          );
-        }}
-      />
+          }}
+        />
+      )}
     </Sheet>
   );
 }
@@ -303,7 +350,7 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 10,
   },
-  computers: { marginBottom: 6 },
+
   /** Under its project's name, past the project's letter tile (20 wide, 2 margin, 10 gap). */
   worktreeRow: { minHeight: 40, paddingLeft: 12 + 32 },
   detail: { color: P.muted, fontSize: 12 },
