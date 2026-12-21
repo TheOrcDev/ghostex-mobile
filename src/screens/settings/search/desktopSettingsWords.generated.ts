@@ -135,7 +135,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "backgroundModelCommitMessages": {
     "title": "Git commit messages",
-    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses your Default Prompt Agent instead.",
+    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses the agent for Ghostex's own prompts instead.",
     "options": [],
     "keywords": []
   },
@@ -182,6 +182,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "newline",
       "new line",
       "hardware keyboard"
+    ]
+  },
+  "chatQueueWhileWorking": {
+    "title": "Queue while working",
+    "subtitle": "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.",
+    "options": [],
+    "keywords": [
+      "busy",
+      "enter",
+      "follow-up",
+      "wait for idle",
+      "steer",
+      "next turn"
     ]
   },
   "chatQuietViewCalm": {

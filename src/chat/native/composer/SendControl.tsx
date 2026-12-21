@@ -77,7 +77,16 @@ export function SendControl({
   };
 
   const opensMenu = !stop && onHold !== undefined;
-  const label = stop ? 'Stop the agent' : opensMenu ? 'Send (hold for options)' : canQueue ? 'Send (hold to queue)' : 'Send';
+  const queues = document?.sendWillQueue === true && !stop;
+  const label = stop
+    ? 'Stop the agent'
+    : queues
+      ? 'Queue (hold for Send now)'
+      : opensMenu
+        ? 'Send (hold for options)'
+        : canQueue
+          ? 'Send (hold to queue)'
+          : 'Send';
   return (
     <Pressable
       accessibilityRole="button"
@@ -114,7 +123,7 @@ export function SendControl({
       ]}
     >
       <Glyph
-        name={stop ? 'player-stop-filled' : 'arrow-up'}
+        name={stop ? 'player-stop-filled' : queues ? 'clock' : 'arrow-up'}
         size={stop ? 12 : 16}
         color={stop ? P.send.stopInk : P.send.ink}
         strokeWidth={2.4}

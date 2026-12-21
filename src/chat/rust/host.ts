@@ -31,6 +31,7 @@ import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
 import { useSettingsStore } from '../../settings/store';
+import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
@@ -316,6 +317,7 @@ export class RustChatHost {
   private unsubscribeChatExtensions: (() => void) | null = null;
   private unsubscribeModelCatalog: (() => void) | null = null;
   private unsubscribeToolCards: (() => void) | null = null;
+  private unsubscribeQueuePreference: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
@@ -480,6 +482,14 @@ export class RustChatHost {
         },
       });
     });
+    this.unsubscribeQueuePreference = useSyncedEntriesStore.subscribe((store, previous) => {
+      const on = queueWhileWorking(store);
+      if (on === queueWhileWorking(previous)) return;
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: false, title: this.title, queueWhileWorking: on },
+      });
+    });
     // The computer's Chat Status Line extension (`statusLineSwitch.ts`): the boot read carries the
     // answer in, and a flip while the chat is open goes in here.
     this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) =>
@@ -553,6 +563,8 @@ export class RustChatHost {
     this.unsubscribeModelCatalog = null;
     this.unsubscribeToolCards?.();
     this.unsubscribeToolCards = null;
+    this.unsubscribeQueuePreference?.();
+    this.unsubscribeQueuePreference = null;
     this.unsubscribeStatusLine?.();
     this.unsubscribeStatusLine = null;
     this.unregisterReadAloud?.();

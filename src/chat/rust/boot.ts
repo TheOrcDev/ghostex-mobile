@@ -14,6 +14,7 @@ import type { ChatStorageKey } from './events';
 import { decodeStoredDraft, nextDraftVersion, type StoredDraft } from './host-records';
 import { onStorageStoreWritten, readRecords, scanMultipleStores, writeRecord } from './storage';
 import { useSettingsStore } from '../../settings/store';
+import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 
 /** `ComposerBootRead` in `packages/gx-chat-core/src/event.rs`. */
 export type ComposerBootRead = {
@@ -27,6 +28,7 @@ export type ComposerBootRead = {
   chatSettings: {
     hideAccountEmails: boolean;
     title: string | null;
+    queueWhileWorking: boolean;
     toolCards: boolean;
     detailedDefault: boolean;
     statusLineFromComputer: boolean;
@@ -336,6 +338,7 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     chatSettings: {
       hideAccountEmails: false,
       title: null,
+      queueWhileWorking: queueWhileWorking(useSyncedEntriesStore.getState()),
       toolCards: settings.chatToolCallLines,
       detailedDefault: settings.sessionChatDetailedView,
       // The status line under the chat box is the one the chat's computer shows, which its reads

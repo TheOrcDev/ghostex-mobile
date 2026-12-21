@@ -1118,6 +1118,7 @@ export function NativeComposer({
     setMenu({
       kind: 'rows',
       rows: sendMenuRows({
+        sendWillQueue: document.sendWillQueue,
         ready: model.ready,
         canQueue: document.queue.capabilities.canQueue === true,
         hasDraft:
