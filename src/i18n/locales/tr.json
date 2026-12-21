@@ -1486,6 +1486,7 @@
  "Sent. Leave Ghostex or lock the phone: it shows in 5 seconds.": "Gönderildi. Ghostex'ten çıkın veya telefonu kilitleyin: 5 saniye içinde görünür.",
  "Separator": "Ayırıcı",
  "Session": "Oturum",
+ "Session ID": "Oturum Kimliği",
  "Session Tags": "Oturum etiketleri",
  "Session affinity off": "Oturum benzeşimi kapalı",
  "Session affinity on": "Oturum benzeşimi açık",
