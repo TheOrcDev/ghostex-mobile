@@ -237,6 +237,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
       question={target?.name ?? ''}
+      placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}

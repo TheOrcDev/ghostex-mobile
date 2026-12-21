@@ -594,6 +594,22 @@ const GLYPHS = {
   },
   /** Copy reference (desktop `titlebar/hash.svg`). */
   hash: { paths: ['M5 9l14 0', 'M5 15l14 0', 'M11 4l-4 16', 'M17 4l-4 16'] },
+  /** Ask for changes (desktop `titlebar/edit.svg`). */
+  edit: {
+    paths: [
+      'M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1',
+      'M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415',
+      'M16 5l3 3',
+    ],
+  },
+  /** Withdraw page (desktop `titlebar/file-minus.svg`). */
+  'file-minus': {
+    paths: [
+      'M14 3v4a1 1 0 0 0 1 1h4',
+      'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z',
+      'M9 14l6 0',
+    ],
+  },
 } satisfies Record<string, GlyphSpec>;
 
 export type GlyphName = keyof typeof GLYPHS;
