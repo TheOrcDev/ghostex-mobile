@@ -5,7 +5,7 @@
  * on an opened row), and one menu of what every item repeats: Show in chat, Dismiss, Snooze with its
  * lengths, Copy reference and Reference in chat. Port of desktop `native_chat/work_actions.rs` and the dock row's ⋯ menu
  * (`work_cards.rs` `row_menu`); the rows' words and commands are the chat core's
- * (gx-chat-core `extras/work_cards.rs` `dock` and `panel_actions`).
+ * (gx-chat-core `extras/work_cards/dock.rs` `dock` and `panel_actions`).
  *
  * CDXC:Coordinators 2026-11-11 DECISION:
  * User, of the desktop's opened row: "C. Answers and one menu" (only the answers stay buttons; Show
@@ -385,6 +385,7 @@ export function WorkButton({
   accessibilityLabel,
   keep,
   iconOnly,
+  hitSlop,
   hasDot,
 }: {
   label: string;
@@ -392,6 +393,8 @@ export function WorkButton({
   /** Only its icon, in a square at the buttons' height: the dock's Details and Reply (its label
    * is what a screen reader says). */
   iconOnly?: boolean;
+  /** Isolated icon buttons can extend to the edges of a dedicated tap area. */
+  hitSlop?: number;
   trailing?: ReactNode;
   disabled?: boolean;
   onPress: () => void;
@@ -409,7 +412,7 @@ export function WorkButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled === true}
-      hitSlop={WORK_BUTTON_SLOP}
+      hitSlop={hitSlop ?? WORK_BUTTON_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,

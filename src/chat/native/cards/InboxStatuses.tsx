@@ -166,50 +166,67 @@ export function StatusesSection({
             const note = isTrue(row, 'note');
             const thread = str(row, 'thread');
             const key = str(row, 'key');
-            const sent = str(row, 'sent');
+            const sent = str(row, 'age') || str(row, 'sent');
             const sentTime = sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null;
+            const threadName =
+              thread.length > 0 ? (
+                <Text style={styles.rowThread} numberOfLines={1}>
+                  {thread}
+                </Text>
+              ) : null;
+            const belowTitle = finished && (thread.length > 0 || seenCommand !== null);
             const seenLabel = str(row, 'seenLabel') || 'Seen';
             const rowLabel = [str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
             return (
-              <View key={key} style={styles.rowLine}>
+              <View key={key} style={!finished && styles.suggestionRow}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={rowLabel}
-                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+                  style={({ pressed }) => [
+                    styles.row,
+                    !finished && styles.suggestionText,
+                    belowTitle && styles.withFooter,
+                    pressed && { backgroundColor: P.ink(0.04) },
+                  ]}
                   onPress={() => {
                     if (note) onShow(key);
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <View style={[inboxRow.line, seenCommand !== null && styles.withSeen]}>
+                  <View style={inboxRow.line}>
                     <InboxRowIcon>
                       <StatusRowMark row={row} inFinished={finished} size={13} />
                     </InboxRowIcon>
                     <View style={inboxRow.title}>
                       <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
-                      {thread.length > 0 ? (
+                      {!finished && threadName !== null ? (
                         <View style={styles.rowMeta}>
-                          <Text style={styles.rowThread} numberOfLines={1}>
-                            {thread}
-                          </Text>
+                          {threadName}
                           {sentTime}
                         </View>
                       ) : null}
                     </View>
-                    {thread.length === 0 ? sentTime : null}
+                    {finished || threadName === null ? sentTime : null}
                   </View>
+                  {belowTitle ? (
+                    <View style={[styles.rowMeta, styles.footer, seenCommand !== null && styles.withSeen]}>
+                      {threadName}
+                    </View>
+                  ) : null}
                 </Pressable>
-                {/* Seen, at the row's end: the phone has no hover, so it always shows (Q706). */}
+                {/* CDXC:Coordinators 2026-12-21 DECISION: Match Pings' 30-point buttons, with
+                    a separate 44-point tap area. Finished puts Seen below the age (Q2168, Q2169). */}
                 {seenCommand !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${seenLabel}: ${str(row, 'title')}`}
-                    hitSlop={8}
-                    style={({ pressed }) => [styles.seen, pressed && { backgroundColor: P.ink(0.08) }]}
-                    onPress={() => dispatch(seenCommand as never)}
-                  >
-                    <Glyph name="check" size={14} color={P.cardMuted} />
-                  </Pressable>
+                  <View style={[styles.seen, finished && styles.finishedSeen]}>
+                    <WorkButton
+                      iconOnly
+                      icon="check"
+                      label={seenLabel}
+                      accessibilityLabel={`${seenLabel}: ${str(row, 'title')}`}
+                      hitSlop={7}
+                      onPress={() => dispatch(seenCommand as never)}
+                    />
+                  </View>
                 ) : null}
               </View>
             );
@@ -460,7 +477,8 @@ const useStyles = themedStyles((P) => ({
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  rowLine: { position: 'relative' },
+  suggestionRow: { flexDirection: 'row', alignItems: 'center' },
+  suggestionText: { flex: 1, paddingRight: 0 },
   row: {
     alignSelf: 'stretch',
     minWidth: 0,
@@ -468,18 +486,11 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  seen: {
-    position: 'absolute',
-    top: 4,
-    right: 0,
-    width: 28,
-    height: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 7,
-    flexShrink: 0,
-  },
-  withSeen: { paddingRight: 28 },
+  seen: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: 1 },
+  finishedSeen: { position: 'absolute', bottom: 3, right: 0 },
+  withFooter: { paddingBottom: 3 },
+  footer: { paddingLeft: inboxRow.icon.width + inboxRow.line.gap },
+  withSeen: { minHeight: 44, paddingRight: 44 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
   rowMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowThread: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: P.cardMuted },

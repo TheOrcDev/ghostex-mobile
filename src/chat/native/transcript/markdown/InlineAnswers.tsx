@@ -55,7 +55,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   const owner = useQuestionReplyOwner();
   const formId = str(mark, 'form');
   const form = useQuestionFormState(formId);
-  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards.rs `card_tags`).
+  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards/cache.rs `card_tags`).
   const { workAskTags } = useTranscriptFlags();
   const covered = form?.coveredByCard === true || workAskTags.has(str(mark, 'tag').toUpperCase());
   const phase = form === null ? 'open' : str(form, 'state') || 'open';
@@ -73,7 +73,9 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   const tag = str(mark, 'tag');
   const edge = withAlpha(theme.foreground, 0.16);
   const inkText = theme.light ? '#fafafa' : '#111113';
-  const choices = arr(mark.choices).map((choice) => obj(choice)).filter((choice) => choice !== null);
+  const choices = arr(mark.choices)
+    .map((choice) => obj(choice))
+    .filter((choice) => choice !== null);
   /*
    * CDXC:SessionChat 2026-11-15 WHY:
    * On an iPhone a question's three long answers ("Rebuild my desktop from the fix branch now", ...) drew as one
@@ -197,9 +199,7 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Write your own answer"
-                onPress={() =>
-                  openQuestionReply({ form: formId, tag, name: shortName(str(mark, 'question')) }, owner)
-                }
+                onPress={() => openQuestionReply({ form: formId, tag, name: shortName(str(mark, 'question')) }, owner)}
                 style={({ pressed }) => [
                   styles.segment,
                   stacked && styles.stackedSegment,
@@ -254,7 +254,13 @@ const styles = chatTextSheet({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   pillWrap: { position: 'relative', flexShrink: 1 },
   stackedPillWrap: { width: '100%' },
-  pill: { flexDirection: 'row', borderWidth: StyleSheet.hairlineWidth * 2, borderRadius: 9, overflow: 'hidden', flexShrink: 1 },
+  pill: {
+    flexDirection: 'row',
+    borderWidth: StyleSheet.hairlineWidth * 2,
+    borderRadius: 9,
+    overflow: 'hidden',
+    flexShrink: 1,
+  },
   stackedPill: { flexDirection: 'column', width: '100%' },
   draftDot: { position: 'absolute', top: -2, right: -2, width: 6, height: 6, borderRadius: 3 },
   draftDotInset: { position: 'absolute', top: 4, right: 6, width: 6, height: 6, borderRadius: 3 },

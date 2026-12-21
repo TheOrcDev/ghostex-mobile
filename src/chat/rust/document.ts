@@ -960,7 +960,7 @@ export type ChatDocument = {
   collab?: Json;
   /** A coordinator's threads' relayed approval cards (gx-chat-core `extras/relayed_approvals.rs`), empty when none. Desktop: `relayed_approval.rs`. */
   relayedApprovals?: Json;
-  /** A coordinator's work item cards (gx-chat-core `extras/work_cards.rs`), drawn under their replies. */
+  /** A coordinator's work item cards (gx-chat-core `extras/work_cards/cards.rs`), drawn under their replies. */
   workCards?: Json;
   /** The dock above a coordinator's chat box (gx-chat-core `work_cards::dock`): `{cards, line}` or null. */
   workDock?: Json;
