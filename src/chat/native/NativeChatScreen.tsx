@@ -125,7 +125,8 @@ import {
 } from './transcript';
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
-import { ChatToast, type Toast } from './ChatToast';
+import type { ToastKind } from '../../components/common/toastLook';
+import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
@@ -958,6 +959,8 @@ export default function NativeChatScreen({
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
                   </TabSwipeView>
+                  {/* The chat's toast, just above its controls (ChatToast.tsx). */}
+                  <ChatToast toast={toast} />
                 </View>
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
@@ -1184,7 +1187,6 @@ export default function NativeChatScreen({
                     onSaved={(name) => show('Chats opened from now on start with the changes.', false, `${name} saved`)}
                   />
                 ) : null}
-                <ChatToast toast={toast} />
                 {dropActive ? (
                   <View
                     pointerEvents="none"
@@ -1298,9 +1300,15 @@ function useChatViewRequests(
   // to open one, not a dependency of the listener below).
   const workerRows = useRef<unknown>(null);
   workerRows.current = obj(chat.state?.document?.coordinatorThreadsPanel)?.rows ?? null;
-  const show = useCallback((message: string, error: boolean, title?: string) => {
+  const show = useCallback((message: string, error: boolean, title?: string, kind?: ToastKind) => {
     counter.current += 1;
-    setToast({ id: counter.current, message, error, ...(title !== undefined ? { title } : {}) });
+    setToast({
+      id: counter.current,
+      message,
+      error,
+      ...(title !== undefined ? { title } : {}),
+      ...(kind !== undefined ? { kind } : {}),
+    });
   }, []);
   // The Inbox's Undo toast (WorkCards.tsx `onUndoToast`): what was marked, with Undo.
   const showUndo = useCallback((message: string, durationMs: number, undo: () => void) => {
@@ -1322,13 +1330,14 @@ function useChatViewRequests(
                 id: counter.current,
                 message: request.message,
                 error: request.level === 'error',
+                ...(toastKindOfLevel(request.level) !== undefined ? { kind: toastKindOfLevel(request.level) } : {}),
                 ...(request.title !== undefined ? { title: request.title } : {}),
                 action: request.action,
                 ...(request.durationMs !== undefined ? { durationMs: request.durationMs } : {}),
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title);
+            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
             return;
           case 'open':
             if (request.target.kind === 'url') {
