@@ -205,7 +205,7 @@ export function AutopilotSupervisorRows({
       <PickRow
         title="When it's at its limit"
         description={
-          labels.fallback === null ? 'Opus 5.5 or GPT 6.1 Sol, whichever has room.' : 'Then Opus 5.5 or GPT 6.1 Sol.'
+          labels.fallback === null ? 'Opus 5.6 or GPT 6.1 Sol, whichever has room.' : 'Then Opus 5.6 or GPT 6.1 Sol.'
         }
         label={labels.fallback}
         onPress={() => void open('fallback')}
@@ -268,13 +268,13 @@ export function PickRow({
   );
 }
 
-/** The fallback sheet's first row: no pick of its own, only Opus 5.5, then GPT 6.1 Sol. */
+/** The fallback sheet's first row: no pick of its own, only Opus 5.6, then GPT 6.1 Sol. */
 function AutomaticRow({ selected, onPress }: { selected: boolean; onPress: () => void }) {
   const P = useTranscriptTheme();
   return (
     <Pressable
       accessibilityRole="menuitem"
-      accessibilityLabel="Automatic: Opus 5.5 at medium, then GPT 6.1 Sol at high"
+      accessibilityLabel="Automatic: Opus 5.6 at medium, then GPT 6.1 Sol at high"
       accessibilityState={{ checked: selected }}
       onPress={onPress}
       style={({ pressed }) => [
