@@ -32,7 +32,6 @@ import { useReduceMotion } from '../reduceMotion';
 import { useReduceTransparency } from '../reduceTransparency';
 import { useGrabberDrag } from '../useGrabberDrag';
 import { useSheetPresence } from '../useSheetPresence';
-import { useVerticalBarSpace } from '../verticalBar/VerticalBarArea';
 
 /** From this window width up (an unfolded foldable, a landscape phone, a tablet) the sheet floats at `WIDE_MAX_WIDTH`. */
 export const WIDE_WINDOW_MIN_WIDTH = 560;
@@ -88,7 +87,6 @@ export default function DialogSheet({
   const frosted = Platform.OS === 'ios' && !opaque;
   const styles = useMemo(() => createStyles(appearance, frosted), [appearance, frosted]);
   const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
   const wide = useDialogSheetIsWide();
   // The navigation bar's inset is under the keyboard while it is open; the sheet sits right on top of it.
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
@@ -128,7 +126,7 @@ export default function DialogSheet({
       />
       <KeyboardAvoidingContainer
         safeAreaTop
-        style={[styles.layer, bar.padding, wide && styles.layerWide]}
+        style={[styles.layer, wide && styles.layerWide]}
         pointerEvents="box-none"
       >
         <Animated.View

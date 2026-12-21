@@ -18,6 +18,7 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useModalSafeArea } from '../components/common/modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
 
 import type { RootStackParamList } from '../navigation/types';
@@ -201,6 +202,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
     ]);
   };
 
+  const safe = useModalSafeArea();
   const s = makeStyles(palette);
 
   if (!machine) {
@@ -453,8 +455,8 @@ export default function MediaGenScreen({ navigation, route }: Props) {
         animationType="slide"
         onRequestClose={() => setSelectedItem(null)}
       >
-        <View style={s.modalBg}>
-          <View style={s.modalCard}>
+        <View style={[s.modalBg, safe.frame]}>
+          <ScrollView style={s.modalCard} contentContainerStyle={{ padding: 16, paddingBottom: safe.bottom + 16, gap: 10 }}>
             {selectedItem && (
               <>
                 <View style={s.modalHeader}>
@@ -513,7 +515,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
                 </View>
               </>
             )}
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -653,8 +655,7 @@ function makeStyles(palette: {
       backgroundColor: palette.surface,
       borderTopLeftRadius: 16,
       borderTopRightRadius: 16,
-      padding: 16,
-      gap: 10,
+      flexGrow: 0,
       maxHeight: '85%',
     },
     modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

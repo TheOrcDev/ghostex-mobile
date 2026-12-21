@@ -22,7 +22,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFoldSheetMaxHeight } from '../../../components/common/foldAvoidance';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { useGrabberDrag } from '../../../components/common/useGrabberDrag';
 import { useSheetPresence } from '../../../components/common/useSheetPresence';
@@ -91,7 +90,6 @@ export function Sheet(props: SheetProps) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
   // The navigation bar's inset is under the keyboard while it is open; the sheet sits right on top of it.
   const bottomInset = useKeyboardTop() === null ? insets.bottom : 0;
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
@@ -130,7 +128,7 @@ export function Sheet(props: SheetProps) {
       statusBarTranslucent
     >
       {Platform.OS === 'ios' && outer !== null ? <HoldOuterSheet outer={outer} /> : null}
-      <KeyboardAvoidingContainer style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>
+      <KeyboardAvoidingContainer safeAreaTop style={styles.fill} pointerEvents={visible ? 'auto' : 'none'}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
@@ -144,7 +142,6 @@ export function Sheet(props: SheetProps) {
           onLayout={onPanelLayout}
           style={[
             styles.panel,
-            bar.margin,
             {
               maxHeight: foldMaxHeight ?? maxHeight,
               paddingBottom: Math.max(bottomInset, 12),

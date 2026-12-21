@@ -20,7 +20,7 @@ import { machineName } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { GhostexPalette, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
-import { useVerticalBarSpace } from '../common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../common/modalSafeArea';
 import { SetupButton } from '../onboarding/SetupPrimitives';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { isDemoMachine } from '../../demo/identity';
@@ -88,7 +88,7 @@ export default function ConnectionsSheet({
 }: ConnectionsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
   const counts = {
     failed: entries.filter((entry) => entry.status === 'failed').length,
@@ -256,9 +256,9 @@ export default function ConnectionsSheet({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, bar.padding]} onPress={onClose}>
+      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
+          style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
           onPress={(event) => event.stopPropagation()}
         >
           <View style={styles.grab} />
@@ -343,7 +343,6 @@ const createStyles = (appearance: Appearance) =>
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
       paddingTop: 8,
-      paddingBottom: 24,
       paddingHorizontal: 14,
       maxHeight: '85%',
     },

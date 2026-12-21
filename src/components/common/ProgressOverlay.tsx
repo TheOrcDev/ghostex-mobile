@@ -10,8 +10,7 @@ import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 're
 
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useFoldCardPlacement } from './foldAvoidance';
-import { barPadding } from './verticalBar/layout';
-import { useVerticalBarSpace } from './verticalBar/VerticalBarArea';
+import { useModalSafeArea } from './modalSafeArea';
 
 export type ProgressOverlayProps = {
   visible: boolean;
@@ -21,13 +20,13 @@ export type ProgressOverlayProps = {
 export default function ProgressOverlay({ visible, message }: ProgressOverlayProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const placement = useFoldCardPlacement({ avoidsKeyboard: false });
   return (
     <Modal visible={visible} transparent animationType="fade">
-      <View style={[styles.backdrop, barPadding(bar, 24), placement.style]}>
+      <View style={[styles.backdrop, safe.cardPadding(24), placement.style]}>
         <View
-          style={[styles.card, placement.maxHeight !== null && { maxHeight: placement.maxHeight }]}
+          style={[styles.card, { maxHeight: placement.maxHeight ?? '100%' }]}
           onLayout={placement.onCardLayout}
         >
           <ActivityIndicator size="small" color={appearance.accent} />
