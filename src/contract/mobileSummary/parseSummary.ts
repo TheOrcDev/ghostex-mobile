@@ -568,7 +568,15 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
       if (stripNote || stripTag || hideLinks) {
         sessions.push({
           ...session,
-          ...(hideLinks ? { links: undefined, linksHidden: true } : {}),
+          // Copy and cleanup read work independently of links. Keep the checkout branch.
+          ...(hideLinks
+            ? {
+                gitBranch: session.work?.branch || session.gitBranch,
+                work: undefined,
+                links: undefined,
+                linksHidden: true,
+              }
+            : {}),
           ...(stripNote ? { sessionNote: '' } : {}),
           ...(stripTag ? { sessionTag: '' } : {}),
         });
