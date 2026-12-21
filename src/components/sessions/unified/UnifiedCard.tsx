@@ -44,6 +44,7 @@ import {
   selectedFill,
   useSidebarInk,
   type SidebarInk,
+  ROW_RADIUS,
 } from '../rows';
 import { lastInteractionLabel, quotaBadgeAccessibilityLabel, quotaCountdownBadge } from '../sessionStatus';
 import { QuotaCountdownBadge } from '../QuotaCountdownBadge';
@@ -74,17 +75,21 @@ import { showsFoldedStatus, UnifiedCrewCount, UnifiedFoldedStatus } from './crew
  * under it. Only what is below the hat counts, so a card with or without its project line is the same.
  */
 export const CARD_HAT_ANCHOR = ds(20 / 2 + 3 + 17 + 7 + 2);
+/** The same for a one-line card (`sessionsUnifiedOneLineCards`): no branch line below the hat. */
+export const ONE_LINE_CARD_HAT_ANCHOR = ds(20 / 2 + 7 + 2);
 /** The same for a slim row: half its 34dp and the 1dp under it. */
 export const SLIM_HAT_ANCHOR = ds(34 / 2 + 1);
 
 /**
- * A coordinator's hat at the start of its card or slim row, and the chevron beside it that folds its threads
- * (CDXC:Sidebar 2026-11-11 in packages/gx-core/src/unified_sidebar/tree.rs). Nothing for any other session.
+ * A coordinator's hat at the start of its card or slim row, and the chevron beside it that folds its threads;
+ * for a Lead (non-coordinator with linked workers), renders only the fold chevron without any coordinator crown.
  */
 function CardHat({ row, onToggleCrew }: { row: UnifiedRow<GhostexSession>; onToggleCrew: (key: string) => void }) {
   const session = row.session.source!;
   const crew = row.crew;
-  if (session.isCoordinator !== true) return null;
+  if (session.isCoordinator !== true) {
+    return crew === null ? null : <CoordinatorFold collapsed={!crew.open} onToggle={() => onToggleCrew(crew.key)} />;
+  }
   const hat = (
     <CoordinatorHat
       chief={session.isChief === true}
@@ -284,7 +289,7 @@ export type UnifiedCardProps = {
   onToggleCrew?: (key: string) => void;
 };
 
-/** A card: always three lines. */
+/** A card: three lines, or one with One-line cards on (`sessionsUnifiedOneLineCards`). */
 export function UnifiedCard({
   row,
   repoIcon,
@@ -310,6 +315,9 @@ export function UnifiedCard({
   const ringColor = active ? selectedFill(sidebarBackground, ink) : sidebarBackground;
   // Settings > Advanced > Bold coordinator title (CDXC:Coordinators 2026-11-15, issue #618 Q3275; SessionRow.tsx).
   const boldCoordinatorTitle = useSettingsStore((state) => state.settings.sessionsBoldCoordinatorTitle);
+  // CDXC:Sidebar 2026-12-10 DECISION in the desktop's native_sidebar/unified/cards.rs `one_line_cards` (issue #1548):
+  // the agent icon leads the title, then the computer icon, pull request and status on the same line.
+  const oneLine = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
   const status = showsFoldedStatus(row) ? (
     <UnifiedFoldedStatus row={row} ringColor={ringColor} nowMs={nowMs} />
   ) : (
@@ -323,11 +331,11 @@ export function UnifiedCard({
       ? row.repo.label
       : `${row.repo.label} · ${row.machineLabel}`;
   // With no computer to name either, the status moves up beside the title (cards.rs).
-  const titleLineOnly = inGroup && row.machineLabel === null;
+  const titleLineOnly = oneLine || (inGroup && row.machineLabel === null);
   const computerIcon = useSessionComputerIcon(row.machine);
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
   const branch = session.gitBranch !== undefined && session.gitBranch.length > 0 ? session.gitBranch : (session.work?.branch ?? '');
-  const prNumber = session.work?.pullRequestNumber ?? null;
+  const prNumber = session.linksHidden ? null : (session.work?.pullRequestNumber ?? null);
   const prPrefix = gitHostTerms(
     resolveGitHostProvider({
       provider: session.work?.pullRequestProvider,
@@ -348,6 +356,19 @@ export function UnifiedCard({
   // as the desktop's worktree line does (gx-core `RowWorktree::line`).
   const shownBranch = row.repos !== undefined && row.repos.length > 0 ? `${knownBranch} · ${row.repos.join(', ')}` : knownBranch;
   const hasScreenArt = useHasScreenArtBackdrop(ink.light);
+  // Its computer's icon while more than one computer is connected (the desktop card's, cards.rs).
+  const computerBadge =
+    computerIcon !== null ? <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} /> : null;
+  const pullRequest =
+    prNumber !== null ? (
+      <View style={styles.pullRequest}>
+        <GitPullRequestGlyph size={ds(12)} color={pullRequestColor(session.work?.pullRequestState ?? '', ink)} />
+        <Text style={[styles.meta, { color: pullRequestColor(session.work?.pullRequestState ?? '', ink) }]}>
+          {prPrefix}
+          {prNumber}
+        </Text>
+      </View>
+    ) : null;
   const openMenu = (): void => {
     cardRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }));
   };
@@ -400,6 +421,11 @@ export function UnifiedCard({
           )}
           <View style={styles.lineTwo}>
             <CardHat row={row} onToggleCrew={onToggleCrew} />
+            {oneLine && session.isCoordinator !== true ? (
+              <View style={styles.agent}>
+                <AgentIcon session={session} />
+              </View>
+            ) : null}
             {titleLineOnly && session.isPinned ? <PinFilledGlyph size={ds(13)} color={ink.muted} /> : null}
             <Text
               numberOfLines={1}
@@ -415,39 +441,34 @@ export function UnifiedCard({
             {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
             {/* What the card holds (CDXC:Coordinators 2026-11-11 in the desktop's native_sidebar/threads.rs). */}
             <UnifiedCrewCount row={row} />
+            {oneLine ? computerBadge : null}
+            {oneLine ? pullRequest : null}
             {titleLineOnly ? status : null}
           </View>
-          <View style={styles.lineThree}>
-            {row.noSourceControl && branch.length === 0 ? (
-              <View style={styles.branch}>
-                <BranchDeletedGlyph size={ds(12)} color={ink.muted} />
-                <Text numberOfLines={1} style={styles.meta}>
-                  {SessionCopy.noSourceControl}
-                </Text>
+          {oneLine ? null : (
+            <View style={styles.lineThree}>
+              {row.noSourceControl && branch.length === 0 ? (
+                <View style={styles.branch}>
+                  <BranchDeletedGlyph size={ds(12)} color={ink.muted} />
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {SessionCopy.noSourceControl}
+                  </Text>
+                </View>
+              ) : (
+                <View style={[styles.branch, placeholder ? styles.placeholder : null]}>
+                  <BranchGlyph size={ds(12)} color={ink.muted} />
+                  <Text numberOfLines={1} style={styles.meta}>
+                    {shownBranch}
+                  </Text>
+                </View>
+              )}
+              {computerBadge}
+              {pullRequest}
+              <View style={styles.agent}>
+                <AgentIcon session={session} />
               </View>
-            ) : (
-              <View style={[styles.branch, placeholder ? styles.placeholder : null]}>
-                <BranchGlyph size={ds(12)} color={ink.muted} />
-                <Text numberOfLines={1} style={styles.meta}>
-                  {shownBranch}
-                </Text>
-              </View>
-            )}
-            {/* Its computer's icon while more than one computer is connected (the desktop card's, cards.rs). */}
-            {computerIcon !== null ? <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} /> : null}
-            {prNumber !== null ? (
-              <View style={styles.pullRequest}>
-                <GitPullRequestGlyph size={ds(12)} color={pullRequestColor(session.work?.pullRequestState ?? '', ink)} />
-                <Text style={[styles.meta, { color: pullRequestColor(session.work?.pullRequestState ?? '', ink) }]}>
-                  {prPrefix}
-                  {prNumber}
-                </Text>
-              </View>
-            ) : null}
-            <View style={styles.agent}>
-              <AgentIcon session={session} />
             </View>
-          </View>
+          )}
         </Pressable>
       </SwipeRevealRow>
     </View>
@@ -649,7 +670,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
     card: {
       paddingHorizontal: ds(8),
       paddingVertical: ds(7),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
       gap: ds(3),
     },
     lineOne: { height: ds(18), flexDirection: 'row', alignItems: 'center', gap: ds(6) },
@@ -684,7 +705,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: ds(4),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
       backgroundColor: inkWash(ink, 0.06),
     },
     actionWord: { color: ink.text, fontSize: ds(12), fontWeight: '400' },
@@ -695,7 +716,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: ds(8),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     slimTitle: { opacity: 0.8 },
     shelfHeader: {
@@ -705,7 +726,7 @@ const unifiedStyles = inkStyleSheets((ink) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: ds(6),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     shelfPressed: { backgroundColor: inkWash(ink, 0.06) },
     shelfLabel: { flex: 1, color: ink.muted, fontSize: ds(13), fontWeight: '400' },

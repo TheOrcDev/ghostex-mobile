@@ -60,11 +60,20 @@ export type ManagedTool = {
   job?: ToolJob | null;
 };
 
+/** One agent on the computer and whether it can see the skill; an older gxserver sends none. */
+export type MachineSkillAgent = {
+  id: string;
+  name: string;
+  icon?: string | null;
+  canSee?: boolean;
+};
+
 export type MachineSkill = {
   skillName: string;
   name?: string | null;
   installed?: boolean;
   unavailableReason?: string | null;
+  agents?: MachineSkillAgent[];
 };
 
 export type MachineIntegrations = {
@@ -294,6 +303,35 @@ export function skillRow(skill: MachineSkill): ToolRowView {
     busy: false,
     action: { label: 'Install', operation: 'installSkill' },
   };
+}
+
+/**
+ * The lines under an installed skill: each agent on the computer and whether it can see the skill,
+ * with Fix beside one that can't (server/src/agent_skills_readers.rs). The desktop's twin:
+ * settings_modal/tabs/integrations/skill_agents.rs.
+ *
+ * CDXC:AgentSkills 2026-12-08 DECISION: User picked "Show Installed per agent": Installed only said
+ * Ghostex's own copy was there, so a skill could read Installed while Claude said it didn't exist.
+ */
+export function skillAgentRows(skill: MachineSkill): ToolRowView[] {
+  if (skill.installed !== true || skill.unavailableReason?.trim()) return [];
+  const title = skill.name?.trim() || skill.skillName;
+  return (skill.agents ?? [])
+    .filter((agent) => typeof agent.id === 'string' && agent.id !== '' && typeof agent.name === 'string')
+    .map((agent): ToolRowView => {
+      const key = `skillagent:${skill.skillName}:${agent.id}`;
+      if (agent.canSee === true) {
+        return { key, title: agent.name, detail: `Can see ${title}`, tone: 'success', busy: false, action: null };
+      }
+      return {
+        key,
+        title: agent.name,
+        detail: `Can't see ${title}`,
+        tone: 'warning',
+        busy: false,
+        action: { label: 'Fix', operation: 'linkSkill' },
+      };
+    });
 }
 
 /** Desktop control tools first, the way the desktop groups them. */

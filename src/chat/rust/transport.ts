@@ -85,8 +85,17 @@ function utf8Binary(text: string): string {
 /** A gxserver method name: a command-line word on one route and a URL path on the other. */
 const METHOD_PATTERN = /^[A-Za-z][A-Za-z0-9]*$/;
 
+/**
+ * Core methods whose desktop route has a slash, by the slash-free RPC door gxserver also serves for them: a chat
+ * extension's action (`ext/v1/chat/action`, gxserver `extensions/script/routes.rs` `/api/chatExtensionAction`).
+ */
+const METHOD_ALIASES: Readonly<Record<string, string>> = {
+  'ext/v1/chat/action': 'chatExtensionAction',
+};
+
 /** The `session-chat-rpc` command line for one request. Base64 so no shell re-quotes the JSON. */
 export function sessionChatRpcCommand(method: string, params: unknown): string {
+  if (linkOnlyButton(method, params) !== null) throw new Error('This request needs a private chat link.');
   if (!METHOD_PATTERN.test(method)) throw new Error(`Invalid chat request method: ${method}`);
   return `ghostex session-chat-rpc ${method} --params-base64 ${btoa(utf8Binary(JSON.stringify(params ?? {})))}`;
 }
@@ -154,10 +163,11 @@ function linkOnlyButton(method: string, params: unknown): string | null {
  */
 export async function sessionChatRpc(
   machine: MachineConnectionTarget,
-  method: string,
+  requested: string,
   params: unknown,
-  timeoutMs = method === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
+  timeoutMs = requested === 'sendSessionChatMessage' ? SEND_RPC_TIMEOUT_MS : RPC_EXEC_TIMEOUT_MS,
 ): Promise<RpcAnswer> {
+  const method = METHOD_ALIASES[requested] ?? requested;
   if (!METHOD_PATTERN.test(method)) {
     return { error: { code: null, message: `Invalid chat request method: ${method}`, endpoint: `/api/${method}` } };
   }
@@ -224,7 +234,14 @@ async function sessionChatRpcOverSsh(
     await ensureConnected(machine);
     const exec = await execRemoteCommand(machine.id, sessionChatRpcCommand(method, params), timeoutMs);
     const outcome = lastJsonLine(exec.stdout);
-    if (outcome?.ok === true) return { result: outcome.result ?? null, error: null };
+    if (outcome?.ok === true) {
+      // The SSH command route puts params on argv. Hide the attachment option
+      // even when the daemon itself supports saving a private file.
+      if (method === 'readSessionChat' && outcome.result && typeof outcome.result === 'object') {
+        return { result: { ...outcome.result, canAttachSecret: false }, error: null };
+      }
+      return { result: outcome.result ?? null, error: null };
+    }
     if (outcome?.ok === false) {
       return {
         error: {
@@ -263,8 +280,8 @@ async function sessionChatRpcOverSsh(
 type ReadAnswer = { epoch?: unknown; seq?: unknown; fingerprint?: unknown; [key: string]: unknown };
 
 export type LongPollCallbacks = {
-  /** A changed read, already shaped as a `sessionChatSnapshot` frame. */
-  onFrame(frame: Record<string, unknown>): void;
+  /** A changed read, already shaped as a `sessionChatSnapshot` frame (`rawJson` when already serialized). */
+  onFrame(frame: Record<string, unknown>, rawJson?: string): void;
   /** The poll's own health: `subscribed` on its first answer, `lost` on its first failure,
    * `resubscribed` on the first answer after a failure. */
   onConnection(update: 'subscribed' | 'lost' | 'resubscribed'): void;
@@ -480,7 +497,7 @@ export class SessionChatStream {
   private readonly poll: SessionChatLongPoll;
   /** A Cloud Box's chat always follows the socket, which reconnects once the box is up. */
   private readonly socketOnly: boolean;
-  private readonly onFrame: (frame: Record<string, unknown>) => void;
+  private readonly onFrame: (frame: Record<string, unknown>, rawJson?: string) => void;
   private limit = 0;
   private running = false;
   private mode: 'none' | 'socket' | 'poll' = 'none';
@@ -495,7 +512,7 @@ export class SessionChatStream {
     this.link = chatMachineLink(machine);
     this.socketOnly = isCloudBoxMachineId(machine.id);
     this.poll = new SessionChatLongPoll(machine, projectId, sessionId, callbacks);
-    this.onFrame = (frame) => callbacks.onFrame(frame);
+    this.onFrame = (frame, rawJson) => callbacks.onFrame(frame, rawJson);
   }
 
   start(limit: number): void {

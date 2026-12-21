@@ -100,6 +100,28 @@ export function summaryIconRefs(summary: GhostexMobileSummary): string[] {
   return refs;
 }
 
+/** True when `summary` names at least one icon ref ready to fetch now (uncached, not in flight, not backed off). */
+export function hasPendingSummaryIcons(summary: GhostexMobileSummary | null | undefined): boolean {
+  if (summary === null || summary === undefined) return false;
+  const refs = summaryIconRefs(summary);
+  if (refs.length === 0) return false;
+  const now = Date.now();
+  const held = useProjectIcons.getState().byRef;
+  const limit = Math.min(refs.length, MAX_ICONS);
+  for (let i = 0; i < limit; i += 1) {
+    const ref = refs[i]!;
+    if (
+      held[ref] === undefined &&
+      !inFlight.has(ref) &&
+      (missing.get(ref)?.until ?? 0) <= now &&
+      (evicted.get(ref) ?? 0) <= now
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Fetches the pictures a freshly read summary names and the phone does not hold yet, one batch per read.
  * `currentRefs` answers what the computer's list names when the fetch comes back.

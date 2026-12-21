@@ -75,7 +75,14 @@ function applyPatch(summary: Record<string, unknown>, frame: Record<string, unkn
       byKey.set(key, row as Row);
     }
   }
-  let order = keys.filter((key, index) => byKey.has(key) && keys.indexOf(key) === index);
+  const seen = new Set<string>();
+  let order: string[] = [];
+  for (const key of keys) {
+    if (byKey.has(key) && !seen.has(key)) {
+      seen.add(key);
+      order.push(key);
+    }
+  }
   if (frame.order !== undefined) {
     if (!Array.isArray(frame.order)) return null;
     const given: string[] = [];

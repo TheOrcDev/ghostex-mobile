@@ -201,6 +201,13 @@ export function sendUploadBytes(machineId: string, localUri: string, remotePath:
 /** Where a failed upload started, as its app log entry says. */
 export type UploadOrigin = 'terminal view' | 'terminal view, chat mode' | 'chat box' | 'chat';
 
+/** A file's size as the app log says it: "840 KB", "12.4 MB". */
+export function uploadSizeText(bytes: number): string {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+    : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** The longest part of a step's error one entry keeps. */
 const LOGGED_ERROR_CHARS = 200;
 

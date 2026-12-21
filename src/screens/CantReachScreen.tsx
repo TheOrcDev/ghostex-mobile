@@ -252,7 +252,7 @@ export default function CantReachScreen({ navigation, route }: Props) {
       setRetrying(false);
     }
     const after = useInventoryStore.getState().inventoriesByMachineId[machine.id];
-    if (after !== undefined && after.lastError === null && after.summary !== null) {
+    if (after !== undefined && after.hasLoaded && !after.fromCache && after.lastError === null && after.summary !== null) {
       navigation.goBack();
     }
   };

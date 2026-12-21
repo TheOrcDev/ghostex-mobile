@@ -19,7 +19,16 @@
 
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import {
+  AppState,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ViewInstance,
+} from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { UserAction } from '../../rust/actions';
@@ -37,6 +46,7 @@ import { Glyph as CardGlyph } from '../cards/icons';
 import { attachIntakeImages } from './imageIntake';
 import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
+import { useChatAutoList } from '../../../settingsSync/chatAutoList';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { sessionMenuLayoutNow } from '../../../session-menu/layout';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
@@ -64,7 +74,8 @@ import { CompactPromptCard } from '../cards/CompactPromptCard';
 import type { DraftStripToggles } from '../cards/PillsStrip';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
 import { FilesLinksCard } from '../cards/FilesLinksCard';
-import { secretRequestOpen } from '../cards/SecretRequestCard';
+import { privatePaste } from '../../rust/secretLike';
+import { secretRequestOpen, usePrivatePaste } from '../cards/SecretRequestCard';
 import { SecretSendWarning } from './SecretSendWarning';
 import { OptionPills, modeInModelPill, modeLook, optionPillsLeadIn, type PillKind } from './OptionPills';
 import { RunLocationRow } from './RunLocationRow';
@@ -84,13 +95,14 @@ import {
 } from './draftProjectChoices';
 import { FIRST_LINE, NEW_ORCHESTRATOR_BENEFITS } from '../../../screens/sessions-screen/NewCoordinatorSheet';
 import { attachSessionKey } from '../../../terminal/sessions';
+import { CoordinatorControl, type CoordinatorDraft } from './CoordinatorControl';
 import { sessionChatRpc } from '../../rust/transport';
 import { markDraftTouched } from '../untouchedDrafts';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { MachinePickerSheet } from './MachinePickerSheet';
 import { repoKeyOfProject } from '../../../screens/sessions-screen/new-session-place';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
-import type { UnifiedProjectChoice } from '../../../contract/unified/choices';
+import { addListedWorktrees, type UnifiedProjectChoice } from '../../../contract/unified/choices';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../../../machines/store';
 import { WorktreeTray } from './WorktreeTray';
 import { useOptionalNativeChatUi } from '../transcript/context';
@@ -112,6 +124,9 @@ import { KeyboardLiftedView } from './KeyboardLiftedView';
 import { useChatPlacement } from '../chatPlacement';
 import { useVoiceStore, voiceActive } from '../../../voice/conversation';
 import { showAlert } from '../../../components/common/dialog/alert';
+
+/** The words after "Coordinator" on the new chat's one line (the desktop's `DRAFT_COORDINATOR_LINE`). */
+const DRAFT_COORDINATOR_LINE = '· you talk to it, it hands the work to threads';
 
 export type NativeComposerProps = {
   /** The draft's own place, which the tray's project chip moves it from. */
@@ -156,7 +171,7 @@ export type NativeComposerProps = {
   /** The chat's pill strip (`PillsStrip.tsx`), drawn along the box's top edge inside its border; not in a pane. */
   strip?: ReactNode;
   /** Renders the chat's pill strip with the draft's "No project" and "Coordinator" toggles when active. */
-  renderStrip?: (draftToggles: DraftStripToggles | null) => ReactNode;
+  renderStrip?: (draftToggles: DraftStripToggles | null, controlPanel: ReactNode) => ReactNode;
   /** The session sleeps: More actions' Sleep row reads Wake. */
   sleeping?: boolean;
   /**
@@ -331,16 +346,33 @@ export function NativeComposer({
   const state = chat.state;
   const document = state?.document ?? null;
   const input = chat.composer;
+  const offerPrivatePaste = usePrivatePaste(chat);
   const model = state?.composer ?? null;
   const dispatch = chat.dispatch;
   const [projectChoices, setProjectChoices] = useState<UnifiedProjectChoice[] | null>(null);
+  // Match desktop (`keyboard.rs` + `state.rs`): while a picker choice (`*`, `/`, `@`, `$`, `+`, `#`)
+  // is in flight to the WebView core, an immediate hardware Enter arms a send once `setComposerText`
+  // lands instead of being swallowed by the stale open popup.
+  const pendingSuggestionPickRef = useRef(false);
+  const sendAfterSuggestionPickRef = useRef(false);
+  const lastReplaceSequenceRef = useRef(model?.replaceSequence ?? 0);
+  const [control, setControl] = useState<CoordinatorDraft>();
+  const opening = control?.firstRequest.trim() ?? '';
   const [draftCoordinatorMode, setDraftCoordinatorMode] = useState<boolean>(() => takeCarryCoordinatorDraft());
   const [pendingTarget, setPendingTarget] = useState<PendingDraftTarget | null>(null);
-  const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{ projectId: string; currentBranch: string | null } | null>(null);
+  const [pendingTrayAnswer, setPendingTrayAnswer] = useState<{
+    projectId: string;
+    currentBranch: string | null;
+    /** The target is a worktree: its own name (the computer's `worktreeName`), for the where part. */
+    worktreeName: string | null;
+  } | null>(null);
   const [pendingMoveInFlight, setPendingMoveInFlight] = useState(false);
   const pendingTrayGen = useRef(0);
   const rememberedProject = useRef<PendingDraftTarget | null>(null);
   const effectiveMachineId = pendingTarget?.machineId ?? chat.machine?.id ?? '';
+  const controlMachine = draftCoordinatorMode && pendingTarget && pendingTarget.machineId !== chat.machine?.id
+    ? machineTargetFor(pendingTarget.machineId)
+    : chat.machine;
   const effectiveProjectId = pendingTarget?.projectId ?? projectId;
   const isHome = pendingTarget !== null ? pendingTarget.isMainHub : chat.machine !== null && isHomeProject(chat.machine.id, projectId);
   const previousSessionId = useRef(sessionId);
@@ -381,9 +413,21 @@ export function NativeComposer({
             const payload = obj(answer.result);
             if (payload === null) return;
             const returnedName = str(payload, 'projectName').trim();
-            if (returnedName.length > 0 && target.label.length > 0 && returnedName !== target.label) return;
+            // A worktree's answer names its parent project and comes from a computer that reads the target.
+            const worktreeName = str(payload, 'worktreeName').trim();
+            if (
+              worktreeName.length === 0 &&
+              returnedName.length > 0 &&
+              target.label.length > 0 &&
+              returnedName !== target.label
+            )
+              return;
             const branch = str(payload, 'currentBranch').trim();
-            setPendingTrayAnswer({ projectId: target.projectId, currentBranch: branch.length > 0 ? branch : null });
+            setPendingTrayAnswer({
+              projectId: target.projectId,
+              currentBranch: branch.length > 0 ? branch : null,
+              worktreeName: worktreeName.length > 0 ? worktreeName : null,
+            });
           })
           .catch(() => undefined);
       }
@@ -407,7 +451,8 @@ export function NativeComposer({
           isMainHub: false,
         };
       }
-      const targetHome = homeProjectId ?? mainHubMachineChoice()?.machines.find((entry) => entry.connected)?.projectId ?? null;
+      const targetHome =
+        homeProjectId ?? mainHubMachineChoice()?.machines.find((entry) => entry.connected)?.projectId ?? null;
       const targetMachine =
         homeProjectId !== null
           ? effectiveMachineId
@@ -449,7 +494,7 @@ export function NativeComposer({
     const next = !draftCoordinatorMode;
     setDraftCoordinatorMode(next);
     if (next) {
-      onHostAction?.('toast', { message: 'Pick a model and effort, then click Send to start this coordinator.' });
+      onHostAction?.('toast', { message: 'Pick a model, then tap Send to start the coordinator.' });
     }
   };
   const projectChipLabel = pendingTarget !== null ? pendingTarget.label : (document?.worktreeTray?.projectName ?? null);
@@ -477,19 +522,32 @@ export function NativeComposer({
    * `room` minus everything else (`inputMaxHeight` below).
    */
   const [frame, setFrame] = useState({ cardTop: -1, content: -1, field: -1 });
+  const contentRef = useRef<ViewInstance>(null);
+  const fieldRef = useRef<ViewInstance>(null);
   /** The pill strip's height at the box's top, which the field gives up too. */
   const [stripHeight, setStripHeight] = useState(0);
   /** The status line's height under the box, inside its background, which the field gives up too. */
   const [statusLineHeight, setStatusLineHeight] = useState(0);
-  const measureFrame = useCallback((part: 'cardTop' | 'content' | 'field', value: number) => {
-    const next = Math.round(value);
-    setFrame((now) => (now[part] === next ? now : { ...now, [part]: next }));
+  const measureCardTop = useCallback((value: number) => {
+    const cardTop = Math.round(value);
+    setFrame((now) => (now.cardTop === cardTop ? now : { ...now, cardTop }));
+  }, []);
+  // The content and the field in it, always read together: from their own layout events one came before
+  // the other, and their difference sized the field wrong for a render (`../chatColumn.ts`).
+  const measureContent = useCallback(() => {
+    if (contentRef.current === null || fieldRef.current === null) return;
+    const content = contentRef.current.offsetHeight;
+    const fieldHeight = fieldRef.current.offsetHeight;
+    setFrame((now) =>
+      now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight }
+    );
   }, []);
   const requestedCollapsed = document?.composerCollapsed === true;
   // `styles.cardInner` sits inside `styles.card`'s border, so the animated container has no border.
   const motion = useComposerMotion(requestedCollapsed, 0, COLLAPSED_CARD_ESTIMATE);
   const field = useRef<ComposerInputHandle>(null);
   const chatEnterSends = useChatEnterSends();
+  const chatAutoList = useChatAutoList();
   const [text, setText] = useState(model?.text ?? '');
   const [caret, setCaret] = useState(0);
   const [menu, setMenu] = useState<OpenMenu>(null);
@@ -675,6 +733,15 @@ export function NativeComposer({
       pasteImage: hasImage && pasteControlAvailable,
       rows: [
         ...pasteRows,
+        ...(document?.canAttachSecret
+          ? [
+              {
+                label: 'Secret',
+                iconPath: 'titlebar/lock.svg',
+                command: { type: 'answerSecretRequest', requestId: 'composer-secret', open: true },
+              },
+            ]
+          : []),
         {
           label: 'Photo library',
           iconPath: 'titlebar/photo.svg',
@@ -688,7 +755,7 @@ export function NativeComposer({
         { label: 'Files', iconPath: 'titlebar/folder.svg', command: { type: 'pickAttachments', source: 'files' } },
       ],
     });
-  }, []);
+  }, [document?.canAttachSecret]);
 
   const performComposerAction = useCallback(
     (action: string) => {
@@ -813,12 +880,9 @@ export function NativeComposer({
           }
           return false;
         case 'openSkillsSettings':
-          // Skills install on the computer the agents run on, where desktop's row leads
-          // (Settings > Integrations > Agent skills); the phone says where, like Add account.
-          showAlert(
-            'Install skills on your computer',
-            'Open Ghostex on your computer and go to Settings > Integrations > Agent skills to install or remove Ghostex skills.',
-          );
+          // Settings › Agents Hub on this chat's computer and project, as the desktop's row opens its Agents Hub
+          // (CDXC:AgentLauncher 2026-12-21 in screens/settings/AgentsHubPage.tsx).
+          host('openAgentsHub');
           return false;
         case 'copyText':
           void Clipboard.setStringAsync(str(command, 'text'));
@@ -1054,6 +1118,7 @@ export function NativeComposer({
     setMenu({
       kind: 'rows',
       rows: sendMenuRows({
+        sendWillQueue: document.sendWillQueue,
         ready: model.ready,
         canQueue: document.queue.capabilities.canQueue === true,
         hasDraft:
@@ -1092,14 +1157,18 @@ export function NativeComposer({
         const userPrompt = draftAt.current.text;
         const trimmed = userPrompt.trim();
         const startingCoordinator = draftCoordinatorMode && requested === 'send';
-        const skillOnlyStart = startingCoordinator && trimmed.length === 0;
+        const skillOnlyStart = startingCoordinator && trimmed.length === 0 && !opening;
         if (trimmed.length === 0 && !startingCoordinator && (document?.pendingAttachments ?? 0) === 0) {
           return false;
         }
         const to = pendingTarget.machineId === from.id ? from : machineTargetFor(pendingTarget.machineId);
         const agentId = document?.sessionAgentId ?? null;
         if (to === null || agentId === null) return false;
-        const fullPrompt = startingCoordinator ? (skillOnlyStart ? FIRST_LINE : `${FIRST_LINE}\n\n${userPrompt}`) : userPrompt;
+        const fullPrompt = startingCoordinator
+          ? skillOnlyStart
+            ? FIRST_LINE
+            : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n')
+          : userPrompt;
         const selectedOptions = obj(document?.selectedOptions);
         const agentModel = str(obj(selectedOptions?.model), 'value').trim() || null;
         const agentEffort = str(obj(selectedOptions?.effort), 'value').trim() || null;
@@ -1118,6 +1187,7 @@ export function NativeComposer({
               agentEffort,
               startingCoordinator,
               skillOnlyStart,
+              control,
             });
             setPendingTarget(null);
             setPendingTrayAnswer(null);
@@ -1142,8 +1212,8 @@ export function NativeComposer({
       }
       if (from === null) return false;
       const userPrompt = draftAt.current.text.trim();
-      const skillOnlyStart = userPrompt.length === 0;
-      const fullPrompt = skillOnlyStart ? FIRST_LINE : `${FIRST_LINE}\n\n${userPrompt}`;
+      const skillOnlyStart = userPrompt.length === 0 && !opening;
+      const fullPrompt = skillOnlyStart ? FIRST_LINE : [FIRST_LINE, opening, userPrompt].filter(Boolean).join('\n\n');
       setDraftCoordinatorMode(false);
       void (async () => {
         try {
@@ -1152,6 +1222,7 @@ export function NativeComposer({
             sessionId,
             forDraft: true,
             skillOnlyStart,
+            control,
           });
           if (answer.error !== null) {
             setDraftCoordinatorMode(true);
@@ -1176,6 +1247,8 @@ export function NativeComposer({
       document?.selectedOptions,
       document?.sessionAgentId,
       draftCoordinatorMode,
+      control,
+      opening,
       holdSend,
       input,
       onHostAction,
@@ -1185,6 +1258,43 @@ export function NativeComposer({
       sessionId,
     ],
   );
+
+  /**
+   * CDXC:SessionChat 2026-12-11 WHY: these two hooks sit above the early `return null` below. Below it,
+   * a first render with no state, input or model yet called two hooks fewer than the next one, and
+   * React threw "Rendered more hooks than during the previous render" (issue #1573, Android 13.2.0).
+   */
+  const dispatchSuggestion = useCallback(
+    (action: UserAction) => {
+      if (action.type === 'suggestionPick') {
+        pendingSuggestionPickRef.current = true;
+        sendAfterSuggestionPickRef.current = false;
+      }
+      dispatch(action);
+    },
+    [dispatch],
+  );
+
+  const replaceSequence = model?.replaceSequence ?? 0;
+  useEffect(() => {
+    if (replaceSequence !== lastReplaceSequenceRef.current) {
+      lastReplaceSequenceRef.current = replaceSequence;
+      const picked = pendingSuggestionPickRef.current;
+      pendingSuggestionPickRef.current = false;
+      if (picked && sendAfterSuggestionPickRef.current) {
+        sendAfterSuggestionPickRef.current = false;
+        submitDraft('send');
+      }
+      return;
+    }
+    if (pendingSuggestionPickRef.current) {
+      const popup = obj(document?.suggestions);
+      if (popup === null || !Array.isArray(popup.rows) || popup.rows.length === 0) {
+        pendingSuggestionPickRef.current = false;
+        sendAfterSuggestionPickRef.current = false;
+      }
+    }
+  }, [replaceSequence, document?.suggestions, submitDraft]);
 
   // ---- layout ------------------------------------------------------------------------------------
 
@@ -1244,7 +1354,27 @@ export function NativeComposer({
           onToggleCoordinator: toggleCoordinator,
         }
       : null;
-  const stripNode = renderStrip !== undefined ? renderStrip(draftToggles) : strip;
+  const controlPanel =
+    !collapsed && controlMachine && (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
+      <CoordinatorControl
+        key={sessionId + controlMachine.id}
+        machine={controlMachine}
+        iconOnly={compact || !renderStrip}
+        projectId={draftCoordinatorMode ? effectiveProjectId : projectId}
+        sessionId={draftCoordinatorMode ? '' : sessionId}
+        initial={draftCoordinatorMode ? control : undefined}
+        onDraft={setControl}
+        onAsk={(request) =>
+          input?.replace(
+            [
+              draftAt.current.text,
+              'Read ghostex coordinator panel show --json and propose this change for my review with ghostex coordinator panel propose. ' + request,
+            ].filter(Boolean).join('\n\n'),
+          )
+        }
+      />
+    ) : null;
+  const stripNode = renderStrip !== undefined ? renderStrip(draftToggles, controlPanel) : strip;
 
   return (
     <KeyboardLiftedView style={styles.root} padBelow={false}>
@@ -1258,7 +1388,7 @@ export function NativeComposer({
             <CompactPromptCard offer={document.compactBeforeSend} composer={input} dispatch={dispatch} />
           ) : null}
           {document !== null ? <FilesLinksCard filesLinks={document.filesLinks} dispatch={dispatch} /> : null}
-          {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatch} /> : null}
+          {document?.suggestions ? <Suggestions data={document.suggestions} dispatch={dispatchSuggestion} /> : null}
           {document?.savedCopy ? <SavedCopyLine notice={document.savedCopy} dispatch={dispatch} /> : null}
           {document?.runLocation ? <RunLocationRow row={document.runLocation} dispatch={dispatch} /> : null}
           {attachError !== null ? (
@@ -1282,7 +1412,7 @@ export function NativeComposer({
             problem={unavailableProblem(dictation.unavailable, machineLabel)}
             recordingId={dictation.recordingId}
             notice={dictation.notice}
-            failureCode={dictation.failureCode}
+            kept={dictation.kept}
             onCancel={() => void dictation.cancel()}
             onRetry={() => void dictation.retry()}
             onFix={() => {
@@ -1302,6 +1432,7 @@ export function NativeComposer({
           />
           <ProjectPickerSheet
             visible={projectChoices !== null}
+            allComputers
             title="Choose a project"
             choices={projectChoices ?? []}
             computer={effectiveMachineId || null}
@@ -1311,7 +1442,13 @@ export function NativeComposer({
               const picked = choice.machines[machineIndex];
               // The chat's own project on its own computer: nothing to change. (The sheet hands over the choice
               // with `selected` set to the picked computer, so `selected` can't tell a pick on another computer.)
-              if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) return;
+              if (picked?.machineId === effectiveMachineId && picked.projectId === effectiveProjectId) {
+                // The project's own row while one of its worktrees is picked in the Existing list: back to its own folder.
+                if (pendingTarget === null && document?.worktreeTray?.mode === 'existingWorktree') {
+                  void runCommand({ type: 'setDraftWorktree', mode: 'folder' });
+                }
+                return;
+              }
               if (picked !== undefined && picked.connected) {
                 setPendingTargetHere({
                   repoKey: choice.repoKey,
@@ -1321,6 +1458,25 @@ export function NativeComposer({
                   isMainHub: choice.repoKey === NO_PROJECT_REPO_KEY || isHomeProject(picked.machineId, picked.projectId),
                 });
               }
+            }}
+            onPickWorktree={(choice, worktree) => {
+              setProjectChoices(null);
+              // A worktree that is no project yet is picked in the chat's Existing list; the computer makes it a
+              // project when the first message is sent.
+              if (worktree.key !== null) {
+                void runCommand({ type: 'setDraftWorktree', mode: 'existingWorktree', worktreeKey: worktree.key });
+                return;
+              }
+              const machine = choice.machines[choice.selected];
+              if (machine === undefined || !machine.connected) return;
+              if (machine.machineId === effectiveMachineId && worktree.projectId === effectiveProjectId) return;
+              setPendingTargetHere({
+                repoKey: choice.repoKey,
+                machineId: machine.machineId,
+                projectId: worktree.projectId,
+                label: choice.label,
+                isMainHub: false,
+              });
             }}
           />
           <MachinePickerSheet
@@ -1351,7 +1507,12 @@ export function NativeComposer({
                       projectName: pendingTarget.label,
                       busy: pendingMoveInFlight,
                       status: null,
-                      where: null,
+                      where:
+                        !pendingTarget.isMainHub &&
+                        pendingTrayAnswer?.projectId === pendingTarget.projectId &&
+                        pendingTrayAnswer.worktreeName !== null
+                          ? { label: pendingTrayAnswer.worktreeName, glyph: 'stack', menu: [] }
+                          : null,
                       detail:
                         !pendingTarget.isMainHub &&
                         pendingTrayAnswer?.projectId === pendingTarget.projectId &&
@@ -1371,9 +1532,25 @@ export function NativeComposer({
               runCommand={(command) => void runCommand(command)}
               retry={() => submitDraft('send')}
               projectLabel={projectChipLabel}
-              openProjects={() =>
-                setProjectChoices(effectiveMachineId.length === 0 ? [] : draftProjectChoices(effectiveMachineId))
-              }
+              openProjects={() => {
+                if (effectiveMachineId.length === 0) {
+                  setProjectChoices([]);
+                  return;
+                }
+                // The chat's own worktree list goes under its project too: it has the worktrees that are no project yet.
+                const listed =
+                  pendingTarget === null
+                    ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
+                        projectId: '',
+                        label: worktree.name,
+                        branch: worktree.branch.length > 0 ? worktree.branch : null,
+                        key: worktree.worktreeKey,
+                      }))
+                    : [];
+                setProjectChoices(
+                  addListedWorktrees(draftProjectChoices(effectiveMachineId), effectiveMachineId, effectiveProjectId, listed),
+                );
+              }}
               machineLabel={machineChipLabel}
               openMachines={openMachines}
               noProject={noProjectOn}
@@ -1393,7 +1570,7 @@ export function NativeComposer({
               focused ? styles.dockFocused : null,
               { paddingBottom: bottom, backgroundColor: glassFills.composerBackground },
             ]}
-            onLayout={(event: LayoutChangeEvent) => measureFrame('cardTop', event.nativeEvent.layout.y)}
+            onLayout={(event: LayoutChangeEvent) => measureCardTop(event.nativeEvent.layout.y)}
           >
             <View style={styles.card}>
               {/* The chat's pills ride in a strip along the box's top edge, inside its border (`PillsStrip.tsx`); what the box holds under it is unchanged. */}
@@ -1406,6 +1583,7 @@ export function NativeComposer({
               ) : null}
               <Animated.View style={[styles.cardInner, motion.cardStyle]}>
                 <Pressable
+                  ref={contentRef}
                   accessible={false}
                   onPress={() => {
                     if (requestedCollapsed) dispatch({ type: 'composerExpand', editor: true });
@@ -1413,22 +1591,30 @@ export function NativeComposer({
                   }}
                   onLayout={(event: LayoutChangeEvent) => {
                     motion.onContentLayout(event);
-                    if (!collapsed) measureFrame('content', event.nativeEvent.layout.height);
+                    if (!collapsed) measureContent();
                   }}
                   style={[styles.cardBody, collapsed ? styles.cardCollapsed : null]}
                 >
                   {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
-                  {!collapsed && document !== null ? <FirstMessageCard document={document} dispatch={dispatch} /> : null}
+                  {!collapsed && document !== null ? (
+                    <FirstMessageCard document={document} dispatch={dispatch} />
+                  ) : null}
                   {!collapsed && document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
-                    <View style={styles.coordinatorDraftCard}>
-                      <View style={styles.coordinatorDraftHeader}>
-                        <Glyph name="coordinator-crown-points" size={13} color={P.foreground} />
-                        <Text style={styles.coordinatorDraftTitle}>Coordinator first message</Text>
-                      </View>
-                      <Text style={styles.coordinatorDraftLine} selectable>
-                        {FIRST_LINE}
+                    /* CDXC:Coordinators 2026-12-08 DECISION: User (Coordinator start card options, Q2 "A"): one line, "Coordinator · you talk to it, it hands the work to threads", with an ⓘ that shows the four Recommended points (hover on the desktop, tap here). The hidden first line (FIRST_LINE) is still sent but no longer shown: "the user doesn't need to know about the 1st message we're attaching". SEE-ALSO: apps/desktop/src/app/native_chat/first_message_card.rs `render_draft_coordinator_card`. */
+                    <View style={styles.coordinatorDraftLine} accessibilityLabel={`Coordinator ${DRAFT_COORDINATOR_LINE}`}>
+                      <Glyph name="coordinator-crown-points" size={13} color={P.muted} />
+                      <Text style={styles.coordinatorDraftTitle}>Coordinator</Text>
+                      <Text style={styles.coordinatorDraftWords} numberOfLines={1}>
+                        {DRAFT_COORDINATOR_LINE}
                       </Text>
-                      <Text style={styles.coordinatorDraftBenefits}>{NEW_ORCHESTRATOR_BENEFITS}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={NEW_ORCHESTRATOR_BENEFITS}
+                        hitSlop={10}
+                        onPress={() => showAlert('Coordinator', NEW_ORCHESTRATOR_BENEFITS)}
+                      >
+                        <Glyph name="info-circle" size={14} color={P.muted} />
+                      </Pressable>
                     </View>
                   ) : null}
                   {!collapsed && document !== null ? (
@@ -1464,9 +1650,10 @@ export function NativeComposer({
                         }
                       >
                         <View
+                          ref={fieldRef}
                           style={collapsed || boostHint !== null ? styles.grow : null}
-                          onLayout={(event: LayoutChangeEvent) => {
-                            if (!collapsed) measureFrame('field', event.nativeEvent.layout.height);
+                          onLayout={() => {
+                            if (!collapsed) measureContent();
                           }}
                         >
                           <ComposerInput
@@ -1495,6 +1682,8 @@ export function NativeComposer({
                             maxHeight={inputMaxHeightFor(bottom)}
                             {...(fillsRoom ? { minHeight: inputMaxHeightFor(bottom) } : {})}
                             onTextChange={(next) => {
+                              pendingSuggestionPickRef.current = false;
+                              sendAfterSuggestionPickRef.current = false;
                               if (next.length > 0 && chat.machine !== null) {
                                 markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               }
@@ -1502,6 +1691,15 @@ export function NativeComposer({
                             }}
                             onCaret={setCaret}
                             onHoldQuote={holdQuote}
+                            onPrivatePaste={
+                              document?.canAttachSecret
+                                ? (value) => {
+                                    if (!privatePaste(value)) return false;
+                                    offerPrivatePaste(value, (text) => field.current?.insertAtCaret(text));
+                                    return true;
+                                  }
+                                : undefined
+                            }
                             onLongPaste={(pasted, before, start, end) => {
                               if (chat.machine !== null) markDraftTouched(attachSessionKey(chat.machine.id, sessionId));
                               chat.attachLongPaste(pasted, before, start, end);
@@ -1511,12 +1709,19 @@ export function NativeComposer({
                               receiveImages(event);
                             }}
                             enterSends={chatEnterSends}
+                            autoList={chatAutoList}
                             onHardwareSend={() => {
+                              if (pendingSuggestionPickRef.current) {
+                                sendAfterSuggestionPickRef.current = true;
+                                return;
+                              }
                               const popup = obj(document?.suggestions);
                               if (popup !== null && Array.isArray(popup.rows) && popup.rows.length > 0) {
                                 if (isTrue(popup, 'sendOnEnter')) {
                                   submitDraft('send');
                                 } else {
+                                  pendingSuggestionPickRef.current = true;
+                                  sendAfterSuggestionPickRef.current = false;
                                   dispatch({ type: 'suggestionKey', key: 'enter' });
                                 }
                                 return;
@@ -1573,6 +1778,7 @@ export function NativeComposer({
                         ) : null}
                       </View>
                       <View style={styles.toolbar}>
+                        {compact || !renderStrip ? controlPanel : null}
                         <ToolbarButton
                           glyph="dots"
                           label={
@@ -1871,20 +2077,9 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: P.background, fontSize: 9, lineHeight: 11, fontWeight: '600' },
+  badgeText: { color: P.background, fontSize: 11, lineHeight: 11, fontWeight: '600' },
   measure: { position: 'absolute', left: 0, top: 0, opacity: 0, flexDirection: 'row' },
-  coordinatorDraftCard: {
-    gap: 5,
-    marginBottom: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: P.border,
-    backgroundColor: P.composerBackground,
-  },
-  coordinatorDraftHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  coordinatorDraftLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, paddingHorizontal: 4 },
   coordinatorDraftTitle: { color: P.foreground, fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
-  coordinatorDraftLine: { color: P.primary, fontSize: 13.5, lineHeight: 19 },
-  coordinatorDraftBenefits: { color: P.muted, fontSize: 12, lineHeight: 17 },
+  coordinatorDraftWords: { flexShrink: 1, color: P.muted, fontSize: 12.5, lineHeight: 18 },
 }));

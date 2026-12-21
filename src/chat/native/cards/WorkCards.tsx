@@ -1,6 +1,6 @@
 /**
  * A coordinator's work item cards under its replies (`workCards` in the chat core's document,
- * `packages/gx-chat-core/src/extras/work_cards.rs`, which holds the user's decision): a card per item
+ * `packages/gx-chat-core/src/extras/work_cards/mod.rs`, which holds the user's decision): a card per item
  * the turn changed, with its status, where it stands, who has the ball and how long ago, and a card
  * per ask with its answer buttons; an item's earlier cards and settled asks fold to one quiet line.
  * Port of desktop `native_chat/work_cards.rs`.
@@ -10,7 +10,17 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Children,
+  forwardRef,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import * as Clipboard from 'expo-clipboard';
 import {
   Animated,
@@ -34,17 +44,12 @@ import {
 } from '../../../notifications/pendingAskDetails';
 import { attachSessionKey } from '../../../terminal/sessions';
 import { useMachinesStore } from '../../../machines/store';
-import { SidebarPalette } from '../../../theme/palette';
+import { SidebarPalette, GhostexUiScale } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
-import {
-  ASKS_GROUP_NAME,
-  ASKS_GROUP_PLURAL,
-  ASKS_GROUP_SINGULAR,
-  INBOX_NAME,
-  asksCountWords,
-} from './inboxLabels';
+import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
 import { askColor, tint } from './askCard';
@@ -59,7 +64,7 @@ import {
   useQuestionFlash,
   type QuestionFlash,
 } from '../transcript/OpenQuestions';
-import { useDropWaitingReply } from '../transcript/QuestionReply';
+import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { CODE_SIZE, MONO_FONT, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   TranscriptEnvProvider,
@@ -80,20 +85,41 @@ import {
   WorkAnswerLine,
   WorkButton,
   WorkDescription,
-  WorkMenuButton,
   WorkMenuList,
   isClearLabel,
+  openWorkReply,
   rowMarkdown,
   workMenuRows,
 } from './workItemParts';
+import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
 import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyDraftScope } from './replyDrafts';
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
-import { PingsHeader, dockPings, pingsOpen } from './InboxPings';
-import { StatusCount, StatusesSection, dockStatusCount, dockStatuses } from './InboxStatuses';
-import { CatchUpButton, CatchUpSheet, CatchUpStrip, dockCatchUp, dockCatchUpButton, useCatchUpRun } from './InboxCatchUp';
+import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
+import {
+  StatusActionButton,
+  StatusAvailabilityPill,
+  StatusCount,
+  StatusDetailsFold,
+  StatusDetailsBox,
+  StatusesSection,
+  SuggestionFoot,
+  dockStatuses,
+  StatusRowMark,
+  statusRowInFinished,
+} from './InboxStatuses';
+import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
+import {
+  CatchUpButton,
+  CatchUpSheet,
+  catchUpButtonWidth,
+  dockCatchUp,
+  dockCatchUpButton,
+  useCatchUpRun,
+} from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
 import { IdleLine, WorkingLine } from './WorkingCard';
@@ -145,6 +171,33 @@ export type WorkCardIndex = {
   byTurn: { [turnId: string]: JsonRecord[] };
 };
 
+/**
+ * An Inbox section header that sticks to the top of the Inbox's list while its rows scroll under
+ * it, on the card's own fill so rows don't show through (`StickyDockScroll`).
+ *
+ * CDXC:Coordinators 2026-12-09 SEE-ALSO: the user's decision ("please make this sticky to the top
+ * of inbox when i scroll in it") lives in the main repo's
+ * apps/desktop/src/app/native_chat/sticky_section.rs, which draws the desktop's.
+ */
+function DockStick({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  return <View style={styles.dockStick}>{children}</View>;
+}
+
+/** The Inbox's list, whose `DockStick` children are its sticky headers. */
+const StickyDockScroll = forwardRef<ScrollViewInstance, ComponentProps<typeof ScrollView>>(function StickyDockScroll(
+  { children, ...props },
+  ref,
+) {
+  const items = Children.toArray(children);
+  const sticky = items.flatMap((item, index) => (isValidElement(item) && item.type === DockStick ? [index] : []));
+  return (
+    <ScrollView {...props} ref={ref} stickyHeaderIndices={sticky}>
+      {items}
+    </ScrollView>
+  );
+});
+
 export function workCardIndex(document: ChatDocument | null): WorkCardIndex {
   const index: WorkCardIndex = { byAnchor: {}, byTurn: {} };
   for (const card of arr(document?.workCards)
@@ -159,22 +212,22 @@ export function workCardIndex(document: ChatDocument | null): WorkCardIndex {
 }
 
 /** A status's marker: Tabler SVGs matching desktop `status_look` (Q4775-Q4783). */
-function StatusMarker({ status, size, dim }: { status: string; size: number; dim?: boolean }) {
+function StatusMarker({ status, size, dim, tint }: { status: string; size: number; dim?: boolean; tint?: string }) {
   const P = useTranscriptTheme();
   const color = STATUS_COLOR[status] ?? P.cardMuted;
   const opacity = dim === true ? 0.8 : 1;
   const glyph = (() => {
-    if (status === 'finished') return <Glyph name="circle-check" size={size} color={color} />;
-    if (status === 'approved') return <Glyph name="shield-check" size={size} color={STATUS_COLOR.finished} />;
-    if (status === 'denied') return <Glyph name="shield-x" size={size} color={STATUS_COLOR.blocked} />;
-    if (status === 'dropped') return <Glyph name="circle-x" size={size} color={P.muted} />;
-    if (status === 'blocked') return <Glyph name="circle-minus-filled" size={size} color={color} />;
-    if (status === 'moving') return <Glyph name="circle-half" size={size} color={color} />;
-    if (status === 'waiting') return <Glyph name="player-pause" size={size} color={color} />;
-    if (status === 'needs') return <Glyph name="circle-dot" size={size} color={color} />;
-    if (status === 'later') return <Glyph name="calendar-clock" size={size} color={P.muted} />;
-    if (status === 'removed') return <Glyph name="circle-off" size={size} color={P.muted} />;
-    return <Glyph name="circle-dashed" size={size} color={P.muted} />;
+    if (status === 'finished') return <Glyph name="circle-check" size={size} color={tint ?? color} />;
+    if (status === 'approved') return <Glyph name="shield-check" size={size} color={tint ?? STATUS_COLOR.finished} />;
+    if (status === 'denied') return <Glyph name="shield-x" size={size} color={tint ?? STATUS_COLOR.blocked} />;
+    if (status === 'dropped') return <Glyph name="circle-x" size={size} color={tint ?? P.muted} />;
+    if (status === 'blocked') return <Glyph name="circle-minus-filled" size={size} color={tint ?? color} />;
+    if (status === 'moving') return <Glyph name="circle-half" size={size} color={tint ?? color} />;
+    if (status === 'waiting') return <Glyph name="player-pause" size={size} color={tint ?? color} />;
+    if (status === 'needs') return <Glyph name="circle-dot" size={size} color={tint ?? color} />;
+    if (status === 'later') return <Glyph name="calendar-clock" size={size} color={tint ?? P.muted} />;
+    if (status === 'removed') return <Glyph name="circle-off" size={size} color={tint ?? P.muted} />;
+    return <Glyph name="circle-dashed" size={size} color={tint ?? P.muted} />;
   })();
   return opacity < 1 ? <View style={{ opacity }}>{glyph}</View> : glyph;
 }
@@ -302,7 +355,7 @@ export function WorkDock({
   onHostAction?: (action: string) => void;
   /** Shows the chat's toast for an ask settled elsewhere while its sheet was open: "Answered" or "Withdrawn". */
   onAskSettled?: (title: string) => void;
-  /** Shows the chat's toast with Undo after Seen, Not needed or Clear Inbox (gx-chat-core
+  /** Shows the chat's toast with Undo after Clear Inbox or the Statuses' Mark all read (gx-chat-core
    * `workDock.undoToast`): its words, how long it stays and what Undo runs. */
   onUndoToast?: (message: string, durationMs: number, undo: () => void) => void;
   projectId?: string;
@@ -375,6 +428,8 @@ export function WorkDock({
    * turns (`FoldChevron`), as the desktop's dock does (`native_chat/work_cards.rs` `dock_fold`).
    */
   const [all, setAll] = useState(false);
+  // The rows held in place while a finger is on the list (InboxHold.tsx, issue #1479).
+  const [hold, setHold] = useState<InboxHold | null>(null);
   // The blocked chip's jump to the first of several blocked rows (`openBlocked`): the row it
   // outlines, where each row sits in the list, and the row still to scroll to once it is laid out.
   const outerFlash = useQuestionFlash();
@@ -393,7 +448,16 @@ export function WorkDock({
   const [recentView, setRecentView] = useState<RecentView>(null);
   const [swipeSnoozeRow, setSwipeSnoozeRow] = useState<JsonRecord | null>(null);
   // The Pings header's Snooze all, while its sheet of lengths is open (InboxPings.tsx).
-  const [snoozeAllValue, setSnoozeAllValue] = useState<JsonRecord | null>(null);
+  // Optimistic Inbox header & section fold overrides so taps respond on the next frame without
+  // waiting for `gx-chat-core` (desktop mirror: `CoordinatorBoardView::dock_hidden_override` &
+  // `dock_section_overrides`).
+  const [dockHiddenOverride, setDockHiddenOverride] = useState<{
+    toggle: OptimisticToggle;
+    rowKeys: string[];
+  } | null>(null);
+  const [sectionOverrides, setSectionOverrides] = useState<
+    Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>>
+  >({});
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch,
@@ -462,20 +526,58 @@ export function WorkDock({
   const statuses = dockStatuses(document);
   // The Pings header over the asks: its fold, Snooze all and Mark all read (InboxPings.tsx).
   const pings = dockPings(document);
-  const showPings = pingsOpen(pings);
-  // Catch up: its header button and the run it starts (InboxCatchUp.tsx); an ask it reaches opens
-  // in the dock's sheet.
+  const corePingsOpen = pingsOpen(pings);
+  const showPings = sectionOverrides.pings?.target ?? corePingsOpen;
+  const coreStatusesOpen = statuses !== null && !isTrue(statuses, 'folded');
+  const showStatuses = sectionOverrides.statuses?.target ?? coreStatusesOpen;
+  const coreBeingBuiltOpen = beingBuilt !== null && isTrue(beingBuilt, 'open');
+  const showBeingBuilt = sectionOverrides.beingBuilt?.target ?? coreBeingBuiltOpen;
+  const coreHidden = isTrue(dock, 'hidden');
+  useEffect(() => {
+    setDockHiddenOverride((prev) => {
+      if (prev === null) return null;
+      const next = reconcileOptimisticToggle(prev.toggle, coreHidden);
+      if (next === undefined) return null;
+      if (next.target) {
+        const autoOpen = rows.some((row) => str(row, 'kind') === 'approval' || !prev.rowKeys.includes(str(row, 'key')));
+        if (autoOpen) return null;
+      }
+      return next === prev.toggle ? prev : { ...prev, toggle: next };
+    });
+    setSectionOverrides((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      let changed = false;
+      const next: Partial<Record<'pings' | 'statuses' | 'beingBuilt', OptimisticToggle>> = {};
+      const entries: Array<['pings' | 'statuses' | 'beingBuilt', boolean, boolean]> = [
+        ['pings', pings !== null, corePingsOpen],
+        ['statuses', statuses !== null, coreStatusesOpen],
+        ['beingBuilt', beingBuilt !== null, coreBeingBuiltOpen],
+      ];
+      for (const [key, present, coreVal] of entries) {
+        const cur = prev[key];
+        if (cur === undefined) continue;
+        const reconciled = present ? reconcileOptimisticToggle(cur, coreVal) : undefined;
+        if (reconciled !== cur) changed = true;
+        if (reconciled !== undefined) next[key] = reconciled;
+      }
+      return changed ? next : prev;
+    });
+  }, [coreHidden, corePingsOpen, coreStatusesOpen, coreBeingBuiltOpen, dockValue, pings, statuses, beingBuilt, rows]);
+  // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
-  useCatchUpRun(catchUp, chat.dispatch, setSheetKey);
+  useCatchUpRun(catchUp, chat.dispatch);
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;
   const clearInbox = obj(dock?.clearInbox);
+  // Catch up stays in the Inbox bar (Q1146 A).
+  const catchUpButton = dockCatchUpButton(document);
   const [headMenu, setHeadMenu] = useState(false);
   const board = obj(boardValue);
   // CDXC:Coordinators 2026-11-25 DECISION:
   // User (Q4931): undo with a toast, not the full-width "Archived N · Undo" row ("it's too big").
-  // Each new press of Seen, Not needed or Clear Inbox (a new `undoToast.id`) shows the chat's toast
+  // Each new press of Clear Inbox or Mark all read (a new `undoToast.id`; one row's Seen or Not
+  // needed has none since 2026-12-08, gx-chat-core extras/actions.rs) shows the chat's toast
   // once, for as long as the core keeps the undo; its Undo sends the core's command, which brings
   // back exactly what that press hid and takes back the note to the agent (desktop
   // `sync_inbox_undo_toast`).
@@ -510,6 +612,25 @@ export function WorkDock({
   const statusRows = arr(statuses?.rows)
     .map(obj)
     .filter((row): row is JsonRecord => row !== null);
+  // While a finger is on the list its rows keep their places, and new ones wait behind the pill.
+  const heldPings = hold === null ? { rows, waiting: 0 } : holdRows(hold.rows, rows);
+  const heldStatusRows = hold === null ? { rows: statusRows, waiting: 0 } : holdRows(hold.statuses, statusRows);
+  const shownStatuses = hold === null || statuses === null ? statuses : { ...statuses, rows: heldStatusRows.rows };
+  // Statuses split by kind, Suggestions then Finished (gx-chat-core `inbox_statuses::KINDS`), each its
+  // own section with its own fold, "N more" and Mark all read, as on the desktop
+  // (apps/desktop/src/app/native_chat/inbox_statuses.rs). A core from before the split sends none, and
+  // the one Statuses section below stays.
+  //
+  // CDXC:Coordinators 2026-12-10 SEE-ALSO: the user's W261 decision (Q1218 "One Finished section") lives
+  // in the main repo's packages/gx-chat-core/src/extras/inbox_statuses.rs.
+  const statusSections: JsonRecord[] = arr(statuses?.sections)
+    .map(obj)
+    .filter((section): section is JsonRecord => section !== null)
+    .map((section) => ({
+      ...section,
+      rows: heldStatusRows.rows.filter((row) => str(row, 'section') === str(section, 'id')),
+    }));
+  const holdInbox = () => setHold((was) => was ?? { rows: heldKeys(rows), statuses: heldKeys(statusRows) });
   const sheetGone =
     sheetKey !== null &&
     !rows.some((row) => str(row, 'key') === sheetKey) &&
@@ -521,8 +642,8 @@ export function WorkDock({
     if (!sheetGone || sheetKey === null) return;
     const how = str(settledValue, sheetKey);
     setSheetKey(null);
-    if (how === 'answered') onAskSettled?.('Answered');
-    else if (how === 'withdrawn') onAskSettled?.('Withdrawn');
+    if (how === 'answered') onAskSettled?.('Question answered');
+    else if (how === 'withdrawn') onAskSettled?.('Question withdrawn');
     // Only the moment the row goes matters, not each new toast callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetGone, sheetKey, settledValue]);
@@ -533,7 +654,43 @@ export function WorkDock({
   // With nothing docked the bar is one line: no chevron, nothing to open.
   const collapsible =
     rows.length > 0 || statuses !== null || snoozed.length > 0 || recent.length > 0 || beingBuilt !== null;
-  const hiddenInCore = isTrue(dock, 'hidden');
+  const hiddenInCore = dockHiddenOverride?.toggle.target ?? coreHidden;
+  const setOptimisticDockHidden = (targetHidden: boolean) => {
+    const hasApproval = rows.some((row) => str(row, 'kind') === 'approval');
+    if (targetHidden && hasApproval) {
+      dispatch({ type: 'hideWorkDock' } as never);
+      return;
+    }
+    const rowKeys = targetHidden ? rows.map((row) => str(row, 'key')) : [];
+    setDockHiddenOverride((prev) => {
+      if (prev !== null) {
+        const toggle =
+          prev.toggle.target !== targetHidden
+            ? nextOptimisticToggle(prev.toggle, targetHidden, coreHidden)
+            : prev.toggle;
+        return { toggle, rowKeys };
+      }
+      if (targetHidden !== coreHidden) {
+        return { toggle: nextOptimisticToggle(undefined, targetHidden, coreHidden), rowKeys };
+      }
+      return null;
+    });
+    dispatch({ type: targetHidden ? 'hideWorkDock' : 'showWorkDock' } as never);
+  };
+  const toggleSection = (
+    section: 'pings' | 'statuses' | 'beingBuilt',
+    coreOpen: boolean,
+    actionFor: (nextOpen: boolean) => JsonRecord,
+  ) => {
+    const currentOpen = sectionOverrides[section]?.target ?? coreOpen;
+    const nextOpen = !currentOpen;
+    animateNextFold();
+    setSectionOverrides((prev) => ({
+      ...prev,
+      [section]: nextOptimisticToggle(prev[section], nextOpen, coreOpen),
+    }));
+    dispatch(actionFor(nextOpen) as never);
+  };
   // An approval the agent waits on (or one just answered) keeps the dock open while typing: it is
   // drawn nowhere else (gx-chat-core extras/dock_approvals.rs; desktop `render_work_dock`).
   const stays = rows.some((row) => isTrue(row, 'stays'));
@@ -541,8 +698,9 @@ export function WorkDock({
   if (shownCollapsed.current !== null && shownCollapsed.current !== collapsed) animateNextFold();
   shownCollapsed.current = collapsed;
   const limit = typeof dock?.phoneLimit === 'number' ? dock.phoneLimit : 3;
-  const hidden = Math.max(0, rows.length - limit);
-  const shown = all && hidden > 0 ? rows : rows.slice(0, limit);
+  const listRows = heldPings.rows;
+  const hidden = Math.max(0, listRows.length - limit);
+  const shown = all && hidden > 0 ? listRows : listRows.slice(0, limit);
   /**
    * The header's blocked count: opens the Inbox, not the Work sheet. One blocked row opens as a
    * tap on it does (its sheet, or its page, form or thread); with more, the list scrolls to the
@@ -557,7 +715,7 @@ export function WorkDock({
     if (collapsed) {
       if (errorShown) setErrorPeek(true);
       if (typing) setPeek(true);
-      if (hiddenInCore) dispatch({ type: 'showWorkDock' } as never);
+      if (hiddenInCore) setOptimisticDockHidden(false);
     }
     const blocked = rows.filter((row) => str(row, 'status') === 'blocked' && !isTrue(row, 'settled'));
     if (blocked.length === 1) {
@@ -581,206 +739,310 @@ export function WorkDock({
     sheetKey === null
       ? null
       : ([...rows, ...statusRows, ...snoozed, ...recent].find((row) => str(row, 'key') === sheetKey) ?? null);
-  const swipeSnoozeChoices = swipeSnoozeRow === null
-    ? []
-    : arr(swipeSnoozeRow.snooze)
-        .map(obj)
-        .filter((choice): choice is JsonRecord => choice !== null);
-  const snoozeAllChoices = arr(snoozeAllValue?.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
+  const swipeSnoozeChoices =
+    swipeSnoozeRow === null
+      ? []
+      : arr(swipeSnoozeRow.snooze)
+          .map(obj)
+          .filter((choice): choice is JsonRecord => choice !== null);
   return (
     <TranscriptFlagsProvider value={flags}>
       <TranscriptEnvProvider value={env}>
         <View style={[styles.dockColumn, { paddingBottom: gapBelow }]}>
-          <CatchUpStrip value={catchUp} dispatch={dispatch} />
           <View style={styles.dockSurface}>
             <DockHeader
               rows={rows}
               board={board}
-              statusCount={dockStatusCount(document)}
-              catchUp={dockCatchUpButton(document)}
-              onCatchUp={(command) => dispatch(command as never)}
+              pingCount={dockPingCount(document)}
               status={status}
               working={document.workingCard?.working === true}
               collapsible={collapsible}
               open={!collapsed}
               onOpenGroup={(group) =>
-                group === 'blocked'
-                  ? openBlocked()
-                  : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                group === 'blocked' ? openBlocked() : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
+              catchUp={catchUpButton}
+              onCatchUp={(command) => dispatch(command as never)}
               onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
-              moreOpen={headMenu}
               onOpenWork={
                 onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
               }
               onToggle={() => {
                 if (!collapsed) {
                   if (errorShown) setErrorPeek(false);
-                  dispatch({ type: 'hideWorkDock' } as never);
+                  setOptimisticDockHidden(true);
                   return;
                 }
                 // Folded for an error or typing: open it while that lasts; folded by him: open it for good.
                 if (errorShown) setErrorPeek(true);
                 if (typing) setPeek(true);
-                if (hiddenInCore) dispatch({ type: 'showWorkDock' } as never);
+                if (hiddenInCore) setOptimisticDockHidden(false);
               }}
             />
             {collapsed ? null : (
-              <ScrollView
-                style={{
-                  maxHeight:
-                    maxHeight === undefined
-                      ? DOCK_MAX_HEIGHT
-                      : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
-                }}
-                ref={dockScroll}
-                contentContainerStyle={styles.dockRows}
-                nestedScrollEnabled
+              <InboxHoldArea
+                waiting={heldPings.waiting + heldStatusRows.waiting}
+                onHold={holdInbox}
+                onRelease={() => setHold(null)}
+                onShowWaiting={() => setHold({ rows: heldKeys(rows), statuses: heldKeys(statusRows) })}
               >
-                {pings !== null ? (
-                  <PingsHeader value={pings} dispatch={dispatch} onSnoozeAll={setSnoozeAllValue} />
-                ) : null}
-                <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
-                  {(showPings ? shown : []).map((row) => {
-                    const rowKey = str(row, 'key');
-                    const dismissCmd = obj(row.dismiss);
-                    const rowSnooze = arr(row.snooze)
-                      .map(obj)
-                      .filter((choice): choice is JsonRecord => choice !== null);
-                    const rowContent = (
-                      <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
-                    );
-                    // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
-                    // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
-                    const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
-                    return (
-                      <View
-                        key={rowKey}
-                        onLayout={(event) => {
-                          const top = event.nativeEvent.layout.y;
-                          rowTops.current.set(rowKey, top);
-                          if (scrollToRow.current === rowKey) {
-                            scrollToRow.current = null;
-                            dockScroll.current?.scrollTo({ y: top, animated: true });
-                          }
-                        }}
-                      >
-                        <QuestionFlashFrame target={rowKey} light={P.light}>
-                          <SwipeableInboxRow
-                            canDismiss={dismissCmd !== null}
-                            dismissLabel={rowDismissLabel}
-                            canSnooze={rowSnooze.length > 0}
-                            onDismiss={() => {
-                              if (dismissCmd !== null) dispatch(dismissCmd as never);
-                            }}
-                            onSnooze={() => setSwipeSnoozeRow(row)}
-                          >
-                            {rowContent}
-                          </SwipeableInboxRow>
-                        </QuestionFlashFrame>
-                      </View>
-                    );
-                  })}
-                </QuestionFlashProvider>
-                {/* Clear Inbox is in the header's ⋯ and its Undo is the chat's toast (Q4932, Q4931). */}
-                {showPings && hidden > 0 ? (
-                  <View style={styles.dockFoot}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: all }}
-                      hitSlop={8}
-                      onPress={() => {
-                        animateNextFold();
-                        setAll((was) => !was);
-                      }}
-                    >
-                      <Text style={styles.dockMore}>
-                        {all ? 'Show fewer' : dockMoreLabel(rows.slice(limit))}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-                {statuses !== null ? (
-                  // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
-                  // A to-do style status opens in the dock's sheet, as a to-do does.
-                  <StatusesSection value={statuses} dispatch={dispatch} onShow={setSheetKey} />
-                ) : null}
-                {beingBuilt !== null ? <BeingBuiltGroup value={beingBuilt} dispatch={dispatch} /> : null}
-                {snoozed.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Snoozed, ${snoozed.length}`}
-                    accessibilityState={{ expanded: snoozedOpen }}
-                    style={styles.dockSnoozed}
-                    onPress={() => {
-                      animateNextFold();
-                      setSnoozedOpen((was) => !was);
-                    }}
-                  >
-                    <Glyph name="moon" size={13} color={P.cardMuted} />
-                    <View style={styles.dockSnoozedMain}>
-                      <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                        Snoozed
-                      </Text>
-                      <CountBadge count={snoozed.length} light={P.light} />
-                    </View>
-                    <FoldChevron open={snoozedOpen} half size={12} color={P.cardMuted} />
-                  </Pressable>
-                ) : null}
-                {snoozedOpen
-                  ? snoozed.map((row) => (
-                      <View key={str(row, 'key')} style={styles.dockSnoozedRow}>
-                        <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(str(row, 'key'))} />
-                      </View>
-                    ))
-                  : null}
-                {recent.length > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Recent, ${recent.length}`}
-                    accessibilityState={{ expanded: recentOpen }}
-                    style={styles.dockSnoozed}
-                    onPress={() => {
-                      animateNextFold();
-                      setRecentOpen((was) => !was);
-                    }}
-                  >
-                    <StatusMarker status="finished" size={13} />
-                    <View style={styles.dockSnoozedMain}>
-                      <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
-                        Recent
-                      </Text>
-                      <CountBadge count={recent.length} light={P.light} />
-                    </View>
-                    <FoldChevron open={recentOpen} half size={12} color={P.cardMuted} />
-                  </Pressable>
-                ) : null}
-                {recentOpen ? (
-                  <>
-                    {recent.slice(0, recentShown).map((row, idx) => {
+                <StickyDockScroll
+                  style={{
+                    maxHeight:
+                      maxHeight === undefined
+                        ? DOCK_MAX_HEIGHT
+                        : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
+                  }}
+                  ref={dockScroll}
+                  contentContainerStyle={styles.dockRows}
+                  nestedScrollEnabled
+                >
+                  {pings !== null ? (
+                    <DockStick>
+                      <PingsHeader
+                        value={pings}
+                        dispatch={dispatch}
+                        openOverride={showPings}
+                        onToggle={() =>
+                          toggleSection('pings', corePingsOpen, (nextOpen) => ({
+                            type: 'inboxPings',
+                            op: nextOpen ? 'unfold' : 'fold',
+                          }))
+                        }
+                      />
+                    </DockStick>
+                  ) : null}
+                  <QuestionFlashProvider value={blockedFlash ?? outerFlash}>
+                    {(showPings ? shown : []).map((row) => {
                       const rowKey = str(row, 'key');
-                      // Recent clears itself; its rows have nothing to archive (Q4915).
-                      if (str(row, 'kind') === 'finished') {
-                        return (
-                          <View key={rowKey} style={styles.dockSnoozedRow}>
-                            <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
-                          </View>
-                        );
-                      }
+                      const dismissCmd = obj(row.dismiss);
+                      const rowSnooze = arr(row.snooze)
+                        .map(obj)
+                        .filter((choice): choice is JsonRecord => choice !== null);
+                      const rowContent = (
+                        <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(rowKey)} />
+                      );
+                      // The swipe says what the row's menu says (gx-chat-core `dismissLabel`, Q4918):
+                      // Seen on a page, Not needed on a to-do, All seen on a group, Dismiss on a question.
+                      const rowDismissLabel = str(row, 'dismissLabel') || 'Dismiss';
                       return (
-                        <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
-                          <RecentRow row={row} onPress={() => pressRecentRow(row, chat, setRecentView, false)} />
+                        <View
+                          key={rowKey}
+                          onLayout={(event) => {
+                            const top = event.nativeEvent.layout.y;
+                            rowTops.current.set(rowKey, top);
+                            if (scrollToRow.current === rowKey) {
+                              scrollToRow.current = null;
+                              dockScroll.current?.scrollTo({ y: top, animated: true });
+                            }
+                          }}
+                        >
+                          <QuestionFlashFrame target={rowKey} light={P.light}>
+                            <SwipeableInboxRow
+                              canDismiss={dismissCmd !== null}
+                              dismissLabel={rowDismissLabel}
+                              canSnooze={rowSnooze.length > 0}
+                              onDismiss={() => {
+                                if (dismissCmd !== null) dispatch(dismissCmd as never);
+                              }}
+                              onSnooze={() => setSwipeSnoozeRow(row)}
+                            >
+                              {rowContent}
+                            </SwipeableInboxRow>
+                          </QuestionFlashFrame>
                         </View>
                       );
                     })}
-                    {recent.length > recentShown ? (
-                      <RecentAllRow more={recent.length - recentShown} onPress={() => setRecentView({ mode: 'history' })} />
-                    ) : null}
-                  </>
-                ) : null}
-              </ScrollView>
+                  </QuestionFlashProvider>
+                  {/* Clear Inbox is in the header menu and its Undo is the chat's toast (Q4932, Q4931). */}
+                  {showPings && hidden > 0 ? (
+                    <View style={styles.dockFoot}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: all }}
+                        hitSlop={8}
+                        onPress={() => {
+                          animateNextFold();
+                          setAll((was) => !was);
+                        }}
+                      >
+                        <Text style={styles.dockMore}>{all ? 'Show fewer' : dockMoreLabel(listRows.slice(limit))}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                  {/* CDXC:Coordinators 2026-12-18 DECISION: Q1941 A, an All caught up line where the pings were once
+                      nothing is left to answer or read (gx-chat-core `inbox_fold::caught_up`; desktop
+                      `work_dock_caught_up` in inbox_statuses.rs). */}
+                  {rows.length === 0 && statuses === null && obj(dock?.caughtUp) !== null ? (
+                    <View style={styles.dockCaughtUp}>
+                      <Glyph name="check" size={13} color={P.muted} />
+                      <Text style={styles.dockCaughtUpText} numberOfLines={1}>
+                        {str(obj(dock?.caughtUp), 'label')}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
+                  {statusSections.flatMap((section) => [
+                    <DockStick key={`status-head:${str(section, 'id')}`}>
+                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} scope={scope} part="header" />
+                    </DockStick>,
+                    <StatusesSection
+                      key={`status-body:${str(section, 'id')}`}
+                      value={section}
+                      dispatch={dispatch}
+                      onShow={setSheetKey}
+                      scope={scope}
+                      part="body"
+                    />,
+                  ])}
+                  {statuses !== null && statusSections.length === 0 ? (
+                    // No swipe on a status: its Seen is the check at its end (InboxStatuses.tsx, Q706).
+                    // A to-do style status opens in the dock's sheet, as a to-do does.
+                    <DockStick>
+                      <StatusesSection
+                        value={shownStatuses ?? statuses}
+                        dispatch={dispatch}
+                        onShow={setSheetKey}
+                        scope={scope}
+                        part="header"
+                        openOverride={showStatuses}
+                        onToggle={() =>
+                          toggleSection('statuses', coreStatusesOpen, (nextOpen) => ({
+                            type: 'inboxStatuses',
+                            op: nextOpen ? 'unfold' : 'fold',
+                          }))
+                        }
+                      />
+                    </DockStick>
+                  ) : null}
+                  {statuses !== null && statusSections.length === 0 ? (
+                    <StatusesSection
+                      value={shownStatuses ?? statuses}
+                      dispatch={dispatch}
+                      onShow={setSheetKey}
+                      scope={scope}
+                      part="body"
+                      openOverride={showStatuses}
+                    />
+                  ) : null}
+                  {beingBuilt !== null ? (
+                    <DockStick>
+                      <BeingBuiltGroup
+                        value={beingBuilt}
+                        chat={chat}
+                        scope={scope}
+                        part="header"
+                        openOverride={showBeingBuilt}
+                        onToggle={() =>
+                          toggleSection('beingBuilt', coreBeingBuiltOpen, (nextOpen) => ({
+                            type: 'beingBuilt',
+                            op: nextOpen ? 'open' : 'close',
+                          }))
+                        }
+                      />
+                    </DockStick>
+                  ) : null}
+                  {beingBuilt !== null ? (
+                    <BeingBuiltGroup
+                      value={beingBuilt}
+                      chat={chat}
+                      scope={scope}
+                      part="body"
+                      openOverride={showBeingBuilt}
+                    />
+                  ) : null}
+                  {snoozed.length > 0 ? (
+                    <DockStick>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Snoozed, ${snoozed.length}`}
+                        accessibilityState={{ expanded: snoozedOpen }}
+                        style={styles.dockSnoozed}
+                        onPress={() => {
+                          animateNextFold();
+                          setSnoozedOpen((was) => !was);
+                        }}
+                      >
+                        <View style={styles.dockSnoozedMain}>
+                          <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                            Snoozed
+                          </Text>
+                          <CountBadge count={snoozed.length} light={P.light} />
+                        </View>
+                        <DockHeaderEnd open={snoozedOpen} />
+                      </Pressable>
+                    </DockStick>
+                  ) : null}
+                  {snoozedOpen
+                    ? snoozed.map((row) => (
+                        <View key={str(row, 'key')} style={styles.dockSnoozedRow}>
+                          <DockRow row={row} chat={chat} scope={scope} onShow={() => setSheetKey(str(row, 'key'))} />
+                        </View>
+                      ))
+                    : null}
+                  {recent.length > 0 ? (
+                    <DockStick>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Recent, ${recent.length}`}
+                        accessibilityState={{ expanded: recentOpen }}
+                        style={styles.dockSnoozed}
+                        onPress={() => {
+                          animateNextFold();
+                          setRecentOpen((was) => !was);
+                        }}
+                      >
+                        <View style={styles.dockSnoozedMain}>
+                          <Text style={styles.dockSnoozedLabel} numberOfLines={1}>
+                            Recent
+                          </Text>
+                          <CountBadge count={recent.length} light={P.light} />
+                        </View>
+                        <DockHeaderEnd open={recentOpen} />
+                      </Pressable>
+                    </DockStick>
+                  ) : null}
+                  {recentOpen ? (
+                    <>
+                      {recent.slice(0, recentShown).map((row, idx) => {
+                        const rowKey = str(row, 'key');
+                        // Recent clears itself; its rows have nothing to archive (Q4915).
+                        if (str(row, 'kind') === 'finished') {
+                          return (
+                            <View key={rowKey} style={styles.dockSnoozedRow}>
+                              <DockRow
+                                row={row}
+                                chat={chat}
+                                scope={scope}
+                                grayIcon
+                                onShow={() => setSheetKey(rowKey)}
+                              />
+                            </View>
+                          );
+                        }
+                        return (
+                          <View key={`${rowKey}:${idx}`} style={styles.dockSnoozedRow}>
+                            <RecentRow
+                              row={row}
+                              chat={chat}
+                              onPress={() => pressRecentRow(row, chat, setRecentView, false)}
+                            />
+                          </View>
+                        );
+                      })}
+                      {recent.length > recentShown ? (
+                        <RecentAllRow
+                          more={recent.length - recentShown}
+                          onPress={() => setRecentView({ mode: 'history' })}
+                        />
+                      ) : null}
+                    </>
+                  ) : null}
+                  {clearInbox !== null || pings !== null || recent.length > 0 ? (
+                    <HoldHint>Hold Inbox, Pings or a title for actions</HoldHint>
+                  ) : null}
+                </StickyDockScroll>
+              </InboxHoldArea>
             )}
           </View>
         </View>
@@ -796,6 +1058,10 @@ export function WorkDock({
                 row={sheetRow}
                 chat={chat}
                 scope={scope}
+                // The card takes its row's mark: a finished row under Recent is gray there.
+                grayIcon={
+                  str(sheetRow, 'kind') === 'finished' && recent.some((row) => str(row, 'key') === str(sheetRow, 'key'))
+                }
                 onClose={() => setSheetKey(null)}
                 afterSheet={replyAfterSheet}
               />
@@ -819,10 +1085,7 @@ export function WorkDock({
                   setSwipeSnoozeRow(null);
                   if (cmd !== null) dispatch(cmd as never);
                 }}
-                style={({ pressed }) => [
-                  styles.snoozeSheetRow,
-                  pressed && { backgroundColor: P.ink(0.06) },
-                ]}
+                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
               >
                 <Glyph name="moon" size={15} color={P.cardMuted} />
                 <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
@@ -830,45 +1093,23 @@ export function WorkDock({
             ))}
           </View>
         </Sheet>
-        {/* The Pings header's Snooze all: the same lengths, for every ping that has a Snooze. */}
-        <Sheet
-          visible={snoozeAllValue !== null && snoozeAllChoices.length > 0}
-          onClose={() => setSnoozeAllValue(null)}
-          title={str(snoozeAllValue, 'heading') || 'Snooze all'}
-        >
-          <View style={styles.snoozeSheetList}>
-            {snoozeAllChoices.map((choice, index) => (
-              <Pressable
-                key={`snooze-all:${index}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  const cmd = obj(choice.command);
-                  setSnoozeAllValue(null);
-                  if (cmd !== null) dispatch(cmd as never);
-                }}
-                style={({ pressed }) => [
-                  styles.snoozeSheetRow,
-                  pressed && { backgroundColor: P.ink(0.06) },
-                ]}
-              >
-                <Glyph name="moon" size={15} color={P.cardMuted} />
-                <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Sheet>
-        {/* The Inbox header's ⋯ (desktop `work_dock_header_menu`): Clear Inbox, with the line
-            saying what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). */}
+        {/* The Inbox header menu (desktop `work_dock_header_menu`): Clear Inbox with the line saying
+            what it marks and that nothing is deleted (gx-chat-core `clear_inbox_hint`). Catch up is
+            the bar's own ▶ (Q1146 A), so it is not repeated here. */}
         {clearInbox !== null ? (
           <Sheet visible={headMenu} onClose={() => setHeadMenu(false)} title={INBOX_NAME}>
             <WorkMenuList
               rows={[
-                {
-                  label: str(clearInbox, 'label') || 'Clear Inbox',
-                  hint: str(clearInbox, 'hint'),
-                  icon: 'check',
-                  ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
-                },
+                ...(clearInbox !== null
+                  ? [
+                      {
+                        label: str(clearInbox, 'label') || 'Mark everything as read',
+                        hint: str(clearInbox, 'hint'),
+                        icon: 'checks' as const,
+                        ...(obj(clearInbox.command) !== null ? { command: obj(clearInbox.command) as JsonRecord } : {}),
+                      },
+                    ]
+                  : []),
               ]}
               onPick={(command) => {
                 setHeadMenu(false);
@@ -881,6 +1122,18 @@ export function WorkDock({
     </TranscriptFlagsProvider>
   );
 }
+
+/** The Inbox bar's gap between its items, and the padding inside each count and the Inbox label:
+ * together one even space between everything on the bar (desktop `HEAD_GAP`, `HEAD_CHIP_PAD`). */
+const HEAD_GAP = 2;
+const HEAD_CHIP_PAD = 4;
+/** What the bar shows, widest first: [statuses count, words, Inbox word, In progress] (Q776 C). */
+const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = [
+  [true, true, true, true],
+  [false, true, true, true],
+  [false, false, true, true],
+  [false, false, false, true],
+];
 
 /** The header's counts and their marks, with their words (desktop `work_dock_header`). */
 const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[] = [
@@ -933,20 +1186,29 @@ function dockAnswered(document: ChatDocument | null): JsonRecord[] {
 function dockCounts(
   rows: JsonRecord[],
   board: JsonRecord | null,
+  pingCount: number | null = null,
 ): { group: (typeof HEADER_GROUPS)[number]; count: number }[] {
   return HEADER_GROUPS.map((group) => {
     if (board !== null) {
       const pair = arr(board.pillCounts).find((entry) => Array.isArray(entry) && entry[0] === group.id);
       return { group, count: Array.isArray(pair) && typeof pair[1] === 'number' ? pair[1] : 0 };
     }
+    // The core's count leaves out the pings marked read (gx-chat-core `inbox_pings`); an older core
+    // sends none and the rows are counted here.
     const count =
       group.id === 'needs'
-        ? rows.filter((row) => isTrue(row, 'needs') && !isTrue(row, 'opened')).length
+        ? (pingCount ?? rows.filter((row) => isTrue(row, 'needs') && !isTrue(row, 'opened')).length)
         : group.id === 'blocked'
           ? rows.filter((row) => str(row, 'status') === 'blocked').length
           : 0;
     return { group, count };
   }).filter((entry) => entry.count > 0);
+}
+
+/** The core's pink number for a chat with no board, `null` from a core that predates it. */
+function dockPingCount(document: ChatDocument | null): number | null {
+  const count = obj(document?.workDock)?.pingCount;
+  return typeof count === 'number' ? count : null;
 }
 
 /**
@@ -1058,11 +1320,7 @@ function SwipeableInboxRow({
         {canDismiss ? (
           <View style={[styles.swipeActionRight, { backgroundColor: dismissBg }]}>
             <Text style={[styles.swipeActionText, { color: dismissFg }]}>{dismissLabel}</Text>
-            <Glyph
-              name={isClearLabel(dismissLabel) ? 'check' : 'x'}
-              size={14}
-              color={dismissFg}
-            />
+            <Glyph name={isClearLabel(dismissLabel) ? 'check' : 'x'} size={14} color={dismissFg} />
           </View>
         ) : (
           <View style={styles.swipeSpacer} />
@@ -1086,8 +1344,7 @@ function DockHeader({
   rows,
   board,
   statusCount = 0,
-  catchUp = null,
-  onCatchUp,
+  pingCount = null,
   status,
   working,
   collapsible,
@@ -1096,15 +1353,15 @@ function DockHeader({
   onOpenWork,
   onToggle,
   onMore,
-  moreOpen = false,
+  catchUp = null,
+  onCatchUp,
 }: {
   rows: JsonRecord[];
   board: JsonRecord | null;
   /** The unread statuses: a gray number of its own beside the pings, never among them (Q648). */
   statusCount?: number;
-  /** The Catch up button (InboxCatchUp.tsx), there whether the Inbox is open or folded. */
-  catchUp?: JsonRecord | null;
-  onCatchUp?: (command: JsonRecord) => void;
+  /** The pings that count (`workDock.pingCount`): the pink number on a chat with no board. */
+  pingCount?: number | null;
   status: WorkingCardValue | null;
   /** The agent works while `status` is null: Status line in the chat draws its line in the transcript. */
   working: boolean;
@@ -1113,48 +1370,69 @@ function DockHeader({
   onOpenGroup: (group: string) => void;
   onOpenWork: () => void;
   onToggle: () => void;
-  /** Opens the header's ⋯ (Clear Inbox); no ⋯ while nothing can be cleared. */
+  /** Hold the Inbox bar for Clear Inbox when available. */
   onMore?: (() => void) | undefined;
-  moreOpen?: boolean;
+  /** The Catch up ▶ (`workDock.catchUpButton`), there whether the Inbox is open or folded. */
+  catchUp?: JsonRecord | null;
+  onCatchUp?: (command: JsonRecord) => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { width } = useWindowDimensions();
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
-  const counts = dockCounts(rows, board);
+  // CDXC:Coordinators 2026-12-08 DECISION: User, of the Inbox bar overflowing on the phone and
+  // a narrow chat: "The num of status pages doesn't matter on inbox bar when there's no space", "move
+  // the catch up button". They picked Q776 C: the counts show only while the Inbox is folded (open,
+  // each section counts itself), Catch up is the first row of the open Inbox and the first item of
+  // the ⋯ sheet, the items sit one even gap apart, and a short bar drops things in a fixed order
+  // instead of overflowing: the statuses count, then the words, then the Inbox word, then In
+  // progress; pings and blocked always stay. Catch up came back to the bar as a small ▶ with its
+  // count, always kept (Q1146 A, gx-chat-core `inbox_catch_up`), so its room is taken first. Same
+  // as the desktop's `work_dock_header`.
   // CDXC:Coordinators 2026-11-26 DECISION: the left always has the status (working, "Worked for
-  // 26s" or "Idle") and the Inbox label and counts stay at the right end; whether they show their
-  // words follows the bar's width with room kept for a long "Worked for" line, never the status's
-  // own words, so nothing on the right moves as the status changes (desktop `work_dock_header`).
+  // 26s" or "Idle") and the Inbox label and counts stay at the right end; what they show follows
+  // the bar's width with room kept for a long "Worked for" line, never the status's own words, so
+  // nothing on the right moves as the status changes.
+  const allCounts = open ? [] : dockCounts(rows, board, pingCount);
+  // CDXC:Coordinators 2026-12-16 DECISION: User, of the gray file icon and its number on the Inbox
+  // bar: "remove this 1 status icon and number here pls i dont think we need it". The bar no longer
+  // counts the unread statuses (the caller passes none); they still show in the open Inbox. Same as
+  // the desktop's `work_dock_header`.
+  const allStatuses = open ? 0 : statusCount;
   const statusWidth = 24 + 'Worked for 59m 59s'.length * 7.4 + 12;
-  const inboxLabelWidth = 18 + INBOX_NAME.length * 7.6 + 10;
   const room =
-    width - 24 - 12 - 5 - (catchUp !== null ? 92 : 0) - (board !== null ? 32 : 0) - (onMore !== undefined ? 32 : 0) - (collapsible ? 30 : 0) - 16 - statusWidth;
-  const showInboxLabel = room >= inboxLabelWidth + 80;
-  const named =
-    (showInboxLabel ? inboxLabelWidth : 22) +
-      counts.reduce(
-        (sum, entry) =>
-          sum +
-          28 +
-          String(entry.count).length * 8 +
-          4 +
-          (entry.count === 1 ? entry.group.one : entry.group.many).length * 7.4,
-        0,
-      ) +
-      6 * Math.max(0, counts.length - 1) <=
-    room;
+    width -
+    24 -
+    12 -
+    6 -
+    (board !== null ? 28 + HEAD_GAP : 0) -
+    (collapsible ? 28 + HEAD_GAP : 0) -
+    catchUpButtonWidth(catchUp) -
+    HEAD_GAP -
+    statusWidth;
+  const chipWidth = (count: number, word: string | null) =>
+    HEAD_CHIP_PAD * 2 + 13 + 5 + String(count).length * 8 + (word !== null ? 4 + word.length * 7.4 : 0);
+  // What fits, tried in the order things drop: [statuses count, words, Inbox word, In progress].
+  const fits = ([statuses, words, inboxWord, moving]: readonly boolean[]) => {
+    const shownCounts = allCounts.filter((entry) => moving || entry.group.id !== 'moving');
+    const widths = [HEAD_CHIP_PAD * 2 + 14 + (inboxWord ? 5 + INBOX_NAME.length * 7.6 : 0)];
+    for (const entry of shownCounts) {
+      widths.push(chipWidth(entry.count, words ? (entry.count === 1 ? entry.group.one : entry.group.many) : null));
+    }
+    if (statuses && allStatuses > 0) {
+      widths.push(chipWidth(allStatuses, words && shownCounts.length === 0 ? 'statuses' : null));
+    }
+    return widths.reduce((sum, value) => sum + value, 0) + HEAD_GAP * Math.max(0, widths.length - 1) <= room;
+  };
+  const [showStatuses, named, showInboxLabel, showMoving] = HEAD_STAGES.find(fits) ?? [false, false, false, false];
+  const counts = allCounts.filter((entry) => showMoving || entry.group.id !== 'moving');
+  const shownStatusCount = showStatuses ? allStatuses : 0;
   const jump = !collapsible && awayFromBottom && jumpToBottom !== null ? () => jumpToBottom() : undefined;
   return (
     <Pressable
-      {...(collapsible
-        ? {
-            accessibilityRole: 'button' as const,
-            accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
-            accessibilityState: { expanded: open },
-          }
-        : { accessibilityRole: 'summary' as const })}
+      accessible={false}
+      onLongPress={onMore}
       onPress={collapsible ? onToggle : jump}
       style={({ pressed }) => [
         styles.dockHead,
@@ -1166,15 +1444,24 @@ function DockHeader({
         {status !== null ? <WorkingLine card={status} /> : working ? null : <IdleLine />}
       </View>
       <View style={styles.dockCountsBeside}>
-        {catchUp !== null && onCatchUp !== undefined ? (
-          <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
-        ) : null}
-        <View style={[styles.inboxTitleSlot, (counts.length > 0 || statusCount > 0) && styles.inboxTitleGap]}>
+        <Pressable
+          {...(collapsible
+            ? {
+                accessibilityRole: 'button' as const,
+                accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
+                accessibilityState: { expanded: open },
+              }
+            : { accessibilityRole: 'summary' as const })}
+          {...workActions(onMore)}
+          onPress={collapsible ? onToggle : (jump ?? onMore)}
+          style={styles.inboxTitleSlot}
+        >
           <Glyph name="inbox" size={14} color={P.foreground} />
           {showInboxLabel ? <Text style={styles.inboxTitleText}>{INBOX_NAME}</Text> : null}
-        </View>
+        </Pressable>
         {counts.map(({ group, count }) => {
-          const groupTitle = group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
+          const groupTitle =
+            group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
           const chipLabel = `${count} ${count === 1 ? group.one : group.many}`;
           // Blocked shows its rows in the Inbox itself (`openBlocked`); the others open the Work sheet.
           const blockedChip = group.id === 'blocked';
@@ -1194,7 +1481,7 @@ function DockHeader({
                 styles.dockCountChip,
                 pressed && {
                   backgroundColor: P.ink(P.light ? 0.08 : 0.12),
-                  borderColor: P.ink(0.10),
+                  borderColor: P.ink(0.1),
                 },
               ]}
             >
@@ -1220,8 +1507,11 @@ function DockHeader({
             </View>
           );
         })}
-        <StatusCount count={statusCount} named={named && counts.length === 0} />
+        <StatusCount count={shownStatusCount} named={named && counts.length === 0} />
       </View>
+      {catchUp !== null && onCatchUp !== undefined ? (
+        <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
+      ) : null}
       {board !== null ? (
         <Pressable
           accessibilityRole="button"
@@ -1232,11 +1522,6 @@ function DockHeader({
         >
           <Glyph name="layout-board-split" size={14} color={P.cardMuted} />
         </Pressable>
-      ) : null}
-      {onMore !== undefined ? (
-        <View style={styles.dockHeadButton}>
-          <WorkMenuButton label="More Inbox actions" active={moreOpen} onPress={onMore} />
-        </View>
       ) : null}
       {collapsible ? (
         <View style={styles.dockHeadButton}>
@@ -1261,8 +1546,8 @@ function dockRowOpensDirectly(row: JsonRecord): boolean {
 }
 
 /**
- * One dock row (desktop `dock_row`): its mark, its question (two lines at most), its age and the ⋯
- * that opens its menu, then its answers and Reply on one line; a tap shows it in its sheet
+ * One dock row (desktop `dock_row`): its mark, its question (two lines at most), its age and a long press
+ * for actions, then its answers and Reply on one line; a tap shows it in its sheet
  * (`onShow`). In the sheet (`onClose`, desktop `dock_ask_modal`): the title whole, the work it
  * belongs to, its whole description, where it stands, its links, then its answers with Reply after
  * a divider; an answer, Open, Reply or a menu pick closes the sheet as it goes. A page's row never
@@ -1275,10 +1560,13 @@ function DockRow({
   onShow,
   onClose,
   afterSheet,
+  grayIcon,
 }: {
   row: JsonRecord;
   chat: RustChat;
   scope: ReplyDraftScope | null;
+  /** A row under Recent: its icon is gray, as the Recent count (desktop work_cards.rs `recent_row_look`). */
+  grayIcon?: boolean;
   onShow?: () => void;
   onClose?: () => void;
   /** In the sheet: takes its Reply's opening to run once the sheet has gone (`WorkAnswerLine`'s `afterSheet`). */
@@ -1295,13 +1583,17 @@ function DockRow({
   });
   const [menu, setMenu] = useState(false);
   const [dupesOpen, setDupesOpen] = useState(false);
+  const replyOwner = useQuestionReplyOwner();
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
   const kind = str(row, 'kind');
   const unread = onClose === undefined && isTrue(row, 'unread');
-  const duplicates = onClose === undefined
-    ? arr(row.duplicates)
-        .map(obj)
-        .filter((d): d is JsonRecord => d !== null)
-    : [];
+  const duplicates =
+    onClose === undefined
+      ? arr(row.duplicates)
+          .map(obj)
+          .filter((d): d is JsonRecord => d !== null)
+      : [];
   const sourcesCount = typeof row.sourcesCount === 'number' ? row.sourcesCount : duplicates.length + 1;
   const isThreadWait = kind === 'threadWait';
   const waitKind = str(row, 'waitKind');
@@ -1321,15 +1613,22 @@ function DockRow({
   // `details_fields`) showed. So a row with any detail (`hasDetail`) gets Details too, its answers
   // staying beside it. A computer too old to send `hasDetail` keeps today's row. `DockRow` is only
   // the Inbox: the Work sheet's cards (`CoordinatorBoard`) still draw the short detail as text.
+  // CDXC:Coordinators 2026-12-15 DECISION:
+  // Details stays in the footer beside Seen and Reply (Q1636).
+  const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
+  const statusDetails = opened ? str(row, 'detailsBody') : '';
   const details =
-    !opened && (isTrue(row, 'details') || isTrue(row, 'hasDetail')) && onShow !== undefined ? onShow : null;
+    statusDetails.trim().length > 0
+      ? () => setStatusDetailsOpen((was) => !was)
+      : !opened && (isTrue(row, 'details') || isTrue(row, 'hasDetail')) && onShow !== undefined
+        ? onShow
+        : null;
   // An approval row's answers take no tap for a moment after it appears, so a tap meant for the row
   // that was there before lands on nothing (desktop `approval_armed`).
   const shownAt = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   if (shownAt.current.key !== str(row, 'key')) shownAt.current = { key: str(row, 'key'), at: Date.now() };
   // A Collab message's row too: a guest chooses when it arrives (security review N5).
-  const armed = () =>
-    !['approval', 'collab'].includes(kind) || Date.now() - shownAt.current.at >= APPROVAL_ARM_MS;
+  const armed = () => !['approval', 'collab'].includes(kind) || Date.now() - shownAt.current.at >= APPROVAL_ARM_MS;
   // In the sheet, whatever a row's buttons send closes it first.
   const dispatch: RustChat['dispatch'] = ((action: never) => {
     if (!armed()) return;
@@ -1394,9 +1693,7 @@ function DockRow({
   const bodyLead = itemLine || headChips.length > 0 ? OPENED_ROW_GAP - 4 : 4;
   const logos =
     threadChips.length > 0
-      ? threadChips.map((chip, index) => (
-          <ThreadLogo key={`logo:${index}`} chip={chip} dispatch={dispatch} />
-        ))
+      ? threadChips.map((chip, index) => <ThreadLogo key={`logo:${index}`} chip={chip} dispatch={dispatch} />)
       : null;
   const logosWidth = threadChips.length * (THREAD_LOGO + 6);
   const count = str(row, 'count');
@@ -1405,11 +1702,21 @@ function DockRow({
   // pink color)"); a page its page, everything else its status's mark.
   const questionForm = !page && kind === 'form' && str(row, 'status') === 'needs';
   const markStatus = page && str(row, 'status') === 'needs' ? 'page' : questionForm ? 'form' : str(row, 'status');
+  const threadWaitSecret = isThreadWait && waitKind === 'secret';
   const threadWaitApproval =
-    isThreadWait && (waitKind === 'approval' || (waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
+    isThreadWait &&
+    (waitKind === 'approval' ||
+      (waitKind !== 'secret' && waitKind !== 'signIn' && waitKind !== 'usageLimit' && isTrue(row, 'needsApproval')));
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
-    str(row, 'openLabel') || (threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
+    str(row, 'openLabel') ||
+    (threadWaitSecret
+      ? 'Open secret card'
+      : threadWaitApproval
+        ? 'Open approval'
+        : isThreadWait
+          ? 'Open thread'
+          : 'Open');
   // CDXC:Coordinators 2026-12-05 DECISION:
   // User (Q479): a thread-wait row answers in the coordinator's chat instead of opening the thread:
   // while the thread's relayed card waits, its own buttons take "Open approval"'s place, as on the
@@ -1421,6 +1728,7 @@ function DockRow({
    * The row's buttons. On Autopilot's line (`autopilot`, with its "Leave it" or null) the answers size to their
    * buttons and count "Leave it" before them, so they fold into Choose an answer when the two do not fit the row.
    */
+  const statusAction = opened && obj(row.suggestion) === null ? obj(row.statusAction) : null;
   const answerButtonsFor = (autopilot?: AutopilotLeave | null) =>
     relayed !== null ? (
       <BoardRelayButtons key="relayed" card={relayed} dispatch={dispatch} />
@@ -1429,7 +1737,11 @@ function DockRow({
         key="answers"
         fit={autopilot !== undefined}
         leading={
-          autopilot != null ? <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} /> : undefined
+          autopilot != null ? (
+            <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} />
+          ) : statusAction !== null ? (
+            <StatusActionButton action={statusAction} dispatch={dispatch} />
+          ) : undefined
         }
         answers={answers}
         reply={reply}
@@ -1450,14 +1762,26 @@ function DockRow({
         isPage={page}
         details={details}
         iconOnly={!opened && !isThreadWait}
+        replyIconOnly={opened}
         context={obj(row.context)}
       />
     ) : null;
   const answerButtons = answerButtonsFor();
   // An approval Autopilot has a line on takes its buttons on that line's row, at the row's bottom (`AutopilotLine`).
   const autopilotButtons = answerButtons !== null && hasAutopilotLine(row.autopilot);
+  // A coordinator's suggestion: Not now, Reply and Do it (InboxStatuses.tsx).
+  const suggestion = opened ? obj(row.suggestion) : null;
   const answerLine =
-    answerButtons !== null && !autopilotButtons ? (
+    suggestion !== null ? (
+      <SuggestionFoot
+        actions={suggestion}
+        busy={busy}
+        dispatch={dispatch}
+        scope={scope}
+        before={onClose}
+        afterSheet={afterSheet}
+      />
+    ) : answerButtons !== null && !autopilotButtons ? (
       <View style={opened ? styles.dockAnswersOpen : styles.dockAnswers}>{answerButtons}</View>
     ) : answerButtons === null && logos !== null ? (
       // No answers to stand beside: the logos alone, at the left of their line.
@@ -1465,23 +1789,52 @@ function DockRow({
         <View style={styles.threadLogos}>{logos}</View>
       </View>
     ) : null;
+  const showMenu = !settled && menuRows.length > 0 ? () => setMenu(true) : undefined;
+  const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
+  // The opened sheet keeps its full-width title. In the list, chips go below
+  // the title so neither a source count nor an answer can displace it.
+  const age = str(row, 'age');
+  const titleLine = (
+    <Pressable
+      accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
+      disabled={settled}
+      onPress={tapRow ?? showMenu}
+      {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
+    >
+      {hasApprovalSpans(row.titleDisplay) ? (
+        <ApprovalSpansText
+          display={row.titleDisplay}
+          fallback={str(row, 'title')}
+          numberOfLines={opened ? undefined : 2}
+          style={[styles.dockTitle, { color: titleColor }]}
+        />
+      ) : opened ? (
+        <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
+      ) : (
+        <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
+          {str(row, 'title')}
+        </Text>
+      )}
+    </Pressable>
+  );
   return (
     <View>
       <Pressable
-        accessibilityRole="button"
-        accessibilityHint={direct || opened ? undefined : 'Shows the whole ask'}
-        disabled={opened || settled}
-        onPress={direct ? () => dispatch(row.open as never) : onShow}
-        onLongPress={menuRows.length > 0 ? () => setMenu(true) : undefined}
+        accessible={false}
+        disabled={settled}
+        onPress={tapRow}
+        onLongPress={showMenu}
         style={({ pressed }) => [
           styles.dockPress,
           opened && styles.dockPressOpen,
           pressed && !opened && { backgroundColor: P.ink(0.04) },
         ]}
       >
-        <View style={styles.dockRow}>
-          <View style={styles.dockIcon}>
-            {kind === 'approval' || threadWaitApproval ? (
+        <View style={inboxRow.line}>
+          <InboxRowIcon>
+            {threadWaitSecret ? (
+              <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />
+            ) : kind === 'approval' || threadWaitApproval ? (
               <Glyph name="shield-alert" size={14} color={SidebarPalette.ROW_APPROVAL} />
             ) : kind === 'approvalSettled' ? (
               str(row, 'status') === 'denied' || str(row, 'status') === 'dropped' ? (
@@ -1493,9 +1846,9 @@ function DockRow({
               <Glyph name="alert-triangle" size={14} color={STATUS_COLOR.moving} />
             ) : kind === 'thread' && str(row, 'agentIcon').length > 0 ? (
               <AgentMark icon={str(row, 'agentIcon')} size={13} />
-            ) : isTrue(row, 'note') ? (
-              // A to-do style status: the to-do's checkbox, gray as the Statuses marks are.
-              <Glyph name="checkbox" size={14} color={P.cardMuted} />
+            ) : kind === 'status' ? (
+              // A status: the same mark and colour as its Inbox row (InboxStatuses `StatusRowMark`).
+              <StatusRowMark row={row} inFinished={statusRowInFinished(row)} size={14} />
             ) : isTrue(row, 'reminder') && str(row, 'status') === 'needs' ? (
               // Only a reminder of something already asked (gx-chat-core `work_cards::reminder_of`,
               // where the user's decision is; desktop `row_mark`): a clock in the same pink.
@@ -1504,42 +1857,21 @@ function DockRow({
               <Glyph name="file" size={14} color={STATUS_COLOR.needs} />
             ) : markStatus === 'form' ? (
               <Glyph name="list-check" size={14} color={STATUS_COLOR.needs} />
-            ) : str(row, 'status') === 'needs' && (isTrue(row, 'needsYou') || str(row, 'key').startsWith('needs-you:')) ? (
+            ) : str(row, 'status') === 'needs' &&
+              (isTrue(row, 'needsYou') || str(row, 'key').startsWith('needs-you:')) ? (
               <Glyph name="checkbox" size={14} color={STATUS_COLOR.needs} />
             ) : str(row, 'status') === 'needs' ? (
               <Glyph name="help-circle" size={14} color={STATUS_COLOR.needs} />
             ) : (
-              <StatusMarker status={markStatus} size={13} />
+              <StatusMarker status={markStatus} size={13} {...(grayIcon === true ? { tint: P.cardMuted } : {})} />
             )}
-          </View>
-          <View style={styles.dockMain}>
-            <View style={styles.dockTitleRow}>
-              <View style={styles.dockTitleFlex}>
-                {hasApprovalSpans(row.titleDisplay) ? (
-                  <ApprovalSpansText
-                    display={row.titleDisplay}
-                    fallback={str(row, 'title')}
-                    numberOfLines={opened ? undefined : 2}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  />
-                ) : direct && count.length > 0 ? (
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  >
-                    {str(row, 'title')}
-                  </Text>
-                ) : opened ? (
-                  <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
-                ) : (
-                  <Text
-                    numberOfLines={2}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  >
-                    {str(row, 'title')}
-                  </Text>
-                )}
-              </View>
+          </InboxRowIcon>
+          <View style={inboxRow.title}>
+            {opened ? null : titleLine}
+            <View style={styles.dockChips}>
+              {opened && str(row, 'availability').trim().length > 0 ? (
+                <StatusAvailabilityPill text={str(row, 'availability')} inline />
+              ) : null}
               {str(row, 'answeredBy').length > 0 ? (
                 <Pressable
                   accessibilityRole="button"
@@ -1580,49 +1912,41 @@ function DockRow({
                     animateNextFold();
                     setDupesOpen((was) => !was);
                   }}
-                  style={({ pressed }) => [
-                    styles.sourcesChip,
-                    pressed && { backgroundColor: P.ink(0.11) },
-                  ]}
+                  style={({ pressed }) => [styles.sourcesChip, pressed && { backgroundColor: P.ink(0.11) }]}
                 >
                   <Text style={styles.sourcesChipText}>{`${sourcesCount} sources`}</Text>
                   <FoldChevron open={dupesOpen} half size={10} color={P.muted} />
                 </Pressable>
               ) : null}
             </View>
-            {/* CDXC:Coordinators 2026-11-25 DECISION:
-                User, of Inbox rows above the composer drawing a second, dimmer preview line under
-                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
-                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
-                Inbox preview line: Inbox rows show only their title line (full detail text stays
-                reachable through Details / tapping the row). */}
-            {noteText.length > 0 ? (
-              <ApprovalSpansText
-                display={note?.display}
-                fallback={noteText}
-                style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
-              />
-            ) : null}
-            {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
           </View>
           {/* A page or form's answered/total ("0/1"), quiet, at the title line's right end before
               the age (desktop `dock_row_look`; CDXC:Coordinators 2026-11-20: the user wants it on
               the right side of the row, not after the title). */}
           {direct && count.length > 0 ? <Text style={styles.pageCount}>{count}</Text> : null}
-          <View style={styles.ageSlot}>
-            <Text style={styles.foldTime}>{str(row, 'age')}</Text>
-            {/* Seen, Not needed and Dismiss are in the ⋯ and the swipe only (Q4917). */}
-            {menuRows.length > 0 ? <WorkMenuButton active={menu} onPress={() => setMenu(true)} /> : null}
-          </View>
+          {age.length > 0 ? <Text style={styles.dockAge}>{age}</Text> : null}
         </View>
+        {opened ? titleLine : null}
+        {/* CDXC:Coordinators 2026-11-25 DECISION:
+                User, of Inbox rows above the composer drawing a second, dimmer preview line under
+                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
+                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
+                Inbox preview line: Inbox rows show only their title line (full detail text stays
+                reachable through Details / tapping the row). */}
+        {noteText.length > 0 ? (
+          <ApprovalSpansText
+            display={note?.display}
+            fallback={noteText}
+            style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
+          />
+        ) : null}
+        {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
       </Pressable>
-      {/* Opened, only the title line shares its width with the age and the ⋯; the work item line,
-          the description and the lines under them run to the card's right edge, from the title's
-          left edge (user, 2026-11-12: "It should take up the full width of this card when I expand").
-          They sit outside the row's press, so only the title line shuts it; a tap under it does
-          nothing and a long press on the description offers Copy (`WorkDescription`). */}
+      {/* Keep details outside the title press so long press still offers Copy. */}
       {opened ? (
-        <TextArea style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}>
+        <TextArea
+          style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}
+        >
           <View style={styles.dockDetail}>
             {itemLine ? (
               <ItemLine row={row} chips={chips} dispatch={dispatch} />
@@ -1638,6 +1962,18 @@ function DockRow({
                 <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
               </View>
             ) : null}
+            {opened ? (
+              statusDetailsOpen ? (
+                <StatusDetailsBox details={statusDetails} title={str(row, 'title')} dispatch={dispatch} />
+              ) : null
+            ) : (
+              <StatusDetailsFold
+                rowKey={str(row, 'key')}
+                details={str(row, 'detailsBody')}
+                title={str(row, 'title')}
+                dispatch={dispatch}
+              />
+            )}
             {arr(row.detail)
               .map((line) => (typeof line === 'string' ? line : ''))
               .filter((line) => line.length > 0)
@@ -1708,10 +2044,31 @@ function DockRow({
         </View>
       ) : null}
       {menuRows.length > 0 ? (
-        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
+        <Sheet
+          visible={menu}
+          onClose={() => setMenu(false)}
+          onDismissed={() => {
+            const run = afterMenuDismiss.current;
+            afterMenuDismiss.current = null;
+            run?.();
+          }}
+          title={str(row, 'title')}
+        >
           <WorkMenuList
             rows={menuRows}
             onCopied={() => setMenu(false)}
+            onReplyTarget={(target) => {
+              setMenu(false);
+              const openReply = () => openWorkReply(target, replyOwner, scope);
+              if (afterSheet !== undefined) {
+                onClose?.();
+                afterSheet(openReply);
+              } else if (Platform.OS === 'ios') {
+                afterMenuDismiss.current = openReply;
+              } else {
+                openReply();
+              }
+            }}
             onPick={(command) => {
               setMenu(false);
               dispatch(command as never);
@@ -1788,10 +2145,7 @@ function CommandStrip({
   if (runState.length === 0) {
     const strip = (
       <View style={[styles.cmdStrip, compact && styles.cmdStripCompact]}>
-        <Text
-          numberOfLines={compact ? 1 : undefined}
-          style={[styles.cmdStripCode, { color: body }]}
-        >
+        <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdStripCode, { color: body }]}>
           {cleanCmd}
         </Text>
         <View style={styles.cmdStripActions}>
@@ -1873,10 +2227,7 @@ function CommandStrip({
           ) : (
             <View style={[styles.cmdStatusDot, { backgroundColor: dotColor }]} />
           )}
-          <Text
-            numberOfLines={compact ? 1 : undefined}
-            style={[styles.cmdLiveTitle, { color: body }]}
-          >
+          <Text numberOfLines={compact ? 1 : undefined} style={[styles.cmdLiveTitle, { color: body }]}>
             {statusLabel}
           </Text>
         </View>
@@ -2290,7 +2641,7 @@ function DockQuestionsCard({ card, dispatch }: { card: JsonRecord; dispatch: Dis
       <View style={styles.questionsCard}>
         <Glyph name="help-circle" size={14} color={SidebarPalette.ROW_QUESTION} />
         <View style={styles.movingText}>
-          <Text style={[styles.title, { color: body, minWidth: 0 }]}>{str(card, 'title')}</Text>
+          <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
           <Text style={styles.chipText}>{str(card, 'line')}</Text>
         </View>
         <ToneButton kind="secondary" label="Open" onPress={() => dispatch(card.command as never)} />
@@ -2320,9 +2671,9 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
         <View style={styles.marker}>
           <StatusMarker status={str(card, 'status')} size={13} />
         </View>
-        <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
         {right.length > 0 ? <Text style={styles.right}>{right}</Text> : null}
       </View>
+      <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
       {line.length > 0 ? <Text style={styles.line}>{line}</Text> : null}
       {chips.length > 0 || buttons.length > 0 ? (
         <View style={styles.meta}>
@@ -2510,10 +2861,10 @@ function WorkMovingRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatc
                       <Text numberOfLines={1} style={styles.whoText}>
                         {who ? str(who, 'label') : ''}
                       </Text>
+                      <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                     </View>
                     {line.length > 0 ? <Text style={styles.movingRowLine}>{line}</Text> : null}
                   </View>
-                  <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                 </Pressable>
               </View>
             );
@@ -2573,7 +2924,9 @@ function WorkTurnCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch
       disabled={command === null}
       onPress={() => (command !== null ? dispatch(command as never) : undefined)}
       accessibilityRole={command !== null ? 'button' : undefined}
-      accessibilityLabel={[titled ? `${lead}: ${title}` : lead, detail, label].filter((part) => part.length > 0).join(', ')}
+      accessibilityLabel={[titled ? `${lead}: ${title}` : lead, detail, label]
+        .filter((part) => part.length > 0)
+        .join(', ')}
       style={({ pressed }) => [singleLineShell(P), pressed && command !== null && singleLinePressed(P)]}
     >
       <View style={turnStyles.row}>
@@ -2633,7 +2986,7 @@ const turnStyles = {
   // The item's title keeps at least a few letters and ends in "…".
   item: { flexShrink: 1, minWidth: SINGLE_LINE_CARD.nameMin },
   detail: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
-  time: { flexShrink: 0, fontSize: 12, lineHeight: 16 },
+  time: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16 },
 } as const;
 
 /** An item's earlier card, or a settled ask: one quiet line, what that turn did, and when. */
@@ -2698,13 +3051,23 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.cardPanel,
   },
   dockRows: { padding: 4 },
+  // A sticky section header's fill, reaching the list's padding on both sides (`DockStick`).
+  dockStick: { backgroundColor: P.cardPanel, marginHorizontal: -4, paddingHorizontal: 4 },
   // The Snoozed row: the "N more need you" line's quiet words, with a moon and a chevron.
-  dockSnoozed: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6, paddingHorizontal: 8, borderRadius: 8 },
+  dockSnoozed: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 6,
+    paddingLeft: 8,
+    paddingRight: DOCK_HEADER_PAD_R,
+    borderRadius: 8,
+  },
   dockSnoozedMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dockSnoozedLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockSnoozedRow: { opacity: 0.72 },
   // The header: the band over the rows while open, as the desktop's (`work_dock_header`).
-  dockHead: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 12, paddingRight: 6 },
+  dockHead: { flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP, height: 36, paddingLeft: 12, paddingRight: 6 },
   dockHeadOpen: {
     borderBottomWidth: 1,
     borderBottomColor: P.inputBorder,
@@ -2713,18 +3076,23 @@ const useStyles = themedStyles((P) => ({
     borderTopRightRadius: 11,
   },
   dockHeadShut: { borderRadius: 11 },
-  dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  inboxTitleSlot: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
-  inboxTitleGap: { marginRight: 6 },
+  dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
+  inboxTitleSlot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
+    paddingHorizontal: HEAD_CHIP_PAD,
+  },
   inboxTitleText: { fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
   dockStatus: { flex: 1, minWidth: 8, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
-  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
   dockCountChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     flexShrink: 0,
-    paddingHorizontal: 6,
+    paddingHorizontal: HEAD_CHIP_PAD,
     paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 1,
@@ -2737,21 +3105,20 @@ const useStyles = themedStyles((P) => ({
   },
   dockCountNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
   dockCountName: { fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
-  dockTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dockTitleFlex: { flex: 1, minWidth: 0 },
+  dockChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   sourcesChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    flexShrink: 0,
+    maxWidth: '100%',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: P.ink(0.10),
+    borderColor: P.ink(0.1),
     backgroundColor: P.ink(0.05),
   },
-  sourcesChipText: { fontSize: PROSE_SIZE - 2, color: P.cardMuted },
+  sourcesChipText: { flexShrink: 1, fontSize: PROSE_SIZE - 2, color: P.cardMuted },
   subRowsWrap: { paddingLeft: 22, paddingRight: 4, paddingBottom: 4, gap: 2 },
   subRow: {
     flexDirection: 'row',
@@ -2762,7 +3129,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 5,
     borderRadius: 6,
     borderLeftWidth: 2,
-    borderLeftColor: P.ink(0.10),
+    borderLeftColor: P.ink(0.1),
   },
   subRowText: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2 },
   swipeContainer: { position: 'relative', overflow: 'hidden', borderRadius: 8 },
@@ -2811,13 +3178,10 @@ const useStyles = themedStyles((P) => ({
   dockDetailArea: { paddingHorizontal: 8, paddingBottom: 6 },
   // The answers' line sits `OPENED_ROW_GAP` under the text.
   dockDetailAreaAnswers: { paddingBottom: OPENED_ROW_GAP },
-  dockRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   // An opened row is its own card, a little lighter than the dock (desktop `dock_row`).
   // A dock row's ask in its sheet (`DockRow` with `onClose`): the sheet's own panel is its card.
   askSheet: { flexGrow: 0 },
   askSheetContent: { paddingHorizontal: 8, paddingBottom: 8 },
-  dockIcon: { height: PROSE_LINE, justifyContent: 'center' },
-  dockMain: { flex: 1, minWidth: 0, gap: 2 },
   dockTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   dockNote: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: P.cardMuted, marginTop: 2 },
   dockError: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: SidebarPalette.ROW_APPROVAL, marginTop: 2 },
@@ -2952,14 +3316,19 @@ const useStyles = themedStyles((P) => ({
   approvalCommandMeta: { fontSize: CODE_SIZE, color: P.cardMuted },
   approvalMessageText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   pageCount: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
-  ageSlot: { flexDirection: 'row', alignItems: 'center', gap: 4, height: PROSE_LINE },
+  dockAge: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockAnswers: { paddingLeft: 31, paddingRight: 8, paddingBottom: 6 },
   dockAnswersOpen: { paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
-  // Under the title's text, not the mark: the mark and its gap (DOCK_LEAD).
-  dockDetail: { gap: 4, marginLeft: DOCK_LEAD },
+  dockDetail: { gap: 4 },
   threadLogos: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   threadLogoSlot: { width: THREAD_LOGO, height: THREAD_LOGO },
-  threadLogo: { width: THREAD_LOGO, height: THREAD_LOGO, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  threadLogo: {
+    width: THREAD_LOGO,
+    height: THREAD_LOGO,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   // Over the logo, left edges together, drawn over the text above it.
   threadTip: {
     position: 'absolute',
@@ -2985,6 +3354,8 @@ const useStyles = themedStyles((P) => ({
   itemNameText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
   itemDot: { flexShrink: 0, fontSize: PROSE_SIZE, color: P.muted, opacity: 0.6 },
   itemWords: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
+  dockCaughtUp: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  dockCaughtUpText: { flexShrink: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.muted },
   dockMore: { paddingLeft: 31, paddingRight: 8, paddingTop: 2, paddingBottom: 6, fontSize: PROSE_SIZE, color: P.muted },
   dockFoot: {
     flexDirection: 'row',
@@ -3009,12 +3380,11 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.inputBorder,
     backgroundColor: P.cardPanel,
   },
-  // On a narrow screen the status and age wrap under the title rather than squeeze it.
   top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 8 },
   marker: { width: 14, height: PROSE_LINE, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, minWidth: 140, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
-  right: { marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  line: { paddingLeft: 22, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
+  title: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
+  right: { flexShrink: 1, marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
+  line: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
   meta: {
     flexDirection: 'row',
     flexWrap: 'wrap',

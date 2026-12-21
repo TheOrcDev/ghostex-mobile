@@ -69,12 +69,14 @@ export type UnifiedSessionInput = {
   /** Never sent a message (gxserver's `draftStatus`, the row's pencil). */
   isDraft: boolean;
   isBrowser: boolean;
-  /**
-   * On a coordinator's worker: its coordinator on the same computer ('' or absent otherwise), as
-   * the drawer nests it (coordinatorTree.ts).
-   */
+  /** On a coordinator's worker: its coordinator on the same computer ('' or absent otherwise). */
   coordinatorProjectId?: string;
   coordinatorSessionId?: string;
+  /** On a lead's linked worker: its lead on the same computer ('' or absent otherwise). */
+  leadProjectId?: string;
+  leadSessionId?: string;
+  /** A session leading linked workers. */
+  isLead?: boolean;
   /** On a thread: waiting, working, finished… as its coordinator's computer reports it. */
   threadState?: string;
   /** gxserver's `attention.kind === "needsInput"`: the attention waits on the user rather than being a finished turn. */
@@ -131,6 +133,8 @@ export type UnifiedProjectInput = {
   gitWorkTree?: boolean;
   /** A worktree's parent checkout, whose origin or folder it shares. */
   worktreeParentPath: string | null;
+  /** A worktree's branch, as the computer recorded it; absent for a plain project. */
+  worktreeBranch?: string | null;
   /** A worktree's parent project, whose Space it follows. */
   parentProjectId: string | null;
   /** The project's collection, which a grouped project takes its Space from. */
@@ -532,13 +536,17 @@ export function buildUnifiedList<S>(
   const nest: NestInput<S>[] = rows.map(({ row, machineKey }) => {
     const session = row.session;
     const coordinatorSessionId = session.coordinatorSessionId ?? '';
+    const leadSessionId = session.leadSessionId ?? '';
+    const parent =
+      coordinatorSessionId !== ''
+        ? unifiedCoordinatorKey(row.machine, session.coordinatorProjectId ?? '', coordinatorSessionId)
+        : leadSessionId !== ''
+          ? unifiedCoordinatorKey(row.machine, session.leadProjectId ?? '', leadSessionId)
+          : null;
     return {
       row,
       key: unifiedCoordinatorKey(row.machine, session.projectId, session.sessionId),
-      parent:
-        coordinatorSessionId === ''
-          ? null
-          : unifiedCoordinatorKey(row.machine, session.coordinatorProjectId ?? '', coordinatorSessionId),
+      parent,
       matched: keeps(filter, row, machineKey) && queryMatches(filter.query ?? '', row),
     };
   });

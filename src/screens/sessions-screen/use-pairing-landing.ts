@@ -79,7 +79,9 @@ export function usePairingLanding({
     if (experiencePending) return () => clearTimeout(expire);
     const inventory = inventoriesByMachineId[landing.machineId];
     const summary = inventory?.summary ?? null;
-    if (summary === null || inventory?.lastError !== null) return () => clearTimeout(expire);
+    if (!inventory?.hasLoaded || inventory.fromCache || summary === null || inventory.lastError !== null) {
+      return () => clearTimeout(expire);
+    }
     clearTimeout(expire);
     clear();
     const machine = useMachinesStore.getState().machines.find((entry) => entry.id === landing.machineId) ?? null;

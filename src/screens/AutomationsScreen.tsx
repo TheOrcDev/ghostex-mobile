@@ -44,6 +44,7 @@ import {
   automationProjectId,
   describeSchedule,
   formatNextRun,
+  isEventAutomation,
   formatRelativeOrDate,
   latestRunForAutomation,
   replaceProjectSlice,
@@ -527,7 +528,11 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       const scheduleParts = [projectLabel, describeSchedule(item.schedule)].filter(
         (part): part is string => part !== undefined && part.length > 0,
       );
-      const nextText = item.enabled ? formatNextRun(item.nextRunAt, nowMs) : AutomationsCopy.paused;
+      const nextText = !item.enabled
+        ? AutomationsCopy.paused
+        : isEventAutomation(item)
+          ? AutomationsCopy.listening
+          : formatNextRun(item.nextRunAt, nowMs);
       const lastRunColor =
         lastRun !== null ? statusColorFor(runStatusTone(lastRun.status), appearance) : appearance.muted;
       const lastRunWhen =

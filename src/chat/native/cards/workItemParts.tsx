@@ -5,7 +5,7 @@
  * on an opened row), and one menu of what every item repeats: Show in chat, Dismiss, Snooze with its
  * lengths, Copy reference and Reference in chat. Port of desktop `native_chat/work_actions.rs` and the dock row's ⋯ menu
  * (`work_cards.rs` `row_menu`); the rows' words and commands are the chat core's
- * (gx-chat-core `extras/work_cards.rs` `dock` and `panel_actions`).
+ * (gx-chat-core `extras/work_cards/dock.rs` `dock` and `panel_actions`).
  *
  * CDXC:Coordinators 2026-11-11 DECISION:
  * User, of the desktop's opened row: "C. Answers and one menu" (only the answers stay buttons; Show
@@ -206,6 +206,9 @@ export function openWorkReply(reply: JsonRecord, owner: ReplyOwner | null, scope
       name: str(reply, 'name'),
       ...(typeof reply.item === 'string' ? { item: reply.item, key: str(reply, 'key') } : {}),
       ...(typeof reply.questions === 'string' ? { questions: reply.questions, to: str(reply, 'to') } : {}),
+      ...(typeof reply.page === 'string' && reply.page.length > 0 ? { page: reply.page } : {}),
+      ...(obj(reply.send) !== null ? { send: obj(reply.send) ?? undefined, key: str(reply, 'key') } : {}),
+      ...(typeof reply.pill === 'string' ? { pill: reply.pill } : {}),
       scope,
       arrow: true,
     },
@@ -299,7 +302,7 @@ export function WorkDescription({
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>
-        <Markdown text={text} color={color} breaks selectable={false} />
+        <Markdown text={text} color={color} breaks wrapCode selectable={false} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
         <View>
@@ -322,6 +325,38 @@ export function WorkDescription({
         </View>
       </Sheet>
     </>
+  );
+}
+
+/** An answer's short description (`--answer-detail`, the chat core's `description` on its button), "" for none. */
+function answerDescription(answer: JsonRecord): string {
+  return str(answer, 'description').trim();
+}
+
+/**
+ * The small "i" at the right end of an answer button that has a description: a tap on it shows or
+ * hides the description under the answers (the phone has no hover, and the Work sheet can show no
+ * sheet over itself on iOS); it never picks the answer, which the rest of the button still does.
+ *
+ * CDXC:Coordinators 2026-12-12 DECISION:
+ * User: "if agent wants to explain more an option it can show an i icon on the right side of that
+ * button so it can put a description there which i can hover to read more". The desktop shows the
+ * description in its tooltip on hover.
+ * SEE-ALSO: apps/desktop/src/app/native_chat/work_actions.rs (`answer_info_icon`),
+ * server/src/session_needs_you/answer_details.rs.
+ */
+function AnswerInfo({ label, open, onPress }: { label: string; open: boolean; onPress: () => void }) {
+  const P = useTranscriptTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`About ${label}`}
+      accessibilityState={{ expanded: open }}
+      hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+      onPress={onPress}
+    >
+      <Glyph name="info-circle" size={14} color={open ? P.foreground : P.cardMuted} />
+    </Pressable>
   );
 }
 
@@ -350,6 +385,7 @@ export function WorkButton({
   accessibilityLabel,
   keep,
   iconOnly,
+  hitSlop,
   hasDot,
 }: {
   label: string;
@@ -357,6 +393,8 @@ export function WorkButton({
   /** Only its icon, in a square at the buttons' height: the dock's Details and Reply (its label
    * is what a screen reader says). */
   iconOnly?: boolean;
+  /** Isolated icon buttons can extend to the edges of a dedicated tap area. */
+  hitSlop?: number;
   trailing?: ReactNode;
   disabled?: boolean;
   onPress: () => void;
@@ -374,7 +412,7 @@ export function WorkButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled === true}
-      hitSlop={WORK_BUTTON_SLOP}
+      hitSlop={hitSlop ?? WORK_BUTTON_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -390,10 +428,7 @@ export function WorkButton({
       )}
       {iconOnly === true ? null : trailing}
       {hasDot === true ? (
-        <View
-          pointerEvents="none"
-          style={[styles.draftDot, { backgroundColor: P.light ? P.foreground : '#ffffff' }]}
-        />
+        <View pointerEvents="none" style={[styles.draftDot, { backgroundColor: P.light ? P.foreground : '#ffffff' }]} />
       ) : null}
     </Pressable>
   );
@@ -439,7 +474,14 @@ function AnswerChoices({
             ]}
           >
             {picked ? <Glyph name="check" size={15} color={P.foreground} /> : null}
-            <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+            {answerDescription(answer).length > 0 ? (
+              <View style={styles.choiceWords}>
+                <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+                <Text style={[styles.choiceDescription, { color: P.cardMuted }]}>{answerDescription(answer)}</Text>
+              </View>
+            ) : (
+              <Text style={styles.choiceText}>{str(answer, 'label')}</Text>
+            )}
             {recommended ? <Star /> : null}
           </Pressable>
         );
@@ -593,6 +635,7 @@ export function WorkAnswerLine({
   isPage = false,
   details = null,
   iconOnly = false,
+  replyIconOnly = false,
   context = null,
   fit = false,
 }: {
@@ -640,6 +683,9 @@ export function WorkAnswerLine({
    * should be just icon buttons. Same for details ... Let's just unify the icon details for all of
    * them" (desktop `dock_row_icon_action`). */
   iconOnly?: boolean;
+  /** Reply alone as an icon button (the opened card; desktop dock_ask_modal.rs, user: "let's make
+   * the reply button an icon button with tooltip instead of the word Reply to save space"). */
+  replyIconOnly?: boolean;
   /** Jump to context, just before Reply so Reply is always the rightmost button: what opens the
    * chat that asked when that is another chat, today a thread's to-do (gx-chat-core
    * `work_cards::context_of`; desktop `dock_context_icon`). A computer that sends none draws no
@@ -657,6 +703,8 @@ export function WorkAnswerLine({
   const [choosing, setChoosing] = useState(initialChoosing);
   // A pick-several ask's boxes ticked so far (`PickChoices`), sent together by its Send.
   const [ticked, setTicked] = useState<string[]>([]);
+  // The answer whose description shows under the line, by its label (`AnswerInfo`).
+  const [info, setInfo] = useState<string | null>(null);
   // The line's own width and each button's whole width, measured (`measured`), so the fold holds at
   // any width the window gets (split screen, a folded or unfolded foldable, a small phone) rather
   // than trusting the screen's width and a guess at the letters'.
@@ -704,14 +752,15 @@ export function WorkAnswerLine({
   const given = answers.some((answer) => isTrue(answer, 'picked'));
   const locked = given || answers.some((answer) => isTrue(answer, 'locked'));
   const lineRoom = lineWidth > 0 && !fit ? lineWidth : room > 0 ? room : width + room;
+  const replyIcon = iconOnly || replyIconOnly;
   const replyButton =
     reply !== null ? (
       <WorkButton
         key="reply"
         keep={replied.length === 0}
-        iconOnly={iconOnly}
-        hasDot={!iconOnly && replied.length === 0 && !locked && replyDraftText.trim().length > 0}
-        accessibilityLabel={iconOnly && replied.length > 0 ? `Replied: ${replied}` : undefined}
+        iconOnly={replyIcon}
+        hasDot={!replyIcon && replied.length === 0 && !locked && replyDraftText.trim().length > 0}
+        accessibilityLabel={replyIcon && replied.length > 0 ? `Replied: ${replied}` : undefined}
         label={replyLabel(replied)}
         icon={replied.length > 0 ? 'check' : 'arrow-back-up'}
         disabled={(busy || locked) && replied.length === 0}
@@ -740,14 +789,13 @@ export function WorkAnswerLine({
   // style and size as Reply (icon button when `iconOnly` is set).
   const detailsButton =
     details != null ? (
-      <WorkButton key="details" keep iconOnly={iconOnly} label="Details" icon={DETAILS_GLYPH} onPress={details} />
+      <WorkButton key="details" keep iconOnly={replyIcon} label="Details" icon={DETAILS_GLYPH} onPress={details} />
     ) : null;
   const detailsWidth =
     detailsButton !== null
-      ? (measured.details ?? (iconOnly ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
+      ? (measured.details ?? (replyIcon ? ICON_BUTTON : buttonWidth('Details', true, false, fontScale))) + 6
       : 0;
-  const contextWidth =
-    detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
+  const contextWidth = detailsWidth + (contextButton !== null ? ICON_BUTTON + 6 : 0);
   const hasLead = pills.length > 0 || logos != null;
   const leadingWidth = leading != null ? (measured.leading ?? 30) + 6 : 0;
   const leadingNode =
@@ -766,8 +814,8 @@ export function WorkAnswerLine({
     const alone =
       (open != null
         ? (iconOnly ? ICON_BUTTON : buttonWidth(openLabel, true, false, fontScale)) +
-          (replyButton !== null ? 6 + (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
-        : iconOnly
+          (replyButton !== null ? 6 + (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
+        : replyIcon
           ? ICON_BUTTON
           : replyWidthOf(replied, fontScale)) + contextWidth;
     const lead = (
@@ -830,13 +878,47 @@ export function WorkAnswerLine({
     const picked = isTrue(choice, 'picked');
     const recommended = isTrue(choice, 'recommended');
     const command = obj(choice.command);
+    /*
+     * CDXC:Coordinators 2026-12-08 DECISION:
+     * User, of a ping whose picked answer filled its button over three lines: "show check mark icon
+     * instead of the whole text of my answer inside the actual button which wraps (looks ugly)". The
+     * answer picked here is a square check alone; a screen reader says its words.
+     * SEE-ALSO: apps/desktop/src/app/native_chat/work_actions.rs (`picked_tooltip`).
+     */
+    if (picked) {
+      return (
+        <WorkButton
+          key={`answer:${index}`}
+          keep={keep}
+          iconOnly
+          label={str(choice, 'label')}
+          icon="check"
+          accessibilityLabel={`Answered: ${str(choice, 'label')}`}
+          onPress={() => undefined}
+        />
+      );
+    }
+    const description = answerDescription(choice);
+    const label = str(choice, 'label');
+    const trailing =
+      recommended || description.length > 0 ? (
+        <>
+          {recommended ? <Star /> : null}
+          {description.length > 0 ? (
+            <AnswerInfo
+              label={label}
+              open={info === label}
+              onPress={() => setInfo((was) => (was === label ? null : label))}
+            />
+          ) : null}
+        </>
+      ) : undefined;
     return (
       <WorkButton
         key={`answer:${index}`}
         keep={keep}
-        label={str(choice, 'label')}
-        icon={picked ? 'check' : undefined}
-        trailing={recommended ? <Star /> : undefined}
+        label={label}
+        trailing={trailing}
         accessibilityLabel={recommended ? `${str(choice, 'label')}, Recommended` : undefined}
         disabled={(busy || locked) && !picked}
         onPress={() => (command !== null ? answer(command) : undefined)}
@@ -868,10 +950,13 @@ export function WorkAnswerLine({
   const widths = answers.map(
     (choice) =>
       measured[answerKey(choice)] ??
-      buttonWidth(str(choice, 'label'), isTrue(choice, 'picked'), isTrue(choice, 'recommended'), fontScale),
+      (isTrue(choice, 'picked')
+        ? ICON_BUTTON
+        : buttonWidth(str(choice, 'label'), false, isTrue(choice, 'recommended'), fontScale) +
+          (answerDescription(choice).length > 0 ? 20 : 0)),
   );
   const replyAlone =
-    reply !== null ? (measured[replyKey] ?? (iconOnly ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
+    reply !== null ? (measured[replyKey] ?? (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale))) : 0;
   const replyWidth = (reply !== null ? replyAlone + 6 + (divider ? 13 : 0) : 0) + contextWidth;
   const chooseWidth = measured.choose ?? buttonWidth(chooseLabel, true, false, fontScale);
   const answersWidth = widths.reduce((sum, value) => sum + value, 0) + 6 * Math.max(0, widths.length - 1);
@@ -916,7 +1001,12 @@ export function WorkAnswerLine({
   return (
     <View style={fit ? styles.columnFit : styles.column} onLayout={onLine}>
       {/* Every button at its whole width, unseen, to measure the line by (`measured`). */}
-      <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        style={styles.measure}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         {answers.map((choice, index) => (
           <View key={`m:${index}`} style={styles.measureItem} onLayout={measure(answerKey(choice))}>
             {answerButton(choice, index, true)}
@@ -967,6 +1057,16 @@ export function WorkAnswerLine({
         {replyButton !== null && divider && !replyInList ? <View style={styles.divider} /> : null}
         {replyInList ? null : replyButton}
       </View>
+      {!fold && info !== null
+        ? shown
+            .filter((choice) => str(choice, 'label') === info && answerDescription(choice).length > 0)
+            .map((choice) => (
+              <Text key={`info:${info}`} style={[styles.answerInfo, { color: P.cardMuted }]}>
+                <Text style={{ color: P.foreground }}>{info}: </Text>
+                {answerDescription(choice)}
+              </Text>
+            ))
+        : null}
       {fold && chooser === 'inline' && choosing ? <View style={styles.choicesBox}>{list}</View> : null}
       {fold && chooser === 'sheet' ? (
         <Sheet
@@ -988,6 +1088,8 @@ export type WorkMenuRow = {
   label: string;
   icon: GlyphName;
   command?: JsonRecord;
+  /** Target for the chat's ReplySheet (Ask for changes… on a Live page row). */
+  replyTarget?: JsonRecord;
   snooze?: JsonRecord[];
   /** Words a pick copies to the clipboard (Copy as Markdown). */
   copy?: string;
@@ -1060,7 +1162,8 @@ export function rowMarkdown(row: JsonRecord, forms: { [id: string]: unknown } | 
 }
 
 /**
- * An item's menu rows from its actions (desktop `row_menu`): Show in chat, Mark answered, Dismiss (or Mark as read), Snooze with its
+ * An item's menu rows from its actions (desktop `row_menu`): Show in chat, Mark as unread (a Recent
+ * row's), Mark answered, Dismiss (or Mark as read), Snooze with its
  * lengths, Copy as Markdown when `markdown` has words (`rowMarkdown`), then Copy reference, which
  * copies the row's `reference` (its `mention` when an older computer sends none), and Reference in
  * chat, which puts the row's `mention` (the item, form or page) in the chat box (gx-chat-core
@@ -1089,10 +1192,18 @@ export function workMenuRows(
   // --paste`). One line only, as Paste takes; a `! ` before it is for the agent.
   const pasted = command.startsWith('!') && command.slice(1).trim().length > 0 ? command.slice(1).trim() : command;
   if (pasted.length > 0 && !/[\u0000-\u001f\u007f]/.test(pasted)) {
-    rows.push({ label: 'Paste in terminal', icon: 'terminal-2', command: { type: 'pasteInTerminal', command: pasted } });
+    rows.push({
+      label: 'Paste in terminal',
+      icon: 'terminal-2',
+      command: { type: 'pasteInTerminal', command: pasted },
+    });
   }
   const show = obj(actions.showInChat);
   if (show !== null) rows.push({ label: 'Show in chat', icon: 'message-share', command: show });
+  // A Recent row's Mark as unread: back where it came from, unread (gx-chat-core
+  // extras/recent_answers.rs, CDXC:Coordinators 2026-12-08 DECISION there).
+  const markUnread = obj(actions.markUnread);
+  if (markUnread !== null) rows.push({ label: 'Mark as unread', icon: 'circle-dot', command: markUnread });
   // Mark answered, beside Dismiss: one answered in the chat box closes by hand (gx-chat-core
   // `questions::later::mark_answered`, CDXC:Coordinators 2026-11-16 DECISION).
   const markAnswered = obj(actions.markAnswered);
@@ -1110,6 +1221,14 @@ export function workMenuRows(
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
   if (snooze.length > 0) rows.push({ label: 'Snooze', icon: 'moon', snooze });
+  const askForChanges = obj(actions.askForChanges);
+  if (askForChanges !== null) {
+    rows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+  }
+  const withdraw = obj(actions.withdraw);
+  if (withdraw !== null) {
+    rows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+  }
   if (markdown.length > 0) rows.push({ label: 'Copy as Markdown', icon: 'markdown', copy: markdown });
   const copied = reference.length > 0 ? reference : mention;
   if (copied.length > 0) rows.push({ label: 'Copy reference', icon: 'hash', copy: copied });
@@ -1130,11 +1249,14 @@ export function workMenuRows(
 export function WorkMenuList({
   rows,
   onPick,
+  onReplyTarget,
   onCopied,
   header,
 }: {
   rows: WorkMenuRow[];
   onPick: (command: JsonRecord) => void;
+  /** Opens the chat's ReplySheet for a row carrying `replyTarget` (Ask for changes…). */
+  onReplyTarget?: (target: JsonRecord) => void;
   /** After a row that copies (`copy`) put its words on the clipboard: the sheet closes. */
   onCopied?: () => void;
   header?: ReactNode;
@@ -1177,6 +1299,7 @@ export function WorkMenuList({
           accessibilityRole="button"
           onPress={() => {
             if (row.snooze !== undefined) setSnoozing(row.snooze);
+            else if (row.replyTarget !== undefined) onReplyTarget?.(row.replyTarget);
             else if (row.copy !== undefined) {
               void Clipboard.setStringAsync(row.copy);
               onCopied?.();
@@ -1197,32 +1320,6 @@ export function WorkMenuList({
         </Pressable>
       ))}
     </View>
-  );
-}
-
-/** The ⋯ that opens an item's menu: always shown, since a phone has no hover. */
-export function WorkMenuButton({
-  onPress,
-  active,
-  label = 'More actions',
-}: {
-  onPress: () => void;
-  active?: boolean;
-  label?: string;
-}) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ expanded: active === true }}
-      hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
-      onPress={onPress}
-      style={({ pressed }) => [styles.dots, (pressed || active === true) && { backgroundColor: P.neutralFillPressed }]}
-    >
-      <Glyph name="dots" size={14} color={P.cardMuted} />
-    </Pressable>
   );
 }
 
@@ -1264,7 +1361,14 @@ const useStyles = themedStyles((P) => ({
     gap: 6,
   },
   buttonLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: 20, fontWeight: '400' },
-  iconButton: { width: ICON_BUTTON, height: ICON_BUTTON, minHeight: ICON_BUTTON, paddingHorizontal: 0, paddingVertical: 0, flexShrink: 0 },
+  iconButton: {
+    width: ICON_BUTTON,
+    height: ICON_BUTTON,
+    minHeight: ICON_BUTTON,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    flexShrink: 0,
+  },
   // A button the line was measured to hold: it keeps its words' whole width.
   kept: { flexShrink: 0 },
   // The line's item pills and logos: the part that gives way, clipped rather than pushing a button.
@@ -1289,6 +1393,10 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 16,
   },
   choiceText: { flexShrink: 1, color: P.foreground, fontSize: PROSE_SIZE + 1, lineHeight: 21 },
+  choiceWords: { flexShrink: 1, gap: 2 },
+  choiceDescription: { fontSize: PROSE_SIZE - 1, lineHeight: 18 },
+  // An answer's description, opened from its "i" (`AnswerInfo`), under the answers.
+  answerInfo: { marginTop: 6, fontSize: PROSE_SIZE, lineHeight: 19 },
   pickBox: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   pickFoot: {
     flexDirection: 'row',
@@ -1309,6 +1417,5 @@ const useStyles = themedStyles((P) => ({
   menuWords: { paddingVertical: 8, gap: 2 },
   menuHint: { color: P.cardMuted, fontSize: PROSE_SIZE - 1, lineHeight: PROSE_SIZE + 4 },
   flex: { flex: 1 },
-  dots: { width: 26, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   draftDot: { position: 'absolute', top: -2, right: -2, width: 6, height: 6, borderRadius: 3 },
 }));

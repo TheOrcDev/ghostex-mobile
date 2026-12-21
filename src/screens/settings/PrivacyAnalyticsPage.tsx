@@ -41,7 +41,6 @@ import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
   LinkRow,
-  NoticeCard,
   SectionHeader,
   SettingsScreenLayout,
   ToggleRow,
@@ -220,11 +219,38 @@ export default function PrivacyAnalyticsPage() {
           <ComputerRow machine={machine} machines={machines} onPick={setPickedId} />
         ) : null}
 
+        {/* A computer too old to keep the switch in step, and a sync that failed, are about this switch: their cards
+            sit in its row (CDXC:Settings 2026-12-09 on `RowCard`). The update card says it once, whether the read or a
+            refused save found it. */}
         <ToggleRow
           label={ANALYTICS_TOGGLE_TITLE}
           detail={ANALYTICS_PURPOSE_COPY}
           value={switchValue}
           onValueChange={handleToggleAnalytics}
+          card={[
+            machine !== null && (remoteState.kind === 'unsupported' || syncNotice?.tone === 'info')
+              ? {
+                  tone: 'warning',
+                  title: `Update Ghostex on ${machineName(machine)}`,
+                  dismissKey: `privacy-analytics-update:${machine.id}`,
+                  render: ({ style, dismiss }) => (
+                    <UpdateComputerCard
+                      machineId={machine.id}
+                      detail={`This switch works on this phone, but Ghostex on ${machineName(machine)} is too old to keep it in step with that computer.`}
+                      secondaryAction={dismiss}
+                      style={style}
+                    />
+                  ),
+                }
+              : null,
+            syncNotice !== null && (syncNotice.tone === 'error' || machine === null)
+              ? {
+                  tone: syncNotice.tone === 'error' ? 'error' : 'warning',
+                  title: syncNotice.title,
+                  detail: syncNotice.detail,
+                }
+              : null,
+          ]}
         />
 
         {computerLabel !== null && remoteState.kind === 'loading' ? (
@@ -234,24 +260,6 @@ export default function PrivacyAnalyticsPage() {
           <Caption>Synced with {computerLabel}'s analyticsEnabled setting.</Caption>
         ) : null}
         {remoteState.kind === 'offline' ? <Caption>{remoteState.message}</Caption> : null}
-        {remoteState.kind === 'unsupported' && machine !== null ? (
-          <UpdateComputerCard
-            machineId={machine.id}
-            detail={`This switch works on this phone, but Ghostex on ${machineName(machine)} is too old to keep it in step with that computer.`}
-          />
-        ) : null}
-
-        {/* A refused save from a computer too old for it says so once: the update card above when the read already knew. */}
-        {syncNotice !== null && !(syncNotice.tone === 'info' && remoteState.kind === 'unsupported') ? (
-          syncNotice.tone === 'info' && machine !== null ? (
-            <UpdateComputerCard
-              machineId={machine.id}
-              detail={`This switch works on this phone, but Ghostex on ${machineName(machine)} is too old to keep it in step with that computer.`}
-            />
-          ) : (
-            <NoticeCard tone={syncNotice.tone} title={syncNotice.title} detail={syncNotice.detail} />
-          )
-        ) : null}
 
         <View style={[settingsStyles.card, styles.disclosureCard]}>
           <View style={styles.disclosureHead}>

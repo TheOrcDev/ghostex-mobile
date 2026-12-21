@@ -85,7 +85,7 @@ function ComposerCard({ chat, card }: { chat: RustChat; card: JsonRecord }) {
       footerEnd={actions.map((action) => (
         <ToneButton
           key={str(action, 'id')}
-          kind={isTrue(action, 'primary') ? 'primary' : 'secondary'}
+          kind={isTrue(action, 'primary') ? 'primary' : isTrue(action, 'danger') ? 'danger' : 'secondary'}
           label={str(action, 'label')}
           disabled={busy}
           onPress={() => chat.dispatch(action.command as UserAction)}

@@ -336,7 +336,7 @@ const useStyles = themedStyles((P) => ({
   },
   tileReset: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 13,
   },
   tilePercent: {
@@ -351,7 +351,7 @@ const useStyles = themedStyles((P) => ({
   },
   tilePercentSign: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '500',
   },
   steps: {
@@ -378,7 +378,7 @@ const useStyles = themedStyles((P) => ({
   },
   stepNumberText: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 11,
   },
   stepLabel: {
     flexShrink: 1,

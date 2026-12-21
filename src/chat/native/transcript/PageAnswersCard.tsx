@@ -20,7 +20,7 @@ import {
   SINGLE_LINE_TITLE,
   SingleLineTile,
   singleLinePressed,
-  singleLineOpenBody,
+  SingleLineOpenBody,
   singleLineShell,
 } from './singleLineCard';
 import { FoldChevron } from './foldChevron';
@@ -43,13 +43,13 @@ const NOTE_TWO_LINES = 110;
  * desktop page_answers.rs, Q2990 A to Q2997). Under Quiet View's own line (`AnswersUnderQuietLine`)
  * the card opens straight onto its rows without a line of its own.
  *
- * CDXC:SessionChat 2026-11-17 DECISION: the user picked Q3764 B and Q3765 "Yes, the same look on the
- * phone" (desktop `answers_rows` in page_answers.rs has their words): the reader's note leads as a
- * quoted line, each answered question shows its question on one line with no tag (a long press shows
- * all of it with its tag) and each pick as a quiet pill (the core's `picks`), Other's words in quotes
- * with "Your own answer", and the skipped questions fold into one "N skipped" row, shut by default,
- * that opens onto one dimmed line each with their links kept. Supersedes the tags beside each
- * question and the one line of skipped questions.
+ * CDXC:SessionChat 2026-12-21 DECISION: the user picked Q2219 B "Checklist", shut by default (desktop
+ * `answers_rows` in page_answers.rs has their words): each answered question shows its question on one
+ * line with no tag (a long press shows all of it with its tag), then each pick on a line of its own
+ * after a check, or typed words and Other's words in quotes after a pencil ("Your own answer" under
+ * Other's), then its note after a speech mark; after `foldAfter` answered questions the rest wait
+ * behind "N more"; the skipped questions fold into one "N skipped" row, shut by default, and the
+ * reader's note comes last. Supersedes the 2026-11-17 quiet pills (Q3764 B).
  */
 export function PageAnswersCard({ message }: { message: ProjectedMessage }) {
   const quietBodyOnly = useContext(AnswersUnderQuietLine);
@@ -125,11 +125,7 @@ function SinglePageAnswersCard({
   const promptId = delivery?.promptId ?? '';
   const removable = promptId.length > 0 && (unconfirmed || (delivery?.state === 'queued' && canRemoveQueued));
   const removeAction = (
-    <Pressable
-      hitSlop={6}
-      accessibilityRole="button"
-      onPress={() => dispatch({ type: 'removeQueue', promptId })}
-    >
+    <Pressable hitSlop={6} accessibilityRole="button" onPress={() => dispatch({ type: 'removeQueue', promptId })}>
       <Text style={[styles.deliveryAction, { color: theme.primary }]}>Remove</Text>
     </Pressable>
   );
@@ -175,13 +171,18 @@ function SinglePageAnswersCard({
           : `${answeredCount} of ${questions.length}`;
   const answeredRows = rows.filter((row) => !row.extra && !row.skipped);
   const [skippedOpen, toggleSkipped] = useDisclosure(disclosures, `${cardKey}:skipped`, false);
+  // Past `foldAfter` answered questions the rest wait behind "N more" (absent from older cores).
+  const [moreOpen, toggleMore] = useDisclosure(disclosures, `${cardKey}:more`, false);
+  const foldAfter = num(answers, 'foldAfter') ?? answeredRows.length;
+  const folds = answeredRows.length > foldAfter;
+  const shownRows = folds && !moreOpen ? answeredRows.slice(0, foldAfter) : answeredRows;
   const page = obj(answers?.page);
   const pageUrl = str(page, 'url');
   const hairline = theme.ink(0.05);
   const body = (
     <View style={[styles.rows, bodyOnly ? styles.rowsBodyOnly : null]}>
       {open
-        ? answeredRows.map((row, at) => {
+        ? shownRows.map((row, at) => {
             const index = rows.indexOf(row);
             const drawn = at;
             const picks = Array.isArray(obj(row.row)?.picks)
@@ -202,27 +203,33 @@ function SinglePageAnswersCard({
               >
                 <QuestionLine tag={row.tag} label={row.label} runs={obj(row.row)?.labelRuns} />
                 {labels === null ? (
-                  <Text style={[styles.answer, { color: theme.foreground }]}>{row.value}</Text>
+                  <View style={styles.marked}>
+                    <View style={styles.mark}>
+                      <Glyph name="pencil" size={13} color={theme.muted} />
+                    </View>
+                    <Text style={[styles.answer, { color: theme.foreground }]}>{`“${row.value}”`}</Text>
+                  </View>
                 ) : labels.length > 0 ? (
-                  <View style={styles.pills}>
+                  <View style={styles.checks}>
                     {labels.map((label, pick) => (
-                      <Text
-                        key={pick}
-                        numberOfLines={1}
-                        style={[
-                          styles.pill,
-                          { color: theme.foreground, borderColor: theme.ink(0.1), backgroundColor: theme.ink(0.04) },
-                        ]}
-                      >
-                        {label}
-                      </Text>
+                      <View key={pick} style={styles.marked}>
+                        <View style={styles.mark}>
+                          <Glyph name="check" size={13} color={theme.muted} />
+                        </View>
+                        <Text style={[styles.answer, { color: theme.foreground }]}>{label}</Text>
+                      </View>
                     ))}
                   </View>
                 ) : null}
                 {own.length > 0 ? (
-                  <View>
-                    <Text style={[styles.own, { color: theme.foreground }]}>{`“${own}”`}</Text>
-                    <Text style={[styles.ownAside, { color: theme.muted }]}>{ownAnswerLabel}</Text>
+                  <View style={styles.marked}>
+                    <View style={styles.mark}>
+                      <Glyph name="pencil" size={13} color={theme.muted} />
+                    </View>
+                    <View style={styles.markedText}>
+                      <Text style={[styles.answer, { color: theme.foreground }]}>{`“${own}”`}</Text>
+                      <Text style={[styles.ownAside, { color: theme.muted }]}>{ownAnswerLabel}</Text>
+                    </View>
                   </View>
                 ) : null}
                 {note.length > 0 ? <AnswerNote disclosureKey={`${cardKey}:note:${index}`} note={note} /> : null}
@@ -230,12 +237,25 @@ function SinglePageAnswersCard({
             );
           })
         : null}
+      {open && folds ? (
+        <Pressable
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: moreOpen }}
+          accessibilityLabel={moreOpen ? 'Show fewer answers' : 'Show the other answers'}
+          onPress={toggleMore}
+          style={[styles.skippedHead, { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline }]}
+        >
+          <Glyph name={moreOpen ? 'chevron-up' : 'chevron-down'} size={13} color={theme.muted} />
+          <Text style={[styles.moreLabel, { color: theme.foreground }]}>
+            {moreOpen ? 'Show less' : `${answeredRows.length - foldAfter} more`}
+          </Text>
+        </Pressable>
+      ) : null}
       {open && skippedRows.length > 0 ? (
         <View
           style={
-            answeredRows.length > 0
-              ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline }
-              : null
+            answeredRows.length > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline } : null
           }
         >
           <Pressable
@@ -272,7 +292,9 @@ function SinglePageAnswersCard({
                   key={`note:${index}`}
                   style={[
                     styles.row,
-                    drawn > 0 || before > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline } : null,
+                    drawn > 0 || before > 0
+                      ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: hairline }
+                      : null,
                   ]}
                 >
                   <Text style={[styles.noteLabel, { color: theme.muted }]}>{noteLabel}</Text>
@@ -342,13 +364,7 @@ function SinglePageAnswersCard({
     );
   }
   const titleText = outside && headLabel.length > 0 ? headLabel : str(answers, 'title');
-  const trailingCount = outside
-    ? count
-    : by.length > 0
-      ? count.length > 0
-        ? `${by} · ${count}`
-        : by
-      : count;
+  const trailingCount = outside ? count : by.length > 0 ? (count.length > 0 ? `${by} · ${count}` : by) : count;
   const toggleLabel = outside
     ? open
       ? `Hide ${by || 'Visitor'}'s answers`
@@ -403,7 +419,11 @@ function SinglePageAnswersCard({
           </Pressable>
         ) : null}
       </Pressable>
-      {hasBody ? <View style={[styles.body, singleLineOpenBody(theme)]}>{body}</View> : null}
+      {hasBody ? (
+        <SingleLineOpenBody foldKey={cardKey} onClose={toggle} style={styles.body}>
+          {body}
+        </SingleLineOpenBody>
+      ) : null}
     </View>
   );
 }
@@ -452,7 +472,7 @@ function SkippedLine({ tag, label, runs }: { tag: string; label: string; runs: u
 }
 
 /**
- * A note behind a thin rule, two lines until More opens it: muted under its answer, or, for the
+ * A note, two lines until More opens it: muted after a speech mark under its answer, or, for the
  * reader's own note on the whole form (`lead`), in the foreground's normal type.
  */
 function AnswerNote({ disclosureKey, note, lead = false }: { disclosureKey: string; note: string; lead?: boolean }) {
@@ -462,16 +482,19 @@ function AnswerNote({ disclosureKey, note, lead = false }: { disclosureKey: stri
   const long = note.length > NOTE_TWO_LINES || note.split('\n').length > 2;
   return (
     <View style={styles.noteBox}>
-      <Text
-        numberOfLines={long && !whole ? 2 : undefined}
-        style={[
-          styles.note,
-          lead ? styles.leadNote : null,
-          { color: lead ? theme.foreground : theme.muted, borderLeftColor: theme.ink(0.1) },
-        ]}
-      >
-        {note}
-      </Text>
+      <View style={[styles.marked, styles.noteLine]}>
+        {lead ? null : (
+          <View style={styles.mark}>
+            <Glyph name="message" size={13} color={theme.muted} />
+          </View>
+        )}
+        <Text
+          numberOfLines={long && !whole ? 2 : undefined}
+          style={[styles.note, lead ? styles.leadNote : null, { color: lead ? theme.foreground : theme.muted }]}
+        >
+          {note}
+        </Text>
+      </View>
       {long ? (
         <Pressable hitSlop={6} accessibilityRole="button" onPress={toggleWhole}>
           <Text style={[styles.moreNote, { color: theme.foreground }]}>{whole ? 'Less' : 'More'}</Text>
@@ -499,20 +522,11 @@ const styles = chatTextSheet({
   rowsBodyOnly: { paddingTop: 2 },
   row: { paddingVertical: 8, gap: 2, minWidth: 0 },
   noteLabel: { fontSize: 11.5, lineHeight: 16 },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 1, minWidth: 0 },
-  pill: {
-    flexShrink: 1,
-    maxWidth: '100%',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 1,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
-  own: { fontSize: 13, lineHeight: 19, fontWeight: '500' },
+  checks: { gap: 3, marginTop: 1, minWidth: 0 },
+  marked: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, minWidth: 0 },
+  markedText: { flex: 1, minWidth: 0 },
+  mark: { marginTop: 3.5 },
+  moreLabel: { fontSize: 12.5, lineHeight: 18, fontWeight: '500' },
   ownAside: { fontSize: 12.5, lineHeight: 18 },
   skippedHead: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 8 },
   skippedHeadOpen: { paddingBottom: 3 },
@@ -520,14 +534,15 @@ const styles = chatTextSheet({
   skippedList: { paddingBottom: 4 },
   skippedLine: { opacity: 0.75 },
   skippedText: { fontSize: 12.5, lineHeight: 22 },
-  leadNote: { fontSize: 13, lineHeight: 19, borderLeftWidth: 0, paddingLeft: 0 },
+  leadNote: { fontSize: 13, lineHeight: 19 },
   questionLine: { flexDirection: 'row', alignItems: 'baseline', gap: 8, minWidth: 0 },
   questionText: { flex: 1, minWidth: 0 },
   question: { fontSize: 13, lineHeight: 19 },
-  tag: { fontSize: 10.5, lineHeight: 19, flexShrink: 0, opacity: 0.75 },
-  answer: { fontSize: 15, lineHeight: 21, fontWeight: '500' },
+  tag: { fontSize: 11.0, lineHeight: 19, flexShrink: 0, opacity: 0.75 },
+  answer: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20, fontWeight: '500' },
   noteBox: { marginTop: 3, alignItems: 'flex-start', gap: 1 },
-  note: { fontSize: 12.5, lineHeight: 18, borderLeftWidth: 2, paddingLeft: 8, alignSelf: 'stretch' },
+  noteLine: { alignSelf: 'stretch' },
+  note: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 18 },
   moreNote: { fontSize: 12.5, lineHeight: 18, fontWeight: '500', marginTop: 5 },
   more: { fontSize: 12, paddingTop: 2 },
   delivery: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 10 },

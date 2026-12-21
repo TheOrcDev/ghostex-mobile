@@ -167,6 +167,7 @@ export type MobileSummaryWireRoot = {
   sessions: MobileSummaryWireSession[];
   projects?: GhostexProject[];
   recentProjects?: GhostexRecentProject[];
+  moreRecentProjects?: boolean;
   agents?: GhostexAgentLauncher[];
   quickActionsByProject?: Record<string, GhostexQuickAction[]>;
   /** The computer's Global Actions, in its saved order; absent from a computer that predates them. */

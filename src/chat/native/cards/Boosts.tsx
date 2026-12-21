@@ -57,6 +57,7 @@ function boostGlyph(iconPath: string): GlyphName {
     case 'user':
     case 'world':
     case 'photo':
+    case 'movie':
     case 'wand':
     case 'bolt':
     case 'inbox':
@@ -188,7 +189,8 @@ export function BoostSheet({
           if (row !== null) setPrompt(row);
         }}
         title="Boosts"
-        subtitle="The agent answers with a page, a chart, a browser run and more"
+        // What Boosts are, from the core (the desktop's hover text); an older core sends none.
+        subtitle={boosts?.pill.hint || 'The agent answers with a page, a chart, a browser run and more'}
       >
         <ScrollView
           ref={scroll}
@@ -272,7 +274,9 @@ function BoostPromptSheet({ row, onClose }: { row: BoostRow | null; onClose: () 
 
 /**
  * The one-time Boost suggestion chip inside the chat box at its top-right corner (`NativeComposer.tsx`,
- * matching desktop `boosts.rs` `boost_hint_chip`): small gold pill with sparkles, label, and an x.
+ * matching desktop `boosts.rs` `boost_hint_chip`): a small neutral pill like the strip's Boost pill
+ * (hairline, grey text; no gold, CDXC:DesignSystem 2026-12-09 on the desktop chip), with sparkles,
+ * label, and an x.
  * Tapping the chip opens Boosts and dismisses it; tapping x dismisses it.
  */
 export function BoostHintChip({
@@ -285,7 +289,7 @@ export function BoostHintChip({
   const styles = useStyles();
   const P = useTranscriptTheme();
   if (hint == null || (!hint.title?.trim() && !hint.text?.trim())) return null;
-  const tone = accent(P.light);
+  const tone = P.cardMuted;
   const label = hint.title?.trim() || 'Try Boosts';
   const accessibilityLabel = hint.text?.trim() ? `${label}. ${hint.text}` : label;
   return (
@@ -293,8 +297,7 @@ export function BoostHintChip({
       style={[
         styles.hintChip,
         {
-          borderColor: `${tone}61`,
-          backgroundColor: `${tone}1a`,
+          borderColor: P.ink(0.1),
         },
       ]}
     >
@@ -320,7 +323,7 @@ export function BoostHintChip({
         onPress={() => dispatch({ type: 'dismissBoostHint' })}
         style={({ pressed }) => [
           styles.hintChipDismiss,
-          pressed ? { backgroundColor: `${tone}33` } : null,
+          pressed ? { backgroundColor: P.ink(0.04) } : null,
         ]}
       >
         <Glyph name="x" size={11} color={tone} />

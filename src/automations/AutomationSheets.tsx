@@ -21,11 +21,14 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 import {
   automationProjectId,
   describeMode,
+  describeReportTo,
   describeSchedule,
   formatFullTimestamp,
   formatNextRun,
+  isEventAutomation,
   formatRelativeOrDate,
   isRunActive,
+  reportToOptionsForProject,
   runStatusLabel,
   runStatusTone,
   runSummary,
@@ -168,10 +171,17 @@ export function AutomationDetailsBottomSheet({
       .join(' · ');
 
     const detailRows: Array<{ label: string; value: string; leading?: React.ReactNode }> = [
-      { label: AutomationsCopy.scheduleLabel, value: describeSchedule(automation.schedule) },
       {
-        label: AutomationsCopy.nextRunLabel,
-        value: automation.enabled ? formatNextRun(automation.nextRunAt, nowMs) : AutomationsCopy.paused,
+        label: isEventAutomation(automation) ? AutomationsCopy.triggerLabel : AutomationsCopy.scheduleLabel,
+        value: describeSchedule(automation.schedule),
+      },
+      {
+        label: isEventAutomation(automation) ? AutomationsCopy.statusLabel : AutomationsCopy.nextRunLabel,
+        value: !automation.enabled
+          ? AutomationsCopy.paused
+          : isEventAutomation(automation)
+            ? AutomationsCopy.listening
+            : formatNextRun(automation.nextRunAt, nowMs),
       },
       {
         label: AutomationsCopy.agentLabel,
@@ -180,6 +190,14 @@ export function AutomationDetailsBottomSheet({
       },
       ...(modelLine.length > 0 ? [{ label: AutomationsCopy.modelLabel, value: modelLine }] : []),
       { label: AutomationsCopy.modeLabel, value: describeMode(automation.executionMode) },
+      ...(automation.ownerBotId === undefined
+        ? [
+            {
+              label: AutomationsCopy.reportToLabel,
+              value: describeReportTo(automation.reportTo, reportToOptionsForProject(state, projectId)),
+            },
+          ]
+        : []),
       ...(automation.executionMode.kind === 'worktree' &&
       automation.executionMode.setupCommand !== undefined &&
       automation.executionMode.setupCommand.length > 0

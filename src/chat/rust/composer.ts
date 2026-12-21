@@ -41,7 +41,7 @@ function textHash(text: string): number {
 }
 
 /** What a submission does; `interrupt` is Interrupt & Send. */
-export type SubmitMode = 'send' | 'queue' | 'compact' | 'handoff' | 'interrupt';
+export type SubmitMode = 'send' | 'sendNow' | 'queue' | 'compact' | 'handoff' | 'interrupt';
 
 export type SubmitOptions = {
   /** Skip the Ask-on-Enter compact-before-sending hold (used by the card's "Send now" button). */
@@ -141,6 +141,9 @@ export class ComposerModel {
   };
 
   private selectionSent: { text: string; caret: number } | null = null;
+
+  /** Uploads a send took whose stand-in the user had already deleted: they land nowhere (`takeDropped`). */
+  private readonly droppedTokens = new Set<number>();
 
   /** A hash of the key-looking text the user last confirmed with a second Send, so a Retry of it goes at once. */
   private secretConfirmed: number | null = null;
@@ -285,8 +288,11 @@ export class ComposerModel {
    */
   submit(requested: SubmitMode, options?: SubmitOptions): boolean {
     const interrupt = requested === 'interrupt';
-    const mode = interrupt ? 'send' : requested;
+    const mode = interrupt || requested === 'sendNow' ? 'send' : requested;
     const document = this.hooks.document();
+    const sendNow =
+      requested === 'sendNow' ||
+      (mode === 'send' && (options?.bypassCompactPrompt === true || document?.compactBeforeSend?.open === true));
     if (!this.state.ready) return false;
     // An upload's pills on their way into the field: the message waits the moment it takes them.
     if (this.uploads.inserting > 0) {
@@ -325,15 +331,25 @@ export class ComposerModel {
       this.secretConfirmed = textHash(sent);
     }
     // Long chats whose prompt cache expired offer to compact first (`compact_prompt.rs`, Q4396).
-    if (this.holdCompactBeforeSend(mode, interrupt, sent, options)) return false;
+    if (requested !== 'sendNow' && this.holdCompactBeforeSend(mode, interrupt, sent, options)) return false;
+    // The core strips the stand-ins itself and sends the text as the draft's next revision (gx-chat-core
+    // `composer/upload_tokens.rs`): sent here without them under this revision, gxserver refused a draft it had
+    // already saved with them ("Two editors changed the same draft revision").
     const submission = {
       type: mode,
-      text: sent,
+      text: this.state.text,
       draftVersion: this.version(),
+      ...(sendNow ? { sendNow } : {}),
       ...(interrupt ? { interrupt } : {}),
       ...(uploading ? { caret: firstAt ?? utf16Caret(sent, this.state.selection.end) } : {}),
     } as UserAction;
-    if (uploading) this.uploads.claimed.push(...this.uploads.saving.splice(0));
+    if (uploading) {
+      this.uploads.claimed.push(...this.uploads.saving.splice(0));
+      const kept = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
+      for (const [token, state] of Object.entries(this.state.uploadTokens)) {
+        if (state === 'uploading' && !kept.has(Number(token))) this.droppedTokens.add(Number(token));
+      }
+    }
     this.set({
       pendingSend: true,
       text: '',
@@ -348,7 +364,9 @@ export class ComposerModel {
     // A message sent (not queued) brings the list back to the bottom wherever the reader had
     // scrolled, as desktop's `follow_tail_for_send` (native_chat/answer_anchor.rs, where the reason
     // is); an answer hold keeps its own rule (`answerHold.ts`). Other modes leave the list alone.
-    if (mode === 'send' && !endAnswerHoldForSend()) useTranscriptBottomStore.getState().jumpToBottom?.();
+    if (mode === 'send' && (sendNow || interrupt || !document?.sendWillQueue) && !endAnswerHoldForSend()) {
+      useTranscriptBottomStore.getState().jumpToBottom?.();
+    }
     this.hooks.dispatch(submission);
     return true;
   }
@@ -391,6 +409,11 @@ export class ComposerModel {
     this.uploads.next += 1;
     this.uploads.saving.push(this.uploads.next);
     return this.uploads.next;
+  }
+
+  /** Whether a send took upload `token` after its stand-in was deleted, so it goes nowhere; asked once. */
+  takeDropped(token: number): boolean {
+    return this.droppedTokens.delete(token);
   }
 
   /**

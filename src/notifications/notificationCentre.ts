@@ -12,6 +12,8 @@ import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
+import { GhostexNotificationSettings } from '../../modules/ghostex-notification-settings/src/GhostexNotificationSettings';
+import { logAppEvent } from '../app/appLog';
 import { useSettingsStore } from '../settings/store';
 import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
@@ -21,8 +23,22 @@ import { effectiveSound, notificationSoundName } from './sounds';
 
 export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios';
 
+/** True only on iOS builds that include the native in-app notification settings bridge. */
+const SUPPORTS_APP_SETTINGS = NOTIFICATIONS_SUPPORTED && GhostexNotificationSettings !== null;
+
 /** The name the background task for pushes is defined and registered under. */
 export const BACKGROUND_PUSH_TASK = 'ghostex-background-push';
+
+function permissionRequestOptions(): Notifications.NotificationPermissionsRequest {
+  return {
+    ios: {
+      allowAlert: true,
+      allowSound: true,
+      allowBadge: false,
+      ...(SUPPORTS_APP_SETTINGS ? { provideAppNotificationSettings: true } : {}),
+    },
+  };
+}
 
 function permissionState(status: Notifications.NotificationPermissionsStatus): PermissionState {
   switch (status.ios?.status) {
@@ -39,11 +55,56 @@ function permissionState(status: Notifications.NotificationPermissionsStatus): P
 
 export const expoPermission: PermissionAdapter = {
   current: async () => permissionState(await Notifications.getPermissionsAsync()),
-  request: async () =>
-    permissionState(
-      await Notifications.requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } }),
-    ),
+  request: async () => permissionState(await Notifications.requestPermissionsAsync(permissionRequestOptions())),
 };
+
+let appSettingsConfirmed = false;
+let appSettingsRefresh: Promise<void> | null = null;
+/** What the app log last said about a refresh that did not get the link, so a repeated outcome is logged once. */
+let appSettingsReported: 'failed' | 'notEnabled' | null = null;
+
+function reportAppSettings(outcome: 'failed' | 'notEnabled'): void {
+  if (appSettingsReported === outcome) return;
+  appSettingsReported = outcome;
+  // iOS's own error text stays out of the app log, which can be exported.
+  logAppEvent(
+    outcome === 'failed'
+      ? 'Notifications: asking iOS for the link from iOS Settings to these settings failed; asked again when the app comes back'
+      : 'Notifications: iOS did not turn on the link from iOS Settings to these settings; asked again when the app comes back',
+  );
+}
+
+/**
+ * Users who already granted notifications in an earlier build do not hold `.providesAppNotificationSettings` yet.
+ * Re-requesting while already authorized updates iOS's granted options silently without prompting. A refresh that
+ * fails, or after which iOS still does not hold the option, says so in the app log; the next refresh tries again.
+ */
+export function ensureProvidesAppNotificationSettings(): Promise<void> {
+  if (!SUPPORTS_APP_SETTINGS || appSettingsConfirmed) return Promise.resolve();
+  if (appSettingsRefresh !== null) return appSettingsRefresh;
+  appSettingsRefresh = (async () => {
+    try {
+      const status = await Notifications.getPermissionsAsync();
+      if (status.ios?.status !== Notifications.IosAuthorizationStatus.AUTHORIZED) return;
+      if (status.ios.providesAppNotificationSettings === true) {
+        appSettingsConfirmed = true;
+        return;
+      }
+      const updated = await Notifications.requestPermissionsAsync(permissionRequestOptions());
+      if (updated.ios?.providesAppNotificationSettings === true) {
+        appSettingsConfirmed = true;
+      } else {
+        reportAppSettings('notEnabled');
+      }
+    } catch {
+      // Startup goes on; the next launch or permission refresh tries again.
+      reportAppSettings('failed');
+    } finally {
+      appSettingsRefresh = null;
+    }
+  })();
+  return appSettingsRefresh;
+}
 
 /** The notification sound for `kind` as Settings › Notifications chose it: a bundled `.caf` file, or `default`. */
 function chosenSoundName(kind: 'finished' | 'needsYou'): string {
@@ -68,14 +129,18 @@ export const expoNotificationCentre: NotificationCentre = {
 };
 
 /**
- * Settings › Notifications › Send a test notification: one local notification 5 seconds from now, with the sound when
- * `sound`, so the person can leave the app or lock the phone and see how a notice looks and sounds. It goes through
- * iOS only, not through a computer.
+ * Settings › Notifications › Send a test notification: one local notification 5 seconds from now, with the chosen
+ * sound of `sound` (none when null), so the person can leave the app or lock the phone and see how a notice looks and
+ * sounds. It goes through iOS only, not through a computer.
  */
-export async function postTestNotification(title: string, body: string, sound: boolean): Promise<void> {
+export async function postTestNotification(
+  title: string,
+  body: string,
+  sound: 'finished' | 'needsYou' | null,
+): Promise<void> {
   await Notifications.scheduleNotificationAsync({
     identifier: 'ghostex-test-notification',
-    content: { title, body, sound: sound && chosenSoundName('needsYou'), threadIdentifier: 'ghostex-test' },
+    content: { title, body, sound: sound !== null && chosenSoundName(sound), threadIdentifier: 'ghostex-test' },
     trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5 },
   });
 }
@@ -118,12 +183,15 @@ const TAKEN: Notifications.NotificationBehavior = {
  * Shows the app's notifications while it is in front (a banner over any screen, with its own sound) and hands
  * every tap to `onTap`, including the tap that started the app (a cold start), once: iOS can report that tap both
  * as the last response and to the listener. A push that iOS asks about (the app is in front, or inactive) goes to
- * `onPush` with its data: when the app takes it (true), iOS shows nothing of it and the app announces the event
- * itself, once; otherwise iOS shows the push as it came.
+ * `onPush` with its data and whether it carries a sound: when the app takes it (true), iOS shows nothing of it and
+ * the app announces the event itself, once; otherwise iOS shows the push as it came. When iOS asks to open the app's
+ * notification settings (the link iOS shows on Ghostex's notification settings), `onOpenSettings` runs on both cold
+ * and warm launches.
  */
 export function installNotificationCentre(
   onTap: (data: Partial<NotificationData>) => void,
-  onPush: (data: unknown) => boolean,
+  onPush: (data: unknown, sound: boolean) => boolean,
+  onOpenSettings?: () => void,
 ): void {
   if (!NOTIFICATIONS_SUPPORTED) return;
   Notifications.setNotificationHandler({
@@ -131,7 +199,7 @@ export function installNotificationCentre(
       // A trigger as the native side reports it: `push` for a remote notification, else the app's own.
       const trigger: unknown = request.trigger;
       const pushed = typeof trigger === 'object' && trigger !== null && 'type' in trigger && trigger.type === 'push';
-      return pushed && onPush(request.content.data) ? TAKEN : SHOWN;
+      return pushed && onPush(request.content.data, (request.content.sound ?? null) !== null) ? TAKEN : SHOWN;
     },
   });
   let lastTapped: string | null = null;
@@ -147,6 +215,11 @@ export function installNotificationCentre(
   };
   handle(Notifications.getLastNotificationResponse());
   Notifications.addNotificationResponseReceivedListener(handle);
+  if (GhostexNotificationSettings !== null && onOpenSettings !== undefined) {
+    GhostexNotificationSettings.addListener('onOpenNotificationSettings', () => onOpenSettings());
+    if (GhostexNotificationSettings.consumePendingOpenSettings()) onOpenSettings();
+  }
+  void ensureProvidesAppNotificationSettings();
 }
 
 /**

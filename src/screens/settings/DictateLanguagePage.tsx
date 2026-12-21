@@ -5,6 +5,7 @@
  */
 
 import { useNavigation } from '@react-navigation/native';
+import { useState } from 'react';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import type { RootStackParamList } from '../../navigation/types';
@@ -19,7 +20,10 @@ export default function DictateLanguagePage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { machine } = useVoiceComputer();
   const overview = useDictateStore((state) => (machine !== null && state.loadedFor === machine.id ? state.overview : null));
-  const problem = useDictateStore((state) => state.problem);
+  // Only a failed language change belongs here; another setting's shows on Settings › Voice.
+  const problem = useDictateStore((state) => (state.failedChange === 'language' ? state.problem : null));
+  // The language last tapped: a failed change shows in its row.
+  const [tried, setTried] = useState<string | null>(null);
 
   if (machine === null || overview === null) {
     return (
@@ -45,22 +49,35 @@ export default function DictateLanguagePage() {
   const { settings } = overview;
   const choose = (language: string) => {
     if (language === settings.language) return;
+    setTried(language);
     void changeDictate(machine, { language }).then(() => {
       if (useDictateStore.getState().problem === null && navigation.canGoBack()) navigation.goBack();
     });
   };
 
+  // In the tapped language's row, else the picked one's (a change made on Settings › Voice).
+  const problemRow =
+    problem === null
+      ? null
+      : tried !== null && overview.languages.some((language) => language.code === tried)
+        ? tried
+        : settings.language;
+
   return (
     <SettingsScreenLayout>
       <SettingsSection name="settings:dictateLanguage:list">
         <SectionHeader title={`Dictate on ${computerName(machine)}`} />
-        {problem !== null ? <NoticeCard title="Couldn't change the language" detail={problem} /> : null}
         {overview.languages.map((language) => (
           <ChoiceRow
             key={language.code}
             label={language.label}
             selected={settings.language === language.code}
             onPress={() => choose(language.code)}
+            card={
+              problem !== null && problemRow === language.code
+                ? { tone: 'error', title: "Couldn't change the language", detail: problem }
+                : null
+            }
           />
         ))}
       </SettingsSection>

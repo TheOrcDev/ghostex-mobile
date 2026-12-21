@@ -225,10 +225,13 @@ export function QuestionsMenu({
     askedAt.current = null;
     chat.dispatch({ type: 'questionListMore' });
   };
-  const folded = (id: string) => FOLDED_BY_DEFAULT.has(id) !== toggled.has(id);
+  // A group drawn without a header (alone under a filter, e.g. Starred) is never folded: a fold set
+  // under All would otherwise hide its rows with no header to open them again (desktop questions_list.rs).
+  const folded = (section: { id: string; title?: string }) =>
+    !!section.title && FOLDED_BY_DEFAULT.has(section.id) !== toggled.has(section.id);
   // The rows still to come in the groups that are open: what scrolling to the end loads.
   const remaining = sections
-    .filter((section) => !folded(section.id))
+    .filter((section) => !folded(section))
     .reduce((sum, section) => sum + (section.remaining ?? 0), 0);
   const toggle = (id: string) =>
     setToggled((was) => {
@@ -257,7 +260,7 @@ export function QuestionsMenu({
           <QuestionsSection
             key={section.id}
             section={section}
-            folded={folded(section.id)}
+            folded={folded(section)}
             now={now}
             onShowMore={showMore}
             onToggle={() => toggle(section.id)}
@@ -448,13 +451,80 @@ function QuestionsSection({
 /** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */
 const STAR_YELLOW = '#f3cd5f';
 
-/** The coordinator model warning's pill (gx-chat-core `extras/coordinator_quality.rs`), drawn in amber. */
-const QUALITY_PILL = 'coordinatorQuality';
+/** The coordinator's Low effort warning pill (gx-chat-core `extras/coordinator_quality.rs`), drawn in amber. */
+export const QUALITY_PILL = 'coordinatorQuality';
 const QUALITY_COLOR = '#f5a524';
 
+/**
+ * The coordinator's Low effort warning, right after the History pill (`PillsStrip.tsx`): open, the
+ * amber pill with its words and an X (a tap on its words opens its sheet with the advice); folded
+ * (`collapsed`), a small amber "i" pill whose tap opens it again. The fold is kept per chat by the
+ * core.
+ *
+ * CDXC:Coordinators 2026-12-07 SEE-ALSO: gx-chat-core `extras/coordinator_quality.rs` (the user's words: "It needs an X. Clicking X collapses it into a small warning 'i' icon ... placed right after the History pill"), desktop `chat_pills.rs` `coordinator_quality_pill`.
+ */
+export function QualityPill({
+  pill,
+  open,
+  onPress,
+  onCollapse,
+}: {
+  pill: ChatPill;
+  open: boolean;
+  onPress: () => void;
+  onCollapse: (collapsed: boolean) => void;
+}) {
+  const styles = useStyles();
+  if (pill.collapsed === true) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Show warning. ${pill.ariaLabel}`}
+        onPress={() => onCollapse(false)}
+        hitSlop={4}
+        style={({ pressed }) => [styles.pill, styles.iconPill, styles.warningPill, pressed && styles.pillPressed]}
+      >
+        <Glyph name="info-circle" size={16} color={QUALITY_COLOR} />
+      </Pressable>
+    );
+  }
+  return (
+    <View style={[styles.pill, styles.qualityPill, styles.warningPill, open && styles.pillPressed]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={pill.ariaLabel}
+        accessibilityState={{ expanded: open }}
+        onPress={onPress}
+        hitSlop={4}
+        style={styles.qualityBody}
+      >
+        <Glyph name="alert-triangle" size={14} color={QUALITY_COLOR} />
+        <Text style={[styles.label, { color: QUALITY_COLOR }]}>{pill.label}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Fold the warning"
+        onPress={() => onCollapse(true)}
+        hitSlop={8}
+        style={({ pressed }) => [styles.qualityX, pressed && styles.pillPressed]}
+      >
+        <Glyph name="x" size={12} color={QUALITY_COLOR} />
+      </Pressable>
+    </View>
+  );
+}
+
+/**
+ * The Extensions pill (gx-chat-core `extras/chat_extensions.rs` `EXTENSIONS_PILL`): script extensions' chat box
+ * actions as its sheet's rows. While one runs the core labels it "<action title>…" and marks it `running`, the busy
+ * state the desktop shows on the same pill; the phone also turns its puzzle into the spinner's arc.
+ */
+export const EXTENSIONS_PILL = 'chatExtensions';
+
 /** The glyph of a panel pill (desktop `chat_pills.rs` `pill_icon`). */
-function pillGlyph(id: string) {
+function pillGlyph(id: string, running = false) {
   if (id === QUALITY_PILL) return 'alert-triangle';
+  if (id === EXTENSIONS_PILL) return running ? 'loader' : 'puzzle';
   return id === 'tasks'
     ? 'list-check'
     : id === 'background'
@@ -519,7 +589,7 @@ export function Pill({
         (pressed || open) && styles.pillPressed,
       ]}
     >
-      <Glyph name={pillGlyph(pill.id)} size={14} color={alert ?? P.cardMuted} />
+      <Glyph name={pillGlyph(pill.id, pill.running)} size={14} color={alert ?? P.cardMuted} />
       {/* Blocked has no word, like the ? pill: its glyph and red dot (gx-chat-core `blocked_pill`). */}
       {label.length > 0 ? <Text style={[styles.label, alert !== undefined && { color: alert }]}>{label}</Text> : null}
       {/* Autopilot on: a green dot after its label (desktop chat_pills.rs `AUTOPILOT_ON_COLOR`). */}
@@ -563,7 +633,7 @@ export function OverflowPillRow({ pill, onPress }: { pill: ChatPill; onPress: ()
       onPress={onPress}
       style={({ pressed }) => [styles.overflowRow, pressed && styles.pillPressed]}
     >
-      <Glyph name={pillGlyph(pill.id)} size={16} color={P.cardMuted} />
+      <Glyph name={pillGlyph(pill.id, pill.running)} size={16} color={P.cardMuted} />
       <Text style={styles.overflowName} numberOfLines={1}>
         {pill.label.length > 0 ? pill.label : pill.ariaLabel}
       </Text>
@@ -603,6 +673,8 @@ export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPre
       ]}
     >
       <TranscriptGlyph name="link" size={14} color={color} />
+      {/* A watched link here: the sheet's small eye before the number so it stays put (#1736; desktop links_pill.rs). */}
+      {pill.watched ? <TranscriptGlyph name="eye" size={12} color={withAlpha(color.slice(0, 7), 0.8)} /> : null}
       <Text style={[styles.label, !pill.suggested && styles.linksId, { color }]}>
         {pill.more > 0 ? `${pill.label}+` : pill.label}
       </Text>
@@ -820,7 +892,22 @@ export function PillMenuSheet({
                   boardTitle(document)
                 : (shown?.label ?? '')
       }
-      subtitle={open === 'approvals' && shown !== undefined ? approvalsWaitingLine(document) : undefined}
+      subtitle={
+        open === 'approvals' && shown !== undefined
+          ? approvalsWaitingLine(document)
+          : open === EXTENSIONS_PILL && shown?.hint
+            ? shown.hint
+            : open === 'autopilot' && shown?.hint
+              ? /*
+                 * CDXC:ExplainGhostex 2026-12-09 DECISION:
+                 * The user picked "Hover text and a one-page tour", then removed the tour and kept
+                 * the hover text: the desktop's Autopilot pill says
+                 * what Autopilot does on hover. A phone has no hover, so the sheet says it under its
+                 * title. An older core sends no `hint` and the sheet stays as it was.
+                 */
+                shown.hint
+              : undefined
+      }
       accessory={
         questions ? (
           <QuestionsFilterTrigger document={document} onPress={() => setFiltersOpen((was) => !was)} />
@@ -862,7 +949,25 @@ export function PillMenuSheet({
         </View>
       ) : open === QUALITY_PILL ? (
         <View>
-          <Text style={styles.qualityAdvice}>{shown?.label}. {shown?.meta}</Text>
+          <Text style={styles.qualityAdvice}>
+            {shown?.label} {shown?.meta}
+          </Text>
+          {(shown?.menu ?? []).map((row, index) => (
+            <MenuRowView
+              key={`${index}:${typeof row.label === 'string' ? row.label : 'row'}`}
+              row={row}
+              onRun={(command) => {
+                chat.dispatch(command as UserAction);
+                close();
+              }}
+              onOpen={() => undefined}
+            />
+          ))}
+        </View>
+      ) : open === EXTENSIONS_PILL ? (
+        // An action row runs in the core (`runChatExtensionAction`), which posts it with the draft; a heading row names
+        // each extension while several add actions. The rows' `key` is the desktop's shortcut and stays off the phone.
+        <View>
           {(shown?.menu ?? []).map((row, index) => (
             <MenuRowView
               key={`${index}:${typeof row.label === 'string' ? row.label : 'row'}`}
@@ -942,6 +1047,22 @@ const useStyles = themedStyles((P) => ({
   },
   warningPill: {
     borderColor: 'rgba(245, 165, 36, 0.45)',
+  },
+  // The open Low effort warning: its words, then its X in a round spot of its own at the end.
+  qualityPill: {
+    paddingRight: 3,
+  },
+  qualityBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  qualityX: {
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   approvalPill: {
     borderColor: 'rgba(239, 68, 68, 0.45)',

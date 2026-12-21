@@ -3,7 +3,7 @@
  * and the level sheet after pairing (settings/permissionLevel.ts has the user's decision).
  */
 
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PermissionsCopy } from '../../copy/permissions';
@@ -15,11 +15,14 @@ export function LevelChoices({
   level,
   disabled,
   onPick,
+  notice,
 }: {
   /** The level shown as picked; null while nothing is known yet. */
   level: PermissionLevel | null;
   disabled?: boolean;
   onPick: (level: PermissionLevel) => void;
+  /** A card drawn inside one level's choice, under its words (Settings › Permissions' "Level not changed"). */
+  notice?: { level: PermissionLevel; node: ReactNode } | null;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -58,6 +61,7 @@ export function LevelChoices({
                 ) : null}
               </View>
               <Text style={styles.detail}>{words.detail}</Text>
+              {notice?.level === choice ? <View style={styles.notice}>{notice.node}</View> : null}
             </View>
           </Pressable>
         );
@@ -68,11 +72,13 @@ export function LevelChoices({
 
 /** Skip permissions' notice: what agents will do, whose responsibility it is, and what still asks. */
 export function SkipNoticeSheet({
+  computer,
   visible,
   busy,
   onCancel,
   onConfirm,
 }: {
+  computer: string;
   visible: boolean;
   /** The Face ID or fingerprint check, or the save, is running. */
   busy: boolean;
@@ -92,6 +98,7 @@ export function SkipNoticeSheet({
     <BottomSheet visible={visible} onClose={busy ? () => {} : onCancel}>
       <View style={styles.sheet} testID="skip-permissions-notice">
         <Text style={styles.sheetTitle}>{words.title}</Text>
+        <Text style={styles.noticeLabel}>{computer}</Text>
         <Text style={styles.body}>{words.body}</Text>
         <View style={styles.noticeBox}>
           {line(words.responsibilityLabel, words.responsibility)}
@@ -169,6 +176,8 @@ const createStyles = (appearance: Appearance) =>
     },
     pillText: { fontSize: 11.5, color: appearance.muted },
     detail: { fontSize: 13, lineHeight: 18.5, color: appearance.muted },
+    /** With the text's own gap, the card stands the card's padding below the words. */
+    notice: { marginTop: 8 },
     body: { fontSize: 13.5, lineHeight: 19.5, color: appearance.foreground },
     sheet: { gap: 12, paddingTop: 2 },
     sheetTitle: { fontSize: 16.5, fontWeight: '600', color: appearance.foreground },

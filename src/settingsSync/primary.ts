@@ -6,11 +6,13 @@
  * CDXC:SettingsSync 2026-12-05 DECISION:
  * User (Q486 to Q492 and the note "when we set a primary it's set for all machines and the phone also"): the phone
  * shows which computer is the primary in Settings › Sync and "From <primary>" on the settings that follow it, and it
- * takes the primary's settings through the sync it already does. Only a computer can be the primary.
+ * takes the primary's settings through the sync it already does. Only a computer can be the primary. Since
+ * 2026-12-10 the primary is called the main computer, and the phone picks it too (`pickMainComputer`).
  * SEE-ALSO: packages/gx-core/src/settings_sync/primary.rs, server/src/settings_sync/primary.rs.
  */
 
 import { useSettingsStore } from '../settings/store';
+import { editSyncedEntry, useSettingsSyncStore } from './settingsSync';
 import { useSyncedEntriesStore } from './syncedEntries';
 
 export const PRIMARY_KEY = 'group/primary';
@@ -76,6 +78,37 @@ export function appearanceOffByPrimary(values: Record<string, unknown>, hlcs: Re
   return primarySwitch(values, hlcs, 'appearance') === false;
 }
 
+/** The computers of the group by the synced entries (not phones, not removed), for the main computer picker. */
+export function groupComputersOf(values: Record<string, unknown>): PrimaryComputer[] {
+  return Object.keys(values)
+    .filter((key) => key.startsWith('group/member/'))
+    .map((key) => key.slice('group/member/'.length))
+    .filter((serverId) => !serverId.startsWith('phone-') && values[`group/removed/${serverId}`] === undefined)
+    .map((serverId) => {
+      const member = record(values[`group/member/${serverId}`]);
+      return { serverId, name: typeof member?.name === 'string' && member.name ? member.name : serverId };
+    })
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+/**
+ * Picks the main computer from the phone: the same synced `group/primary` entry a computer's Settings › Sync writes
+ * (gx-core primary.rs `primary_value`), so the next exchange hands it to every computer.
+ *
+ * CDXC:GBots 2026-12-10 DECISION: user picked "Phone picks too" for where the main computer is picked (it was
+ * picked on a computer only, CDXC:SettingsSync 2026-12-05 above). SEE-ALSO: server/src/gbots/main_computer/mod.rs.
+ */
+export function pickMainComputer(computer: PrimaryComputer): Promise<void> {
+  return editSyncedEntry(PRIMARY_KEY, { serverId: computer.serverId, name: computer.name });
+}
+
+/** The computers this phone can pick as the main computer, while it carries settings. */
+export function useGroupComputers(): PrimaryComputer[] {
+  const values = useSyncedEntriesStore((state) => state.values);
+  const carrying = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
+  return carrying ? groupComputersOf(values) : [];
+}
+
 /** The primary computer, while this phone carries settings and one is set. */
 export function usePrimaryComputer(): PrimaryComputer | null {
   const values = useSyncedEntriesStore((state) => state.values);
@@ -83,13 +116,41 @@ export function usePrimaryComputer(): PrimaryComputer | null {
   return carrying ? primaryOf(values) : null;
 }
 
-/** "From Atlas" for the settings of `category` while they follow the primary computer Atlas. */
+/** How long since the last exchange with the main computer still counts as in touch (rounds run every 30s). */
+const IN_TOUCH_MS = 10 * 60_000;
+
+function agoText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / 1440)} d ago`;
+}
+
+/**
+ * "From Atlas" for the settings of `category` while they follow the primary computer Atlas, and "From Atlas ·
+ * offline (last seen 2 h ago)" while this phone, which is paired with Atlas, hasn't synced with it lately.
+ *
+ * CDXC:SettingsSync 2026-12-19 DECISION:
+ * User (Live page Q1980): the phone keeps its one line per page and adds "· offline" when it can tell cheaply. It can
+ * only for a main computer this phone is paired with (its own last exchange with it); a main computer it reaches only
+ * through another computer shows no offline state.
+ */
 export function usePrimaryLine(category: PhoneSyncCategory): string | null {
   const values = useSyncedEntriesStore((state) => state.values);
   const hlcs = useSyncedEntriesStore((state) => state.hlcs);
+  const serverIdByMachine = useSyncedEntriesStore((state) => state.serverIdByMachine);
+  const lastSyncAt = useSettingsSyncStore((state) => state.lastSyncAt);
   const primary = usePrimaryComputer();
   if (primary === null || !categoryFollowsPrimary(values, hlcs, category)) return null;
-  return `From ${primary.name}`;
+  const machineId = Object.keys(serverIdByMachine).find((id) => serverIdByMachine[id] === primary.serverId);
+  if (machineId === undefined) return `From ${primary.name}`;
+  const last = lastSyncAt[machineId];
+  const now = Date.now();
+  if (last !== undefined && now - last < IN_TOUCH_MS) return `From ${primary.name}`;
+  return last === undefined
+    ? `From ${primary.name} · offline`
+    : `From ${primary.name} · offline (last seen ${agoText(now - last)})`;
 }
 
 /** The phone's categories that follow the primary, by their Settings › Sync names. */

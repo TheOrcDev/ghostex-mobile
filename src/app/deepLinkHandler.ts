@@ -3,6 +3,8 @@
  * (`DeepLinkDeps`, wired in `deepLinks.ts`), so the rules are testable under `bun test`.
  *
  * - `ghostex://voice` opens the voice screen (the "Voice mode on" notification).
+ * - `ghostex://settings/notifications` opens Settings › Notifications (iOS in-app notification settings) on top of the
+ *   Settings list, as the list's own row opens it (`settingsPageStack`).
  * - A pairing link (`https://ghostex.dev/pair#…`) opens the scanner with it.
  * - `ghostex://session?machineId=…&sessionId=…[&title=…][&view=question]` opens the session as a tap in
  *   the Sessions list does: in its Chat View when it opens there, else its terminal (attached first).
@@ -30,6 +32,8 @@ import { readPairingCode } from '../machines/pairingCodes';
 const SESSION_LINK = 'ghostex://session';
 const ACCOUNTS_LINK = 'ghostex://accounts';
 const APPROVALS_LINK = 'ghostex://approvals';
+const COMPUTER_LOAD_LINK = 'ghostex://computer-load';
+const NOTIFICATIONS_SETTINGS_LINK = 'ghostex://settings/notifications';
 
 export type SessionLinkView = 'question';
 
@@ -41,6 +45,34 @@ export type SessionLink = {
   /** `notification`: a row of the Android persistent notification, which opens the session as the bell's row does. */
   source: 'notification' | null;
 };
+
+/** The link that opens Settings › Notifications (iOS's in-app notification settings button). */
+export function notificationsSettingsDeepLink(): string {
+  return NOTIFICATIONS_SETTINGS_LINK;
+}
+
+/** Whether `url` asks for Settings › Notifications (`ghostex://settings/notifications`). */
+function isNotificationsSettingsLink(url: string): boolean {
+  return (
+    url === NOTIFICATIONS_SETTINGS_LINK ||
+    url.startsWith(`${NOTIFICATIONS_SETTINGS_LINK}?`) ||
+    url.startsWith(`${NOTIFICATIONS_SETTINGS_LINK}/`)
+  );
+}
+
+/** A route of the root stack as a reset takes it: one that keeps its key keeps its screen. */
+export type StackRoute = { key?: string; name: string; params?: object };
+
+/**
+ * The root stack that shows Settings › `page` with the Settings list under it, as the list's own row opens a page:
+ * every route stays (their keys keep those screens), a new Settings follows unless Settings is on top, then the page.
+ * Two columns show the list beside the page only with Settings under it (`settingsColumnsFor`); on a narrow screen
+ * Back goes to the list first, then to the screen the link came over.
+ */
+export function settingsPageStack(routes: readonly StackRoute[], page: 'notifications'): StackRoute[] {
+  const kept = routes.at(-1)?.name === 'Settings' ? [...routes] : [...routes, { name: 'Settings' }];
+  return [...kept, { name: 'SettingsPage', params: { page } }];
+}
 
 /** The link that opens the Accounts & usage screen (for a specific computer when `machineId` is given). */
 export function accountsDeepLink(machineId?: string): string {
@@ -65,6 +97,24 @@ export function approvalsDeepLink(machineId: string): string {
 /** Parses `ghostex://approvals[?machineId=...]`, or null for any other link. */
 export function parseApprovalsLink(url: string): { machineId: string | null } | null {
   if (url !== APPROVALS_LINK && !url.startsWith(`${APPROVALS_LINK}?`) && !url.startsWith(`${APPROVALS_LINK}/`)) {
+    return null;
+  }
+  const machineId = queryParam(url, 'machineId');
+  return { machineId: machineId !== null && machineId.length > 0 ? machineId : null };
+}
+
+/**
+ * A computer short of disk or memory (CDXC:Resources 2026-12-16 in src/machines/computerLoad.ts): its push carries
+ * `data.url` `ghostex://computer-load`, and the tap adds the push's own `machineId` (`openTapped` in
+ * notifications/feedStore.ts). Opening it starts the fix chat on that computer.
+ */
+export function computerLoadDeepLink(machineId: string): string {
+  return `${COMPUTER_LOAD_LINK}?machineId=${encodeURIComponent(machineId)}`;
+}
+
+/** Parses `ghostex://computer-load[?machineId=...]`, or null for any other link. */
+export function parseComputerLoadLink(url: string): { machineId: string | null } | null {
+  if (url !== COMPUTER_LOAD_LINK && !url.startsWith(`${COMPUTER_LOAD_LINK}?`) && !url.startsWith(`${COMPUTER_LOAD_LINK}/`)) {
     return null;
   }
   const machineId = queryParam(url, 'machineId');
@@ -180,11 +230,14 @@ export type DeepLinkDeps = {
       | { name: 'Voice' }
       | { name: 'Accounts'; params: { machineId: string } }
       | { name: 'Approvals'; params: { machineId: string } }
+      | { name: 'SettingsPage'; params: { page: 'notifications' } }
       | { name: 'ScanCode'; url: string },
     current?: () => boolean,
   ): void;
   /** The computer to show when `ghostex://accounts` carries no `machineId` (selected or first enabled computer). */
   defaultMachineId?(): string | undefined;
+  /** Starts the low disk or memory fix chat on a saved computer (`computerLoadFix.ts`). */
+  fixComputerLoad?(machineId: string): void;
   /** Runs `retry` again shortly (stores hydrate within moments of launch). */
   later(retry: () => void): void;
   /**
@@ -340,6 +393,20 @@ function openApprovals(
   deps.navigate({ name: 'Approvals', params: { machineId: link.machineId } }, current);
 }
 
+function openComputerLoadFix(
+  link: { machineId: string | null },
+  deps: DeepLinkDeps,
+  current: (() => boolean) | undefined,
+): void {
+  if (current?.() === false) return;
+  if (!deps.storesReady()) {
+    deps.later(() => openComputerLoadFix(link, deps, current));
+    return;
+  }
+  if (link.machineId === null || deps.machine(link.machineId) === undefined) return;
+  deps.fixComputerLoad?.(link.machineId);
+}
+
 /**
  * Handles one incoming link (cold start or while running); links the app does not own are ignored. `current`: see
  * `openSession` (a tapped notification's opening); links from outside the app and attention-list rows have none.
@@ -356,6 +423,10 @@ export function handleDeepLink(
     deps.navigate({ name: 'Voice' });
     return;
   }
+  if (isNotificationsSettingsLink(url)) {
+    deps.navigate({ name: 'SettingsPage', params: { page: 'notifications' } }, current);
+    return;
+  }
   const accounts = parseAccountsLink(url);
   if (accounts !== null) {
     openAccounts(accounts, deps, current);
@@ -366,13 +437,18 @@ export function handleDeepLink(
     openApprovals(approvals, deps, current);
     return;
   }
+  const computerLoad = parseComputerLoadLink(url);
+  if (computerLoad !== null) {
+    openComputerLoadFix(computerLoad, deps, current);
+    return;
+  }
   const pairing = readPairingCode(url);
   if (pairing !== null && pairing.kind !== 'legacyAddress') {
     deps.navigate({ name: 'ScanCode', url });
     return;
   }
   const link = parseSessionLink(url);
-  if (link === null || link.sessionId.startsWith('account:')) return;
+  if (link === null || link.sessionId.startsWith('account:') || link.sessionId.startsWith('computer:')) return;
   if (link.source === 'notification') deps.markOpened(link.machineId, link.sessionId);
   openSession(link, deps, current, opening ?? deps.beginOpening(link.machineId, link.sessionId));
 }

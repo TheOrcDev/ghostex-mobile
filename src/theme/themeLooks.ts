@@ -1,8 +1,12 @@
 /**
  * Built-in Theme looks for Settings > Themes, in exact desktop order (`packages/settings-catalog/src/data/theme_gallery.rs`
  * at 67eb86437):
- *   Default, Moonwater, Polar, Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon,
- *   Firefly Forest, Ember Forge, Synthwave '84, Inkstone, Orchid Dusk.
+ *   Default, Orchid Dusk, Moonwater, Polar, Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon,
+ *   Firefly Forest, Ember Forge, Synthwave '84, Inkstone.
+ *
+ * CDXC:Theming 2026-12-14 DECISION: the user's look on their Windows computer, Orchid Dusk over its artwork, is the
+ * second theme right after Default ("make this the 2nd theme after the default one ... literally everything"). The
+ * desktop also draws its artwork in Dither (`windowArtStyle`); the phone draws artworks as pictures only.
  *
  * Every built-in look after Default defaults to its still artwork (`windowArt`, downloaded on demand from
  * `ghostex-components` via `artworks.ts` so the OTA stays small). Polar sits third with crisp ice-blue
@@ -257,10 +261,26 @@ export const DEFAULT_THEME_LOOK: ThemeLook = {
 };
 
 /**
- * Primary Art themes in desktop order (`theme_gallery.rs` at 67eb86437):
- * Moonwater, Polar (with crisp ice-blue accents), Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon.
+ * Primary Art themes in desktop order (`theme_gallery.rs`):
+ * Orchid Dusk, Moonwater, Polar (with crisp ice-blue accents), Glasshouse, Red Earth, Deep Current, Night Garden, Nocturne Canyon.
  */
 export const ART_THEME_LOOKS: readonly ThemeLook[] = [
+  stillArtLook({
+    id: 'orchid-dusk',
+    name: 'Orchid Dusk',
+    label: 'Orchid',
+    kind: 'art',
+    tint: '#725868',
+    darkness: 96,
+    gradient: ['#1f171c', '#2a2027', '#1a1418'],
+    accent: '#d69bb5',
+    text: '#ece4df',
+    mutedText: '#9e939c',
+    success: '#9cc49a',
+    warning: '#e0bd84',
+    danger: '#e2727a',
+    terminalPalette: 'Rose Pine',
+  }),
   artLook({
     id: 'moonwater',
     name: 'Moonwater',
@@ -417,25 +437,9 @@ export const AGENT_THEME_LOOKS: readonly ThemeLook[] = [
     danger: '#e06c75',
     terminalPalette: 'Ghostex Kanagawa Dragon',
   }),
-  stillArtLook({
-    id: 'orchid-dusk',
-    name: 'Orchid Dusk',
-    label: 'Orchid',
-    kind: 'look',
-    tint: '#725868',
-    darkness: 96,
-    gradient: ['#1f171c', '#2a2027', '#1a1418'],
-    accent: '#d69bb5',
-    text: '#ece4df',
-    mutedText: '#9e939c',
-    success: '#9cc49a',
-    warning: '#e0bd84',
-    danger: '#e2727a',
-    terminalPalette: 'Rose Pine',
-  }),
 ];
 
-/** Every built-in look in desktop gallery order: Default, Moonwater, Polar, the remaining Art themes and looks. */
+/** Every built-in look in desktop gallery order: Default, Orchid Dusk, Moonwater, Polar, the remaining Art themes and looks. */
 export const ALL_THEME_LOOKS: readonly ThemeLook[] = [
   DEFAULT_THEME_LOOK,
   ...ART_THEME_LOOKS,

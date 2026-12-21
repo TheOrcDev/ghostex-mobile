@@ -50,7 +50,7 @@ import { nativeHasMachineKeys, saveRegistered } from './easyConnectLinkKeyState'
 import { forgetEasyConnectRoute, hasEasyConnectRoute, saveEasyConnectRoute } from './easyConnectRoute';
 import { DEVICE_KEY_ALGORITHM, deviceKeyPublic, deviceKeySign, hasDeviceKey } from './deviceKey';
 import { pairingDeviceName } from './pairing';
-import { matchWords, pairingStatusPayload, sameWords } from './pairingWords';
+import { matchPin, matchWords, pairingStatusPayload, samePin, sameWords } from './pairingWords';
 import { machineDisplayLabel, useMachinesStore } from './store';
 
 /** What `ghostex server endpoint` lists when the computer takes `/api/pairOverSsh`. */
@@ -90,6 +90,7 @@ A computer the phone can't reach right now (asleep) shows no card: the card wait
 type SavedPairing = {
   pendingId?: string;
   nonce?: string;
+  pin?: string;
   words?: string[];
   expiresAtMs?: number;
   /** The computer's own name, from its answer. */
@@ -138,6 +139,7 @@ export type SshPairing = {
   machineId: string;
   computer: string;
   phase: SshPairingPhase;
+  pin?: string;
   words: string[];
   message?: string;
   /** The request also pairs for Easy Connect: the card says so. */
@@ -279,7 +281,7 @@ export async function startSshPairing(
       (saved.expiresAtMs ?? 0) > Date.now() &&
       // A request saved without Easy Connect isn't the one to wait on when this ask adds it.
       (saved.easyConnect === true) === easyConnect
-        ? { pendingId: saved.pendingId, words: saved.words ?? [], expiresAtMs: saved.expiresAtMs ?? 0 }
+        ? { pendingId: saved.pendingId, pin: saved.pin, words: saved.words ?? [], expiresAtMs: saved.expiresAtMs ?? 0 }
         : null;
     if (options.auto) {
       setHidden(machine.id, saved.hidden === true);
@@ -309,6 +311,7 @@ export async function startSshPairing(
         deviceName: pairingDeviceName(),
         platform: pairingPlatform(),
         deviceKey: { algorithm: DEVICE_KEY_ALGORITHM, publicKey: devicePublicKey },
+        supportsPin: true,
       };
       // Approving the pairing also lets this phone approve the computer's requests with Face ID.
       const approverPublicKey = hasApproverKey() ? await approverKeyPublic().catch(() => null) : null;
@@ -337,20 +340,24 @@ export async function startSshPairing(
       const result = record(started.result);
       const nonce = typeof result.nonce === 'string' ? result.nonce : '';
       const pendingId = typeof result.pendingId === 'string' ? result.pendingId : '';
+      const theirPin = typeof result.pin === 'string' && result.pin.trim().length > 0 ? result.pin.trim().toUpperCase() : undefined;
       const theirs = Array.isArray(result.words) ? result.words.filter((word): word is string => typeof word === 'string') : [];
+      const expectedPin = matchPin(nonce, devicePublicKey);
       const words = matchWords(nonce, devicePublicKey);
-      // A computer naming other words isn't pairing this phone's key; never ask the owner to approve that.
-      if (pendingId.length === 0 || !sameWords(words, theirs)) {
+      const codeOk = theirPin !== undefined ? samePin(expectedPin, theirPin) : sameWords(words, theirs);
+      // A computer naming a different PIN/words isn't pairing this phone's key; never ask the owner to approve that.
+      if (pendingId.length === 0 || !codeOk) {
         put({ machineId: machine.id, computer, phase: 'failed', words: [], message: SshPairingCopy.mismatch, easyConnect });
         return;
       }
+      const pin = theirPin !== undefined ? expectedPin : undefined;
       const named = typeof result.computerName === 'string' ? result.computerName.trim() : '';
       computer = computerName(machine.id, named);
       const expiresAtMs = Math.min(
         typeof result.expiresAtMs === 'number' ? result.expiresAtMs : Date.now() + WAIT_MAX_MS,
         Date.now() + WAIT_MAX_MS,
       );
-      pending = { pendingId, words, expiresAtMs };
+      pending = { pendingId, pin, words, expiresAtMs };
       autoApproved = result.autoApproved === true;
       // Replaced while it asked: the Easy Connect ask that replaced it takes over (`nextEasyConnectAsk`).
       if (run.superseded) return;
@@ -358,6 +365,7 @@ export async function startSshPairing(
         ...latest,
         pendingId,
         nonce,
+        pin,
         words,
         expiresAtMs,
         computer: named.length > 0 ? named : latest.computer,
@@ -367,8 +375,8 @@ export async function startSshPairing(
     }
     // The owner's own Tailscale device: approved without a click, so nothing to show or compare.
     if (autoApproved) forget(machine.id);
-    else put({ machineId: machine.id, computer, phase: 'pending', words: pending.words, easyConnect });
-    const { pendingId, words } = pending;
+    else put({ machineId: machine.id, computer, phase: 'pending', pin: pending.pin, words: pending.words, easyConnect });
+    const { pendingId, pin, words } = pending;
     let lastTimestamp = 0;
     while (Date.now() < pending.expiresAtMs) {
       if (!autoApproved || lastTimestamp > 0) await new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -408,7 +416,7 @@ export async function startSshPairing(
           forget(machine.id);
           return;
         }
-        put({ machineId: machine.id, computer, phase: 'paired', words, easyConnect });
+        put({ machineId: machine.id, computer, phase: 'paired', pin, words, easyConnect });
         setTimeout(() => {
           if (useSshPairings.getState().pairings[machine.id]?.phase === 'paired') forget(machine.id);
         }, 6_000);
@@ -420,7 +428,7 @@ export async function startSshPairing(
           writeSaved(machine.id, null),
         ]);
         setHidden(machine.id, false);
-        put({ machineId: machine.id, computer, phase: 'denied', words, easyConnect });
+        put({ machineId: machine.id, computer, phase: 'denied', pin, words, easyConnect });
         return;
       }
       if (status.status === 'expired') break;

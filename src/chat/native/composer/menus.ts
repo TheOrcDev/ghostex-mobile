@@ -20,6 +20,9 @@ import {
 import { commandConfirmsInPlace } from '../../../screens/sessions-screen/confirm-commands';
 import type { SidebarMenuItem } from '../../../screens/sessions-screen/sidebar-menus';
 
+/** `/side ` starts a side chat like `/btw ` (gx-chat-core `composer/side_chat.rs`, `SIDE_CHAT_ALIAS_PREFIX`). */
+const SIDE_CHAT_ALIAS_PREFIX = '/side ';
+
 /** The toolbar controls in desktop's order, which is also the order they fold into More actions
  * (`toolbar.rs`, `COMPOSER_CONTROLS`). Maximize is no button here: the phone's is the Expand row of More actions. Files & Links, Summary mode (under
  * View) and Stash Prompt are always More actions rows, and Dictate always shows right before Send and
@@ -178,7 +181,7 @@ function autoReadRow(document: ChatDocument): MenuRow | null {
 
 /**
  * The Skills row: the Ghostex skills the agent has installed, each putting its pill in the chat box
- * (core `composer/ghostex_skills.rs`, a user decision there), then Configure / Install more.
+ * (core `composer/ghostex_skills.rs`, a user decision there), then Manage skills, which opens Settings › Agents Hub.
  */
 function skillsRow(document: ChatDocument): MenuRow {
   const skills: MenuRow[] = (document.ghostexSkills ?? []).map((skill) => ({
@@ -190,7 +193,7 @@ function skillsRow(document: ChatDocument): MenuRow {
   if (skills.length === 0) skills.push({ label: 'No Ghostex skills installed', iconPath: 'titlebar/puzzle.svg', disabled: true });
   skills.push(
     { separator: true },
-    { label: 'Configure / Install more', iconPath: 'titlebar/settings.svg', command: { type: 'openSkillsSettings' } },
+    { label: 'Manage skills', iconPath: 'titlebar/settings.svg', command: { type: 'openSkillsSettings' } },
   );
   return { label: 'Skills', iconPath: 'titlebar/sparkles.svg', children: skills };
 }
@@ -272,6 +275,7 @@ export const TRIGGER_ROWS: readonly MenuRow[] = [
 ];
 
 export function sendMenuRows({
+  sendWillQueue,
   ready,
   canQueue,
   hasDraft,
@@ -279,6 +283,7 @@ export function sendMenuRows({
   working,
 }: {
   ready: boolean;
+  sendWillQueue?: boolean;
   canQueue: boolean;
   hasDraft: boolean;
   /** The draft has text, which Compact & Send needs. */
@@ -287,7 +292,16 @@ export function sendMenuRows({
 }): MenuRow[] {
   const rows: MenuRow[] = TRIGGER_ROWS.map((row) => ({ ...row, disabled: !ready }));
   if (!hasDraft) return rows;
-  return [...rows, { separator: true }, ...sendChoiceRows({ ready, canQueue, working, compact: hasText })];
+  rows.push({ separator: true });
+  if (sendWillQueue) {
+    rows.push({
+      label: 'Send now',
+      iconPath: 'titlebar/arrow-up.svg',
+      disabled: !ready,
+      command: { type: 'submit', mode: 'sendNow' },
+    });
+  }
+  return [...rows, ...sendChoiceRows({ ready, canQueue, working, compact: hasText })];
 }
 
 /**
@@ -445,9 +459,16 @@ export function moreActionsRows({
             ]
           : [];
       case 'sideChat':
-        // Side Chat: offered only for agents that take `/btw` (core `composer/side_chat.rs`).
+        // Side Chat: offered only for agents that can fork (core `composer/side_chat.rs`). The pill is
+        // `/btw ` or its alias `/side ` (`side_chat_prefix_len`), so either one checks the row.
         return typeof document.sideChat === 'string'
-          ? [layoutRow(id, { type: 'toggleSideChat', text: draft }, { checked: draft.startsWith(document.sideChat) })]
+          ? [
+              layoutRow(
+                id,
+                { type: 'toggleSideChat', text: draft },
+                { checked: draft.startsWith(document.sideChat) || draft.startsWith(SIDE_CHAT_ALIAS_PREFIX) },
+              ),
+            ]
           : [];
       case 'chatToolbar': {
         // The toolbar controls folded off the chat box, in their own words (`COMPOSER_CONTROLS`).

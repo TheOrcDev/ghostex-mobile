@@ -66,6 +66,8 @@ type ContextMenuAction = {
    * shows the same text as the (i)'s tooltip (gx-core `MenuItem::info`).
    */
   info?: string;
+  /** The selected setting, displayed at the same size as the label. */
+  currentValue?: string;
   /** Dimmed text after the label (what a Link to row is linked to). */
   suffix?: string;
   /** Trailing chevron marking a submenu row. */
@@ -489,6 +491,9 @@ export default function ContextMenu({
                 >
                   {confirm.label(item.key, item.label)}
                 </Text>
+                {item.currentValue !== undefined ? (
+                  <Text style={[styles.itemLabel, styles.itemValue]}>{item.currentValue}</Text>
+                ) : null}
                 {item.suffix !== undefined ? (
                   <Text style={styles.itemSuffix} numberOfLines={1}>
                     {item.suffix}
@@ -686,6 +691,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
+  itemValue: {
+    opacity: 0.8,
+    flex: 0,
+    maxWidth: '50%',
+    textAlign: 'right',
+  },
   itemSuffix: {
     color: appearance.muted,
     fontSize: 12,
@@ -751,7 +762,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionLabel: {
     color: appearance.muted,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     letterSpacing: 0.8,
     textTransform: 'uppercase',

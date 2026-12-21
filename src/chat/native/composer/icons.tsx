@@ -106,6 +106,8 @@ const GLYPHS = {
     ],
   },
   'arrow-up': { paths: ['M12 5l0 14', 'M18 11l-6 -6', 'M6 11l6 -6'] },
+  // Jump to message in a History card's ⋯ (cards/sentCardActions.ts).
+  'arrow-up-right': { paths: ['M17 7l-10 10', 'M8 7l9 0l0 9'] },
   // A question's Reply in chat box (transcript/ReplySheet.tsx), Tabler `message-plus` as `cards/icons.tsx` has it.
   'message-plus': {
     paths: [
@@ -181,6 +183,19 @@ const GLYPHS = {
       'M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12',
       'M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5',
       'M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3',
+    ],
+  },
+  // Video Gen Boost (`titlebar/movie.svg`).
+  movie: {
+    paths: [
+      'M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12',
+      'M8 4l0 16',
+      'M16 4l0 16',
+      'M4 8l4 0',
+      'M4 16l4 0',
+      'M4 12l16 0',
+      'M16 8l4 0',
+      'M16 16l4 0',
     ],
   },
   camera: {
@@ -558,6 +573,14 @@ const GLYPHS = {
       'M14 2v5a1 1 0 0 0 1 1h5',
       'M12 12v6',
       'm15 15-3-3-3 3',
+    ],
+  },
+  // Withdraw page (desktop `titlebar/file-minus.svg`).
+  'file-minus': {
+    paths: [
+      'M14 3v4a1 1 0 0 0 1 1h4',
+      'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z',
+      'M9 14l6 0',
     ],
   },
   // Unsnooze (Q4762, Tabler `alarm-off`).

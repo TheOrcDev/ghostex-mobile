@@ -26,7 +26,7 @@
  * pinned-left where pill on the phone.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, ScrollView, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
@@ -35,13 +35,14 @@ import { BLOCKED_PILL } from './CoordinatorBoard';
 import { INTRO_PILL, coordinatorIntro } from './CoordinatorIntro';
 import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
+import { RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
 import { FlowerGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { sessionLinksChatPill } from '../sessionLinks';
 import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { LinksPill, PagePill, Pill, QuestionPill } from './ChatPills';
+import { LinksPill, PagePill, Pill, QUALITY_PILL, QualityPill, QuestionPill } from './ChatPills';
 import type { HiddenPage } from './hiddenPages';
 import { BoostPill, BoostSheet, registerBoostSheetOpener } from './Boosts';
 import { NativeSwitchPill } from './NativeSwitchPill';
@@ -155,6 +156,7 @@ export function PillsStrip({
   onStashedPress,
   onSessionDetailsPress,
   onOpenFolder,
+  onRemoteScreen,
   menu,
   onMenuChange,
   hiddenPages = [],
@@ -165,6 +167,7 @@ export function PillsStrip({
   onCancelSwitchToNative,
   onDismissNativeSwitch,
   draftToggles = null,
+  controlPanel = null,
 }: {
   chat: RustChat;
   /** Pills left out of the strip (`PILLS_IN_DOCK_BAR` while the dock's bar shows). */
@@ -172,6 +175,7 @@ export function PillsStrip({
   document: ChatDocument;
   /** The new-chat "No project" and "Coordinator" toggle pills, placed at the strip's left end (Q4833 A, Q4834 C). */
   draftToggles?: DraftStripToggles | null;
+  controlPanel?: ReactNode;
   /** Opens the "Switch to Native?" confirm sheet (`Q4768`, `Q4769`). */
   onSwitchToNative?: (offer: NativeSwitchOffer) => void;
   /** Cancels a queued mid-reply Terminal -> Native switch (`Q4771`). */
@@ -196,6 +200,12 @@ export function PillsStrip({
   onSessionDetailsPress?: () => void;
   /** Opens the project's Files browser: the where pill's Open folder, left out without it. */
   onOpenFolder?: () => void;
+  /**
+   * Opens the screen of the computer the session runs on: the monitor button right after the where
+   * pill, on a chat that runs on a computer (not a box). The desktop's is `remote_screen_pill.rs`,
+   * where the user's words are (CDXC:RemoteScreen 2026-12-17).
+   */
+  onRemoteScreen?: () => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -257,7 +267,7 @@ export function PillsStrip({
   const [stripWidth, setStripWidth] = useState(0);
   const hasDraftToggles =
     draftToggles !== null && (draftToggles.canToggleNoProject || draftToggles.canToggleCoordinator);
-  const shown = pillsStripShown(
+  const shown = controlPanel != null || pillsStripShown(
     document,
     armed,
     links,
@@ -289,10 +299,14 @@ export function PillsStrip({
   }, [shown, reduceMotion, open]);
   const linksPill = links ? sessionLinksChatPill(links.links, P.cardMuted, P.light, links.showSuggested ?? true) : null;
   const card = document.workingCard;
-  const pills = (card?.pills ?? [])
+  const cardPills = (card?.pills ?? [])
     .filter((id) => !omitPills.includes(id))
     .map((id) => (document.chatPills ?? []).find((pill) => pill.id === id))
     .filter((pill) => pill !== undefined);
+  // A coordinator's Low effort warning sits right after History (`QualityPill`); from a core
+  // without its fold (no `collapsed`) it stays the plain pill it was.
+  const quality = cardPills.find((pill) => pill.id === QUALITY_PILL && pill.collapsed !== undefined) ?? null;
+  const pills = cardPills.filter((pill) => pill !== quality);
   const pressPill = (pill: ChatPill) =>
     // Autopilot's pill opens its sheet like any other (its rows are the pill's `menu`, gx-chat-core
     // `extras/autopilot.rs`); a tap never toggles it.
@@ -359,6 +373,17 @@ export function PillsStrip({
                 onBranchPress={openBranches}
               />
             ) : null}
+            {shown && where?.machine.kind === 'remote' && onRemoteScreen !== undefined ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={RemoteScreenCopy.controlScreen(where.machine.name)}
+                hitSlop={4}
+                onPress={onRemoteScreen}
+                style={({ pressed }) => [styles.screenPill, pressed ? styles.screenPillPressed : null]}
+              >
+                <ComposerGlyph name="device-desktop" size={14} color={P.cardMuted} />
+              </Pressable>
+            ) : null}
             {shown && document.nativeSwitch?.showChip === true ? (
               <NativeSwitchPill
                 offer={document.nativeSwitch}
@@ -395,6 +420,14 @@ export function PillsStrip({
               <SentHistoryPill
                 open={document.sentHistory.open}
                 onPress={() => chat.dispatch({ type: 'sentHistory' })}
+              />
+            ) : null}
+            {shown && quality !== null ? (
+              <QualityPill
+                pill={quality}
+                open={quality.id === menu}
+                onPress={() => onMenuChange(quality.id)}
+                onCollapse={(collapsed) => chat.dispatch({ type: 'setCoordinatorQualityCollapsed', collapsed })}
               />
             ) : null}
             {armed.map((action) => (
@@ -437,6 +470,7 @@ export function PillsStrip({
             {pills.map((pill) => (
               <Pill key={pill.id} pill={pill} open={pill.id === menu} onPress={() => pressPill(pill)} />
             ))}
+            {controlPanel}
             {boosts !== null ? <BoostPill boosts={boosts} open={boostOpen} onPress={openBoosts} /> : null}
             {links && linksPill !== null ? <LinksPill key="links" pill={linksPill} onPress={links.onOpen} /> : null}
             {ring !== null ? <SessionDetailsPill ring={ring} onPress={onSessionDetailsPress!} /> : null}
@@ -704,6 +738,20 @@ const useStyles = themedStyles((P) => ({
     color: P.foreground,
     fontSize: VISUAL.fontSize,
     lineHeight: VISUAL.fontSize * 1.5,
+  },
+  /** The Remote screen button: a pill's height around its icon alone (desktop `remote_screen_pill.rs`). */
+  screenPill: {
+    height: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+    paddingHorizontal: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: P.ink(0.1),
+  },
+  screenPillPressed: {
+    backgroundColor: P.ink(0.08),
   },
   draftPill: {
     height: 25,

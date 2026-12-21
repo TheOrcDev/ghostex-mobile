@@ -12,6 +12,7 @@ import {
   noteEasyConnectDial,
   refreshEasyConnectAddressesSoon,
 } from '../machines/easyConnectDial';
+import type { DialCandidate } from '../machines/easyConnectAddresses';
 import { sshProofScope } from '../machines/computerIdentity';
 import { noteConnectedThrough, setDuplicateDisconnectHandler } from '../machines/duplicateComputers';
 import { applyEasyConnectLinkKey } from '../machines/easyConnectLinkKeyState';
@@ -50,14 +51,20 @@ import { noteConnected } from './connectionTrace';
 import { refuseWhileTailscaleOff, tailscaleOffFor, tailscaleOffNote } from './tailscaleOff';
 import { whereTheAppIs } from '../app/foregroundClock';
 
-type Attempt = { promise: Promise<void>; reset: boolean; verify: boolean };
+type Attempt = { promise: Promise<void>; reset: boolean; verify: boolean; dialed: boolean };
 const attempts = new Map<string, Attempt>();
 const revisions = new Map<string, number>();
+/** Machines whose SSH connection this JS run has already initiated a dial for (not inherited from before an OTA reload). */
+const dialedInThisRun = new Set<string>();
+
+/** True once this JS process has started dialing `machineId` (so a native socket cannot be an inherited pre-reload one). */
+export function wasDialedInThisRun(machineId: string): boolean {
+  return dialedInThisRun.has(machineId);
+}
 
 export function cancelConnectionAttempt(machineId: string): void {
   revisions.set(machineId, (revisions.get(machineId) ?? 0) + 1);
   attempts.delete(machineId);
-  forgetRemoteEnvironment(machineId);
   unansweredChecks.delete(machineId);
 }
 
@@ -136,12 +143,14 @@ type AttemptSteps = {
  */
 onPairingChanged((machineId) => {
   cancelConnectionAttempt(machineId);
+  forgetRemoteEnvironment(machineId);
   clearDialBackoff(machineId, 'paired again');
   void dropConnection(machineId);
 });
 
 setDuplicateDisconnectHandler((staleMachineId) => {
   cancelConnectionAttempt(staleMachineId);
+  forgetRemoteEnvironment(staleMachineId);
   void GhostexNative.disconnect(staleMachineId).catch(() => undefined);
   void GhostexNative.stopTailcatForward(staleMachineId).catch(() => undefined);
 });
@@ -182,7 +191,10 @@ export function ensureConnected(
   if (existing && (!options.reset || existing.reset)) {
     return options.verify && !existing.verify && !existing.reset
       ? existing.promise.then(() =>
-          ensureConnected(machine, { verify: true, ...(options.reason ? { reason: options.reason } : {}) }),
+          // If the in-flight attempt actually dialed a brand new connection, verifying it 1 ms later with `echo` is redundant.
+          existing.dialed
+            ? undefined
+            : ensureConnected(machine, { verify: true, ...(options.reason ? { reason: options.reason } : {}) }),
         )
       : existing.promise;
   }
@@ -212,10 +224,17 @@ export function ensureConnected(
     // A connection that comes up after the attempt was replaced is dropped before the next attempt's change.
     connect: (config) =>
       changeConnection(machine.id, assertCurrent, async () => {
+        dialedInThisRun.add(machine.id);
         await GhostexNative.connect(machine.id, config);
         await assertKept();
       }),
     disconnect: () => changeConnection(machine.id, assertCurrent, () => GhostexNative.disconnect(machine.id)),
+  };
+  const attempt: Attempt = {
+    promise: Promise.resolve(),
+    reset: options.reset === true,
+    verify: options.verify === true,
+    dialed: false,
   };
   const dialing = (async () => {
     let replaceExisting = options.reset === true;
@@ -285,14 +304,14 @@ export function ensureConnected(
         );
       }
       phoneReplacedAt.set(machine.id, Date.now());
-      forgetRemoteEnvironment(machine.id);
       endConnectionBudget(machine.id);
       await steps.disconnect();
     }
     assertCurrent();
     const config = await resolveSshConfig(machine);
     assertCurrent();
-    forgetRemoteEnvironment(machine.id);
+    attempt.dialed = true;
+    dialedInThisRun.add(machine.id);
     try {
       await dial(machine, config, epoch, steps, assertKept);
     } catch (error) {
@@ -312,7 +331,7 @@ export function ensureConnected(
     noteConnected(machine, Date.now() - dialStartedAt);
   })();
   const promise = withAttemptDeadline(machine.id, revision, dialing);
-  const attempt = { promise, reset: options.reset === true, verify: options.verify === true };
+  attempt.promise = promise;
   attempts.set(machine.id, attempt);
   const clear = (): void => {
     if (attempts.get(machine.id) === attempt) attempts.delete(machine.id);
@@ -401,7 +420,6 @@ function withAttemptDeadline(machineId: string, revision: number, dialing: Promi
       );
       const teardownRevision = revision + 1;
       revisions.set(machineId, teardownRevision);
-      forgetRemoteEnvironment(machineId);
       unansweredChecks.delete(machineId);
       const ours = (): boolean => revisions.get(machineId) === teardownRevision;
       const teardown = changeConnection(
@@ -479,16 +497,13 @@ async function connectEitherRoute(
   steps: AttemptSteps,
 ): Promise<void> {
   // Easy Connect only where the person chose to fall back to it (CDXC:RemotePairing 2026-11-13 in
-  // machines/easyConnectRoute.ts) and the computer said its switch is on, checked before any relay
-  // is probed; otherwise only the route the person set up, with its full time (CDXC:RemotePairing
-  // 2026-11-13 in machines/routeChoice.ts).
-  const easyConnectUsable =
-    (await fallbackChoice(machine.id)) === 'yes' &&
-    (await knownEasyConnectOn(machine.id)) === true &&
-    (await easyConnectConfig(machine, config)) !== null &&
-    (await easyConnectDialCandidates(machine.id)).length > 0;
+  // machines/easyConnectRoute.ts) and the computer said its switch is on; otherwise only the route
+  // the person set up, with its full time (CDXC:RemotePairing 2026-11-13 in machines/routeChoice.ts).
+  // Do not read Easy Connect credentials or dial candidates before attempting Tailscale.
+  const [choice, ecOn] = await Promise.all([fallbackChoice(machine.id), knownEasyConnectOn(machine.id)]);
   steps.assertCurrent();
-  if (!easyConnectUsable) {
+  const easyConnectAllowed = choice === 'yes' && ecOn === true;
+  if (!easyConnectAllowed) {
     await refuseWhileTailscaleOff(machine);
     steps.assertCurrent();
     await steps.connect(config);
@@ -499,6 +514,7 @@ async function connectEitherRoute(
   const order = routeDialOrder(await tailscaleOnPhone());
   steps.assertCurrent();
   let firstError: unknown = null;
+  let fallbackError: { error: unknown } | null = null;
   for (const [index, route] of order.entries()) {
     const startedAt = Date.now();
     // Easy Connect went first and failed; Tailscale, off on this phone, would only run out its time (tailscaleOff.ts).
@@ -510,12 +526,30 @@ async function connectEitherRoute(
         // The Easy Connect tunnel of an earlier connect is not needed on Tailscale.
         await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
       } else {
-        const routeConfig = await easyConnectConfig(machine, config);
-        if (routeConfig === null) throw new Error(`No Easy Connect key is saved for ${machineNameById(machine.id)}.`);
-        if ((await easyConnectDialCandidates(machine.id)).length === 0) {
-          throw new Error(`No Easy Connect address is saved for ${machineNameById(machine.id)}.`);
+        const [routeConfig, candidates] = await Promise.all([
+          easyConnectConfig(machine, config),
+          easyConnectDialCandidates(machine.id),
+        ]);
+        steps.assertCurrent();
+        if (routeConfig === null || candidates.length === 0) {
+          // No saved Easy Connect key/candidates: fall back to the Tailscale-only path once with its
+          // full connect timeout so Tailscale-first attempts (2s head start) and Easy-Connect-first
+          // attempts both preserve prior Tailscale-only behavior without dialing Tailscale twice.
+          try {
+            await refuseWhileTailscaleOff(machine);
+            steps.assertCurrent();
+            await steps.connect(config);
+            await GhostexNative.stopTailcatForward(machine.id).catch(() => undefined);
+            setActiveRoute(machine.id, 'tailscale');
+            logAppEvent(`Connection: ${machine.id} connected over tailscale in ${Date.now() - startedAt}ms`);
+            return;
+          } catch (error) {
+            steps.assertCurrent();
+            fallbackError = { error };
+            break;
+          }
         }
-        await connectEasyConnect(machine, routeConfig, steps);
+        await connectEasyConnect(machine, routeConfig, steps, candidates);
       }
       setActiveRoute(machine.id, route);
       logAppEvent(`Connection: ${machine.id} connected over ${route} in ${Date.now() - startedAt}ms`);
@@ -534,7 +568,7 @@ async function connectEitherRoute(
     }
   }
   setActiveRoute(machine.id, null);
-  throw firstError;
+  throw fallbackError !== null ? fallbackError.error : firstError;
 }
 
 /**
@@ -546,12 +580,13 @@ async function connectEasyConnect(
   machine: MachineConnectionTarget,
   config: SshConfig,
   steps: AttemptSteps,
+  preloadedCandidates?: DialCandidate[],
 ): Promise<string | null> {
   // What a connect proves counts for the pairing it began under (machines/provenComputer.ts): the
   // paired tailcat address for Easy Connect, or host:port for a Tailscale/SSH fallback route.
   const pairedAddress =
     machine.transport === 'tailcat' ? await getTailcatToken(machine.id) : sshProofScope(machine);
-  const candidates = await easyConnectDialCandidates(machine.id);
+  const candidates = preloadedCandidates ?? (await easyConnectDialCandidates(machine.id));
   steps.assertCurrent();
   // This computer's own key once it accepted one, the phone's shared key otherwise (easyConnectLinkKeyState.ts).
   await applyEasyConnectLinkKey(machine.id);

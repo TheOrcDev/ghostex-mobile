@@ -13,6 +13,10 @@
  *   gets its notification, and its sound when the push carried one, whatever the switches, the session open on
  *   screen or the rate limit would say now, so that no later copy announces it again. It is an output the person
  *   got, so it counts like one: against its session's slot and the overall eight a minute (also past them), once.
+ *   A worker's push iOS showed while the app was in front (`inFront`) counts nothing itself: what it showed stays
+ *   uncounted (`uncounted`, kept across launches), and the event's later copies (the Sessions list's sound, the feed
+ *   row) count as they count when no push was shown, while they show only what the push did not; before showing such
+ *   a push the push route asks whether its event had its notification already (`hadNotification`), and then takes it.
  *
  * The record also keeps which computers confirmed that they accepted this phone's push registration
  * (`setPushAccepted`), so that while the app is out of front it leaves their events to their pushes (`feedStore.ts`)
@@ -39,7 +43,10 @@
  *   comes first (a feed read, the live channel, a push, the Sessions list), however late and in whatever
  *   order the others come, also across app restarts and while the stored record is still loading, as far as
  *   the identity contract below can tell its copies apart. An event seen on screen gets neither from a later
- *   copy while that is remembered ("Seen on screen" below).
+ *   copy while that is remembered ("Seen on screen" below). One known limit: while the app is in front and still
+ *   reading the stored record after a launch, a push of a worker's question, finished turn or error is shown by iOS
+ *   even if its feed row was announced before the restart (`hadNotification` cannot wait for the read), so that
+ *   notice can appear a second time; nothing is lost (without that check iOS shows every such push in front).
  * - I2. A first delivery is never dropped: what it asks for and the event has not had yet is announced, or
  *   held back by an existing rule (the switches, the session open on screen, now or for an earlier copy of
  *   the event, the rate limit); never lost because the record is full or still loading. Every route hands its
@@ -145,9 +152,10 @@
  * later of their windows). The limiter grants at most `OVERALL_MAX` within any `OVERALL_WINDOW_MS`, also across
  * launches (its grants are stored and restored with the events, in one write), so the events first announced
  * within a stretch of `span` ms number at most `announcementsWithin(span)`. A push iOS showed starts an event
- * without a grant (`presented`), and the record keeps every one; they are counted apart, per computer, and
- * bounded by the computer's sending instead: it sends each alert push once, at most `OVERALL_MAX` within any
- * `OVERALL_WINDOW_MS`, and the push lives at most `PUSH_TIME_TO_LIVE_MS`; the record learns of it within
+ * without a grant (`presented`; one shown in front only until a later copy of its event takes the event's first
+ * grant, from which it counts as granted, `announce`), and the record keeps every one; they are counted apart, per
+ * computer, and bounded by the computer's sending instead: it sends each alert push once, at most `OVERALL_MAX`
+ * within any `OVERALL_WINDOW_MS`, and the push lives at most `PUSH_TIME_TO_LIVE_MS`; the record learns of it within
  * `PUSH_RECORDING_MS` after iOS showed it and keeps it from then (`at`). A push recorded at `at` was therefore
  * sent no earlier than `at - PUSH_TIME_TO_LIVE_MS - PUSH_RECORDING_MS`, so those recorded within a stretch of
  * `span` ms number at most `announcementsWithin(span + PUSH_TIME_TO_LIVE_MS + PUSH_RECORDING_MS)` per computer.
@@ -168,9 +176,10 @@
  * back moves every time back alike (above), which keeps the spacing of the grants, so the bound holds on the
  * moved times.
  *
- * The record is kept in storage across launches (`load`) and holds ids, kinds, channels, times and whether a
- * push iOS showed started the event, never text, also for the events seen on screen, and the ids of the computers
- * that accepted this phone's push registration (never the token). It is written right after the task that
+ * The record is kept in storage across launches (`load`) and holds ids, kinds, channels, times, whether a push
+ * iOS showed started the event and which of its channels a push iOS showed in front has not had counted yet,
+ * never text, also for the events seen on screen, and the ids of the computers that accepted this phone's push
+ * registration (never the token). It is written right after the task that
  * changed it (the first exception above). A computer that is hidden keeps its record; a removed one
  * (`keepComputers`) keeps its events and the rows and kinds it saw on screen until their window ends, because its
  * feed and session list are no longer read (added again, it is a new computer to the phone).
@@ -245,10 +254,11 @@ const NOTHING: Announcement = { notification: false, sound: false, rateLimited: 
 
 /**
  * A push iOS showed as the record learns of it: when the app learned of it (`at`, an arrival's time; now when
- * absent), and whether this is the same presentation recorded once more (`again`: the background run records its
- * push before and after it reads the session list), which counts nothing more.
+ * absent), whether this is the same presentation recorded once more (`again`: the background run records its
+ * push before and after it reads the session list), which counts nothing more, and whether iOS showed it while the
+ * app was in front (`inFront`), which counts nothing itself: its event's later copies count as without the push.
  */
-export type SystemPresentation = { at?: number; again?: boolean };
+export type SystemPresentation = { at?: number; again?: boolean; inFront?: boolean };
 
 /** A copy as it arrived (`arrive`): until it is handled, the record forgets nothing that was kept then. */
 export type Arrival = { readonly at: number };
@@ -290,8 +300,10 @@ export function provenAttention(
 /**
  * An announced event: what it was announced with, when first (`at`, its grant; ms, the phone's clock), from
  * when it is kept (`keptFrom`: `at`, or later when a kind took over the Sessions list's copy, rule 4), whether a
- * push iOS showed started it without a grant (`presented`, counted apart in the bound), and whether iOS's showing
- * of its push was counted (`pushShown`; in memory only, a stored `presented` event has it).
+ * push iOS showed started it without a grant (`presented`, counted apart in the bound), whether iOS's showing
+ * of its push was counted (`pushShown`; in memory only, a stored `presented` event has it), and which of its
+ * `channels` a push iOS showed in front gave the person without the rate limit counting them yet (`uncounted`,
+ * stored): the rate limit sees the event as `channels` without these, as it would without the push.
  */
 type Announced = {
   channels: Set<AnnounceChannel>;
@@ -299,14 +311,29 @@ type Announced = {
   keptFrom: number;
   presented: boolean;
   pushShown: boolean;
+  uncounted: Set<AnnounceChannel>;
 };
+
+/** Whether the rate limit counted `channel` for the event (`uncounted`: shown by a push in front, not counted). */
+function counted(announced: Announced | null, channel: AnnounceChannel): boolean {
+  return announced !== null && announced.channels.has(channel) && !announced.uncounted.has(channel);
+}
+
+/** The rate limit counted `channel` for the event: it has it, counted (also when a push in front showed it). */
+function countIn(announced: Announced, channel: AnnounceChannel): void {
+  announced.channels.add(channel);
+  announced.uncounted.delete(channel);
+}
 
 /**
  * Adds what `from` knows of the same event to `into`: the later window, and the later grant, or the grant when
- * only one of them took one (the other was a push iOS showed).
+ * only one of them took one (the other was a push iOS showed); a channel stays uncounted only when neither counted it.
  */
 function merge(into: Announced, from: Announced): void {
+  const countedEither = ANNOUNCE_CHANNELS.filter((channel) => counted(into, channel) || counted(from, channel));
   for (const channel of from.channels) into.channels.add(channel);
+  for (const channel of from.uncounted) into.uncounted.add(channel);
+  for (const channel of countedEither) into.uncounted.delete(channel);
   if (into.presented === from.presented) into.at = Math.max(into.at, from.at);
   else if (into.presented) into.at = from.at;
   into.presented &&= from.presented;
@@ -395,8 +422,10 @@ function trimSeen(seen: Map<string, Seen>): void {
  * One stored event: its session, its row and kind (rowId '' without a row; kind null for a Sessions-list copy
  * no kind has taken over), the session's attention it belongs to (null when none) and whether it is that
  * attention's first event (a Sessions-list copy without a row always is), whether its row is in the feed as
- * last read, when it was first announced, from when it is kept, with what, and (`presented`, written only when
- * true) whether a push iOS showed started it. Ids, kinds, channels and times only, never text.
+ * last read, when it was first announced, from when it is kept, with what, (`presented`, written only when
+ * true) whether a push iOS showed started it, and (`uncounted`, written only when there are any) which of its
+ * channels a push iOS showed in front has not had counted yet. Absent, as in a record written before it was kept
+ * or by an older app, every channel counts as counted. Ids, kinds, channels and times only, never text.
  */
 type StoredEvent = {
   sessionId: string;
@@ -409,6 +438,7 @@ type StoredEvent = {
   keptFrom: number;
   channels: AnnounceChannel[];
   presented?: true;
+  uncounted?: AnnounceChannel[];
 };
 
 /** One stored id of an event seen on screen, and whether its row is in the feed as last read. */
@@ -470,6 +500,10 @@ function parseEvent(value: unknown): StoredEvent | null {
   if (typeof inFeed !== 'boolean' || !isTime(at) || !isTime(keptFrom) || channels.length === 0) return null;
   // Absent in a record written before pushes iOS showed were kept, and for every other event.
   if (presented !== undefined && presented !== true) return null;
+  // Absent in a record written before uncounted channels were kept, and for every event without them; when present,
+  // channels of the event's own.
+  const uncounted = fields.uncounted === undefined ? [] : parseChannels(fields.uncounted);
+  if (uncounted === null || uncounted.some((channel) => !channels.includes(channel))) return null;
   // An entry is a row's event or an attention's: one without a row has an attention, and as the Sessions list's
   // copy it is that attention's first event.
   if (rowId.length === 0 && (attention === null || (kind === null && !first))) return null;
@@ -484,6 +518,7 @@ function parseEvent(value: unknown): StoredEvent | null {
     keptFrom,
     channels,
     ...(presented === true ? { presented } : {}),
+    ...(uncounted.length > 0 ? { uncounted } : {}),
   };
 }
 
@@ -609,7 +644,12 @@ export class AnnouncedEvents {
    * The gate every route announces through: what `ask` asks for that the event has not had yet, which the
    * caller then has to announce (post its notification, play the sound); nothing when it had it all or was
    * seen on screen. Each announcement needs a grant of the rate limit (`rateLimited` when there is none, and
-   * nothing new is remembered), except a row's notification within 20 s after its event's attention sound.
+   * nothing new is remembered), except a row's notification within 20 s after its event's attention sound. The
+   * rate limit decides on what it counted of the event (`counted`): a push iOS showed in front counted nothing
+   * (`uncounted`), so each copy of its event counts as it counts when no push was shown, and announces only what the
+   * push did not show (the Sessions list's sound after a push without one; never the notification again, nor its
+   * sound, which comes only with it). A copy that would count only what the push showed announces nothing either way,
+   * also when the rate limit holds its count back, and then leaves that count to a later copy.
    */
   announce(event: EventIdentity, ask: AnnounceRequest): Announcement {
     const now = this.now();
@@ -618,10 +658,16 @@ export class AnnouncedEvents {
     let announced = this.find(machine, event, now);
     // The person saw this event on screen: no copy announces it, also after the person left the session.
     if (this.seenAlready(machine, event, now)) return NOTHING;
-    const notification = ask.notification && announced?.channels.has('notification') !== true;
+    const notification = ask.notification && !counted(announced, 'notification');
     // The notification's sound comes only with the notification; the attention sound may come on its own.
-    const sound = ask.sound && (notification || !ask.notification) && announced?.channels.has('sound') !== true;
+    const sound = ask.sound && (notification || !ask.notification) && !counted(announced, 'sound');
     if (!notification && !sound) return NOTHING;
+    // What the person gets now: what the copy counts, less what a push iOS showed in front showed already.
+    const shows = {
+      notification: notification && announced?.channels.has('notification') !== true,
+      sound: sound && announced?.channels.has('sound') !== true,
+    };
+    shows.sound &&= shows.notification || !ask.notification;
     // A row's notification within 20 s after the attention sound of its event (the Sessions list named this row,
     // rule 2) is part of that sound. Anything else is a notification or sound the person gets, which the rate
     // limit counts: also the sound after a notification that came without it.
@@ -629,19 +675,26 @@ export class AnnouncedEvents {
       notification &&
       event.rowId.length > 0 &&
       announced !== null &&
-      announced.channels.has('sound') &&
+      counted(announced, 'sound') &&
       now - announced.at < PER_SESSION_INTERVAL_MS;
     if (!partOfSound && !this.limiter.tryAcquire(`${event.machineId}\n${event.sessionId}`, now)) {
-      // Linking the copy to its event (above) is kept; nothing is announced.
+      // Linking the copy to its event (above) is kept; nothing is announced, and what a push showed stays uncounted.
       this.checkBound(now);
-      return { notification: false, sound: false, rateLimited: true };
+      return shows.notification || shows.sound ? { notification: false, sound: false, rateLimited: true } : NOTHING;
     }
-    announced ??= this.attach(machine, event, now, false);
-    if (notification) announced.channels.add('notification');
-    if (sound) announced.channels.add('sound');
+    if (announced === null) announced = this.attach(machine, event, now, false);
+    else if (announced.uncounted.size === announced.channels.size) {
+      // The first grant of an event a push in front started: it counts from now, as its first copy does without the
+      // push (the 20 s of its sound start here), and no longer as a push iOS showed.
+      announced.at = now;
+      announced.keptFrom = Math.max(announced.keptFrom, now);
+      announced.presented = false;
+    }
+    if (notification) countIn(announced, 'notification');
+    if (sound) countIn(announced, 'sound');
     this.changed();
     this.checkBound(now);
-    return { notification, sound, rateLimited: false };
+    return { ...shows, rateLimited: false };
   }
 
   /**
@@ -651,9 +704,11 @@ export class AnnouncedEvents {
    * first time the record learns of it, it counts against its session's slot and the overall limit, also past them
    * (`NotificationRateLimiter.count`), unless it is a banner within `PER_SESSION_INTERVAL_MS` after its event's
    * sound, which the row the Sessions list named links to it (rule 2): that banner is part of the sound. The same
-   * presentation recorded again (`again`, or an event whose push was counted already) counts nothing more. Every
-   * such push is kept, however they bunch: its computer sends each once and within its rate, which bounds them
-   * (I3, the bound below).
+   * presentation recorded again (`again`, or an event whose push was counted already) counts nothing more. A push
+   * iOS showed in front (`inFront`) counts nothing: what it showed that the rate limit had not counted for its event
+   * stays `uncounted`, so the event's later copies count as they count when no push was shown (`announce`), where
+   * the push is not recorded at all. Every such push is kept, however they bunch: its computer sends each once and
+   * within its rate, which bounds them (I3, the bound below).
    */
   shownBySystem(event: EventIdentity, sound: boolean, presentation: SystemPresentation = {}): void {
     const now = this.now();
@@ -662,6 +717,8 @@ export class AnnouncedEvents {
     const at = Math.min(presentation.at ?? now, now);
     const machine = this.machineEvents(event.machineId);
     let announced = this.find(machine, event, now);
+    const shown: AnnounceChannel[] = sound ? ['notification', 'sound'] : ['notification'];
+    const uncounted: AnnounceChannel[] = [];
     if (presentation.again !== true && announced?.pushShown !== true) {
       const partOfSound =
         event.rowId.length > 0 &&
@@ -669,14 +726,28 @@ export class AnnouncedEvents {
         !announced.channels.has('notification') &&
         announced.channels.has('sound') &&
         at - announced.at < PER_SESSION_INTERVAL_MS;
-      if (!partOfSound) this.limiter.count(`${event.machineId}\n${event.sessionId}`, now);
+      if (presentation.inFront === true) uncounted.push(...shown.filter((channel) => !counted(announced, channel)));
+      else if (!partOfSound) this.limiter.count(`${event.machineId}\n${event.sessionId}`, now);
     }
     announced ??= this.attach(machine, event, at, true);
     announced.pushShown = true;
-    announced.channels.add('notification');
-    if (sound) announced.channels.add('sound');
+    for (const channel of shown) announced.channels.add(channel);
+    for (const channel of uncounted) announced.uncounted.add(channel);
     this.changed();
     this.checkBound(now);
+  }
+
+  /**
+   * Whether the event had its notification already, from any route, as far as the record knows now. It does not
+   * wait for the stored record (iOS asks about a push in front now): before that is read it knows none, so a push of
+   * an event announced before a restart that arrives in that moment is shown by iOS a second time (the known limit
+   * under I1). An event seen on screen had none: seeing holds back only the app's own announcements. A copy like any
+   * other: it links its row and attention as rules 2 and 3 say.
+   */
+  hadNotification(event: EventIdentity): boolean {
+    const now = this.now();
+    if (this.prune(now)) this.changed();
+    return this.find(this.machineEvents(event.machineId), event, now)?.channels.has('notification') === true;
   }
 
   /**
@@ -937,7 +1008,14 @@ export class AnnouncedEvents {
    * (rule 2): nothing is kept for it.
    */
   private attach(machine: MachineEvents, event: EventIdentity, at: number, presented: boolean): Announced {
-    const announced: Announced = { channels: new Set(), at, keptFrom: at, presented, pushShown: false };
+    const announced: Announced = {
+      channels: new Set(),
+      at,
+      keptFrom: at,
+      presented,
+      pushShown: false,
+      uncounted: new Set(),
+    };
     const attention = event.episode === null ? undefined : this.attentionFor(machine, event.sessionId, event.episode);
     if (event.kind === null) {
       // The Sessions list's copy: the named row's first event, else the attention's own; its attention's first.
@@ -1263,6 +1341,7 @@ export class AnnouncedEvents {
             keptFrom: announced.keptFrom,
             channels: [...announced.channels],
             ...(announced.presented ? { presented: true as const } : {}),
+            ...(announced.uncounted.size > 0 ? { uncounted: [...announced.uncounted] } : {}),
           };
           entries.set(announced, stored);
         }
@@ -1314,6 +1393,7 @@ export class AnnouncedEvents {
       presented: stored.presented === true,
       // The same push is not presented twice; a stored event a push started had its presentation counted.
       pushShown: stored.presented === true,
+      uncounted: new Set(stored.uncounted),
     };
     if (stored.rowId.length > 0) {
       const row = this.rowEvent(machine, stored.sessionId, stored.rowId);

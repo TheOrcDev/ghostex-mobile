@@ -23,7 +23,7 @@ const TONES: Record<string, { icon: GlyphName; dark: string | null; light: strin
   terminal: { icon: 'terminal-2', dark: null, light: null },
 };
 const SHELL = {
-  radius: 14,
+  radius: 10,
   padX: 14,
   padY: 12,
   tileIcon: 15,
@@ -33,7 +33,7 @@ const SHELL = {
   detailSize: 12,
   detailLineHeight: 16,
   buttonHeight: 28,
-  buttonRadius: 8,
+  buttonRadius: 6,
   buttonTextSize: 13,
 };
 
@@ -213,7 +213,7 @@ export function ToneCard({
  * How much a footer button stands out. There is no ghost or outlined footer button: every labelled
  * one is filled (CDXC:AppModal 2026-10-14 on the desktop's `neutral_button_fills`).
  */
-export type ToneButtonKind = 'primary' | 'secondary';
+export type ToneButtonKind = 'primary' | 'secondary' | 'danger';
 
 /** A footer button. The phone has no keyboard hints. */
 export function ToneButton({
@@ -249,7 +249,9 @@ export function ToneButton({
   const P = useTranscriptTheme();
   const fill = kind === 'primary' ? P.controlPrimary : P.neutralFill;
   const pressedFill = kind === 'primary' ? P.controlPrimary : P.neutralFillPressed;
-  const ink = kind === 'primary' ? P.background : P.foreground;
+  // A danger button is the neutral fill with its label in the error colour, as on the desktop
+  // (CDXC:AppModal 2026-12-06 on its `destructive_button_fills`).
+  const ink = kind === 'primary' ? P.background : kind === 'danger' ? P.error : P.foreground;
   const border = kind === 'primary' ? P.controlPrimary : 'transparent';
   return (
     <Pressable
@@ -421,7 +423,7 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   commandBox: {
-    borderRadius: 9,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: P.wellBorder,
     backgroundColor: P.light ? P.input : 'rgba(14,14,14,0.7)',

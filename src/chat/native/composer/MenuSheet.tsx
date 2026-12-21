@@ -51,6 +51,7 @@ const KNOWN_GLYPHS = new Set<string>([
   'paperclip',
   'terminal-2',
   'arrow-up',
+  'arrow-up-right',
   'refresh',
   'pencil',
   'trash',

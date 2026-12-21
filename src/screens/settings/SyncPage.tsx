@@ -1,7 +1,12 @@
 import { useMachinesStore } from '../../machines/store';
-import { usePrimaryComputer, usePrimaryFollowedLabels } from '../../settingsSync/primary';
+import {
+  pickMainComputer,
+  useGroupComputers,
+  usePrimaryComputer,
+  usePrimaryFollowedLabels,
+} from '../../settingsSync/primary';
 import { useSettingsSyncStore } from '../../settingsSync/settingsSync';
-import { Caption, SectionHeader, SettingsScreenLayout, SettingToggle, ValueRow } from './SettingsControls';
+import { Caption, PickerRow, SectionHeader, SettingsScreenLayout, SettingToggle, ValueRow } from './SettingsControls';
 
 function ago(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -16,6 +21,7 @@ export default function SyncPage() {
   const { lastSyncAt, refused } = useSettingsSyncStore();
   const primary = usePrimaryComputer();
   const followed = usePrimaryFollowedLabels();
+  const group = useGroupComputers();
   const computers = machines.filter(
     (machine) => lastSyncAt[machine.id] !== undefined || refused[machine.id] !== undefined,
   );
@@ -27,15 +33,24 @@ export default function SyncPage() {
         and passes changes on to each computer it connects to, so two computers that never connect to each other still
         match. Sign-ins and secrets never sync.
       </Caption>
-      {primary !== null ? (
+      {group.length > 1 || primary !== null ? (
         <>
-          <SectionHeader title="Primary computer" />
-          <ValueRow label="Use settings from" value={primary.name} />
+          <SectionHeader title="Main computer" />
+          <PickerRow
+            label="Main computer"
+            value={primary?.serverId ?? null}
+            options={group.map((computer) => ({ value: computer.serverId, label: computer.name }))}
+            onChange={(serverId) => {
+              const computer = group.find((entry) => entry.serverId === serverId);
+              if (computer !== undefined) void pickMainComputer(computer);
+            }}
+          />
           <Caption>
-            {followed.length > 0
-              ? `This phone uses ${primary.name}'s settings for ${followed.join(' and ')}.`
-              : `This phone uses ${primary.name}'s settings.`}{' '}
-            Change the primary on any computer in Settings › Sync.
+            {primary === null
+              ? 'Your GBots live and run on your main computer. Your computers and this phone use its settings.'
+              : followed.length > 0
+                ? `Your GBots live and run on ${primary.name}. This phone uses its ${followed.join(' and ')}.`
+                : `Your GBots live and run on ${primary.name}. This phone uses its settings.`}
           </Caption>
         </>
       ) : null}

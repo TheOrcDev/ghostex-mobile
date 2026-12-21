@@ -25,6 +25,8 @@
 import { documentAppearanceScript, documentAppearanceStyles } from '../docs/plainDocument';
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
+import { LINK_LONG_PRESS_SCRIPT } from '../webPreview/linkLongPress';
 import * as Clipboard from 'expo-clipboard';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -436,9 +438,12 @@ export default function DocViewerScreen({ navigation, route }: Props) {
     [],
   );
 
+  // Touch and hold a link for Open link in default browser and Copy link (webPreview/linkLongPress.ts).
+  const heldLinkMenu = useHeldLinkMenu();
   const handleMessage = useCallback(
     (event: WebViewMessageEvent) => {
       if (page?.kind === 'source') return;
+      if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const assets = parseDocAssetsMessage(event.nativeEvent.data);
       if (assets !== null) {
         if (page === null) return;
@@ -462,12 +467,13 @@ export default function DocViewerScreen({ navigation, route }: Props) {
         showNotice(DocsCopy.agentationFailed, true);
       }
     },
-    [forwardRequestedAddresses, page, showNotice],
+    [forwardRequestedAddresses, heldLinkMenu, page, showNotice],
   );
 
   const injectAgentation = isHtml && annotate;
   const injectedScript = useMemo(
-    () => `${isHtml ? '' : documentAppearanceScript(appearance)}${injectAgentation ? agentationInjectionScript() : ''}`,
+    () =>
+      `${isHtml ? '' : documentAppearanceScript(appearance)}${injectAgentation ? agentationInjectionScript() : ''}\n${LINK_LONG_PRESS_SCRIPT}`,
     [injectAgentation, isHtml, appearance],
   );
   // What the page leaves free above the area's bottom in the laptop pose; 0 elsewhere.
@@ -597,6 +603,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
         </View>
       </View>
       <NoticeToast notice={notice} bottom={insets.bottom + 16} />
+      {heldLinkMenu.menu}
     </View>
   );
 }

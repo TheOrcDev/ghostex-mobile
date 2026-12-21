@@ -122,7 +122,7 @@ export function matchesPreset(settings: Settings): boolean {
 }
 
 export type LevelReading =
-  | { kind: 'values'; level: PermissionLevel; custom: boolean; noLevel: boolean }
+  | { kind: 'values'; serverId?: string; level: PermissionLevel; custom: boolean; noLevel: boolean }
   | { kind: 'unsupported'; message: string }
   | { kind: 'failed'; message: string };
 
@@ -149,10 +149,12 @@ export async function readPermissionLevel(machine: MachineConnectionTarget): Pro
   }
   const answer = await link.rpc('readSharedSettings', {}, CALL_TIMEOUT_MS);
   if (answer.error !== null) return { kind: 'failed', message: answer.error.message };
+  const serverId = (answer.result as { serverId?: unknown } | null)?.serverId;
   const raw = (answer.result as { settings?: unknown } | null | undefined)?.settings;
   const settings = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Settings) : {};
   return {
     kind: 'values',
+    ...(typeof serverId === 'string' && serverId ? { serverId } : {}),
     level: computerLevel(settings),
     custom: !matchesPreset(settings),
     noLevel: hasNoLevel(settings),
@@ -173,6 +175,7 @@ export async function savePermissionLevel(
   machine: MachineConnectionTarget,
   level: PermissionLevel,
   reason: string,
+  expectedServerId?: string,
 ): Promise<string | null> {
   if (level === 'skip-permissions') {
     // The key is made on first use; a phone that never approved anything has none yet.
@@ -185,7 +188,11 @@ export async function savePermissionLevel(
     'dispatchRendererCommand',
     {
       action: 'updateSettingsPatch',
-      payload: { patch: presetPatch(level, new Date().toISOString()), source: 'mobile:permissionLevel' },
+      payload: {
+        ...(expectedServerId ? { expectedServerId } : {}),
+        patch: presetPatch(level, new Date().toISOString()),
+        source: 'mobile:permissionLevel',
+      },
     },
     CALL_TIMEOUT_MS,
   );

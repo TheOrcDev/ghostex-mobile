@@ -66,6 +66,8 @@ type DictateState = {
   status: DictateStatus;
   /** Why the last read or change failed, in a sentence. */
   problem: string | null;
+  /** The setting whose change failed (`problem` says why), so Settings shows it in that setting's row. */
+  failedChange: keyof DictateSettings | null;
 };
 
 export const useDictateStore = create<DictateState>(() => ({
@@ -74,12 +76,20 @@ export const useDictateStore = create<DictateState>(() => ({
   overview: null,
   status: 'loading',
   problem: null,
+  failedChange: null,
 }));
 
 /** Picks the computer Settings › Voice changes (its picker, or Dictate's "Voice settings"). */
 export function chooseVoiceComputer(machineId: string): void {
   if (useDictateStore.getState().machineId === machineId) return;
-  useDictateStore.setState({ machineId, loadedFor: null, overview: null, status: 'loading', problem: null });
+  useDictateStore.setState({
+    machineId,
+    loadedFor: null,
+    overview: null,
+    status: 'loading',
+    problem: null,
+    failedChange: null,
+  });
 }
 
 const current = (machine: MachineConnectionTarget) => useDictateStore.getState().loadedFor === machine.id;
@@ -87,7 +97,13 @@ const current = (machine: MachineConnectionTarget) => useDictateStore.getState()
 /** Reads everything Settings › Voice draws for `machine`. */
 export async function loadDictate(machine: MachineConnectionTarget, quiet = false): Promise<void> {
   if (!quiet || !current(machine))
-    useDictateStore.setState({ loadedFor: machine.id, status: 'loading', problem: null, overview: null });
+    useDictateStore.setState({
+      loadedFor: machine.id,
+      status: 'loading',
+      problem: null,
+      failedChange: null,
+      overview: null,
+    });
   const answer = await call<DictateOverview>(machine, 'readDictateSettings', {});
   if (!current(machine)) return;
   if (!answer.ok) {
@@ -95,10 +111,11 @@ export async function loadDictate(machine: MachineConnectionTarget, quiet = fals
     useDictateStore.setState({
       status: answer.outdated ? 'outdated' : 'failed',
       problem: answer.message,
+      failedChange: null,
     });
     return;
   }
-  useDictateStore.setState({ overview: answer.value, status: 'ready', problem: null });
+  useDictateStore.setState({ overview: answer.value, status: 'ready', problem: null, failedChange: null });
 }
 
 /**
@@ -111,13 +128,18 @@ export async function changeDictate(
 ): Promise<void> {
   const before = useDictateStore.getState().overview;
   if (before === null || !current(machine)) return;
-  useDictateStore.setState({ overview: { ...before, settings: { ...before.settings, ...patch } }, problem: null });
+  useDictateStore.setState({
+    overview: { ...before, settings: { ...before.settings, ...patch } },
+    problem: null,
+    failedChange: null,
+  });
   const answer = await call<DictateOverview>(machine, 'setDictateSettings', { patch });
   if (!current(machine)) return;
   if (!answer.ok) {
     useDictateStore.setState({
       overview: before,
       problem: `Couldn't save it on your computer: ${answer.message}`,
+      failedChange: (Object.keys(patch)[0] as keyof DictateSettings | undefined) ?? null,
     });
     return;
   }

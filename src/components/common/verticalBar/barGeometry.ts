@@ -19,6 +19,7 @@ import { create } from 'zustand';
 
 import type { BarLayout } from '../../../../modules/ghostex-native/src/GhostexNative.types';
 import { logAppEvent } from '../../../app/appLog';
+import { readStartupKey } from '../../../app/startupStorage';
 import {
   grownKeyboardHeights,
   layoutsAfterReport,
@@ -83,7 +84,7 @@ export const useBarGeometryStore = create<BarGeometryState>()((set, get) => {
       let stored: Persisted = { keyboardHeights: {}, layouts: {} };
       let read = false;
       try {
-        const raw = await AsyncStorage.getItem(BAR_GEOMETRY_STORAGE_KEY);
+        const raw = await readStartupKey(BAR_GEOMETRY_STORAGE_KEY);
         if (raw !== null) stored = parsePersisted(raw);
         read = true;
       } catch (error) {

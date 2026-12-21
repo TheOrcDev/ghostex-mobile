@@ -35,6 +35,11 @@ export const FEED_KINDS = [
   // with no session behind it (`securityEntry`, `sessionId` "security:<n>"); never notified. A computer that predates
   // it never sends it.
   'security',
+  // The computer is short of free disk or memory (`server/src/computer_load/notice.rs`): one row per episode, with
+  // no session behind it (`sessionId` "computer:load"), removed by the computer once it has room again. A tap starts
+  // the fix chat on that computer (`computerLoadFix.ts`). The computer pushes it itself (the `failed` wire kind), so
+  // the phone raises no notification of its own for it. A computer that predates it never sends it.
+  'computerLoad',
 ] as const;
 
 export type FeedKind = (typeof FEED_KINDS)[number];
@@ -51,6 +56,9 @@ export const ACCOUNT_SESSION_PREFIX = 'account:';
 
 /** Per-provider exhausted account pool rows (`account:pool:<provider>`): tapping opens Accounts. */
 export const ACCOUNT_POOL_SESSION_PREFIX = 'account:pool:';
+
+/** Computer rows (low disk or memory) belong to no session: their `sessionId` starts with this prefix. */
+export const COMPUTER_SESSION_PREFIX = 'computer:';
 
 /** Security rows belong to no session: their `sessionId` is this prefix plus the security log entry. */
 export const SECURITY_SESSION_PREFIX = 'security:';
@@ -182,7 +190,12 @@ export function isSecurityRow(row: FeedRow): boolean {
   return row.kind === 'security' || row.sessionId.startsWith(SECURITY_SESSION_PREFIX);
 }
 
-/** A row with no session behind it (an account or a security row). */
+/** A low disk or memory row of the computer itself: no session behind it, never an OS notification from the phone. */
+export function isComputerRow(row: Pick<FeedRow, 'kind' | 'sessionId'>): boolean {
+  return row.kind === 'computerLoad' || row.sessionId.startsWith(COMPUTER_SESSION_PREFIX);
+}
+
+/** A row with no session behind it (an account, a security or a computer row). */
 export function isSessionlessRow(row: FeedRow): boolean {
-  return isAccountRow(row) || isSecurityRow(row);
+  return isAccountRow(row) || isSecurityRow(row) || isComputerRow(row);
 }

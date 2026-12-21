@@ -21,6 +21,8 @@ const LIST_TIMEOUT_MS = 15_000;
 const READ_TIMEOUT_MS = 15_000;
 
 const inFlight = new Map<string, Promise<void>>();
+/** The last pushed `cloudBoxesList` payload reference applied per home computer, so unchanged 5 s ticks skip work. */
+const lastAppliedPushedBoxes = new Map<string, unknown>();
 /** A provider's list is read at most this often per computer that is off. */
 const PROVIDER_READ_MS = 60_000;
 const providerReadAt = new Map<string, number>();
@@ -38,6 +40,11 @@ export function refreshHomeBoxes(home: MachineRecord): Promise<void> {
   return once(`home:${home.id}`, async () => {
     // A computer that pushes the list on the sessions list stream is not asked (inventory/summaryStream.ts).
     const pushed = pushedCloudBoxes(home.id);
+    if (pushed !== undefined && lastAppliedPushedBoxes.get(home.id) === pushed) {
+      // Cloud kit has its own 10-minute cooldown (`KIT_REFRESH_MS`), so this is an O(1) check when not due.
+      void syncCloudKit(home.id).catch(() => undefined);
+      return;
+    }
     let result: unknown = pushed;
     if (pushed === undefined) {
       const answer = await homeCloudBoxesRpc(home.id, 'list', {}, LIST_TIMEOUT_MS);
@@ -46,6 +53,8 @@ export function refreshHomeBoxes(home: MachineRecord): Promise<void> {
     }
     const boxes = (result as { boxes?: CloudBox[] } | null)?.boxes;
     if (!Array.isArray(boxes)) return;
+    if (pushed !== undefined) lastAppliedPushedBoxes.set(home.id, pushed);
+    else lastAppliedPushedBoxes.delete(home.id);
     // The computer answers: its cloud kit is read again when due (./cloudKit.ts).
     void syncCloudKit(home.id).catch(() => undefined);
     const before = useCloudBoxesStore.getState().entries;
@@ -100,7 +109,9 @@ export function refreshBoxSessions(entry: CloudBoxEntry): Promise<void> {
     }
     const link = chatMachineLink(machine);
     await link.route();
-    const answer = await link.rpc('readPresentationSnapshot', {}, READ_TIMEOUT_MS);
+    // `slim` and `iconRefs` leave out the hover texts and icon images the box summary never reads
+    // (gxserver's route_http/slim_payloads.rs); an older gxserver ignores them.
+    const answer = await link.rpc('readPresentationSnapshot', { slim: true, iconRefs: true }, READ_TIMEOUT_MS);
     const summary = answer.error === null ? boxSummaryFromPresentation(entry, answer.result) : null;
     if (summary !== null) {
       writeBoxInventory(machine.id, summary, null);

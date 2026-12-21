@@ -18,15 +18,25 @@
  */
 
 import { useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { Glyph, type GlyphName } from './icons';
+import { FoldInside } from './state';
 import { useTranscriptTheme, type TranscriptTheme } from './theme';
 
 export const SINGLE_LINE_CARD = {
   height: 36,
-  radius: 8,
+  radius: 10,
   paddingX: 8,
   titleSize: 14,
   titleLineHeight: 20,
@@ -152,7 +162,7 @@ export const SINGLE_LINE_HEADER_HEIGHT = SINGLE_LINE_CARD.height - 2 * BORDER;
  * as compact basically ... and we need this to apply on phone too". Picked C1 "slim" (36pt like the
  * rows inside a group, their 22pt tile and 14pt text, 4pt apart on an opened line's rail), C2
  * "without bg" (no fill or border; an opened card's body indented under its header with a hairline on
- * its left, `singleLineOpenBody`) and C3 "phone same". The relayed approval, the workflow card and the
+ * its left, `singleLineOpenBody`) and C3 "phone same". The workflow card and the
  * connection notice keep their box (`singleLineBoxedShell`). Desktop: cards.rs `SingleLineCard::shell`.
  */
 export function singleLineShell(_theme: TranscriptTheme): ViewStyle {
@@ -177,6 +187,55 @@ export function singleLineBoxedShell(theme: TranscriptTheme): ViewStyle {
 
 /** Where an opened card's body starts: its hairline runs down from the middle of the header's tile. */
 export const SINGLE_LINE_BODY_INDENT = SINGLE_LINE_CARD.paddingX + SINGLE_LINE_CARD.tile.size / 2 - 0.5;
+
+/** How far left of an opened card's line its tap target reaches: the empty column under the tile. */
+const OPEN_BODY_HIT = 16;
+
+/**
+ * An opened card's body under its header, on the line that closes it (desktop `card_fold_body`):
+ * the line sits where `singleLineOpenBody` draws its hairline, and tapping it, or the empty column
+ * left of it, closes the card. The folds inside it close when it reopens (`FoldInside`).
+ *
+ * CDXC:SessionChat 2026-12-08 DECISION: User, of the line down an opened card's left: "make clicking
+ * on the line on the left collapse it please". Desktop: disclosure_body.rs `card_fold_body`.
+ */
+export function SingleLineOpenBody({
+  foldKey,
+  onClose,
+  style,
+  children,
+}: {
+  foldKey: string;
+  onClose: () => void;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const theme = useTranscriptTheme();
+  return (
+    <View style={[openBodyStyles.row, { marginLeft: SINGLE_LINE_BODY_INDENT + 1 - OPEN_BODY_HIT }]}>
+      <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Collapse" style={openBodyStyles.hit}>
+        {({ pressed }) => (
+          <View
+            style={[
+              openBodyStyles.line,
+              { backgroundColor: pressed ? theme.ink(0.35) : theme.ink(SINGLE_LINE_CARD.borderAlpha) },
+            ]}
+          />
+        )}
+      </Pressable>
+      <View style={[openBodyStyles.body, style]}>
+        <FoldInside foldKey={foldKey}>{children}</FoldInside>
+      </View>
+    </View>
+  );
+}
+
+const openBodyStyles = StyleSheet.create({
+  row: { flexDirection: 'row', minWidth: 0 },
+  hit: { width: OPEN_BODY_HIT, flexShrink: 0, alignItems: 'flex-end' },
+  line: { width: 1, flex: 1 },
+  body: { flex: 1, minWidth: 0 },
+});
 
 /** An opened card's body under its header: indented, with the hairline on its left (desktop `open_body`). */
 export function singleLineOpenBody(theme: TranscriptTheme): ViewStyle {
@@ -342,9 +401,15 @@ export function SingleLineNumberTile({ number }: { number: number }) {
   );
 }
 
-/** What a one-line card shows while it is pressed, the desktop's hover fill (`card_hover_fill`). */
+/**
+ * A one-line card's header corners: all four, open or not, as the card has no box (desktop
+ * `cards::header_corners`, where the user's 2026-12-08 decision is).
+ */
+export const SINGLE_LINE_HEADER_RADIUS = Math.max(SINGLE_LINE_CARD.radius - 1, 0);
+
+/** What a one-line card shows while it is pressed, the desktop's hover fill (`card_hover_fill`), rounded on every corner. */
 export function singleLinePressed(theme: TranscriptTheme): ViewStyle {
-  return { backgroundColor: theme.ink(0.04) };
+  return { backgroundColor: theme.ink(0.04), borderRadius: SINGLE_LINE_HEADER_RADIUS };
 }
 
 /**
@@ -371,12 +436,7 @@ export function SingleLineBadge({
         { width: ring, height: ring, borderRadius: ring / 2, backgroundColor: ringColor ?? theme.background },
       ]}
     >
-      <View
-        style={[
-          styles.badgeRing,
-          { borderRadius: ring / 2, backgroundColor: 'transparent' },
-        ]}
-      >
+      <View style={[styles.badgeRing, { borderRadius: ring / 2, backgroundColor: 'transparent' }]}>
         <View style={[styles.badgeDot, { backgroundColor: fill }]}>{children}</View>
       </View>
     </View>

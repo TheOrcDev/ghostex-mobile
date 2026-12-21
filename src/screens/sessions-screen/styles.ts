@@ -107,7 +107,7 @@ export const styles = StyleSheet.create({
   },
   longPressHint: {
     color: GhostexPalette.MUTED,
-    fontSize: 10,
+    fontSize: 11,
     lineHeight: 14,
     textAlign: 'center',
     marginTop: 14,

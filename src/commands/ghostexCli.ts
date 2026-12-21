@@ -64,12 +64,13 @@ function projectFlag(projectId?: string): string {
 }
 
 /**
- * Inventory list: `ghostex sessions --json --mobile-summary --icon-refs`. A computer whose Ghostex predates
+ * Older computers ignore `--recent-preview` and send full history. Only a summary with
+ * `moreRecentProjects` triggers another read when the sheet opens. A computer whose Ghostex predates
  * `--icon-refs` ignores the flag and sends its icons in the list as before; a newer one sends a ref per icon, which
  * `projectIconsCommand` resolves once (src/inventory/projectIcons.ts).
  */
 export function sessionsListCommand(): string {
-  return 'ghostex sessions --json --mobile-summary --icon-refs';
+  return 'ghostex sessions --json --mobile-summary --icon-refs --recent-preview';
 }
 
 /** The pictures behind icon refs a summary named: `ghostex sessions --json --project-icons <ref,…>`. */
@@ -320,9 +321,16 @@ export function settingsGetCommand(key: string): string {
   return `ghostex settings get ${shellQuote(requireId(key, 'setting key'))} --json`;
 }
 
-/** Chief's Change Agent. */
-export function chiefSetAgentCommand(agentId: string): string {
-  return `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))} --json`;
+/** Chief's Change Agent, on the model picked with it (a computer whose Ghostex predates the flags picks its own). */
+export function chiefSetAgentCommand(agentId: string, pick?: { model: string; effort: string }): string {
+  const model = pick?.model.trim() ?? '';
+  const effort = pick?.effort.trim() ?? '';
+  return [
+    `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))}`,
+    ...(model.length > 0 ? [`--model ${shellQuote(model)}`] : []),
+    ...(model.length > 0 && effort.length > 0 ? [`--effort ${shellQuote(effort)}`] : []),
+    '--json',
+  ].join(' ');
 }
 
 /** A GBot's settings: its record and instructions (`soul`), and `soulDriftMessage` when SOUL.md was changed by hand. */
@@ -346,6 +354,11 @@ export function gbotsMemoryShowCommand(botId: string): string {
 /** Undoes the newest change to a GBot's memory (`change` is its journal id, so a stale button is refused). */
 export function gbotsMemoryUndoCommand(botId: string, change: string): string {
   return `ghostex gbots memory undo ${shellQuote(requirePositional(change, 'change id'))} --bot ${shellQuote(requirePositional(botId, 'GBot id'))} --json`;
+}
+
+/** Turns a GBot's memory reflection and recall on or off (server/src/gbots/memory/reflect.rs). */
+export function gbotsAutoMemoryCommand(botId: string, on: boolean): string {
+  return `ghostex gbots edit ${shellQuote(requirePositional(botId, 'GBot id'))} --auto-memory ${on ? 'on' : 'off'} --json`;
 }
 
 /** A GBot's routines: schedule in words, next run, check and last run (server/src/gbots/routines.rs). */
@@ -863,6 +876,19 @@ export function relocateProjectCommand(projectId: string, folder: string): strin
   return (
     `ghostex relocate-project --project-id ${shellQuote(requireId(projectId, 'project id'))}` +
     ` --path ${shellQuote(folder)} --json`
+  );
+}
+
+/**
+ * A project's extra folder (server/src/ghostex_cli/project_folders.rs, gxserver's `/api/removeProjectFolder` and
+ * `/api/setProjectMainFolder`): `ghostex project-folder remove|main <folder> --project-id <id> --json`. `remove` takes
+ * the folder out of the project (nothing on disk changes); `main` swaps it with the main folder. Only a computer that
+ * sends `extraFolders` has the verb, and the phone offers these rows only for folders it listed.
+ */
+export function projectFolderCommand(action: 'remove' | 'main', projectId: string, folder: string): string {
+  return (
+    `ghostex project-folder ${action} ${shellQuote(requirePositional(folder, 'folder'))}` +
+    ` --project-id ${shellQuote(requireId(projectId, 'project id'))} --json`
   );
 }
 

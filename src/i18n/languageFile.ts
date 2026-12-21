@@ -17,10 +17,45 @@ import { useSyncExternalStore } from 'react';
 import { sha256 } from '../machines/sha256';
 import FINGERPRINTS from './languageFiles.json';
 
+/**
+ * Why a language file did not arrive, as the computer names it (packages/gx-protocol/src/download_failure.rs).
+ *
+ * CDXC:Languages 2026-12-10 DECISION: issue #1538; the user picked "build the notice": a failed download says it failed
+ * and why (offline, blocked, server error, checksum), with Try again, and the raw error only behind Details. The phone
+ * matches the computer's Language card.
+ */
+export type DownloadFailureReason = 'offline' | 'blocked' | 'server' | 'checksum' | 'other';
+
 export type LanguageFileStatus =
   | { phase: 'idle' }
   | { phase: 'downloading'; code: string; sizeBytes: number }
-  | { phase: 'failed'; code: string; error: string };
+  | { phase: 'failed'; code: string; error: string; reason: DownloadFailureReason };
+
+/** One plain sentence per reason: why, and what to do. */
+export const DOWNLOAD_FAILURE_SENTENCES: Record<DownloadFailureReason, string> = {
+  offline: "This phone couldn't reach the download server, so check its internet connection and try again.",
+  blocked: 'Something on your network blocked the download, such as a firewall or proxy, so try another network.',
+  server: 'The download server answered with an error, which usually clears up in a few minutes.',
+  checksum:
+    "The file that arrived didn't match what Ghostex expects, so it wasn't used; a network filter may have changed it.",
+  other: 'Open Details to see what went wrong, then try again.',
+};
+
+class LanguageDownloadError extends Error {
+  constructor(
+    message: string,
+    readonly reason: DownloadFailureReason,
+  ) {
+    super(message);
+  }
+}
+
+/** The reason a failed request names: an HTTP status when it carries one, else it never reached the server. */
+function requestReason(message: string): DownloadFailureReason {
+  const status = /\b([45]\d\d)\b/u.exec(message)?.[1];
+  if (status === undefined) return 'offline';
+  return ['401', '403', '407', '451'].includes(status) ? 'blocked' : 'server';
+}
 
 type Fingerprint = { sha256: string; size: number };
 type Table = Readonly<Record<string, string>>;
@@ -43,7 +78,7 @@ export function useLanguageFileStatus(): LanguageFileStatus {
       statusListeners.add(listener);
       return () => statusListeners.delete(listener);
     },
-    () => status
+    () => status,
   );
 }
 
@@ -115,19 +150,22 @@ async function download(code: string, expected: Fingerprint): Promise<Table> {
       idempotent: true,
     });
   } catch (error) {
-    throw new Error(`Could not reach the update server: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    throw new LanguageDownloadError(`Could not reach the update server: ${message}`, requestReason(message));
   }
   try {
     if (!downloaded.exists || downloaded.size !== expected.size) {
-      throw new Error('The language file is not the size this app expects.');
+      throw new LanguageDownloadError('The language file is not the size this app expects.', 'checksum');
     }
     const text = await downloaded.text();
-    const digest = Array.from(sha256(new TextEncoder().encode(text)), (byte) => byte.toString(16).padStart(2, '0')).join(
-      ''
-    );
-    if (digest !== expected.sha256) throw new Error("The language file doesn't match this app's fingerprint.");
+    const digest = Array.from(sha256(new TextEncoder().encode(text)), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('');
+    if (digest !== expected.sha256) {
+      throw new LanguageDownloadError("The language file doesn't match this app's fingerprint.", 'checksum');
+    }
     const table = parse(text);
-    if (table === null) throw new Error('The language file is unreadable.');
+    if (table === null) throw new LanguageDownloadError('The language file is unreadable.', 'checksum');
     const final = new File(dir, name);
     if (final.exists) final.delete();
     downloaded.move(final);
@@ -165,7 +203,12 @@ export function ensureLanguageFile(code: string): Promise<Table | null> {
       setStatus({ phase: 'idle' });
       return table;
     } catch (error) {
-      setStatus({ phase: 'failed', code, error: error instanceof Error ? error.message : String(error) });
+      setStatus({
+        phase: 'failed',
+        code,
+        error: error instanceof Error ? error.message : String(error),
+        reason: error instanceof LanguageDownloadError ? error.reason : 'other',
+      });
       return null;
     } finally {
       inFlight.delete(code);

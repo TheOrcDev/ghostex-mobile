@@ -15,7 +15,7 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-na
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
-import { SidebarPalette } from '../../../theme/palette';
+import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { relayedCards } from './relayedApprovals';
@@ -32,17 +32,11 @@ import {
   SingleLineTileBox,
   TITLE_ROW_GAP,
   singleLinePressed,
-  singleLineBoxedShell,
+  singleLineShell,
+  singleLineOpenBody,
 } from '../transcript/singleLineCard';
 
 type Dispatch = RustChat['dispatch'];
-
-/** "2:15 PM" for an ISO time, empty when it does not parse. */
-function clock(at: string): string {
-  const time = Date.parse(at);
-  if (Number.isNaN(time)) return '';
-  return new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
 
 /** One relayed card: open with the thread's own buttons, or one line saying how it ended. */
 export function RelayedApprovalCard({
@@ -58,6 +52,7 @@ export function RelayedApprovalCard({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [codeOpen, setCodeOpen] = useState(false);
+  const [picked, setPicked] = useState(0);
   if (!isTrue(card, 'open')) return <RelayedSettledRow card={card} />;
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
@@ -65,35 +60,57 @@ export function RelayedApprovalCard({
   const code = str(card, 'code');
   const reason = str(obj(card.reason), 'text');
   const error = str(card, 'error');
-  const detail = [str(card, 'header'), str(card, 'threadTitle'), str(card, 'source')]
+  // A usage limit's pick list (the chat core's `pick_list`) says why in its own wrapped line under
+  // the title, not cut off at the end of this one.
+  const pickList = isTrue(card, 'pickList');
+  const source = str(card, 'source');
+  const detail = [str(card, 'header'), str(card, 'threadTitle'), pickList ? '' : source]
     .filter((part) => part.length > 0)
     .join(' · ');
   const choices = arr(card.choices)
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
+  const pick = picked < choices.length ? picked : 0;
   const lasting = choices.map((choice) => str(choice, 'tooltip')).filter((tip) => tip.length > 0);
-  const buttons = choices.map((choice, index) => (
-    <ToneButton
-      key={`choice:${index}`}
-      kind="secondary"
-      label={str(choice, 'label')}
-      disabled={busy}
-      onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
-    />
-  ));
+  const buttons = pickList
+    ? [
+      <ToneButton
+        key="continue"
+        kind="secondary"
+        label="Continue"
+        accessibilityLabel={`Continue: ${str(choices[pick] ?? {}, 'label')}`}
+        disabled={busy}
+        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: pick })}
+      />,
+    ]
+    : choices.map((choice, index) => (
+      <ToneButton
+        key={`choice:${index}`}
+        kind="secondary"
+        label={str(choice, 'label')}
+        disabled={busy}
+        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
+      />
+    ));
   // Autopilot's line, as on the thread's own card, takes the card's buttons on its row (`AutopilotLine`), pinned at
   // the card's bottom as the buttons were.
   const autopilot = hasAutopilotLine(card.autopilot);
   return (
     <ToneCard
       tone="approval"
-      icon="shield-check"
+      // A usage limit is no approval: a clock, as its wait is (Q1073 page).
+      icon={str(card, 'kind') === 'account' ? 'clock' : 'shield-check'}
       pinFooter={pinned}
       title={str(card, 'title')}
       titleDisplay={card.titleDisplay}
       detail={detail}
       body={dimPending(
         [
+          pickList && source.length > 0 ? (
+            <Text key="why" style={styles.why}>
+              {source}
+            </Text>
+          ) : null,
           path.length > 0 ? (
             <ApprovalSpansText key="path" display={card.pathDisplay} fallback={path} style={styles.path} />
           ) : null,
@@ -130,6 +147,9 @@ export function RelayedApprovalCard({
               {error}
             </Text>
           ) : null,
+          pickList ? (
+            <PickList key="picks" choices={choices} picked={pick} busy={busy} onPick={setPicked} />
+          ) : null,
         ].filter(Boolean),
         busy,
       )}
@@ -154,7 +174,6 @@ export function RelayedApprovalCard({
                 }
                 style={styles.note}
               >
-                <Glyph name="shield-check" size={13} color={P.muted} />
                 <Text style={styles.noteText}>{str(card, 'note')}</Text>
               </Pressable>,
             ]),
@@ -162,6 +181,62 @@ export function RelayedApprovalCard({
       ]}
       footerEnd={autopilot ? [] : buttons}
     />
+  );
+}
+
+/**
+ * A usage limit's ways out as rows, each with what it does under it; a tap picks one and the card's
+ * Continue sends it. Rows span the card's full width (the user's note on Q1073: "wider so that it's
+ * better looking on mobile screens"). Desktop `relayed_pick_list` (native_chat/relayed_approval.rs);
+ * the decision is CDXC:Coordinators 2026-12-09 in the chat core's extras/relayed_approvals.rs.
+ */
+function PickList({
+  choices,
+  picked,
+  busy,
+  onPick,
+}: {
+  choices: JsonRecord[];
+  picked: number;
+  busy: boolean;
+  onPick: (index: number) => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <View style={styles.picks} accessibilityRole="radiogroup">
+      {choices.map((choice, index) => {
+        const on = index === picked;
+        const hint = str(choice, 'hint');
+        return (
+          <Pressable
+            key={`pick:${index}`}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: on, disabled: busy }}
+            accessibilityLabel={hint.length > 0 ? `${str(choice, 'label')}. ${hint}` : str(choice, 'label')}
+            disabled={busy}
+            onPress={() => onPick(index)}
+            style={({ pressed }) => [
+              styles.pick,
+              { borderColor: on ? P.foreground : P.ink(0.14) },
+              pressed && { backgroundColor: P.ink(0.06) },
+            ]}
+          >
+            <View style={[styles.pickDot, { borderColor: on ? P.foreground : P.muted }]}>
+              {on ? <View style={[styles.pickDotFill, { backgroundColor: P.foreground }]} /> : null}
+            </View>
+            <View style={styles.pickWords}>
+              <Text
+                style={[styles.pickLabel, str(choice, 'tone') === 'deny' && { color: SidebarPalette.ROW_APPROVAL }]}
+              >
+                {str(choice, 'label')}
+              </Text>
+              {hint.length > 0 ? <Text style={styles.pickHint}>{hint}</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -187,17 +262,18 @@ function RelayedSettledRow({ card }: { card: JsonRecord }) {
   const P = useTranscriptTheme();
   const [open, setOpen] = useState(false);
   const badge = SETTLED_BADGE[str(card, 'settledTone')];
-  const time = clock(str(card, 'settledAt'));
+  const time = str(card, 'settledTime');
+  const detail = str(card, 'settledDetail');
   const lead = str(card, 'settledLead');
   const sentence = str(card, 'settledText');
   const code = str(card, 'code');
   return (
-    <View style={singleLineBoxedShell(P)}>
+    <View style={singleLineShell(P)}>
       <Pressable
         onPress={() => setOpen((was) => !was)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${lead} ${sentence}`}
+        accessibilityLabel={`${lead} ${detail} ${sentence}`}
         style={({ pressed }) => [styles.settledHeader, pressed && singleLinePressed(P)]}
       >
         <SingleLineTileBox>
@@ -214,11 +290,12 @@ function RelayedSettledRow({ card }: { card: JsonRecord }) {
         </SingleLineTileBox>
         <Text numberOfLines={1} style={[SINGLE_LINE_TITLE, styles.settledTitle]}>
           {lead.replace(/\.$/u, '')}
+          {detail ? <Text style={styles.settledDetail}>{`\u2002${detail}`}</Text> : null}
         </Text>
         {time.length > 0 ? <Text style={styles.settledTime}>{time}</Text> : null}
       </Pressable>
       {open ? (
-        <View style={styles.settledBody}>
+        <View style={[singleLineOpenBody(P), styles.settledBody]}>
           {sentence.length > 0 ? <Text style={styles.settledSentence}>{sentence}</Text> : null}
           {code.length > 0 ? (
             <ApprovalCommandBox
@@ -327,6 +404,53 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 5,
   },
+  why: {
+    color: P.cardMuted,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  picks: {
+    gap: 8,
+    alignSelf: 'stretch',
+  },
+  pick: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  pickDot: {
+    width: 18,
+    height: 18,
+    marginTop: 1,
+    borderRadius: 9,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickDotFill: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  pickWords: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  pickLabel: {
+    color: P.foreground,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  pickHint: {
+    color: P.muted,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   noteText: {
     color: P.muted,
     fontSize: 12,
@@ -339,10 +463,9 @@ const useStyles = themedStyles((P) => ({
     gap: TITLE_ROW_GAP,
   },
   settledTitle: { flex: 1, minWidth: 0, color: P.foreground },
-  settledTime: { flexShrink: 0, fontSize: 12, lineHeight: 16, color: P.muted },
+  settledDetail: { color: P.muted, fontWeight: '400' },
+  settledTime: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16, color: P.muted },
   settledBody: {
-    borderTopWidth: 1,
-    borderTopColor: P.ink(0.06),
     paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 10,
@@ -365,7 +488,7 @@ const useStyles = themedStyles((P) => ({
   segmented: {
     flexDirection: 'row',
     height: 24,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     borderColor: P.ink(0.14),
     overflow: 'hidden',

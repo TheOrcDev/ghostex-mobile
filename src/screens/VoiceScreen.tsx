@@ -214,27 +214,34 @@ function centreLook(state: ReturnType<typeof useVoiceStore.getState>): { title: 
   }
 }
 
-/** The header's word and dot colour for what the agent is doing. */
+/** The dot while it listens or works: the text colour, dimmer. */
+const DIM = 'rgba(250,250,250,0.6)';
+
+/**
+ * The header's word and dot colour for what the agent is doing: neutral, like the desktop voice
+ * panel's dot (CDXC:DesignSystem 2026-12-09 on `state_color` in the desktop's voice_agent/panel.rs:
+ * Hang up's red is the only colour), full text while someone talks, dimmer while it listens or works.
+ */
 function stateLook(state: ReturnType<typeof useVoiceStore.getState>): { label: string; color: string } {
   if (state.phase === 'starting') return { label: 'Connecting…', color: GhostexPalette.MUTED };
-  if (state.phase === 'reattaching') return { label: 'Reconnecting…', color: GhostexPalette.STATUS_WORKING };
+  if (state.phase === 'reattaching') return { label: 'Reconnecting…', color: DIM };
   if (state.phase === 'ended') return { label: 'Ended', color: GhostexPalette.MUTED };
-  if (state.paused) return { label: 'Paused', color: GhostexPalette.STATUS_WORKING };
+  if (state.paused) return { label: 'Paused', color: DIM };
   switch (state.agentState) {
     case 'connecting':
       return { label: 'Connecting…', color: GhostexPalette.MUTED };
     case 'userSpeaking':
-      return { label: 'Hearing you', color: GhostexPalette.ACCENT };
+      return { label: 'Hearing you', color: GhostexPalette.FOREGROUND };
     case 'thinking':
-      return { label: 'Thinking', color: GhostexPalette.STATUS_WORKING };
+      return { label: 'Thinking', color: DIM };
     case 'toolRunning':
-      return { label: state.toolLabel ?? 'Working', color: GhostexPalette.STATUS_WORKING };
+      return { label: state.toolLabel ?? 'Working', color: DIM };
     case 'speaking':
-      return { label: 'Speaking', color: GhostexPalette.STATUS_ATTENTION };
+      return { label: 'Speaking', color: GhostexPalette.FOREGROUND };
     default:
       return {
         label: state.talking ? 'Hearing you' : state.muted ? 'Muted' : state.pushToTalk || state.clipTalk ? 'Hold to talk' : 'Listening',
-        color: state.muted && !state.talking ? GhostexPalette.MUTED : GhostexPalette.ACCENT,
+        color: state.muted && !state.talking ? GhostexPalette.MUTED : state.talking ? GhostexPalette.FOREGROUND : DIM,
       };
   }
 }

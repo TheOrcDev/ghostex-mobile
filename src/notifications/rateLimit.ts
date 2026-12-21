@@ -7,9 +7,11 @@
  * computer links by naming the row, counts as part of that sound) and keeps its grants across launches, so a
  * restart does not start the count anew. A push iOS showed itself was not the app's to grant: once the app learns
  * of it, it is counted against its session and the overall limit like any notification (`count`), also past the
- * limit, so the app's own announcements hold back as they would after one of its own. What the limit holds back
- * still shows in the attention list. The clock is the caller's (`now`), so the rule is testable with an injected
- * clock; a clock set back is the record's to notice (`moveBack`).
+ * limit, so the app's own announcements hold back as they would after one of its own; a worker's push iOS showed
+ * while the app was in front is not counted itself: its event's later copies count as they count when no push was
+ * shown (`uncounted` in `eventIdentity.ts`). What the limit holds back still shows in the attention list. The clock
+ * is the caller's (`now`), so the rule is testable with an injected clock; a clock set back is the record's to
+ * notice (`moveBack`).
  */
 
 export const PER_SESSION_INTERVAL_MS = 20_000;

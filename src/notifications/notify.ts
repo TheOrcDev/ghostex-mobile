@@ -8,7 +8,8 @@
  *   as seen, so no later copy announces it), one notification and one sound per event, the rate limit, and
  *   the request's text, which is the event and the session only: "agent · project" as the title and the event
  *   wording as the line under it. Nothing the agent wrote, not even the session title (often the first
- *   prompt), goes into a request.
+ *   prompt), goes into a request. It tells its caller what became of each event (`NotificationOutcome`), so the
+ *   feed store can hold the waits a choice kept quiet and map them again later (`feedStore.ts`).
  * - `announceAttentionTransitions`: the Sessions list's attention sound (`src/app/alerts.ts`), one sound per
  *   pass of the list for the sessions that entered attention, none for the session open on screen (counted as
  *   seen there too), none for an event that already sounded or was seen on screen, and only within the same
@@ -91,10 +92,11 @@ export type AttentionSoundDeps = Pick<NotifyDeps, 'announced' | 'soundOn' | 'onS
 
 /**
  * The choice for an event: a worker's own news (its finished turn, question or error) follows Workers
- * (CDXC:Notifications 2026-11-14 in server/src/worker_alerts.rs), anything else its kind's choice.
+ * (with worker questions also following Questions when Include worker questions is on,
+ * CDXC:Notifications 2026-11-14 in server/src/worker_alerts.rs), anything else its kind's choice.
  */
 function eventChoice(event: Pick<AttentionEvent, 'kind' | 'worker'>, settings: NotificationSettings) {
-  return alertChoiceFor(event.worker === true ? 'threadReport' : event.kind, settings);
+  return alertChoiceFor(event.kind, settings, { worker: event.worker === true });
 }
 
 /** Whether the choices let an event of `kind` notify (not Off); nothing does before the first ask was answered. */
@@ -104,7 +106,7 @@ export function notificationAllowed(
   worker = false,
 ): boolean {
   if (settings.askedAt === undefined || !settings.enabled) return false;
-  // Waiting and "has a question": one choice, Needs you (only the wording differs).
+  // Approvals, Questions and Waiting: one choice each (CDXC:Notifications 2026-11-27 in settings.ts).
   return eventChoice({ kind, worker }, settings) !== 'off';
 }
 
@@ -141,10 +143,10 @@ export function notificationRequestFor(
     data: {
       kind: event.hostKind,
       machineId: event.machineId,
-      sessionId: event.sessionId,
+      sessionId: event.openSessionId ?? event.sessionId,
       url: sessionDeepLink({
         machineId: event.machineId,
-        sessionId: event.sessionId,
+        sessionId: event.openSessionId ?? event.sessionId,
         ...(event.kind === 'question' ? { view: 'question' as const } : {}),
       }),
       notificationId: event.eventId,
@@ -153,28 +155,45 @@ export function notificationRequestFor(
 }
 
 /**
+ * What became of an event handed to `processHostEvents`: its notification went out (`posted`); the choices let it
+ * not notify (`choiceOff`: its kind's choice, or Workers' for a worker's news, is Off, or notifications are off,
+ * `notificationAllowed`); its session is open on screen, so it counts as seen (`onScreen`); the rate limit held it back
+ * (`rateLimited`); it had its notification already or was seen (`had`); the session list does not list its session,
+ * or its kind never notifies (`unmapped`); or it is a finished turn that Alert me for: Needs you only keeps quiet
+ * (`needsYouOnly`).
+ */
+export type NotificationOutcome =
+  'posted' | 'choiceOff' | 'onScreen' | 'rateLimited' | 'had' | 'unmapped' | 'needsYouOnly';
+
+/**
  * Posts the notification of one mapped event when the switches let it, its session is not open on screen
  * and the gate lets it: the event had no notification yet (from any route) and was not seen on screen, and
  * the rate limit grants it, or it is the notification of a row whose event's sound (the Sessions list named
- * the row) came within the last 20 s; true when posted. Its sound comes with it when the sound is on and the
- * event has not sounded yet. Held back for the session open on screen, the event counts as seen. Called once
- * the record of announced events is loaded (`processHostEvents`).
+ * the row) came within the last 20 s; `posted` when posted, else why not. Its sound comes with it when the sound
+ * is on and the event has not sounded yet. Held back for the session open on screen, the event counts as seen.
+ * A choice that is Off holds it back before the gate, so the record keeps nothing of it. Called once the record of
+ * announced events is loaded (`processHostEvents`).
  */
-export function postNotification(event: AttentionEvent, identity: EventIdentity, deps: NotifyDeps): boolean {
-  if (!notificationAllowed(event.kind, deps.settings(), event.worker === true)) return false;
+export function postNotification(
+  event: AttentionEvent,
+  identity: EventIdentity,
+  deps: NotifyDeps,
+): NotificationOutcome {
+  if (!notificationAllowed(event.kind, deps.settings(), event.worker === true)) return 'choiceOff';
   // The user is looking at this session: nothing is announced, its row stays in the attention list, and the
   // event counts as seen, so a copy that comes after the user left announces nothing either.
   if (deps.onScreen(event.machineId, event.sessionId)) {
     deps.announced.seenOnScreen(identity);
-    return false;
+    return 'onScreen';
   }
   // Silent: shown without the sound; Sound: with it while the attention sound is on.
   const sound = deps.soundOn() && eventChoice(event, deps.settings()) === 'sound';
   const announcement = deps.announced.announce(identity, { notification: true, sound });
   if (announcement.rateLimited) {
     deps.log(`Notification held back by the rate limit (${event.kind}); it is in the attention list.`);
+    return 'rateLimited';
   }
-  if (!announcement.notification) return false;
+  if (!announcement.notification) return 'had';
   void deps.centre
     .post(
       notificationRequestFor(
@@ -188,25 +207,33 @@ export function postNotification(event: AttentionEvent, identity: EventIdentity,
     // iOS's own error text stays out of the app log, which can be exported.
     deps.log(`Notification not shown (${event.kind}): iOS did not take it.`);
   });
-  return true;
+  return 'posted';
 }
 
 /**
  * Maps and posts every event in order, once the record of announced events is loaded (`whenLoaded`).
- * `arrival` is when the events came (`AnnouncedEvents.arrive`), taken before any wait.
+ * `arrival` is when the events came (`AnnouncedEvents.arrive`), taken before any wait. `outcome` learns what
+ * became of each event.
  */
 export function processHostEvents(
   events: readonly HostEvent[],
   facts: (machineId: string, sessionId: string) => SessionFacts | undefined,
   deps: NotifyDeps,
   arrival: Arrival = deps.announced.arrive(),
+  outcome?: (event: HostEvent, outcome: NotificationOutcome) => void,
 ): void {
   deps.announced.whenLoaded(() => {
     for (const event of events) {
       const sessionFacts = facts(event.machineId, event.sessionId);
       const mapped = mapEvent(event, sessionFacts);
-      if (mapped === null) continue;
-      if (mapped.kind === 'finished' && deps.needsYouOnly?.() && sessionFacts?.finishedNeedsYou === false) continue;
+      if (mapped === null) {
+        outcome?.(event, 'unmapped');
+        continue;
+      }
+      if (mapped.kind === 'finished' && deps.needsYouOnly?.() && sessionFacts?.finishedNeedsYou === false) {
+        outcome?.(event, 'needsYouOnly');
+        continue;
+      }
       const identity: EventIdentity = {
         machineId: event.machineId,
         sessionId: event.sessionId,
@@ -215,7 +242,8 @@ export function processHostEvents(
         // Only the attention the event came in, never one the session entered after it.
         episode: provenAttention(event.occurredAt, sessionFacts),
       };
-      postNotification(mapped, identity, deps);
+      const result = postNotification(mapped, identity, deps);
+      outcome?.(event, result);
     }
   }, arrival);
 }

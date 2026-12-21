@@ -7,7 +7,7 @@
  * - Fingerprint change-skip avoids re-rendering identical summaries.
  */
 
-import { loadSummaryIcons, summaryIconRefs } from './projectIcons';
+import { hasPendingSummaryIcons, loadSummaryIcons, summaryIconRefs } from './projectIcons';
 import { create } from 'zustand';
 
 import { reportClientHello } from '../analytics/clientHello';
@@ -15,13 +15,22 @@ import { logAppEvent } from '../app/appLog';
 import { withoutGlobalQuickActions, type GhostexMobileSummary } from '../contract/mobileSummary';
 import { hasPassword } from '../machines/credentials';
 import { reconnectMachine, replacedByPhoneSince } from '../remote/connection';
+import { connectionGeneration } from '../remote/channelBudget';
 import { dialWaitMs } from '../remote/dialBackoff';
 import { restoreAttachTabs } from '../terminal/sessions';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
 import { FailureCopy } from '../copy';
 import { fetchInventory, summarizeFailureDetailed, type FailureReasonCode } from './client';
-import { closePushedList, closePushedLists, onPushedListChanged } from './summaryStream';
-import { pairingEpoch, samePairing } from '../machines/pairingEpoch';
+import { keepUnchanged } from './keepUnchanged';
+import { closePushedList, closePushedLists, onPushedListChanged, pushedSummary, setPushedListsAllowed } from './summaryStream';
+export { keepUnchanged };
+import { pairingEpoch, samePairing, onPairingChanged } from '../machines/pairingEpoch';
+import {
+  deleteCachedInventory,
+  pruneCachedInventoriesForMachines,
+  readAllCachedInventories,
+  schedulePersistCachedInventory,
+} from './cacheStorage';
 import { refreshCloudBoxes } from '../cloudBoxes/sync';
 import { organizeSummary } from '../settingsSync/sidebarOrganization';
 import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
@@ -34,6 +43,12 @@ import {
 } from './optimistic';
 
 export const INVENTORY_POLL_INTERVAL_MS = 5000;
+/**
+ * How often an unchanged live inventory bumps `loadedAt` so Live Activity (60 s stale refresh, 120 s stale
+ * window), Home Screen widgets (minute-resolution data time), and `markConnected` (30 s throttle) stay fresh
+ * without firing Zustand updates and React re-renders every 5 s while nothing changed.
+ */
+export const LOADED_AT_HEARTBEAT_MS = 30_000;
 
 /**
  * While a computer is out of channels (`channelsBusy`), the poll waits 2, 5, 10, then 20 s between reads instead of
@@ -84,6 +99,8 @@ export type MachineInventory = {
   lastErrorCode: FailureReasonCode | null;
   /** True once any load (success or failure) has completed. */
   hasLoaded: boolean;
+  /** True while `summary` comes only from the on-disk cold-launch cache before a live read succeeds. */
+  fromCache: boolean;
   refreshing: boolean;
   /**
    * True while a user-initiated retry (tab glyph, failed card) is in flight.
@@ -94,9 +111,14 @@ export type MachineInventory = {
   fingerprint: string | null;
   /**
    * When `summary` was last read from the computer (epoch ms), the data time the Live Activity shows;
-   * null before the first successful read. Failed reads keep the old time.
+   * null before the first successful live read. Failed reads keep the old time.
    */
   loadedAt: number | null;
+  /**
+   * When a cold-launch disk cache snapshot was saved (epoch ms), used only to show stale-age copy
+   * if the first live connect fails before any live read succeeds; null once live data loads or uncached.
+   */
+  cachedAt: number | null;
 };
 
 export function emptyMachineInventory(): MachineInventory {
@@ -106,10 +128,12 @@ export function emptyMachineInventory(): MachineInventory {
     lastError: null,
     lastErrorCode: null,
     hasLoaded: false,
+    fromCache: false,
     refreshing: false,
     retrying: false,
     fingerprint: null,
     loadedAt: null,
+    cachedAt: null,
   };
 }
 
@@ -117,6 +141,10 @@ type InventoryState = {
   inventoriesByMachineId: Record<string, MachineInventory>;
   pendingMutationsByMachineId: Record<string, PendingInventoryMutation[]>;
   polling: boolean;
+  /** Hydrates per-machine slim summaries from disk for instant cold-launch display (stale-while-revalidate). */
+  hydrateFromCache: () => Promise<void>;
+  /** Drops cached summaries (in memory and on disk) for machine ids no longer in the saved machine list. */
+  pruneCachedMachines: (knownMachineIds: readonly string[]) => void;
   refreshMachine: (machine: MachineRecord) => Promise<void>;
   /**
    * Wait for any older request, then fetch an inventory that started after the
@@ -142,10 +170,12 @@ type InventoryState = {
   /**
    * Forget the computer's cached Global Actions and capability, keeping everything else on screen; for a connection
    * that is recovered outside this store (the automatic reconnect, the check on returning to the foreground). A list
-   * read already under way was sent over the connection being recovered: its answer is discarded, and the next
-   * read starts anew.
+   * read already under way is discarded unless `keepInFlight` is true and that refresh belongs to the current
+   * connection (e.g. `onConnectionState('connected')` firing for the connect that refresh initiated).
    */
-  dropGlobalQuickActions: (machineId: string) => void;
+  dropGlobalQuickActions: (machineId: string, options?: { keepInFlight?: boolean }) => void;
+  /** True when a live (non-cache) summary already succeeded on `machineId`'s current connection generation. */
+  loadedOnCurrentConnection: (machineId: string) => boolean;
   /**
    * Optimistically clear a session's attention state (desktop-parity instant
    * dot clear on tap). Drops the fingerprint so the next poll always swaps the
@@ -165,48 +195,10 @@ function applyOptimisticMutations(
   return organizeSummary(applyMutations(serverSummary, pending));
 }
 
-/**
- * `next`, a computer's newly rendered list, with every session and project that is the same as in `previous` (the list
- * the store holds now) kept as the object held before, and `previous` itself when nothing at all changed. A read, a
- * pushed change or a re-laid list rebuilds every record from scratch; without this, a screen that shows one session
- * (the terminal screen, its chat's links) re-renders for any change to any other session, and for none at all.
- */
-export function keepUnchanged(
-  previous: GhostexMobileSummary | null | undefined,
-  next: GhostexMobileSummary,
-): GhostexMobileSummary {
-  if (previous === null || previous === undefined || previous === next) return next;
-  const reuse = <T>(before: readonly T[], after: T[], key: (item: T) => string): { items: T[]; all: boolean } => {
-    const held = new Map(before.map((item) => [key(item), item]));
-    let all = before.length === after.length;
-    const items = after.map((item, index) => {
-      const old = held.get(key(item));
-      if (old !== undefined && JSON.stringify(old) === JSON.stringify(item)) {
-        if (before[index] !== old) all = false;
-        return old;
-      }
-      all = false;
-      return item;
-    });
-    return { items, all };
-  };
-  const sessions = reuse(
-    previous.sessions,
-    next.sessions,
-    (session) => session.globalRef || `${session.projectId}:${session.sessionId}`,
-  );
-  const projects = reuse(previous.projects, next.projects, (project) => project.projectId);
-  const kept = { ...next, sessions: sessions.items, projects: projects.items };
-  if (sessions.all && projects.all) {
-    const rest = (summary: GhostexMobileSummary): string =>
-      JSON.stringify({ ...summary, sessions: null, projects: null });
-    if (rest(previous) === rest(next)) return previous;
-  }
-  return kept;
-}
-
 let nextMutationNumber = 1;
 const inFlightRefreshes = new Map<string, Promise<void>>();
+const inFlightMeta = new Map<string, { connecting: boolean; execGeneration: number }>();
+const lastLoadedGeneration = new Map<string, number>();
 const refreshRevisions = new Map<string, number>();
 const retryRequests = new Map<string, Promise<void>>();
 
@@ -214,6 +206,7 @@ const retryRequests = new Map<string, Promise<void>>();
 function forgetInFlightRefresh(machineId: string): void {
   refreshRevisions.set(machineId, (refreshRevisions.get(machineId) ?? 0) + 1);
   inFlightRefreshes.delete(machineId);
+  inFlightMeta.delete(machineId);
 }
 
 export const useInventoryStore = create<InventoryState>()((set, get) => {
@@ -261,11 +254,85 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     pendingMutationsByMachineId: {},
     polling: false,
 
+    hydrateFromCache: async () => {
+      const cached = await readAllCachedInventories();
+      if (cached.length === 0) return;
+      const current = get().inventoriesByMachineId;
+      let next: Record<string, MachineInventory> | null = null;
+      for (const entry of cached) {
+        const existing = current[entry.machineId];
+        // Never overwrite live data, an in-progress live load that already completed, or a live failure.
+        if (
+          existing !== undefined &&
+          (existing.summary !== null || existing.hasLoaded || existing.lastError !== null)
+        ) {
+          continue;
+        }
+        next ??= { ...current };
+        next[entry.machineId] = {
+          ...(existing ?? emptyMachineInventory()),
+          summary: organizeSummary(entry.summary),
+          serverSummary: entry.summary,
+          hasLoaded: false,
+          fromCache: true,
+          loadedAt: null,
+          cachedAt: entry.savedAt,
+          fingerprint: null,
+        };
+      }
+      if (next !== null) set({ inventoriesByMachineId: next });
+    },
+
+    pruneCachedMachines: (knownMachineIds) => {
+      pruneCachedInventoriesForMachines(knownMachineIds);
+      const allowed = new Set(knownMachineIds);
+      const current = get().inventoriesByMachineId;
+      let next: Record<string, MachineInventory> | null = null;
+      for (const [machineId, inventory] of Object.entries(current)) {
+        if (!inventory.fromCache || allowed.has(machineId)) continue;
+        next ??= { ...current };
+        delete next[machineId];
+      }
+      if (next !== null) set({ inventoriesByMachineId: next });
+    },
+
     refreshMachine: (machine) => {
       const retry = retryRequests.get(machine.id);
       if (retry !== undefined) return retry;
       const existing = inFlightRefreshes.get(machine.id);
       if (existing !== undefined) return existing;
+
+      // Fast path: when the computer's pushed WebSocket stream is live and unchanged (and no fresh
+      // read or pending optimistic mutation is waiting), skip async refresh machinery and double
+      // Zustand updates entirely; bump `loadedAt` at most once per `LOADED_AT_HEARTBEAT_MS`.
+      const before = get().inventoriesByMachineId[machine.id];
+      if (
+        !freshReads.has(machine.id) &&
+        before !== undefined &&
+        before.hasLoaded &&
+        !before.fromCache &&
+        before.lastError === null &&
+        before.summary !== null &&
+        (get().pendingMutationsByMachineId[machine.id]?.length ?? 0) === 0
+      ) {
+        const livePushed = pushedSummary(machine);
+        if (livePushed !== null && livePushed.fingerprint === before.fingerprint) {
+          if (before.serverSummary !== null && hasPendingSummaryIcons(before.serverSummary)) {
+            const snapshot = before.serverSummary;
+            loadSummaryIcons(machine, snapshot, () => {
+              const current = get().inventoriesByMachineId[machine.id]?.serverSummary;
+              return current == null ? summaryIconRefs(snapshot) : summaryIconRefs(current);
+            });
+          }
+          const now = Date.now();
+          if (before.loadedAt === null || now - before.loadedAt >= LOADED_AT_HEARTBEAT_MS) {
+            useMachinesStore.getState().markConnected(machine.id);
+            reportClientHello(machine);
+            patchMachine(machine.id, { loadedAt: now });
+          }
+          return Promise.resolve();
+        }
+      }
 
       const refreshRevision = (refreshRevisions.get(machine.id) ?? 0) + 1;
       refreshRevisions.set(machine.id, refreshRevision);
@@ -274,18 +341,33 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       const epoch = pairingEpoch(machine.id);
       const pairedAgain = (): boolean => {
         if (samePairing(machine.id, epoch)) return false;
-        patchMachine(machine.id, { refreshing: false });
+        if (get().inventoriesByMachineId[machine.id]?.refreshing === true) {
+          patchMachine(machine.id, { refreshing: false });
+        }
         return true;
       };
-      patchMachine(machine.id, { refreshing: true });
+      // Only mark `refreshing: true` when no summary is shown yet (`linkStatus.ts` only inspects
+      // `refreshing` while `summary === null`). Flipping `refreshing` true -> false on every poll
+      // or pushed delta otherwise caused two full Zustand notifications per cycle.
+      if (before === undefined || before.summary === null) {
+        patchMachine(machine.id, { refreshing: true });
+      }
       const startedAt = Date.now();
+      const meta = { connecting: true, execGeneration: connectionGeneration(machine.id) };
 
       const refresh = (async (): Promise<void> => {
         try {
           const fresh = freshReads.delete(machine.id);
-          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, { fresh });
+          const { summary: serverSummary, fingerprint } = await fetchInventory(machine, {
+            fresh,
+            onConnected: () => {
+              meta.connecting = false;
+              meta.execGeneration = connectionGeneration(machine.id);
+            },
+          });
           if (refreshRevisions.get(machine.id) !== refreshRevision) return;
           if (pairedAgain()) return;
+          lastLoadedGeneration.set(machine.id, meta.execGeneration);
           const previous = get().inventoriesByMachineId[machine.id];
           const previousPending = get().pendingMutationsByMachineId[machine.id] ?? [];
           const reconciled = reconcileOptimisticMutations(serverSummary, previousPending, refreshRevision);
@@ -309,15 +391,29 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
 
           if (
             previous !== undefined &&
+            !previous.fromCache &&
             previous.fingerprint === fingerprint &&
             reconciled.pending === previousPending
           ) {
+            const now = Date.now();
+            if (
+              !previous.refreshing &&
+              previous.hasLoaded &&
+              previous.lastError === null &&
+              previous.lastErrorCode === null &&
+              previous.loadedAt !== null &&
+              now - previous.loadedAt < LOADED_AT_HEARTBEAT_MS
+            ) {
+              return;
+            }
             patchMachine(machine.id, {
               refreshing: false,
               hasLoaded: true,
+              fromCache: false,
               lastError: null,
               lastErrorCode: null,
-              loadedAt: Date.now(),
+              loadedAt: now,
+              cachedAt: null,
             });
             return;
           }
@@ -332,13 +428,16 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
                 fingerprint,
                 refreshing: false,
                 hasLoaded: true,
+                fromCache: false,
                 lastError: null,
                 lastErrorCode: null,
                 loadedAt: Date.now(),
+                cachedAt: null,
               },
             },
             pendingMutationsByMachineId: setPendingMutations(machine.id, reconciled.pending),
           });
+          schedulePersistCachedInventory(machine.id, serverSummary, fingerprint);
         } catch (error) {
           // The phone ended this connection itself meanwhile (a move back to Tailscale, a check, a Retry): not the
           // computer's failure, so nothing is shown and the list is read again over the new connection.
@@ -346,7 +445,9 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
             logAppEvent(
               `${machineDisplayLabel(machine)}: sessions read cut off by the phone's own reconnect; reading again`,
             );
-            patchMachine(machine.id, { refreshing: false });
+            if (get().inventoriesByMachineId[machine.id]?.refreshing === true) {
+              patchMachine(machine.id, { refreshing: false });
+            }
             setTimeout(() => {
               if (get().polling) void get().refreshMachine(machine);
             }, REREAD_AFTER_REPLACE_MS);
@@ -397,9 +498,11 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       })();
 
       inFlightRefreshes.set(machine.id, refresh);
+      inFlightMeta.set(machine.id, meta);
       const clearRefresh = (): void => {
         if (inFlightRefreshes.get(machine.id) === refresh) {
           inFlightRefreshes.delete(machine.id);
+          inFlightMeta.delete(machine.id);
         }
       };
       void refresh.then(clearRefresh, clearRefresh);
@@ -457,9 +560,25 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
       return request;
     },
 
-    dropGlobalQuickActions: (machineId) => {
-      forgetInFlightRefresh(machineId);
+    dropGlobalQuickActions: (machineId, options) => {
+      const meta = inFlightMeta.get(machineId);
+      const keepCurrent =
+        options?.keepInFlight === true &&
+        meta !== undefined &&
+        (meta.connecting || meta.execGeneration === connectionGeneration(machineId));
+      if (!keepCurrent) forgetInFlightRefresh(machineId);
       dropGlobalQuickActions(machineId);
+    },
+
+    loadedOnCurrentConnection: (machineId) => {
+      const inv = get().inventoriesByMachineId[machineId];
+      return (
+        inv !== undefined &&
+        inv.hasLoaded &&
+        !inv.fromCache &&
+        inv.lastError === null &&
+        lastLoadedGeneration.get(machineId) === connectionGeneration(machineId)
+      );
     },
 
     refreshAll: async () => {
@@ -481,6 +600,7 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     },
 
     setPolling: (polling) => {
+      setPushedListsAllowed(polling);
       if (!polling) {
         for (const timer of notAnsweringRetries.values()) clearTimeout(timer);
         notAnsweringRetries.clear();
@@ -493,6 +613,8 @@ export const useInventoryStore = create<InventoryState>()((set, get) => {
     clearMachine: (machineId) => {
       retryRequests.delete(machineId);
       closePushedList(machineId);
+      deleteCachedInventory(machineId);
+      lastLoadedGeneration.delete(machineId);
       const next = { ...get().inventoriesByMachineId };
       const nextPending = { ...get().pendingMutationsByMachineId };
       delete next[machineId];
@@ -668,4 +790,9 @@ onPushedListChanged((machineId) => {
   if (!store.polling) return;
   const machine = enabledMachines(useMachinesStore.getState()).find((entry) => entry.id === machineId);
   if (machine !== undefined) void store.refreshMachine(machine);
+});
+
+// A re-paired machine drops any cached sessions from the previous pairing on disk.
+onPairingChanged((machineId) => {
+  deleteCachedInventory(machineId);
 });

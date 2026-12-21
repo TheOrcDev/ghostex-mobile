@@ -20,11 +20,15 @@
  * read again at once and the rows that read brings count as read out of front, because iOS may have shown their
  * pushes itself; every later read is in front again. A push iOS showed while the app was in the background is
  * handed to the record as that event's notification by the background run (`recordPushShownByIos`, `pushStore.ts`),
- * with the channels it used. A tapped notification opens its session and a tapped push marks its row read like a
+ * with the channels it used; so is a worker's push iOS shows while the app is in front, unless its event had its
+ * notification already, which the app then takes (`takeForegroundPush`).
+ * A tapped notification opens its session and a tapped push marks its row read like a
  * tapped notification of the app; a waiting event's push opens the question card when the session's fresh list
  * shows a pending question (`openWaitingPush`). A tap's opening holds while no later tap came and the person did
  * not leave for another screen or session (`personNavigations`), and each of its steps checks that. At a cold start
- * both wait for the saved computers.
+ * both wait for the saved computers. A needs-input event that an Off choice kept quiet is held while the app runs and
+ * mapped again after every read of its computer's session list, so a wait that turns out to be a question notifies
+ * once Questions lets it (`heldByChoice`).
  *
  * Host contracts it reads (feature-detected): the feed endpoints over the
  * warm link (an older computer on the exec route has no feed for the phone: `legacy`), the
@@ -41,8 +45,11 @@ import { logAppEvent } from '../app/appLog';
 import {
   accountsDeepLink,
   approvalsDeepLink,
+  computerLoadDeepLink,
+  notificationsSettingsDeepLink,
   parseAccountsLink,
   parseApprovalsLink,
+  parseComputerLoadLink,
   sessionDeepLink,
 } from '../app/deepLinkHandler';
 import { openDeepLink, personNavigations, setSessionOpenedMarker, tapOpens } from '../app/deepLinks';
@@ -62,7 +69,15 @@ import {
   unreadRowIds,
   type AttentionRow,
 } from './attentionRows';
-import { HOST_EVENT_KINDS, hostEventFromFeedRow, sessionFacts, type HostEvent } from './events';
+import {
+  HOST_EVENT_KINDS,
+  hostEventFromFeedRow,
+  mapEvent,
+  sessionFacts,
+  type HostEvent,
+  type HostEventKind,
+  type SessionFacts,
+} from './events';
 import { FeedEventSource, FeedUnavailableError, type FeedReadFailure } from './eventSource';
 import {
   FeedRequestError,
@@ -74,7 +89,8 @@ import {
   type FeedRpc,
   type FeedUpdate,
 } from './feedClient';
-import { ACCOUNT_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
+import { ACCOUNT_SESSION_PREFIX, COMPUTER_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
+import { metersChanged } from '../usage/meterChanges';
 import { NOTIFICATION_STREAM_CAPABILITY, openFeedStream } from './feedStream';
 import { noteSwitchRequestFrame } from './switchRequestStore';
 import { catchUpApprovalAlerts, noteApprovalFrame } from '../security/approvalAlerts';
@@ -83,13 +99,14 @@ import { redialAfterServerStop } from '../app/autoReconnect';
 import { installAskAfterPairing } from './askAfterPairing';
 import { runFirstAsk, type PermissionState } from './firstAsk';
 import {
+  ensureProvidesAppNotificationSettings,
   expoNotificationCentre,
   expoPermission,
   installNotificationCentre,
   NOTIFICATIONS_SUPPORTED,
 } from './notificationCentre';
 import { announcedEvents, provenAttention, type AnnouncedEventsStorage, type EventIdentity } from './eventIdentity';
-import { processHostEvents, type NotificationData, type NotifyDeps } from './notify';
+import { processHostEvents, type NotificationData, type NotificationOutcome, type NotifyDeps } from './notify';
 import { pushEventFromData, pushMachineId, type PushEvent } from './pushMessage';
 import { alertChoiceFor } from './settings';
 
@@ -117,6 +134,11 @@ type AttentionFeedState = {
    */
   pushComputers: readonly string[] | null;
   /**
+   * Enabled push computers that registered without `pushSeparateNeedsYou` in this launch, so Settings › Notifications
+   * can name them when Approvals, Questions and Waiting do not share one choice.
+   */
+  legacySplitComputers: readonly string[];
+  /**
    * Per computer: the sessions it lists as closed, read for the attention list when it shows sessions its session
    * list does not hold (`endedCandidates`), the last good read kept through a failed one (`readClosedSessions`); a
    * Done or Failed session reads "Ended" only when it is here.
@@ -130,6 +152,7 @@ export const useAttentionFeedStore = create<AttentionFeedState>()(() => ({
   feeds: {},
   permission: null,
   pushComputers: null,
+  legacySplitComputers: [],
   closed: {},
   restores: {},
 }));
@@ -161,15 +184,35 @@ async function feedRpc(machine: MachineRecord): Promise<FeedRpc> {
   };
 }
 
+type PendingFeedOpKind =
+  | { type: 'markRead'; ids: readonly string[] }
+  | { type: 'markUnread'; id: string }
+  | { type: 'dismiss'; id: string }
+  | { type: 'markAllRead'; ids: readonly string[] }
+  | { type: 'clearAll'; ids: readonly string[] }
+  | { type: 'markFinishedSeen'; ids: readonly string[] };
+
+type PendingFeedOp = {
+  id: number;
+  epoch: number;
+  kind: PendingFeedOpKind;
+  superseded: boolean;
+  seenOnSuccess: readonly Pick<FeedRow, 'id' | 'kind'>[];
+};
+
 /** Per-computer monotonic epoch bumped on local optimistic edits so stale reads/markAllSeen never overwrite them. */
 const feedEpochs = new Map<string, number>();
 
 /** Per-computer rows (`${id}\n${kind}`) already seen in the Notifications list (cleared on explicit markUnread). */
 const optimisticallySeen = new Map<string, Set<string>>();
 
-/** Per-computer row ids currently being marked read by `markShownFeedRowsRead` (including per-row fallback). */
-const pendingMarkRead = new Map<string, Set<string>>();
-const inFlightMarkRead = new Map<string, number>();
+/** Per-computer last raw server rows, used to re-overlay active ops and roll back failed ops instantly. */
+const rawFeedRows = new Map<string, readonly FeedRow[]>();
+
+/** Per-computer ordered in-flight optimistic operations, replayed on top of every incoming snapshot. */
+const pendingFeedOps = new Map<string, PendingFeedOp[]>();
+const lastAppliedFeedEpoch = new Map<string, number>();
+let nextFeedOpId = 0;
 
 function seenRowStamp(row: Pick<FeedRow, 'id' | 'kind'>): string {
   return `${row.id}\n${row.kind}`;
@@ -183,6 +226,113 @@ function bumpFeedEpoch(machineId: string): number {
   const next = feedEpoch(machineId) + 1;
   feedEpochs.set(machineId, next);
   return next;
+}
+
+function noteAppliedFeedEpoch(machineId: string, epoch: number): void {
+  const prev = lastAppliedFeedEpoch.get(machineId) ?? 0;
+  if (epoch > prev) lastAppliedFeedEpoch.set(machineId, epoch);
+}
+
+function sameOpKind(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
+  if (a.type !== b.type) return false;
+  if ('id' in a && 'id' in b) return a.id === b.id;
+  if ('ids' in a && 'ids' in b) {
+    return a.ids.length === b.ids.length && a.ids.every((id, index) => id === b.ids[index]);
+  }
+  return false;
+}
+
+function opAffectsId(kind: PendingFeedOpKind, id: string): boolean {
+  return 'id' in kind ? kind.id === id : kind.ids.includes(id);
+}
+
+function isBulkOp(kind: PendingFeedOpKind): boolean {
+  return kind.type === 'markAllRead' || kind.type === 'clearAll' || kind.type === 'markFinishedSeen';
+}
+
+function opsOverlap(a: PendingFeedOpKind, b: PendingFeedOpKind): boolean {
+  if (isBulkOp(a) || isBulkOp(b)) return true;
+  if ('id' in a) return opAffectsId(b, a.id);
+  return a.ids.some((id) => opAffectsId(b, id));
+}
+
+function stripSupersededTargets(older: PendingFeedOp, newer: PendingFeedOpKind): void {
+  if ('id' in older.kind) {
+    if (opAffectsId(newer, older.kind.id)) older.superseded = true;
+    return;
+  }
+  const remaining = older.kind.ids.filter((id) => !opAffectsId(newer, id));
+  if (remaining.length === 0) {
+    older.superseded = true;
+  } else {
+    older.kind = { ...older.kind, ids: remaining };
+  }
+}
+
+function beginFeedOp(
+  machineId: string,
+  kind: PendingFeedOpKind,
+  seenOnSuccess: readonly Pick<FeedRow, 'id' | 'kind'>[] = [],
+): { opId: number; epoch: number } | null {
+  const existing = pendingFeedOps.get(machineId);
+  if (existing !== undefined) {
+    for (let i = existing.length - 1; i >= 0; i -= 1) {
+      const candidate = existing[i];
+      if (!candidate.superseded && opsOverlap(candidate.kind, kind)) {
+        if (sameOpKind(candidate.kind, kind)) return null;
+        break;
+      }
+    }
+  }
+  nextFeedOpId += 1;
+  const opId = nextFeedOpId;
+  const epoch = bumpFeedEpoch(machineId);
+  const entry: PendingFeedOp = { id: opId, epoch, kind, superseded: false, seenOnSuccess };
+  if (existing === undefined) pendingFeedOps.set(machineId, [entry]);
+  else existing.push(entry);
+  republishFeedFromRaw(machineId);
+  return { opId, epoch };
+}
+
+function finishFeedOp(machineId: string, opId: number, snapshot: FeedSnapshot | null): void {
+  const ops = pendingFeedOps.get(machineId);
+  let completed: PendingFeedOp | undefined;
+  if (ops !== undefined) {
+    const remaining: PendingFeedOp[] = [];
+    for (const op of ops) {
+      if (op.id === opId) completed = op;
+      else remaining.push(op);
+    }
+    if (completed !== undefined && snapshot !== null) {
+      for (const older of remaining) {
+        if (older.id < completed.id && !older.superseded) {
+          stripSupersededTargets(older, completed.kind);
+        }
+      }
+    }
+    if (remaining.length === 0) pendingFeedOps.delete(machineId);
+    else pendingFeedOps.set(machineId, remaining);
+  }
+  if (snapshot !== null) {
+    if (completed !== undefined && completed.seenOnSuccess.length > 0) {
+      noteRowsSeen(machineId, completed.seenOnSuccess);
+    }
+    const opEpoch = completed?.epoch ?? 0;
+    const last = lastAppliedFeedEpoch.get(machineId) ?? 0;
+    if (opEpoch >= last) {
+      lastAppliedFeedEpoch.set(machineId, opEpoch);
+      applySnapshot(machineId, snapshot);
+      return;
+    }
+  }
+  republishFeedFromRaw(machineId);
+}
+
+function republishFeedFromRaw(machineId: string): void {
+  const feed = useAttentionFeedStore.getState().feeds[machineId];
+  const raw = rawFeedRows.get(machineId) ?? feed?.rows;
+  if (raw === undefined || feed === undefined) return;
+  setFeed(machineId, { ...feed, rows: overlayOptimisticRows(machineId, raw) });
 }
 
 function noteRowsSeen(machineId: string, rows: readonly Pick<FeedRow, 'id' | 'kind'>[]): void {
@@ -204,37 +354,11 @@ function clearRowSeen(machineId: string, notificationId: string): void {
     }
     if (seen.size === 0) optimisticallySeen.delete(machineId);
   }
-  const pending = pendingMarkRead.get(machineId);
-  if (pending !== undefined) {
-    pending.delete(notificationId);
-    if (pending.size === 0) pendingMarkRead.delete(machineId);
-  }
-}
-
-function beginMarkRowsRead(machineId: string, ids: readonly string[]): number {
-  const epoch = bumpFeedEpoch(machineId);
-  let pending = pendingMarkRead.get(machineId);
-  if (pending === undefined) {
-    pending = new Set();
-    pendingMarkRead.set(machineId, pending);
-  }
-  for (const id of ids) pending.add(id);
-  inFlightMarkRead.set(machineId, (inFlightMarkRead.get(machineId) ?? 0) + 1);
-  return epoch;
-}
-
-function finishMarkRowsRead(machineId: string): void {
-  const remaining = Math.max(0, (inFlightMarkRead.get(machineId) ?? 0) - 1);
-  if (remaining === 0) {
-    inFlightMarkRead.delete(machineId);
-    pendingMarkRead.delete(machineId);
-  } else {
-    inFlightMarkRead.set(machineId, remaining);
-  }
 }
 
 function overlayOptimisticRows(machineId: string, rows: readonly FeedRow[]): readonly FeedRow[] {
-  const inFlight = (inFlightMarkRead.get(machineId) ?? 0) > 0;
+  const ops = pendingFeedOps.get(machineId);
+  const inFlight = ops !== undefined && ops.length > 0;
   const seen = optimisticallySeen.get(machineId);
   if (seen !== undefined) {
     const liveStamps = new Set<string>();
@@ -247,19 +371,54 @@ function overlayOptimisticRows(machineId: string, rows: readonly FeedRow[]): rea
     if (seen.size === 0) optimisticallySeen.delete(machineId);
   }
   const activeSeen = optimisticallySeen.get(machineId);
-  const activePending = pendingMarkRead.get(machineId);
-  if ((activeSeen === undefined || activeSeen.size === 0) && (activePending === undefined || activePending.size === 0)) {
+  if ((activeSeen === undefined || activeSeen.size === 0) && !inFlight) {
     return rows;
   }
-  return rows.map((row) => {
-    if (row.awaitingApproval !== true && activePending?.has(row.id) === true) {
-      return row.read && row.seen === true ? row : { ...row, read: true, seen: true };
+  let next: FeedRow[] = rows.map((row) =>
+    activeSeen?.has(seenRowStamp(row)) === true && row.seen !== true ? { ...row, seen: true } : row,
+  );
+  if (ops !== undefined) {
+    for (const op of ops) {
+      if (op.superseded) continue;
+      if (op.seenOnSuccess.length > 0) {
+        const opSeen = new Set(op.seenOnSuccess.map(seenRowStamp));
+        next = next.map((row) => (opSeen.has(seenRowStamp(row)) && row.seen !== true ? { ...row, seen: true } : row));
+      }
+      switch (op.kind.type) {
+        case 'markRead':
+        case 'markAllRead':
+        case 'markFinishedSeen': {
+          const ids = new Set(op.kind.ids);
+          next = next.map((row) =>
+            row.awaitingApproval !== true && ids.has(row.id)
+              ? row.read && row.seen === true
+                ? row
+                : { ...row, read: true, seen: true }
+              : row,
+          );
+          break;
+        }
+        case 'markUnread': {
+          const id = op.kind.id;
+          next = next.map((row) =>
+            row.id === id ? { ...row, read: false, seen: false } : row,
+          );
+          break;
+        }
+        case 'dismiss': {
+          const id = op.kind.id;
+          next = next.filter((row) => row.awaitingApproval === true || row.id !== id);
+          break;
+        }
+        case 'clearAll': {
+          const ids = new Set(op.kind.ids);
+          next = next.filter((row) => row.awaitingApproval === true || !ids.has(row.id));
+          break;
+        }
+      }
     }
-    if (activeSeen?.has(seenRowStamp(row)) === true && row.seen !== true) {
-      return { ...row, seen: true };
-    }
-    return row;
-  });
+  }
+  return next;
 }
 
 function setFeed(machineId: string, feed: MachineFeedState): void {
@@ -268,6 +427,7 @@ function setFeed(machineId: string, feed: MachineFeedState): void {
 
 /** The computer's feed as just read or changed: the list shows it, the event record keeps its rows. */
 function applySnapshot(machineId: string, snapshot: FeedSnapshot): void {
+  rawFeedRows.set(machineId, snapshot.rows);
   const rows = overlayOptimisticRows(machineId, snapshot.rows);
   setFeed(machineId, { status: 'ready', rows });
   announcedEvents.retainFeed(machineId, rows);
@@ -340,6 +500,23 @@ export function pushAccepted(machineId: string, holds: boolean): void {
   announcedEvents.whenLoaded(() => {
     announcedEvents.setPushAccepted(machineId, holds);
     showPushComputers();
+  });
+}
+
+/**
+ * Records whether a registered push computer supports separate Approvals, Questions and Waiting choices
+ * (`pushSeparateNeedsYou`): false lists it for the older-computer notice in Settings › Notifications.
+ */
+export function setPushSplitSupported(machineId: string, supported: boolean): void {
+  useAttentionFeedStore.setState((state) => {
+    const has = state.legacySplitComputers.includes(machineId);
+    if (supported && !has) return state;
+    if (!supported && has) return state;
+    return {
+      legacySplitComputers: supported
+        ? state.legacySplitComputers.filter((id) => id !== machineId)
+        : [...state.legacySplitComputers, machineId],
+    };
   });
 }
 
@@ -447,11 +624,129 @@ async function notifyHostEvents(
   announcedEvents.whenLoaded(() => {
     const outOfFront = route === 'feed' && (front === null || front !== frontNow());
     if (outOfFront && announcedEvents.acceptsPush(machineId)) return;
-    processHostEvents(events, sessionFactsFor, notifyDeps, arrival);
+    processHostEvents(events, sessionFactsFor, notifyDeps, arrival, noteOutcome);
   }, arrival);
 }
 
-/** A push of a thread's turn under a coordinator (`threadReport`, CDXC:Notifications 2026-11-11 in pushToken.ts). */
+/*
+CDXC:Notifications 2026-12-01 DECISION: User picked, for a question whose details reach the phone after the 5 s a new
+event waits for the session list: notify it late once its question facts arrive ("notify late, cleanly"; option
+"notify again on later question facts"), not a longer wait. With Waiting Off and Questions not Off such a question
+would otherwise never notify.
+*/
+/*
+CDXC:Notifications 2026-12-04 WHY: a wait can turn out to be a question only once the session list shows the
+question: the list answered later than the 5 s a new event waits for it, or the question came with a later read.
+So a needs-input event that an Off choice kept quiet is held while the app runs and mapped again after each finished, successful read of its computer's session
+list, with the facts that read brought and its feed row's approval card as the feed shows it then. Only new facts
+notify late: a held event that was no question and now maps to one goes through the same gate as a new event and
+notifies once when Questions lets it. A changed choice alone notifies nothing late, as on `main`: a held question stays
+quiet when Questions is turned on, a held wait or approval when Waiting or Approvals is. A read that failed, that the
+phone cut off itself or that a re-pair made void maps nothing.
+Held are only needs-input events with a feed row id that an Off choice kept quiet; none that the rate limit, the
+session open on screen or an earlier announcement held back. Nothing is stored and no clock decides: a held event
+goes when it is announced or held back for another reason, when its row is no longer an unread needs-input row of
+the computer's feed as read, when the session list does not list its session, when the computer is removed, or when
+the app leaves the front for a computer whose pushes then announce its events. A hidden computer keeps its held
+events, unmapped, until it is shown again.
+*/
+/** A needs-input event an Off choice kept quiet, and whether it mapped to a question when it was last mapped. */
+type HeldEvent = { event: HostEvent; question: boolean };
+
+/** Per computer, by `sessionId\nrowId`: the needs-input events an Off choice kept quiet. */
+const heldByChoice = new Map<string, Map<string, HeldEvent>>();
+
+function heldKey(event: Pick<HostEvent, 'sessionId' | 'eventId'>): string {
+  return `${event.sessionId}\n${event.eventId}`;
+}
+
+/** Lets one held event of a computer go (`key`), or all of them. */
+function dropHeld(machineId: string, key?: string): void {
+  const held = heldByChoice.get(machineId);
+  if (held === undefined) return;
+  if (key !== undefined) held.delete(key);
+  if (key !== undefined && held.size > 0) return;
+  heldByChoice.delete(machineId);
+}
+
+/** Holds a needs-input event with a row id that an Off choice kept quiet; any other outcome lets it go. */
+function noteOutcome(event: HostEvent, outcome: NotificationOutcome): void {
+  if (event.kind !== 'needsInput' || event.eventId.length === 0) return;
+  if (outcome !== 'choiceOff') {
+    dropHeld(event.machineId, heldKey(event));
+    return;
+  }
+  let held = heldByChoice.get(event.machineId);
+  if (held === undefined) {
+    held = new Map();
+    heldByChoice.set(event.machineId, held);
+  }
+  // The Off choice was judged right now, on the event as mapped with the facts there are now (`processHostEvents`).
+  const question = mapEvent(event, sessionFactsFor(event.machineId, event.sessionId))?.kind === 'question';
+  held.set(heldKey(event), { event, question });
+}
+
+/** The held event's row while it is still an unread needs-input row of `rows`. */
+function waitingRow(rows: readonly FeedRow[], event: HostEvent): FeedRow | undefined {
+  return rows.find((row) => row.id === event.eventId && row.kind === 'needsInput' && !row.read);
+}
+
+/** The held event with its row's approval card as the feed shows it now: the card can close without a new row. */
+function withCurrentApproval(event: HostEvent, row: FeedRow): HostEvent {
+  if ((event.awaitingApproval === true) === (row.awaitingApproval === true)) return event;
+  const current: HostEvent = { ...event };
+  if (row.awaitingApproval === true) current.awaitingApproval = true;
+  else delete current.awaitingApproval;
+  return current;
+}
+
+/**
+ * After a successful read of the computer's session list: its held events (`heldByChoice`) whose rows still wait are
+ * mapped again, with their rows' approval cards as they are now. One that was no question and now maps to a question
+ * goes the way of a new event again (`processHostEvents`), so it is announced once when Questions lets it; the others
+ * stay held as they map now. One whose row no longer waits, or whose session the list no longer lists, goes.
+ */
+function announceHeld(machineId: string): void {
+  const held = heldByChoice.get(machineId);
+  if (held === undefined) return;
+  // Out of front, a computer that accepted this phone's push registration announces its events by push.
+  if (AppState.currentState !== 'active' && announcedEvents.acceptsPush(machineId)) {
+    dropHeld(machineId);
+    return;
+  }
+  // A hidden computer has no feed here (its feed is read no more): its held events wait, unmapped, until it is shown
+  // and its feed read again; so does one whose feed was not read yet.
+  const feed = useAttentionFeedStore.getState().feeds[machineId];
+  if (feed === undefined || feed.status === 'loading') return;
+  // With notifications off nothing is announced: a question that shows meanwhile is no news once they are on again.
+  const settings = useSettingsStore.getState().settings.notifications;
+  const notifying = NOTIFICATIONS_SUPPORTED && settings.askedAt !== undefined && settings.enabled;
+  const questions: HostEvent[] = [];
+  for (const [key, entry] of held) {
+    const row = waitingRow(feed.rows, entry.event);
+    if (row === undefined) {
+      held.delete(key);
+      continue;
+    }
+    const event = withCurrentApproval(entry.event, row);
+    const mapped = mapEvent(event, sessionFactsFor(machineId, event.sessionId));
+    if (mapped === null) {
+      held.delete(key);
+      continue;
+    }
+    const question = mapped.kind === 'question';
+    if (question && !entry.question && notifying) questions.push(event);
+    else held.set(key, { event, question });
+  }
+  if (held.size === 0) {
+    dropHeld(machineId);
+    return;
+  }
+  if (questions.length === 0) return;
+  processHostEvents(questions, sessionFactsFor, notifyDeps, announcedEvents.arrive(), noteOutcome);
+}
+
+/** A push of a thread's turn under a coordinator (`threadReport`, CDXC:Notifications 2026-11-27 in pushToken.ts). */
 const THREAD_REPORT_KIND = 'threadReport';
 
 /** The kinds a push can notify with (a push without alert, when an agent starts, never does). */
@@ -468,36 +763,53 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
     push.notificationId.length > 0
       ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((entry) => entry.id === push.notificationId)
       : undefined;
+  const openSessionId = push.openSessionId ?? row?.openSessionId;
   return {
     machineId,
     sessionId: push.sessionId,
     kind: push.kind,
     eventId: push.notificationId,
     occurredAt: row?.createdAt ?? new Date().toISOString(),
+    ...(row?.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
   };
 }
 
 /**
- * A push iOS asks the app about (the app is in front, or inactive): true when the app takes it (iOS then shows
- * nothing of it), false when iOS is to show it as it came (data the app cannot read, a computer it cannot name:
- * nothing is lost).
+ * A push iOS asks the app about (the app is in front, or inactive), with `sound` when it carries one: true when the
+ * app takes it (iOS then shows nothing of it), false when iOS is to show it as it came (data the app cannot read, a
+ * computer it cannot name: nothing is lost).
  */
-function takeForegroundPush(data: unknown): boolean {
+function takeForegroundPush(data: unknown, sound: boolean): boolean {
   const push = pushEventFromData(data);
   if (push === null) return false;
   if (push.kind === THREAD_REPORT_KIND || push.worker === true) {
     // A worker's news (a thread's turn, question or error under a coordinator): the computer sends it only for a
-    // Workers choice that is not Off, and with or without its sound as chosen, so iOS shows it as it came, unless the
-    // choice is Off by now or its session is open here.
+    // Workers choice that is not Off (a worker's question also for Questions while Include worker questions is on,
+    // the more alerting of the two), and with or without its sound as chosen, so iOS shows it as it came, unless that
+    // choice is Off by now or its session is open here. A worker's question, finished turn or error gets one notice:
+    // when its feed row announced it already the app takes the push, else iOS shows it and it is the event's
+    // notification in the record, so its feed row announces nothing again.
     const settings = useSettingsStore.getState().settings.notifications;
     const machineId = pushMachineId(push.machineId, enabledMachines(useMachinesStore.getState()));
-    if (alertChoiceFor('threadReport', settings) === 'off' || !settings.enabled) return true;
-    return machineId !== null && sessionOnScreen(machineId, push.sessionId);
+    const choice =
+      push.worker === true && push.kind === 'needsInput'
+        ? alertChoiceFor('question', settings, { worker: true })
+        : alertChoiceFor('threadReport', settings);
+    if (choice === 'off' || !settings.enabled) return true;
+    if (machineId !== null && sessionOnScreen(machineId, push.sessionId)) return true;
+    const kind = HOST_EVENT_KINDS.find((known) => known === push.kind);
+    const event = kind === undefined ? null : pushHostEvent(push);
+    if (kind === undefined || event === null) return false;
+    if (announcedEvents.hadNotification(pushIdentity(event, kind))) return true;
+    recordPushShownByIos(push, sound, false, true);
+    return false;
   }
   if (!NOTIFYING_KINDS.has(push.kind)) return true;
   // A per-pool account push (`account:pool:<provider>`) belongs to no session, so let iOS display
   // the server's push banner as sent (when failed alerts are enabled) instead of dropping it in `mapEvent`.
-  if (push.sessionId.startsWith(ACCOUNT_SESSION_PREFIX)) {
+  // So does a computer short of disk or memory (`computer:load`): the computer's push is its one notification.
+  if (push.sessionId.startsWith(ACCOUNT_SESSION_PREFIX) || push.sessionId.startsWith(COMPUTER_SESSION_PREFIX)) {
     const settings = useSettingsStore.getState().settings.notifications;
     return !settings.enabled || alertChoiceFor('failed', settings) === 'off';
   }
@@ -514,24 +826,30 @@ function takeForegroundPush(data: unknown): boolean {
  * record of announced events takes it as its event's notification whatever the switches and the rate limit say
  * now (`shownBySystem`), so a copy of the event that comes later, from the feed or the Sessions list, announces
  * nothing more, and a push without a sound leaves the event's attention sound to the Sessions list. It counts as
- * shown from now (its arrival), once: `again` is the same presentation recorded once more.
+ * shown from now (its arrival), once: `again` is the same presentation recorded once more. A worker's push iOS shows
+ * while the app is in front (`inFront`, `takeForegroundPush`) is not counted itself: its event's later copies (the
+ * Sessions list's sound, the feed row) count as they count when no push was shown.
  */
-export function recordPushShownByIos(push: PushEvent, sound: boolean, again: boolean): void {
+export function recordPushShownByIos(push: PushEvent, sound: boolean, again: boolean, inFront = false): void {
   const kind = HOST_EVENT_KINDS.find((known) => known === push.kind);
   if (kind === undefined) return;
   const event = pushHostEvent(push);
   if (event === null) return;
   const arrival = announcedEvents.arrive();
   announcedEvents.whenLoaded(() => {
-    const identity: EventIdentity = {
-      machineId: event.machineId,
-      sessionId: event.sessionId,
-      kind,
-      rowId: event.eventId,
-      episode: provenAttention(event.occurredAt, sessionFactsFor(event.machineId, event.sessionId)),
-    };
-    announcedEvents.shownBySystem(identity, sound, { at: arrival.at, again });
+    announcedEvents.shownBySystem(pushIdentity(event, kind), sound, { at: arrival.at, again, inFront });
   }, arrival);
+}
+
+/** The record's identity of a push's event, in the attention the session list shows it came in (rules 1 to 3). */
+function pushIdentity(event: HostEvent, kind: HostEventKind): EventIdentity {
+  return {
+    machineId: event.machineId,
+    sessionId: event.sessionId,
+    kind,
+    rowId: event.eventId,
+    episode: provenAttention(event.occurredAt, sessionFactsFor(event.machineId, event.sessionId)),
+  };
 }
 
 /** Open live feed channels per computer, as their close functions. */
@@ -613,6 +931,7 @@ function ensureStream(machineId: string): void {
         },
         (frame) => noteApprovalFrame(machineId, frame),
         (frame) => noteSwitchRequestFrame(machineId, frame),
+        () => metersChanged(machineId),
       );
       streams.set(machineId, close);
       source.setStreamed(machineId, true);
@@ -679,7 +998,8 @@ function refreshSessionList(machineId: string): Promise<void> | null {
     if (asks) void readSessionList(machineId);
     return null;
   }
-  const unread = (useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary ?? null) === null;
+  const inventory = useInventoryStore.getState().inventoriesByMachineId[machineId];
+  const unread = inventory === undefined || !inventory.hasLoaded || inventory.fromCache || inventory.summary === null;
   return asks || unread || sessionListReads.has(machineId) ? readSessionList(machineId) : null;
 }
 
@@ -764,25 +1084,35 @@ export async function removeFeedRowDevice(machineId: string, notificationId: str
  * the computer did not take it, its feed is read again so the row comes back as it is there; false then.
  */
 export async function changeFeedRow(machineId: string, update: FeedUpdate): Promise<boolean> {
-  bumpFeedEpoch(machineId);
+  const opKind: PendingFeedOpKind =
+    update.action === 'dismiss'
+      ? { type: 'dismiss', id: update.notificationId }
+      : update.action === 'markUnread'
+        ? { type: 'markUnread', id: update.notificationId }
+        : { type: 'markRead', ids: [update.notificationId] };
+  const existing =
+    update.action === 'markRead'
+      ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((row) => row.id === update.notificationId)
+      : undefined;
+  const started = beginFeedOp(machineId, opKind, existing !== undefined ? [existing] : []);
+  if (started === null) return true;
   if (update.action === 'markUnread') {
     clearRowSeen(machineId, update.notificationId);
-  } else {
-    const existing = useAttentionFeedStore.getState().feeds[machineId]?.rows.find((row) => row.id === update.notificationId);
-    if (existing !== undefined) noteRowsSeen(machineId, [existing]);
   }
-  editFeed(machineId, (rows) =>
-    update.action === 'dismiss'
-      ? rows.filter((row) => row.id !== update.notificationId || row.awaitingApproval === true)
-      : rows.map((row) =>
-          row.id !== update.notificationId || row.awaitingApproval === true
-            ? row
-            : { ...row, read: update.action === 'markRead', seen: update.action === 'markRead' },
-        ),
-  );
-  const ok = await updateAttentionFeed(machineId, update);
-  if (!ok) void source.refresh(machineId);
-  return ok;
+  const machine = machineById(machineId);
+  if (machine === undefined) {
+    finishFeedOp(machineId, started.opId, null);
+    return false;
+  }
+  try {
+    const snapshot = await updateFeed(await feedRpc(machine), update);
+    finishFeedOp(machineId, started.opId, snapshot);
+    return true;
+  } catch (error) {
+    finishFeedOp(machineId, started.opId, null);
+    logAppEvent(`${machineDisplayLabel(machine)}: notification ${update.action} failed (${failureCategory(error)})`);
+    return false;
+  }
 }
 
 /**
@@ -805,6 +1135,7 @@ export async function markEveryFeedSeen(machineIds: readonly string[]): Promise<
         const snapshot = await updateWholeFeed(await feedRpc(machine), 'markAllSeen');
         // Ignore a late `markAllSeen` answer if a newer local mutation (such as closing the list) already started.
         if (feedEpoch(machineId) === startedEpoch) {
+          noteAppliedFeedEpoch(machineId, startedEpoch);
           applySnapshot(machineId, snapshot);
         }
         return true;
@@ -840,38 +1171,28 @@ export async function markShownFeedRowsRead(
     entries.map(async ([machineId, ids]) => {
       const idSet = new Set(ids);
       const currentRows = useAttentionFeedStore.getState().feeds[machineId]?.rows ?? [];
-      noteRowsSeen(
+      const started = beginFeedOp(
         machineId,
+        { type: 'markRead', ids },
         currentRows.filter((row) => idSet.has(row.id)),
       );
-      const startedEpoch = beginMarkRowsRead(machineId, ids);
-      editFeed(machineId, (rows) =>
-        rows.map((row) =>
-          idSet.has(row.id) && row.awaitingApproval !== true ? { ...row, read: true, seen: true } : row,
-        ),
-      );
+      if (started === null) return true;
       const machine = machineById(machineId);
       if (machine === undefined) {
-        finishMarkRowsRead(machineId);
+        finishFeedOp(machineId, started.opId, null);
         return false;
       }
       try {
         const snapshot = await markShownRowsRead(await feedRpc(machine), ids);
-        finishMarkRowsRead(machineId);
-        if (feedEpoch(machineId) === startedEpoch) {
-          applySnapshot(machineId, snapshot);
-        }
+        finishFeedOp(machineId, started.opId, snapshot);
         return true;
       } catch {
         try {
           const snapshot = await markRowsRead(await feedRpc(machine), ids);
-          finishMarkRowsRead(machineId);
-          if (snapshot !== null && feedEpoch(machineId) === startedEpoch) {
-            applySnapshot(machineId, snapshot);
-          }
+          finishFeedOp(machineId, started.opId, snapshot);
           return true;
         } catch (error) {
-          finishMarkRowsRead(machineId);
+          finishFeedOp(machineId, started.opId, null);
           logAppEvent(`${machineDisplayLabel(machine)}: notification markRead failed (${failureCategory(error)})`);
           return false;
         }
@@ -889,9 +1210,8 @@ export async function markShownFeedRowsRead(
 export async function changeEveryFeed(machineIds: readonly string[], action: 'markAllRead' | 'markFinishedSeen' | 'clearAll'): Promise<boolean> {
   const results = await Promise.all(
     machineIds.map(async (machineId) => {
-      bumpFeedEpoch(machineId);
       const currentRows = useAttentionFeedStore.getState().feeds[machineId]?.rows ?? [];
-      noteRowsSeen(machineId, currentRows);
+      const approvalRows = currentRows.filter((row) => row.awaitingApproval === true);
       // A computer on an older gxserver refuses markFinishedSeen: its unread "finished" rows are then marked read one
       // by one (taken before the optimistic edit below reads them here).
       const finishedIds =
@@ -900,22 +1220,41 @@ export async function changeEveryFeed(machineIds: readonly string[], action: 'ma
               .filter((row) => row.kind === 'finished' && !row.read && row.awaitingApproval !== true)
               .map((row) => row.id)
           : [];
-      editFeed(machineId, (rows) =>
+      const targetIds =
+        action === 'markFinishedSeen'
+          ? finishedIds
+          : currentRows.filter((row) => row.awaitingApproval !== true).map((row) => row.id);
+      const opKind: PendingFeedOpKind =
         action === 'clearAll'
-          ? rows.filter((row) => row.awaitingApproval === true)
+          ? { type: 'clearAll', ids: targetIds }
           : action === 'markFinishedSeen'
-            ? rows.map((row) => (row.kind === 'finished' && row.awaitingApproval !== true ? { ...row, read: true, seen: true } : row))
-            : rows.map((row) => (row.awaitingApproval === true ? row : { ...row, read: true, seen: true })),
-      );
+            ? { type: 'markFinishedSeen', ids: targetIds }
+            : { type: 'markAllRead', ids: targetIds };
+      const started = beginFeedOp(machineId, opKind, action === 'markFinishedSeen' ? [] : approvalRows);
+      if (started === null) return true;
       const machine = machineById(machineId);
-      if (machine === undefined) return false;
+      if (machine === undefined) {
+        finishFeedOp(machineId, started.opId, null);
+        return false;
+      }
       try {
-        applySnapshot(machineId, await updateWholeFeed(await feedRpc(machine), action));
+        const snapshot = await updateWholeFeed(await feedRpc(machine), action);
+        finishFeedOp(machineId, started.opId, snapshot);
         return true;
       } catch (error) {
-        if (action === 'markFinishedSeen') return markAttentionRowsRead(machineId, finishedIds);
+        if (action === 'markFinishedSeen') {
+          try {
+            const snapshot = await markRowsRead(await feedRpc(machine), finishedIds);
+            finishFeedOp(machineId, started.opId, snapshot);
+            return true;
+          } catch (fallbackError) {
+            finishFeedOp(machineId, started.opId, null);
+            logAppEvent(`${machineDisplayLabel(machine)}: notification ${action} failed (${failureCategory(fallbackError)})`);
+            return false;
+          }
+        }
+        finishFeedOp(machineId, started.opId, null);
         logAppEvent(`${machineDisplayLabel(machine)}: notification ${action} failed (${failureCategory(error)})`);
-        void source.refresh(machineId);
         return false;
       }
     }),
@@ -1069,7 +1408,9 @@ export function removeEndedRow(machineId: string, sessionId: string): void {
 export async function refreshNotificationPermission(): Promise<void> {
   if (!NOTIFICATIONS_SUPPORTED) return;
   try {
-    useAttentionFeedStore.setState({ permission: await expoPermission.current() });
+    const permission = await expoPermission.current();
+    useAttentionFeedStore.setState({ permission });
+    if (permission === 'granted') void ensureProvidesAppNotificationSettings();
   } catch {
     // The page keeps the last known state.
   }
@@ -1099,7 +1440,8 @@ let taps = 0;
 
 /**
  * A waiting event's push carries no link: the session opens at its question card when the session's fresh list
- * shows a pending question (`hasQuestion`, the rule of a "has a question" notification), else as a tap in the
+ * shows a pending question (`hasQuestion`, the rule of a "has a question" notification) and no open approval card
+ * (an approval comes first, as `mapEvent` files it), else as a tap in the
  * Sessions list opens it. The list is read anew at the tap and waited for at most `SESSION_LIST_WAIT_MS`, so the
  * session never waits longer to open. When the read ends within that, the session opens once, as the list then
  * says. When it does not, the session opens then, as the list last read says, and the tap keeps its question
@@ -1124,12 +1466,13 @@ async function openWaitingPush(
       opening,
     );
   };
+  const asksQuestion = (facts: SessionFacts | undefined): boolean =>
+    facts?.awaitingApproval !== true && hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false);
   // Superseded while it waited for the saved computers: no session list is read for it.
   if (!current()) return;
   const machine = machineById(machineId);
   if (machine === undefined) {
-    const facts = sessionFactsFor(machineId, sessionId);
-    open(hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false));
+    open(asksQuestion(sessionFactsFor(machineId, sessionId)));
     return;
   }
   let ended = false;
@@ -1150,13 +1493,11 @@ async function openWaitingPush(
       ended = true;
     });
   await within(fresh, SESSION_LIST_WAIT_MS);
-  const facts = sessionFactsFor(machineId, sessionId);
-  const question = hasQuestion(facts?.pendingQuestionCount ?? 0, facts?.awaitingAnswer ?? false);
+  const question = asksQuestion(sessionFactsFor(machineId, sessionId));
   open(question);
   if (ended || question) return;
   if (!(await fresh)) return;
-  const latest = sessionFactsFor(machineId, sessionId);
-  if (!hasQuestion(latest?.pendingQuestionCount ?? 0, latest?.awaitingAnswer ?? false)) return;
+  if (!asksQuestion(sessionFactsFor(machineId, sessionId))) return;
   open(true);
 }
 
@@ -1178,11 +1519,15 @@ function openTapped(data: Partial<NotificationData>): void {
   // A waiting pairing or server link (CDXC:Security 2026-12-05 in app/deepLinkHandler.ts): the computer that pushed
   // it, never one the link names.
   const approvalsLink = typeof data.url === 'string' && parseApprovalsLink(data.url) !== null;
+  // A computer short of disk or memory (`ghostex://computer-load`): the fix chat on the computer that pushed it.
+  const computerLoad =
+    sessionId.startsWith(COMPUTER_SESSION_PREFIX) || (typeof data.url === 'string' && parseComputerLoadLink(data.url) !== null);
   const opening =
-    isAccount || accountsLink !== null || approvalsLink ? undefined : tapOpens(machineId, sessionId);
+    isAccount || accountsLink !== null || approvalsLink || computerLoad ? undefined : tapOpens(machineId, sessionId);
   const navigations = personNavigations();
   const current = (): boolean => tap === taps && personNavigations() === navigations;
-  if (approvalsLink) openDeepLink(approvalsDeepLink(machineId), current);
+  if (computerLoad) openDeepLink(computerLoadDeepLink(machineId), current);
+  else if (approvalsLink) openDeepLink(approvalsDeepLink(machineId), current);
   else if (accountsLink !== null) openDeepLink(accountsDeepLink(accountsLink.machineId ?? machineId), current);
   else if (typeof data.url === 'string') openDeepLink(data.url, current, opening);
   else if (isAccount) openDeepLink(accountsDeepLink(machineId), current);
@@ -1215,7 +1560,7 @@ let installed = false;
 export function initAttentionNotifications(): void {
   if (installed) return;
   installed = true;
-  installNotificationCentre(openTapped, takeForegroundPush);
+  installNotificationCentre(openTapped, takeForegroundPush, () => openDeepLink(notificationsSettingsDeepLink()));
   // A tapped Android persistent notification row opens its session as the bell's row does.
   setSessionOpenedMarker(markSessionOpened);
   // What was announced before this launch, so a late copy of it stays silent (`eventIdentity.ts`, rule 4).
@@ -1237,12 +1582,16 @@ export function initAttentionNotifications(): void {
   // The notifications question waits for the first paired computer and says why first (askAfterPairing.ts).
   installAskAfterPairing(askForNotificationsOnce);
   // A removed or hidden computer leaves the list and closes its channel; the event record keeps a hidden one's
-  // record and a removed one's events of the last two hours (`eventIdentity.ts`, rule 4).
+  // record and a removed one's events of the last two hours (`eventIdentity.ts`, rule 4). A removed computer's held
+  // events go; a hidden one keeps them (`heldByChoice`).
   useMachinesStore.subscribe(() => {
+    const saved = new Set(useMachinesStore.getState().machines.map((machine) => machine.id));
+    for (const id of [...heldByChoice.keys()]) if (!saved.has(id)) dropHeld(id);
     keepKnownComputers();
     const ids = new Set(enabledMachines(useMachinesStore.getState()).map((machine) => machine.id));
     const feeds = useAttentionFeedStore.getState().feeds;
-    if (Object.keys(feeds).some((id) => !ids.has(id))) {
+    const legacySplit = useAttentionFeedStore.getState().legacySplitComputers;
+    if (Object.keys(feeds).some((id) => !ids.has(id)) || legacySplit.some((id) => !ids.has(id))) {
       for (const id of Object.keys(feeds)) {
         if (ids.has(id)) continue;
         feedSnapshots.delete(id);
@@ -1250,11 +1599,24 @@ export function initAttentionNotifications(): void {
       }
       useAttentionFeedStore.setState((state) => ({
         feeds: Object.fromEntries(Object.entries(feeds).filter(([id]) => ids.has(id))),
+        legacySplitComputers: state.legacySplitComputers.filter((id) => ids.has(id)),
         closed: Object.fromEntries(Object.entries(state.closed).filter(([id]) => ids.has(id))),
       }));
     }
     // A hidden or removed computer's feed is read no more.
     for (const [id, close] of [...streams]) if (!ids.has(id)) close();
+  });
+  // After each successful read of a computer's session list its held events are mapped again (`announceHeld`). Only
+  // a successful read sets `loadedAt`: the start of a read, a failed one, one the phone cut off itself and one a
+  // re-pair made void keep it, with the facts of the last read.
+  useInventoryStore.subscribe((state, previous) => {
+    for (const id of [...heldByChoice.keys()]) {
+      const nextInv = state.inventoriesByMachineId[id];
+      const prevInv = previous.inventoriesByMachineId[id];
+      const loadedAt = nextInv !== undefined && nextInv.hasLoaded && !nextInv.fromCache ? nextInv.loadedAt : null;
+      const prevLoadedAt = prevInv !== undefined && prevInv.hasLoaded && !prevInv.fromCache ? prevInv.loadedAt : null;
+      if (loadedAt !== null && loadedAt !== prevLoadedAt) announceHeld(id);
+    }
   });
   // Back from the background iOS goes through `inactive` before `active`: the source forgets what it saw at
   // the first state that is no longer `background`, so no read from then on (the return's own, the poll
@@ -1271,7 +1633,11 @@ export function initAttentionNotifications(): void {
   // again, also while the stored record is still read.
   let inactiveInFront = AppState.currentState === 'inactive';
   AppState.addEventListener('change', (next) => {
-    if (next !== 'active') frontStretch += 1;
+    if (next !== 'active') {
+      frontStretch += 1;
+      // Out of front a computer that accepted this phone's push registration announces its events by push.
+      for (const id of [...heldByChoice.keys()]) if (announcedEvents.acceptsPush(id)) dropHeld(id);
+    }
     if (next === 'background') {
       away = true;
       inactiveInFront = false;

@@ -17,7 +17,7 @@ import type { GhostexSession } from '../../contract/mobileSummary';
 import { ChevronRightGlyph, FlowerGlyph } from './icons';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { useComputerShortName, useComputerTabIcon } from '../../machines/computerIcons';
-import { HEADER_CHEVRON_INSET, TOUCH_ROW_HEIGHT, ds, inkStyleSheets, inkWash, useSidebarInk } from './rows';
+import { HEADER_CHEVRON_INSET, ROW_RADIUS, TOUCH_ROW_HEIGHT, ds, inkStyleSheets, inkWash, useSidebarInk } from './rows';
 import StatusDotStack from './StatusDotStack';
 
 export { CHIEF_LABEL, CHIEF_NAME } from '../../contract/chief';
@@ -127,7 +127,7 @@ const chiefStyles = inkStyleSheets((ink) =>
       paddingLeft: ds(5 + 18),
       paddingRight: ds(6),
       gap: ds(10),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     pressed: {
       backgroundColor: inkWash(ink, 0.06),
@@ -170,7 +170,7 @@ const chiefStyles = inkStyleSheets((ink) =>
       paddingLeft: ds(8),
       paddingRight: ds(6),
       gap: ds(8),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     otherTitle: {
       flex: 1,

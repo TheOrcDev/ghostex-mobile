@@ -487,7 +487,7 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 4,
     paddingHorizontal: 5,
   },
-  activeTagText: { color: P.muted, fontSize: 10, lineHeight: 14, fontWeight: '500' },
+  activeTagText: { color: P.muted, fontSize: 11, lineHeight: 14, fontWeight: '500' },
   accountName: { color: P.foreground, fontSize: 14 },
   accountAction: { color: P.primary, fontSize: 13 },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: P.menuBorder },
@@ -534,7 +534,7 @@ const usageRowStyles = StyleSheet.create({
   columnHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 6 },
   columnLabel: { fontSize: 12, lineHeight: 15, fontWeight: '500', flexShrink: 1 },
   columnValue: { fontSize: 12, lineHeight: 15, fontWeight: '600' },
-  columnReset: { fontSize: 10, lineHeight: 12 },
+  columnReset: { fontSize: 11, lineHeight: 12 },
   track: { height: 3, borderRadius: 2, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 2 },
 });

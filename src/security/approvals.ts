@@ -14,7 +14,7 @@
  * of bugs", and "add a toggle to require touch id/pin etc for access but disabled by default, add it to
  * security". A computer that says `plainApprovals` takes Approve as one tap: no approver key, no
  * signature. When its "Require Face ID to approve" switch is on (`requirePresence`, shared with the
- * computer's Settings > Security), the phone asks for Face ID or the fingerprint first. A computer from
+ * computer's Settings > Permissions), the phone asks for Face ID or the fingerprint first. A computer from
  * before plain approvals (Ghostex 11.2.2 and earlier) still gets the signed approval below; delete that
  * path, `ensureEnrolled` and `waitForApproval` once those computers no longer matter.
  */
@@ -103,7 +103,7 @@ export async function setNeverStop(machine: MachineConnectionTarget, on: boolean
   if (error !== null) throw error;
 }
 
-/** Turns the computer's "Require Face ID to approve" switch on or off (its Settings > Security). */
+/** Turns the computer's "Require Face ID to approve" switch on or off (its Settings > Permissions). */
 export async function setRequirePresence(machine: MachineConnectionTarget, on: boolean): Promise<void> {
   const error = failed(
     await rpc(machine, 'dispatchRendererCommand', {

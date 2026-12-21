@@ -78,11 +78,20 @@ export async function refreshAgentDefaults(machine: MachineConnectionTarget): Pr
 
 /** Keeps each connected computer's agent defaults fresh (every 30 minutes at most) while Sessions is mounted. */
 export function useAgentDefaultsRefresh(
-  inventoriesByMachineId: Readonly<Record<string, { summary: unknown; lastError: string | null }>>,
+  inventoriesByMachineId: Readonly<
+    Record<string, { summary: unknown; lastError: string | null; hasLoaded?: boolean; fromCache?: boolean }>
+  >,
 ): void {
   useEffect(() => {
     for (const [machineId, inventory] of Object.entries(inventoriesByMachineId)) {
-      if (inventory.summary === null || inventory.lastError !== null) continue;
+      if (
+        inventory.summary === null ||
+        inventory.lastError !== null ||
+        inventory.hasLoaded === false ||
+        inventory.fromCache === true
+      ) {
+        continue;
+      }
       const target = lookupMachineTarget(machineId);
       if (target !== null) void refreshAgentDefaults(target);
     }

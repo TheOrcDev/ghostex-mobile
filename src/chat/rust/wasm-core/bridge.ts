@@ -28,6 +28,7 @@
 import { logAppEvent } from '../../../app/appLog';
 import { ChatCoreError } from '../core-types';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
+import { formatBridgeScript } from './bridgeEncoding';
 import { PAGE_COPY_FAILED_CODE, PageRestarts } from './pageLoad';
 
 /** One request the page answers (`{id, op, handle?, args?}` in the page's protocol). */
@@ -318,7 +319,7 @@ class WasmCoreBridge {
       requests.length === 1
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
-    GhostexNative.postToWebView(tag, `window.gxChatCore.receive(${JSON.stringify(JSON.stringify(message))})`);
+    GhostexNative.postToWebView(tag, formatBridgeScript(message));
     return { ids, answers };
   }
 

@@ -1,5 +1,5 @@
 /**
- * GBot Settings on the phone, from a bot's long press: Profile (name, title, description, icon, colour, agent, model,
+ * GBot Settings on the phone, from a bot's long press: Profile (name, title, description, face, icon, colour, agent, model,
  * approval level, and its department, which opens the Department tab), Instructions (the GBot's standing instructions, with the computer's
  * notice when SOUL.md was changed by hand), Department (GbotDepartmentView.tsx), Memory (GbotMemoryView.tsx: read-only, with Undo) and Routines
  * (GbotRoutinesView.tsx), Computer (GbotComputerView.tsx: where its chats run) and Bot API (GbotApiView.tsx: apps messaging
@@ -22,7 +22,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { GbotIcon } from '../../components/sessions/gbotIcons';
+import GbotFace from '../../components/sessions/GbotFace';
 import {
   changedGbotFields,
   GBOT_APPROVALS,
@@ -42,6 +42,7 @@ import GbotMemoryView from './GbotMemoryView';
 import GbotRoutinesView, { type GbotRoutineVerb } from './GbotRoutinesView';
 import GbotComputerView, { type GbotComputerChange } from './GbotComputerView';
 import GbotApiView, { type GbotApiVerb } from './GbotApiView';
+import GbotFaceField from './GbotFaceField';
 import GbotVoiceField from './GbotVoiceField';
 import type { GbotApi } from '../../contract/gbotApi';
 import type { GbotComputer } from '../../contract/gbotComputer';
@@ -91,6 +92,8 @@ export type GbotSettingsSheetProps = {
   /** The Memory tab: read the GBot's memory, and undo its newest change. */
   loadMemory: () => Promise<GbotMemory>;
   undoMemory: (change: string) => Promise<GbotMemory>;
+  /** Turns its memory reflection and recall on or off, then answers the memory. */
+  setAutoMemory: (on: boolean) => Promise<GbotMemory>;
   /** The Routines tab (GbotRoutinesView.tsx): list the GBot's routines, and pause, resume, run or remove one. */
   loadRoutines: () => Promise<GbotRoutine[]>;
   actRoutine: (verb: GbotRoutineVerb, id: string) => Promise<GbotRoutine[]>;
@@ -107,6 +110,11 @@ export type GbotSettingsSheetProps = {
   initialTab?: GbotSettingsTab;
   /** Profile's Voice (GbotVoiceField.tsx): saves the voice it answers calls in at once. */
   saveVoice: (voice: string) => Promise<GbotVoiceState>;
+  /** Profile's Face (GbotFaceField.tsx): saves its face in the GBots list at once. */
+  saveFace: (face: string, picture?: string) => Promise<void>;
+  /** Memory's "Shared by all GBots": the preferences every GBot reads, and saving them. */
+  loadSharedPrefs: () => Promise<string>;
+  saveSharedPrefs: (text: string) => Promise<string>;
 };
 
 /**
@@ -247,7 +255,9 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
       }
     >
       <View style={styles.head}>
-        {draft !== null ? <GbotIcon icon={draft.icon} color={gbotColorHex(draft.color)} size={22} /> : null}
+        {draft !== null && saved !== null ? (
+          <GbotFace face={saved.face} picture={saved.picture} color={gbotColorHex(draft.color)} size={26} />
+        ) : null}
         <Text style={styles.title} numberOfLines={1}>
           {name}
         </Text>
@@ -271,6 +281,15 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
             onChange={(value) => set('description', value)}
             multiline
           />
+          {/* A computer from before faces sends none: the field would save nowhere. */}
+          {saved.face.length > 0 ? (
+            <GbotFaceField
+              face={saved.face}
+              picture={saved.picture}
+              colorHex={gbotColorHex(draft.color)}
+              save={props.saveFace}
+            />
+          ) : null}
           <GbotIconPicker value={draft.icon} color={draft.color} onChange={(value) => set('icon', value)} />
           <GbotColorPicker value={draft.color} onChange={(value) => set('color', value)} />
           {saved.voice !== null ? <GbotVoiceField initial={saved.voice} save={props.saveVoice} /> : null}
@@ -343,7 +362,15 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
       {tab === 'department' ? (
         <GbotDepartmentView name={name} load={props.loadDepartments} act={props.actDepartment} />
       ) : null}
-      {tab === 'memory' ? <GbotMemoryView load={props.loadMemory} undo={props.undoMemory} /> : null}
+      {tab === 'memory' ? (
+        <GbotMemoryView
+          load={props.loadMemory}
+          undo={props.undoMemory}
+          setAutoMemory={props.setAutoMemory}
+          loadShared={props.loadSharedPrefs}
+          saveShared={props.saveSharedPrefs}
+        />
+      ) : null}
       {tab === 'routines' ? (
         <GbotRoutinesView name={saved?.name ?? props.name} load={props.loadRoutines} act={props.actRoutine} />
       ) : null}

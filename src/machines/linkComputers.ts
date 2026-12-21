@@ -78,18 +78,50 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** `host`'s one-time code, as `connectBackToComputer` takes it. */
+/** `host`'s one-time code, as `connectBackToComputer` takes it. Auto-enables Easy Connect on managed hosts when off. */
 async function codeOf(host: LinkComputer): Promise<Record<string, unknown>> {
-  const answer = record(await call(host, 'remotePairingCode', { openTunnel: true }, ASK_TIMEOUT_MS));
-  const code = record(record(answer?.easyConnect)?.code);
-  const fields = {
-    address: text(code?.address),
-    port: typeof code?.port === 'number' ? code.port : null,
-    secret: text(code?.secret),
-    name: text(code?.name) ?? host.name,
-    user: text(code?.user),
-    sshPort: typeof code?.sshPort === 'number' ? code.sshPort : 22,
+  const readCode = async () => {
+    const answer = record(await call(host, 'remotePairingCode', { openTunnel: true }, ASK_TIMEOUT_MS));
+    const code = record(record(answer?.easyConnect)?.code);
+    return {
+      address: text(code?.address),
+      port: typeof code?.port === 'number' ? code.port : null,
+      secret: text(code?.secret),
+      name: text(code?.name) ?? host.name,
+      user: text(code?.user),
+      sshPort: typeof code?.sshPort === 'number' ? code.sshPort : 22,
+    };
   };
+  let fields = await readCode();
+  if (fields.address === null || fields.port === null || fields.user === null) {
+    // Headless linking (W593): auto-enable Easy Connect on managed hosts and wait for startup.
+    let enabled = false;
+    try {
+      await call(host, 'updateTailcatState', { kind: 'setEnabled', enabled: true }, START_TIMEOUT_MS);
+      enabled = true;
+    } catch {
+      // Fall through to the disabled message below.
+    }
+    if (enabled) {
+      const deadline = Date.now() + 8_000;
+      while (Date.now() < deadline) {
+        try {
+          fields = await readCode();
+          if (fields.address !== null && fields.port !== null && fields.user !== null) {
+            break;
+          }
+        } catch {
+          // Keep polling until the helper finishes starting or the deadline lapses.
+        }
+        await sleep(500);
+      }
+      if (fields.address === null || fields.port === null || fields.user === null) {
+        throw new LinkError(
+          `Easy Connect was turned on on ${host.name} but is still starting. Wait a moment and try again.`,
+        );
+      }
+    }
+  }
   if (fields.address === null || fields.port === null || fields.user === null) {
     throw new LinkError(`Easy Connect is off on ${host.name}. Turn it on there, then try again.`);
   }
@@ -151,12 +183,20 @@ async function addOneWay(host: LinkComputer, joiner: LinkComputer, onProgress: (
   }
 }
 
-/** Connects `first` and `second` both ways; throws with a plain sentence when a step fails. */
+/** CDXC:RemotePairing 2026-12-13: the selected computer opens the other
+ * first. A return-only action must never recreate the working direction.
+ * Use the existing paired-device authorization and approval for each leg. */
+export type LinkDirection = 'both' | 'one' | 'return';
 export async function linkComputers(
   first: LinkComputer,
   second: LinkComputer,
   onProgress: (progress: LinkProgress) => void,
+  direction: LinkDirection = 'both',
+  onForward?: () => void,
 ): Promise<void> {
-  await addOneWay(first, second, onProgress);
-  await addOneWay(second, first, onProgress);
+  if (direction !== 'return') {
+    await addOneWay(second, first, onProgress);
+    onForward?.();
+  }
+  if (direction !== 'one') await addOneWay(first, second, onProgress);
 }

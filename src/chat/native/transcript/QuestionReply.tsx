@@ -53,6 +53,18 @@ export type QuestionReplyTarget = {
    */
   questions?: string;
   to?: string;
+  /** A Live page's id (its Reply row's `page`): its pill names the page, not its open tags. */
+  page?: string;
+  /**
+   * A command the words go through as its `text`, for a Reply that is none of the above (a
+   * coordinator suggestion's, gx-chat-core `suggestion_actions`).
+   */
+  send?: Record<string, unknown>;
+  /**
+   * With `send`: what Reply in chat box puts before the words, instead of an answer pill (Read
+   * message's Mention: the message's reference, gx-chat-core `extras::being_built_reading`).
+   */
+  pill?: string;
   /** The chat it belongs to, so its draft is kept (a work item's Reply). */
   scope?: ReplyDraftScope | null;
   /**
@@ -114,7 +126,13 @@ export function useQuestionReplyOwner(): ReplyOwner | null {
 export function openQuestionReply(target: QuestionReplyTarget, owner: ReplyOwner | null): void {
   if (owner === null) return;
   // A work item's own Reply (no question tag) answers the item: "W7: words".
-  if (target.tag.length === 0 && (target.item ?? '').length === 0 && (target.questions ?? '').length === 0) return;
+  if (
+    target.tag.length === 0 &&
+    (target.item ?? '').length === 0 &&
+    (target.questions ?? '').length === 0 &&
+    target.send === undefined
+  )
+    return;
   const scope = target.scope ?? null;
   const row = replyDraftRow(target) ?? SESSION_REPLY_ROW;
   useQuestionReply.setState({ opened: { target, owner, row, initial: replyDraft(scope, row) } });
@@ -143,6 +161,8 @@ function closeQuestionReplyOf(owner: ReplyOwner): void {
 /** The tags Reply in chat box's pill names for `target` and whether it answers them (gx-chat-core `answer_pills::pill`). */
 function pillTags(target: QuestionReplyTarget): { tags: string; settles: boolean } {
   const whole = target.questions !== undefined && target.questions.length > 0;
+  // A Live page's pill names the page (`regarding:page:<id>`); gxserver quotes its open questions for the agent.
+  if (whole && target.page !== undefined && target.page.length > 0) return { tags: `page:${target.page}`, settles: false };
   const item = target.item ?? '';
   return { tags: !whole && item.length > 0 ? `${item} ${target.tag}` : target.tag, settles: !whole };
 }
@@ -151,7 +171,7 @@ function pillTags(target: QuestionReplyTarget): { tags: string; settles: boolean
 function namesATag(target: QuestionReplyTarget): boolean {
   return pillTags(target)
     .tags.split(/\s+/)
-    .some((tag) => /^[WwQq]\d+$/.test(tag));
+    .some((tag) => /^([WwQq]\d+|page:[A-Za-z0-9]+)$/.test(tag));
 }
 
 /** Reply in chat box: what `target` answers into the chat box as a pill, with `reply` after it; the kept draft of `scope`'s `row` goes. */
@@ -217,6 +237,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
       question={target?.name ?? ''}
+      placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}
@@ -231,12 +252,22 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
         // `questions/answer_pills.rs`, CDXC:Coordinators 2026-11-16 DECISION). It goes also with
         // no words yet, to say them in the chat box, beside other answers.
         if (action === 'add') {
+          if (target.send !== undefined && target.pill !== undefined) {
+            if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
+            dispatch({ type: 'appendToDraft', text: `${target.pill}${text}`, draft: chat.state?.composer.text ?? '' });
+            return;
+          }
           addToChatBox(chat, target, text, scope, row);
           return;
         }
         if (text.length === 0) return;
         // Sent: the draft has done its job.
         if (scope !== null && row !== null) dropReplyDrafts(scope, [row]);
+        // Its own command (a suggestion's Reply): the words as its `text`.
+        if (target.send !== undefined) {
+          dispatch({ ...target.send, text } as never);
+          return;
+        }
         // A whole form or page: the words go after its open tags, as one message.
         if (target.questions !== undefined && target.questions.length > 0) {
           const to = target.to ?? '';
@@ -244,6 +275,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             type: 'questionsReply',
             id: target.questions,
             text: to.length > 0 ? `${to}: ${text}` : text,
+            reply: text,
           } as never);
           return;
         }

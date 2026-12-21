@@ -1,11 +1,7 @@
 /**
- * The card a published HTML page (`ghostex show`) gets in the transcript: a window bar with three
- * dots and the file name, a scaled-down picture of the page fading out at its bottom, then the
- * title, "Live page · file.html", the Answered pill once the page's answers were sent (or a
- * Withdrawn pill once a later block withdrew its questions), and
- * Open. Until the picture exists (the desktop app takes it the first time the page is opened in its
- * floating page window) the window shows a page icon and the file name. A touch screen has no hover, so the
- * desktop's "Open page" label over the picture is left out; the whole card opens the page.
+ * Finished Live pages keep their picture, title, status and menu in one row. Pending pages
+ * keep the window bar, large preview and Open button. The desktop captures the picture for
+ * all clients. Until it arrives, show a page icon. Tapping the card opens the page.
  *
  * CDXC:SessionChat 2026-10-11 SEE-ALSO:
  * The user's decision is on server/src/visual_pages/thumbnail.rs. Desktop and the web build draw the
@@ -21,6 +17,7 @@ import { useMachinesStore } from '../../../machines/store';
 import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
+import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph } from './icons';
 import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
@@ -49,7 +46,7 @@ import { chatTextSheet } from './chatText';
 
 /** `packages/gx-chat-core/visual/page-card.json`. */
 const VISUAL = {
-  radius: 14,
+  radius: 10,
   barHeight: 34,
   dotSize: 9,
   dotGap: 6,
@@ -112,7 +109,6 @@ function PageCardBody({
   const collapsible = collapsePageCards === true;
   const cardKey = pageId.length > 0 ? pageId : url.length > 0 ? url : title;
   const [expanded, toggleExpanded] = useDisclosure(disclosures, `page-card:${cardKey}`, false);
-  const collapsed = collapsible && !expanded;
   // Its questions a later block withdrew, some or all (desktop `page_card.rs`): the card says so
   // where an answered page says Answered.
   const withdrawnEntry = !answered && pageId.length > 0 ? flags.withdrawnPages[pageId] : undefined;
@@ -121,26 +117,50 @@ function PageCardBody({
   // A page that waited only to be looked at and was cleared from the dock (Mark all read, Dismiss)
   // reads Seen (gx-chat-core `questions/later.rs` `mark_seen`, desktop `page_card.rs`).
   const seenOnly = answer?.awaitsSeen === true && !Array.isArray(answer?.questions);
-  // A page its agent retired is on that removed list too, but reads Replaced (`replaced`).
-  const withdrawn = canceled && withdrawnEntry?.replaced !== true
-    ? seenOnly
-      ? { label: 'Seen', hint: 'Seen, no answer needed' }
-      : { label: 'Canceled', hint: 'Canceled, no answer needed' }
-    : withdrawnEntry === undefined
-      ? null
-      : // A newer `ghostex show` of the same file replaced it (gx-chat-core `Asker::replaced`).
-        withdrawnEntry.replaced === true
-        ? { label: 'Replaced', hint: 'Replaced by a newer version of this page' }
-        : withdrawnEntry.tags.length >= withdrawnEntry.total
-        ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
-        : {
-            label: `${withdrawnEntry.tags.length} of ${withdrawnEntry.total} withdrawn`,
-            hint: `${withdrawnEntry.tags.join(', ')}: withdrawn, no answer needed`,
-          };
+  const isReplaced = withdrawnEntry?.replaced === true;
+  const isUserWithdrawn =
+    !isReplaced && (withdrawnEntry?.withdrawnByUser === true || withdrawnEntry?.retired === true);
+  const isUpdating = !isReplaced && !isUserWithdrawn && withdrawnEntry?.updating === true;
+  const replacedByUrl =
+    isReplaced && typeof withdrawnEntry?.replacedBy?.url === 'string' && withdrawnEntry.replacedBy.url.length > 0
+      ? withdrawnEntry.replacedBy.url
+      : null;
+  const withdrawn = isReplaced
+    ? { label: 'Replaced', hint: 'Replaced by a newer version of this page' }
+    : isUserWithdrawn
+      ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
+      : isUpdating
+        ? {
+            label: 'Updating',
+            hint:
+              typeof withdrawnEntry?.updatingTarget === 'string' && withdrawnEntry.updatingTarget.length > 0
+                ? `Updating: ${withdrawnEntry.updatingTarget} is revising this page`
+                : 'The agent is preparing an updated version of this page',
+          }
+        : canceled
+          ? seenOnly
+            ? { label: 'Seen', hint: 'Seen, no answer needed' }
+            : { label: 'Canceled', hint: 'Canceled, no answer needed' }
+          : withdrawnEntry === undefined
+            ? null
+            : withdrawnEntry.tags.length >= withdrawnEntry.total
+              ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
+              : {
+                  label: `${withdrawnEntry.tags.length} of ${withdrawnEntry.total} withdrawn`,
+                  hint: `${withdrawnEntry.tags.join(', ')}: withdrawn, no answer needed`,
+                };
   // A page still waiting offers For later; one put off says so and offers Back to unanswered
   // (gx-chat-core `questions/later.rs`, desktop `page_card.rs`).
   const later = !answered && flags.laterQuestions.has(pageId);
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
+  // Match the desktop row, including Summary view. Updating, For later and partial withdrawals stay open.
+  const resolved =
+    answered ||
+    (canceled && !isUpdating) ||
+    isReplaced ||
+    isUserWithdrawn ||
+    (withdrawnEntry !== undefined && !isUpdating && withdrawnEntry.tags.length >= withdrawnEntry.total);
+  const collapsed = !resolved && collapsible && !expanded;
   const thumbnailTheme: PageThumbnailTheme = theme.light ? 'light' : 'dark';
   const entry = usePageThumbnailStore((state) =>
     pageId.length > 0 ? state.pages[pageThumbnailKey(pageId, answered, thumbnailTheme)] : undefined,
@@ -212,6 +232,7 @@ function PageCardBody({
   }
   const activeThumbnail = entry?.png ? entry : unansweredEntry;
   const picture = activeThumbnail?.png ?? null;
+  const pictureFormat = activeThumbnail?.format ?? 'png';
   const transparent = activeThumbnail?.transparent === true;
   // Mirrors desktop `page_card.rs`: card shell/footer uses `cardRow` while the preview canvas uses
   // `background` so transparent 2x themed thumbnails composite directly onto the native dark/light
@@ -220,6 +241,100 @@ function PageCardBody({
   const previewSurface = transparent ? theme.background : cardSurface;
   const detail = file.length > 0 ? `Live page · ${file}` : 'Live page';
   const good = answeredColor(theme.light);
+  const starred = pageId.length > 0 && flags.starredPages.has(pageId);
+  const menu =
+    pageId.length > 0 ? (
+      // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
+      // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
+      <CardMoreMenu
+        rows={pageMenuRows(pageId, {
+          snooze: waiting,
+          starred,
+          shared: canShare ? sharedPages.has(pageId) : null,
+          title,
+          url,
+        })}
+        dispatch={dispatch}
+        color={theme.muted}
+        size={16}
+        onShare={canShare ? () => setShareOpen(true) : undefined}
+      />
+    ) : null;
+  const shareSheet =
+    canShare && pageId.length > 0 ? (
+      <ShareLinkSheet
+        visible={shareOpen}
+        machine={machine}
+        target={{ kind: 'page', pageId, title }}
+        onClose={() => setShareOpen(false)}
+      />
+    ) : null;
+  if (resolved) {
+    const label = answered ? (seenOnly ? 'Seen' : 'Answered') : withdrawn?.label;
+    const color = answered || label === 'Seen' ? good : theme.muted;
+    const shared = canShare && sharedPages.has(pageId);
+    return (
+      <View
+        style={[styles.card, styles.doneRow, { backgroundColor: cardSurface, borderColor: theme.border }]}
+        onLayout={onLayout}
+      >
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={[`Open page ${title}`, label, starred && 'Starred', shared && 'Shared']
+            .filter(Boolean)
+            .join(', ')}
+          accessibilityHint={withdrawn?.hint}
+          onPress={open}
+          style={({ pressed }) => [styles.doneLink, pressed && { opacity: 0.8 }]}
+        >
+          {picture ? (
+            <Image
+              source={{ uri: `data:image/${pictureFormat};base64,${picture}` }}
+              style={[styles.donePicture, { backgroundColor: previewSurface }]}
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <Glyph name="file-code" size={16} color={theme.muted} />
+          )}
+          <Text numberOfLines={1} style={[styles.title, styles.compactTitle, { color: theme.foreground }]}>
+            {title}
+          </Text>
+          {/* The ⋯ sits at the end of the title so the answer chip and the open arrow keep the
+              card's right edge, as on the desktop (CDXC:SessionChat 2026-12-15 DECISION in
+              apps/desktop/src/app/native_chat/page_card.rs); touch has no hover, so it always shows. */}
+          {menu}
+          {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
+          {shared ? <Glyph name="world" size={12} color={good} /> : null}
+          <View style={[styles.answered, { backgroundColor: `${color}24` }]}>
+            <Text numberOfLines={1} style={[styles.answeredText, { color }]}>
+              {label}
+            </Text>
+          </View>
+          {replacedByUrl !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open new version"
+              hitSlop={4}
+              onPress={(event) => {
+                event.stopPropagation();
+                dispatch({ type: 'openMarkdownLink', href: replacedByUrl, external: false });
+              }}
+              style={({ pressed }) => [
+                styles.newVersion,
+                { backgroundColor: `${theme.foreground}${pressed ? '26' : '1a'}` },
+              ]}
+            >
+              <Text numberOfLines={1} style={[styles.newVersionText, { color: theme.foreground }]}>
+                Open new version
+              </Text>
+            </Pressable>
+          ) : null}
+          <Glyph name="arrow-up-right" size={15} color={theme.foreground} />
+        </Pressable>
+        {shareSheet}
+      </View>
+    );
+  }
   const barContent = (
     <>
       <View style={styles.dots}>
@@ -230,8 +345,11 @@ function PageCardBody({
       <Text numberOfLines={1} style={[styles.barLabel, { color: theme.muted }]}>
         {file.length > 0 ? file : title}
       </Text>
-      {/* Balances the dots so the name sits in the middle of the bar, and holds the collapse glyph in Summary view. */}
+      {/* Balances the dots so the name sits in the middle of the bar, and holds a starred page's
+          star, the page's ⋯ menu and, in Summary view, the collapse glyph. */}
       <View style={styles.dotsBalance}>
+        {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
+        {menu}
         {collapsible ? <Glyph name="chevron-up" size={14} color={theme.muted} /> : null}
       </View>
     </>
@@ -279,7 +397,7 @@ function PageCardBody({
         {picture !== null ? (
           <View style={styles.pictureFrame}>
             <Image
-              source={{ uri: `data:image/png;base64,${picture}` }}
+              source={{ uri: `data:image/${pictureFormat};base64,${picture}` }}
               style={styles.picture}
               resizeMode="stretch"
               accessibilityIgnoresInvertColors
@@ -315,12 +433,6 @@ function PageCardBody({
             <Text style={[styles.answeredText, { color: theme.muted }]}>{withdrawn.label}</Text>
           </View>
         ) : null}
-        {answered ? (
-          <View style={[styles.answered, { backgroundColor: `${good}24` }]}>
-            <Glyph name="check" size={11} color={good} />
-            <Text style={[styles.answeredText, { color: good }]}>Answered</Text>
-          </View>
-        ) : null}
         {canShare && pageId.length > 0 && sharedPages.has(pageId) ? (
           <View style={[styles.answered, { backgroundColor: `${good}24` }]}>
             <Glyph name="world" size={11} color={good} />
@@ -337,7 +449,7 @@ function PageCardBody({
           <Glyph name="arrow-up-right" size={13} color={theme.background} />
         </Pressable>
       </View>
-      {waiting || pageId.length > 0 ? (
+      {waiting ? (
         <View style={styles.laterRow}>
           {later ? (
             <View style={[styles.answered, { backgroundColor: `${theme.muted}24` }]}>
@@ -361,32 +473,9 @@ function PageCardBody({
               </Text>
             </Pressable>
           ) : null}
-          {pageId.length > 0 ? (
-            // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
-            // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
-            <CardMoreMenu
-              rows={pageMenuRows(pageId, {
-                snooze: waiting,
-                starred: flags.starredPages.has(pageId),
-                shared: canShare ? sharedPages.has(pageId) : null,
-                title,
-                url,
-              })}
-              dispatch={dispatch}
-              color={theme.foreground}
-              onShare={canShare ? () => setShareOpen(true) : undefined}
-            />
-          ) : null}
         </View>
       ) : null}
-      {canShare && pageId.length > 0 ? (
-        <ShareLinkSheet
-          visible={shareOpen}
-          machine={machine}
-          target={{ kind: 'page', pageId, title }}
-          onClose={() => setShareOpen(false)}
-        />
-      ) : null}
+      {shareSheet}
     </Pressable>
   );
 }
@@ -403,7 +492,16 @@ const styles = chatTextSheet({
   },
   dots: { flexDirection: 'row', gap: VISUAL.dotGap },
   dot: { width: VISUAL.dotSize, height: VISUAL.dotSize, borderRadius: VISUAL.dotSize / 2 },
-  dotsBalance: { width: VISUAL.dotSize * 3 + VISUAL.dotGap * 2, alignItems: 'flex-end', justifyContent: 'center' },
+  dotsBalance: {
+    minWidth: VISUAL.dotSize * 3 + VISUAL.dotGap * 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  doneRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
+  doneLink: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 46 },
+  donePicture: { width: 40, height: 25, borderRadius: 4 },
   compactHead: {
     height: SINGLE_LINE_HEADER_HEIGHT,
     flexDirection: 'row',
@@ -448,7 +546,7 @@ const styles = chatTextSheet({
   answeredText: { fontSize: 11, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
   openText: { fontSize: 12.5, fontWeight: '600' },
-  /** For later / Back to unanswered and the ⋯ menu, under the footer: the phone's card is too narrow for more buttons beside Open. */
+  /** For later / Back to unanswered under the footer: the phone's card is too narrow for more buttons beside Open. */
   laterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -460,4 +558,9 @@ const styles = chatTextSheet({
   },
   later: { height: 28, paddingHorizontal: 11, borderRadius: 8, justifyContent: 'center' },
   laterText: { fontSize: 12.5, fontWeight: '500' },
+  newVersion: { height: 26, paddingHorizontal: 9, borderRadius: 7, justifyContent: 'center' },
+  newVersionText: { fontSize: 11.5, fontWeight: '500' },
 });
+
+/** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */
+const STAR_YELLOW = '#f3cd5f';

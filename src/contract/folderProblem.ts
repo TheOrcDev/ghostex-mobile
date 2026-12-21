@@ -146,7 +146,7 @@ export function folderFixedWords(title: string, folder: string): string {
   const trimmed = folder.replace(/[/\\]+$/, '');
   const parts = trimmed.split(/[/\\]/).filter((part) => part.length > 0);
   const shown = parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : baseName(trimmed);
-  return `${title.trim()} now uses ${shown}. Its sessions moved with it.`;
+  return `${title.trim()} now uses ${shown}. Its chats moved with it.`;
 }
 
 /** What Ask AI to fix stages in the new chat. */

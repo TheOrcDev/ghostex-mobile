@@ -15,7 +15,10 @@ export type UnifiedChoiceMachineInput = {
   label: string;
   /** A session can start there now; one that isn't keeps its chip, dimmed. */
   connected: boolean;
-  projects: (Pick<UnifiedProjectInput, 'projectId' | 'title' | 'path' | 'gitRemoteOriginUrl' | 'worktreeParentPath'> & {
+  projects: (Pick<
+    UnifiedProjectInput,
+    'projectId' | 'title' | 'path' | 'gitRemoteOriginUrl' | 'worktreeParentPath' | 'worktreeBranch'
+  > & {
     /** The project has an open session on this machine. */
     hasSessions?: boolean;
     /** When a session of the project on this machine last came back to the user, the newest. */
@@ -28,6 +31,18 @@ export type UnifiedChoiceMachine = {
   label: string;
   connected: boolean;
   projectId: string;
+  /** The repository's other checkouts on this machine, its worktrees, A to Z (`projectPickerEntries`). */
+  worktrees?: UnifiedChoiceWorktree[];
+};
+
+/** A worktree of a repository on one machine, listed under the repository's row (gx-core `UnifiedChoiceWorktree`). */
+export type UnifiedChoiceWorktree = {
+  /** Its own project, or "" for a worktree only the chat's worktree list knows (`key`). */
+  projectId: string;
+  label: string;
+  branch: string | null;
+  /** The computer's key for a worktree that is no project yet (`draftWorktree`'s `worktreeKey`). */
+  key: string | null;
 };
 
 export type UnifiedProjectChoice = {
@@ -120,6 +135,8 @@ export function unifiedProjectChoices(
   );
   for (const [machineIndex, machine] of machines.entries()) {
     const picks = new Map<string, { project: UnifiedChoiceMachineInput['projects'][number]; label: string }>();
+    // Every worktree project of each repository here; the one the row points at is dropped.
+    const worktrees = new Map<string, UnifiedChoiceMachineInput['projects'][number][]>();
     const withSessions = new Set<string>();
     const activity = new Map<string, number>();
     for (const [projectIndex, project] of machine.projects.entries()) {
@@ -128,6 +145,7 @@ export function unifiedProjectChoices(
       if (project.lastActivityMs !== undefined && project.lastActivityMs !== null) {
         activity.set(repo.key, Math.max(activity.get(repo.key) ?? project.lastActivityMs, project.lastActivityMs));
       }
+      if (project.worktreeParentPath !== null) worktrees.set(repo.key, [...(worktrees.get(repo.key) ?? []), project]);
       const pick = picks.get(repo.key);
       if (pick === undefined || (pick.project.worktreeParentPath !== null && project.worktreeParentPath === null)) {
         picks.set(repo.key, { project, label: repo.label });
@@ -148,6 +166,16 @@ export function unifiedProjectChoices(
         label: machine.label,
         connected: machine.connected,
         projectId: project.projectId,
+        worktrees: sortedWorktrees(
+          (worktrees.get(repoKey) ?? [])
+            .filter((worktree) => worktree.projectId !== project.projectId)
+            .map((worktree) => ({
+              projectId: worktree.projectId,
+              label: worktree.title,
+              branch: (worktree.worktreeBranch ?? '').trim().length > 0 ? worktree.worktreeBranch! : null,
+              key: null,
+            })),
+        ),
       });
     }
   }
@@ -204,6 +232,76 @@ export function filterProjectChoices(choices: readonly UnifiedProjectChoice[], q
     kept.push(picked === null ? choice : { ...choice, selected: picked });
   }
   return kept;
+}
+
+function sortedWorktrees(worktrees: UnifiedChoiceWorktree[]): UnifiedChoiceWorktree[] {
+  return worktrees.sort(
+    (left, right) =>
+      byCodePoint(left.label.toLowerCase(), right.label.toLowerCase()) || byCodePoint(left.projectId, right.projectId),
+  );
+}
+
+/** The project `projectId` on `machineId` is this repository there: its row's checkout or a worktree under it. */
+export function choiceHolds(choice: UnifiedProjectChoice, machineId: string, projectId: string): boolean {
+  return choice.machines.some(
+    (machine) =>
+      machine.machineId === machineId &&
+      (machine.projectId === projectId || (machine.worktrees ?? []).some((worktree) => worktree.projectId === projectId)),
+  );
+}
+
+/** One row of the project picker: a repository, or one of its worktrees under it (gx-core `ProjectPickerRow`). */
+export type ProjectPickerEntry = { choice: UnifiedProjectChoice; worktree: UnifiedChoiceWorktree | null };
+
+/**
+ * The project picker's rows for what was typed: each repository `filterProjectChoices` keeps with the worktrees of the
+ * machine it starts on under it, and a repository whose name does not match but some of whose worktrees do (by name or
+ * branch, the repository's name counting too), with just those (gx-core `project_picker_rows`, CDXC:Worktrees
+ * 2026-12-08: the picker lists each project's worktrees under it).
+ */
+export function projectPickerEntries(choices: readonly UnifiedProjectChoice[], query: string): ProjectPickerEntry[] {
+  const words = query.toLowerCase().split(/\s+/u).filter((word) => word.length > 0);
+  const named = new Map(filterProjectChoices(choices, query).map((choice) => [choice.repoKey, choice]));
+  const entries: ProjectPickerEntry[] = [];
+  for (const original of choices) {
+    const choice = named.get(original.repoKey) ?? original;
+    const worktrees = choice.machines[choice.selected]?.worktrees ?? [];
+    const shown = named.has(original.repoKey)
+      ? worktrees
+      : worktrees.filter((worktree) => {
+          const text = `${choice.label}\n${worktree.label}\n${worktree.branch ?? ''}`.toLowerCase();
+          return words.every((word) => text.includes(word));
+        });
+    if (!named.has(original.repoKey) && shown.length === 0) continue;
+    entries.push({ choice, worktree: null });
+    for (const worktree of shown) entries.push({ choice, worktree });
+  }
+  return entries;
+}
+
+/**
+ * Adds the chat's own worktree list under the repository of `projectId` on `machineId`: the computer's `draftWorktree`
+ * `worktrees`, which also has the worktrees that are no project yet. One already listed under the same name keeps its
+ * own project (gx-core `add_listed_worktrees`).
+ */
+export function addListedWorktrees(
+  choices: readonly UnifiedProjectChoice[],
+  machineId: string,
+  projectId: string,
+  listed: readonly UnifiedChoiceWorktree[],
+): UnifiedProjectChoice[] {
+  return choices.map((choice) => {
+    if (!choiceHolds(choice, machineId, projectId)) return choice;
+    return {
+      ...choice,
+      machines: choice.machines.map((machine) => {
+        if (machine.machineId !== machineId) return machine;
+        const known = machine.worktrees ?? [];
+        const added = listed.filter((worktree) => !known.some((entry) => entry.label === worktree.label));
+        return { ...machine, worktrees: sortedWorktrees([...known, ...added]) };
+      }),
+    };
+  });
 }
 
 /** The next connected machine in `forward`'s direction, stopping at the ends. */

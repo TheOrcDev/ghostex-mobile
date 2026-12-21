@@ -9,6 +9,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { useCrashPromptStore } from '../app/crashReports';
 import { keepingCrashReports, setKeepingCrashReports } from '../feedback/crashReports';
 import type { AttentionAlertsFor } from '../notifications/attentionAlerts';
@@ -19,6 +20,7 @@ import { onLanguageFileLoaded, sanitizeLanguage, setLanguage, type LanguageCode 
 import type { CursorStyle } from '../../modules/ghostex-native/src/GhostexNative.types';
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
+  notificationSettingsForStorage,
   sanitizeNotificationSettings,
   type NotificationSettings,
 } from '../notifications/settings';
@@ -66,7 +68,8 @@ export type PhoneQuietView = { coordinators: boolean; chats: boolean; expandLast
 function sanitizePhoneQuietView(value: unknown): PhoneQuietView | null {
   if (value === null || typeof value !== 'object') return null;
   const record = value as Record<string, unknown>;
-  const flag = (key: string, fallback: boolean) => (typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback);
+  const flag = (key: string, fallback: boolean) =>
+    typeof record[key] === 'boolean' ? (record[key] as boolean) : fallback;
   return {
     coordinators: flag('coordinators', true),
     chats: flag('chats', true),
@@ -242,6 +245,12 @@ export type GhostexSettings = ThemeColourSettings & {
    */
   sessionsBoldCoordinatorTitle: boolean;
   /**
+   * One-line cards (Settings > Sessions list, under Unified, off by default): each Unified card shows its agent icon,
+   * title and status or age on one line, without its project and branch lines (CDXC:Sidebar 2026-12-10 in the
+   * desktop's native_sidebar/unified/cards.rs `one_line_cards`, issue #1548). Kept on the phone, like its card details.
+   */
+  sessionsUnifiedOneLineCards: boolean;
+  /**
    * Which view chat-capable agent sessions open in when the user has not
    * flipped that session's own toggle yet (desktop-parity Default Agent View).
    */
@@ -315,6 +324,8 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionsListLayout: SessionsListLayout | null;
   /** Settings › Notifications › Alert me for (`attentionAlerts` in src/notifications/attentionAlerts.ts). */
   attentionAlertsFor: AttentionAlertsFor;
+  /** Android ongoing notification rows, independent of which events trigger alerts. */
+  ongoingNeedsYouOnly: boolean;
   /** Unified only: one group per project, kept from before Sidebar organization sync (see `sessionsListLayout`). */
   sessionsListGroupByProject: boolean;
   /** Unified only: the Moving section, kept from before Sidebar organization sync (see `sessionsListLayout`). */
@@ -479,6 +490,7 @@ export function defaultSettings(): GhostexSettings {
     terminalColorScheme: 'app',
     sidebarGroupsOpacityPercent: SIDEBAR_SURFACE_OPACITY_MIN,
     sessionsBoldCoordinatorTitle: false,
+    sessionsUnifiedOneLineCards: false,
     preferredAgentInterface: 'chat',
     sessionChatTheme: 'app',
     sessionChatCustomTranscriptWidthEnabled: false,
@@ -503,6 +515,7 @@ export function defaultSettings(): GhostexSettings {
     readAloudRate: 1,
     sessionsListLayout: null,
     attentionAlertsFor: 'all',
+    ongoingNeedsYouOnly: false,
     sessionsListGroupByProject: false,
     sessionsListWorkingSection: true,
     sessionsListHideProjectsWithoutSessions: null,
@@ -622,11 +635,12 @@ function isUntouchedPrePolarTheme(
   if (Object.hasOwn(record, 'polarDefaultThemeApplied')) return false;
   const hasAnyColourKey = COLOUR_MODEL_STORED_KEYS.some((key) => Object.hasOwn(record, key));
   if (!hasAnyColourKey) {
-    return (legacyTint === '#ffffff' || legacyTint === DEFAULT_THEME_TINT) && legacyContrast === LEGACY_DEFAULT_CONTRAST;
+    return (
+      (legacyTint === '#ffffff' || legacyTint === DEFAULT_THEME_TINT) && legacyContrast === LEGACY_DEFAULT_CONTRAST
+    );
   }
   const roles = sanitizeThemeRoles(record.themeRoles);
-  const rolesEmpty =
-    Object.keys(roles.dark ?? {}).length === 0 && Object.keys(roles.light ?? {}).length === 0;
+  const rolesEmpty = Object.keys(roles.dark ?? {}).length === 0 && Object.keys(roles.light ?? {}).length === 0;
   const strOr = (key: string, fallback: string) =>
     typeof record[key] === 'string' && record[key].trim() !== '' ? record[key].trim() : fallback;
   const numOr = (key: string, fallback: number) =>
@@ -648,7 +662,8 @@ function isUntouchedPrePolarTheme(
     sanitizeWindowArt(record.windowArtLight, 'none') === 'none' &&
     strOr('windowLiveStyle', 'none').toLowerCase() === 'none' &&
     strOr('terminalGhosttyTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.dark) === LEGACY_DEFAULT_TERMINAL_PALETTE.dark &&
-    strOr('terminalGhosttyLightTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.light) === LEGACY_DEFAULT_TERMINAL_PALETTE.light &&
+    strOr('terminalGhosttyLightTheme', LEGACY_DEFAULT_TERMINAL_PALETTE.light) ===
+      LEGACY_DEFAULT_TERMINAL_PALETTE.light &&
     (!Object.hasOwn(record, 'terminalBackgroundMode') || record.terminalBackgroundMode === 'pure') &&
     (!Object.hasOwn(record, 'workspaceBackgroundColor') ||
       record.workspaceBackgroundColor === '' ||
@@ -672,7 +687,8 @@ function themeSettingsFromRecord(
       customSidebarTitlebarBackgroundTintColor: defaults.customSidebarTitlebarBackgroundTintColor,
       customSidebarTitlebarLightBackgroundTintColor: defaults.customSidebarTitlebarLightBackgroundTintColor,
       customSidebarTitlebarBackgroundDarknessPercent: defaults.customSidebarTitlebarBackgroundDarknessPercent,
-      customSidebarTitlebarLightBackgroundLightnessPercent: defaults.customSidebarTitlebarLightBackgroundLightnessPercent,
+      customSidebarTitlebarLightBackgroundLightnessPercent:
+        defaults.customSidebarTitlebarLightBackgroundLightnessPercent,
       themeSidebarContrast: defaults.themeSidebarContrast,
       themeSidebarContrastLight: defaults.themeSidebarContrastLight,
       themeWorkAreaContrast: defaults.themeWorkAreaContrast,
@@ -723,16 +739,11 @@ function themeSettingsFromRecord(
   const resolvedDarkPreset =
     oneOf<DarkThemePreset>('darkThemePreset', DARK_THEME_PRESETS) ?? (darkDefault ? 'gray' : 'custom');
   const resolvedLightPreset = oneOf<LightThemePreset>('lightThemePreset', LIGHT_THEME_PRESETS) ?? 'gray';
-  const resolvedLightTint = normalizeHexColor(
-    record.customSidebarTitlebarLightBackgroundTintColor,
-    DEFAULT_THEME_TINT,
-  );
+  const resolvedLightTint = normalizeHexColor(record.customSidebarTitlebarLightBackgroundTintColor, DEFAULT_THEME_TINT);
   let resolvedRoles = sanitizeThemeRoles(record.themeRoles);
   if (record.defaultAccentBlueMigrated !== true) {
-    const darkIsDefault =
-      resolvedDarkPreset === 'custom' && darkTint.toLowerCase() === '#404e78';
-    const lightIsDefault =
-      resolvedLightPreset === 'custom' && resolvedLightTint.toLowerCase() === '#fcf3da';
+    const darkIsDefault = resolvedDarkPreset === 'custom' && darkTint.toLowerCase() === '#404e78';
+    const lightIsDefault = resolvedLightPreset === 'custom' && resolvedLightTint.toLowerCase() === '#fcf3da';
     if (darkIsDefault && resolvedRoles.dark?.accent?.trim().toLowerCase() === '#5581a9') {
       resolvedRoles = {
         ...resolvedRoles,
@@ -891,6 +902,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     ...(importedTerminalPalettes === undefined ? {} : { importedTerminalPalettes }),
     sidebarGroupsOpacityPercent,
     sessionsBoldCoordinatorTitle: bool('sessionsBoldCoordinatorTitle', defaults.sessionsBoldCoordinatorTitle),
+    sessionsUnifiedOneLineCards: bool('sessionsUnifiedOneLineCards', defaults.sessionsUnifiedOneLineCards),
     preferredAgentInterface,
     sessionChatTheme,
     sessionChatCustomTranscriptWidthEnabled: bool(
@@ -937,6 +949,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
       record.sessionsListLayout === 'unified' || record.sessionsListLayout === 'project'
         ? record.sessionsListLayout
         : defaults.sessionsListLayout,
+    ongoingNeedsYouOnly: bool('ongoingNeedsYouOnly', defaults.ongoingNeedsYouOnly),
     attentionAlertsFor: record.attentionAlertsFor === 'needsYou' ? 'needsYou' : defaults.attentionAlertsFor,
     sessionsListGroupByProject: bool('sessionsListGroupByProject', defaults.sessionsListGroupByProject),
     sessionsListWorkingSection: bool('sessionsListWorkingSection', defaults.sessionsListWorkingSection),
@@ -983,7 +996,7 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     if (get().hydrated) return;
     let settings = defaultSettings();
     try {
-      const raw = await AsyncStorage.getItem(SETTINGS_STORAGE_KEY);
+      const raw = await readStartupKey(SETTINGS_STORAGE_KEY);
       if (raw !== null) settings = sanitizeSettings(JSON.parse(raw));
     } catch {
       // Corrupt persisted settings fall back to defaults.
@@ -1003,7 +1016,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     set({ settings });
     void (async () => {
       try {
-        await AsyncStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+        await AsyncStorage.setItem(
+          SETTINGS_STORAGE_KEY,
+          JSON.stringify({ ...settings, notifications: notificationSettingsForStorage(settings.notifications) }),
+        );
       } catch {
         // The change holds for this run only; the log says so instead of losing it silently.
         logAppEvent('Settings: a change was not saved; it holds until Ghostex closes');

@@ -11,6 +11,8 @@
  * Kept free of React Native components: the lists below are plain data.
  */
 
+import { Platform } from 'react-native';
+
 import {
   AutomationsCopy,
   CommandPadCopy,
@@ -233,7 +235,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['palette', 'ghostty'],
   },
 
-  // Sidebar & Sessions
+  // Sessions (formerly Sidebar & Sessions)
   {
     page: 'sessionsList',
     section: 'settings:sessions-list:sidebar',
@@ -308,6 +310,15 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'Recent activity, alphabetical by title, or newest first.',
     catalog: 'unifiedSessionOrder',
     options: ['Recent', 'A to Z', 'Created'],
+  },
+  {
+    page: 'sessionsList',
+    section: 'settings:sessions-list:sidebar',
+    group: 'Layout',
+    formerGroup: 'Sidebar',
+    title: 'One-line cards',
+    description: 'Each session on one line: its agent icon, title and status.',
+    catalog: 'unifiedOneLineCards',
   },
   {
     page: 'sessionsList',
@@ -626,6 +637,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'The language Dictate listens for.',
     catalog: 'dictateLanguage',
   },
+  // VoiceKeyBlock.tsx: its rows' titles change with the provider and the saved key, so the result lands on the
+  // section's top.
+  {
+    page: 'voice',
+    section: 'settings:voice:call-mode',
+    group: 'Voice agent',
+    title: 'Voice agent provider and API key',
+    anchor: null,
+    description: 'The provider calls use and its key (or your ChatGPT sign-in), kept on the computer.',
+    keywords: ['api key', 'openai', 'xai', 'grok', 'chatgpt', 'sign-in', 'provider', 'key'],
+  },
   {
     page: 'voice',
     section: 'settings:voice:call-mode',
@@ -835,6 +857,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
 
   // Notifications
+  ...(Platform.OS === 'android'
+    ? [
+        {
+          page: 'notifications',
+          section: '',
+          title: NotificationsCopy.settings.ongoingNotification,
+          options: [NotificationsCopy.settings.fullList, NotificationsCopy.settings.alertsForNeedsYou],
+        } as const,
+      ]
+    : []),
   ...(NOTIFICATIONS_SUPPORTED
     ? [
         {
@@ -847,7 +879,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
         } as const,
         ...(
           [
-            [NotificationChoicesCopy.needsYou, NotificationChoicesCopy.needsYouDetail],
+            [NotificationChoicesCopy.approvals, NotificationChoicesCopy.approvalsDetail],
+            [NotificationChoicesCopy.questions, NotificationChoicesCopy.questionsDetail],
+            [NotificationChoicesCopy.waiting, NotificationChoicesCopy.waitingDetail],
             [NotificationChoicesCopy.finished, NotificationChoicesCopy.finishedDetail],
             [NotificationChoicesCopy.errors, NotificationChoicesCopy.errorsDetail],
             [NotificationChoicesCopy.threadReports, NotificationChoicesCopy.threadReportsDetail],
@@ -864,6 +898,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
             NotificationChoicesCopy.choiceOff,
           ],
         })),
+        {
+          page: 'notifications',
+          section: '',
+          group: NotificationChoicesCopy.sectionKinds,
+          title: NotificationChoicesCopy.workerQuestions,
+          description: NotificationChoicesCopy.workerQuestionsDetail,
+          keywords: ['worker', 'questions', 'coordinator', 'thread'],
+        } as const,
         {
           page: 'notifications',
           section: '',
@@ -1028,10 +1070,89 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'sync',
     section: '',
-    group: 'Primary computer',
-    title: 'Use settings from',
-    description: 'The computer whose settings this phone and your other computers use. Picked on a computer.',
-    keywords: ['primary computer', 'main computer', 'settings from'],
+    group: 'Main computer',
+    title: 'Main computer',
+    description: 'The computer your GBots live and run on, and whose settings this phone and your other computers use.',
+    keywords: ['main computer', 'primary computer', 'settings from', 'gbots'],
+  },
+
+  // Background model
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:model',
+    group: 'Model',
+    title: 'Background model',
+    description:
+      'Small, fast model for naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, board items & GBot memory.',
+    catalog: 'titleGenerationAgent',
+    keywords: ['title agent', 'title generation', 'quick tasks', 'quick tasks model', 'helper model'],
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:model',
+    group: 'Model',
+    title: 'Test model',
+    description: 'Send a quick 1-line check to confirm the Background model responds.',
+    keywords: ['test background model', 'check model'],
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Auto-name sessions & coordinators',
+    description: 'Automatically name unnamed sessions and coordinators.',
+    catalog: 'backgroundModelAutoNameSessions',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Name untitled board items',
+    description: 'Generate a short task title when you create a board or Beads item without one.',
+    catalog: 'backgroundModelNameBoardItems',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'GBot memory reflection',
+    description: 'After a GBot finishes a turn and goes quiet, save up to three lasting notes.',
+    catalog: 'backgroundModelGbotMemory',
+  },
+  {
+    page: 'backgroundModel',
+    section: 'settings:backgroundModel:jobs',
+    group: 'What it runs',
+    title: 'Git commit messages',
+    description: 'Write commit messages with the Background model instead of Default Prompt Agent.',
+    catalog: 'backgroundModelCommitMessages',
+  },
+
+  // Media Gen
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:providers',
+    group: 'Providers & API keys',
+    title: 'Media Gen providers & API keys',
+    description:
+      'Configure OpenRouter, Google AI Studio (Gemini / Nano Banana / Veo), fal.ai, Antigravity worker, and Codex worker.',
+    keywords: ['media', 'image', 'video', 'openrouter', 'gemini', 'fal', 'nano banana', 'veo', 'flux', 'kling'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:defaults',
+    group: 'Default models',
+    title: 'Main & secondary fallback models',
+    description: 'Pick primary and secondary fallback models for image generation, image editing, and video.',
+    keywords: ['fallback', 'default model', 'video model', 'image generation'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:spending',
+    group: 'Spending guardrails',
+    title: 'Paid media spending cap',
+    description: 'Per-call confirmation threshold ($0.25) and daily spending cap ($5.00) on your main computer.',
+    keywords: ['spend cap', 'spending limit', 'budget', 'daily cap'],
   },
 
   // Coordinators
@@ -1086,6 +1207,24 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'coordinators',
     section: 'settings:coordinators:playbook',
     group: 'Playbook',
+    title: 'Use Coordinator v2',
+    description: 'New coordinators start on Coordinator v2; off, on v1. Coordinators you have keep their version.',
+    catalog: 'coordinatorUseV2',
+    keywords: ['v2', 'v1', 'version', 'upgrade', 'coordinator version'],
+  },
+  {
+    page: 'coordinators',
+    section: 'settings:coordinators:playbook',
+    group: 'Playbook',
+    title: 'Continue worker threads after Ghostex closes',
+    description: 'Worker threads cut off when Ghostex closed continue by themselves; off, their coordinator asks first.',
+    catalog: 'coordinatorContinueWorkersAfterRestart',
+    keywords: ['restart', 'resume', 'carry on', 'continue', 'workers', 'threads', 'closed'],
+  },
+  {
+    page: 'coordinators',
+    section: 'settings:coordinators:playbook',
+    group: 'Playbook',
     title: 'View playbook',
     description: "How your coordinators work: Ghostex's playbook, then your overrides.",
     catalog: 'orchestratorPlaybook',
@@ -1097,13 +1236,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Edit overrides',
     description: 'Your own rules, which coordinators follow over the playbook.',
     keywords: ['playbook', 'overrides', 'instructions'],
-  },
-  {
-    page: 'coordinators',
-    section: 'settings:coordinators:yours',
-    title: 'Your coordinators',
-    description: 'Whether each coordinator read its newest rules, and telling it to re-read them.',
-    catalog: 'coordinatorRules',
   },
   // Permissions
   {
@@ -1398,6 +1530,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'advanced',
+    section: 'settings:advanced:chat',
+    group: 'Chat',
+    title: 'Queue while working',
+    catalog: 'chatQueueWhileWorking',
+    description: 'Queue follow-ups for the next turn. Hold the clock and choose Send now to send right away.',
+  },
+  {
+    page: 'advanced',
     section: 'settings:advanced:chat-transcript',
     group: 'Chat transcript',
     title: 'New chats open in',
@@ -1569,6 +1709,7 @@ const PAGE_SEARCH_ALIASES: Partial<Record<SettingsPageId, readonly string[]>> = 
   theme: ['Interface', 'Appearance'],
   privacy: ['Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
   coordinators: ['Orchestrators', 'Playbook', 'Threads'],
+  agentsHub: ['Skills', 'AGENTS.md', 'CLAUDE.md', 'Instructions', 'Rules', 'Hooks', 'Subagents'],
 };
 
 /**
@@ -1580,6 +1721,7 @@ export function searchSettings(
   query: string,
   pages: readonly SettingsPageId[],
   sidebarView: SidebarOrganization['sidebarView'],
+  advanced = false,
 ): SettingsSearchResult[] {
   const trimmed = searchTrim(query);
   if (trimmed === '') return [];
@@ -1599,6 +1741,7 @@ export function searchSettings(
   });
 
   SETTINGS_SEARCH_ENTRIES.forEach((entry, index) => {
+    if (!advanced && entry.catalog === 'chatQueueWhileWorking') return;
     const pageOrder = order.get(SUB_PAGE_PARENT[entry.page] ?? entry.page);
     if (pageOrder === undefined) return;
     const { titles, names, prose } = entryTexts(entry);

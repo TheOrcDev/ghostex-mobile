@@ -9,17 +9,18 @@
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
-import { barPadding } from '../../../components/common/verticalBar/layout';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import type { RustChat } from '../../rust/useRustChat';
 import { isTrue, obj, str } from './json';
 import { useTranscriptTheme } from './Transcript';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 export function RewindDialog({ chat }: { chat: RustChat }) {
   const theme = useTranscriptTheme();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const placement = useFoldCardPlacement({ avoidsKeyboard: false });
   const state = obj(chat.state?.document?.rewind);
+  useHoldAutoReload(state !== null, 'rewind-dialog');
   if (state === null) return null;
   const busy = isTrue(state, 'busy');
   const completed = isTrue(state, 'completed');
@@ -48,7 +49,7 @@ export function RewindDialog({ chat }: { chat: RustChat }) {
   );
   return (
     <Modal visible transparent animationType="fade" onRequestClose={cancel} statusBarTranslucent>
-      <View style={[styles.backdrop, barPadding(bar, 16), placement.style]}>
+      <View style={[styles.backdrop, safe.cardPadding(16), placement.style]}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={busy ? undefined : cancel}
@@ -61,7 +62,7 @@ export function RewindDialog({ chat }: { chat: RustChat }) {
               backgroundColor: theme.light ? '#fefefe' : '#161616',
               borderColor: theme.light ? '#e5e5e5' : 'rgba(255,255,255,0.08)',
             },
-            placement.maxHeight !== null && { maxHeight: placement.maxHeight },
+            { maxHeight: placement.maxHeight ?? '100%' },
           ]}
           onLayout={placement.onCardLayout}
           accessibilityViewIsModal

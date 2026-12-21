@@ -31,7 +31,7 @@ import {
   SingleLineTile,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { MONO_FONT, PROSE_LINE, PROSE_SIZE, type TranscriptTheme } from './theme';
 import { ROW_GAP } from './cardSpacing';
@@ -372,7 +372,7 @@ function AdvisorCard({ id, card }: { id: string; card: JsonRecord }) {
         </View>
       </Pressable>
       {open ? (
-        <View style={[styles.advisorNotes, singleLineOpenBody(theme)]}>
+        <SingleLineOpenBody foldKey={`advisor:${id}`} onClose={toggle} style={styles.advisorNotes}>
           {notes.map((note, index) => {
             const tone = advisorTone(str(note, 'tone'), theme);
             return (
@@ -389,7 +389,7 @@ function AdvisorCard({ id, card }: { id: string; card: JsonRecord }) {
               </View>
             );
           })}
-        </View>
+        </SingleLineOpenBody>
       ) : null}
     </View>
   );
@@ -479,7 +479,7 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
         ) : null}
       </Pressable>
       {open ? (
-        <View style={[styles.autopilotRows, singleLineOpenBody(theme)]}>
+        <SingleLineOpenBody foldKey={`autopilot-run:${id}`} onClose={toggle} style={styles.autopilotRows}>
           {rows.map((row, index) => (
             <View key={`${index}:${str(row, 'id')}`} style={styles.autopilotRow}>
               <View style={styles.autopilotRowGlyph}>
@@ -498,7 +498,7 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
               </View>
             </View>
           ))}
-        </View>
+        </SingleLineOpenBody>
       ) : null}
       <MenuSheet
         rows={menu ? menuRows : null}
@@ -955,9 +955,9 @@ const styles = chatTextSheet({
   exchangeSection: { gap: 6, paddingHorizontal: 16, paddingVertical: 14 },
   exchangeHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   microLabel: { fontSize: 11, fontWeight: '600' },
-  micro: { fontSize: 10 },
+  micro: { fontSize: 11 },
   counter: { borderRadius: 5, paddingHorizontal: 5 },
-  counterText: { fontSize: 10 },
+  counterText: { fontSize: 11 },
   answers: { gap: 6, paddingTop: 6 },
   unanswered: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   optionsToggle: { paddingTop: 4 },

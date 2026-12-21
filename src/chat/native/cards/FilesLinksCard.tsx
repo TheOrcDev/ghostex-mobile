@@ -289,7 +289,7 @@ const useStyles = themedStyles((P) => ({
   rowLabel: { flexShrink: 1, color: P.foreground, fontSize: 13 },
   tag: {
     color: P.muted,
-    fontSize: 10,
+    fontSize: 11,
     paddingHorizontal: 5,
     borderRadius: 4,
     backgroundColor: P.border,

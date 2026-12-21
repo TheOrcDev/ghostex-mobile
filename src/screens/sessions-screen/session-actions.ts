@@ -80,6 +80,8 @@ export type Overlay =
   /** Handoff / Export's result: the exported path and the follow-up conversation. */
   | { kind: 'exportedTranscript'; exported: ExportedTranscript; projectTitle: string }
   | { kind: 'projectMenu'; ctx: ProjectContext; menuPath: readonly string[] }
+  /** A long press on one of a project's folder rows (components/sessions/ProjectFolders.tsx): null is the main folder. */
+  | { kind: 'projectFolderMenu'; ctx: ProjectContext; folder: string | null }
   | { kind: 'projectDetails'; ctx: ProjectContext }
   /** The sheet of a project whose folder is missing (contract/folderProblem.ts). */
   | { kind: 'folderProblem'; ctx: ProjectContext; busy: boolean }
@@ -102,7 +104,7 @@ export type Overlay =
   /** The ☰ menu's More: Automations, Import from computer, Links, Send Bug / Feedback, Logs. */
   | { kind: 'appMenuMore'; anchor?: MenuAnchor }
   /** The desktop's More › Sort & Filter: how the list is organized (synced) and the tag filter (this phone's). */
-  | { kind: 'sortFilter' }
+  | { kind: 'sortFilter'; order?: 'session' | 'pinned' }
   /** Sort & Filter › Show only tagged: the Project list's tag filter rows (./sort-filter-tags.tsx). */
   | { kind: 'sortFilterTags' }
   /** The ☰ menu's Links: the phone's saved links (src/links/LinksSheet.tsx). */

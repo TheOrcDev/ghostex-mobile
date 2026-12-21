@@ -3,11 +3,12 @@
  * feed while the app can run, on every screen. The computers' session summaries have their own refresh,
  * app-wide while the app is in the foreground and separate from this source (`src/inventory/summaryRefresh.ts`,
  * started in `src/app/lifecycle.ts`). An unread row is a new event when its id was not there before (the host
- * writes a new row for a session's new attention and drops its older unread one) or when its kind
- * changed since the last read: the host turns a session's unread `finished` row into `needsInput` in
- * place when the finished turn left open questions (`mark_unread_session_notification_needs_input`,
- * `server/src/notification_feed/store.rs`). A row only marked read or unread again (`markUnread`,
- * `deferUnread`, another client) is no new event.
+ * writes a new row for a session's new attention and drops its older unread one), when its kind
+ * changed since the last read (the host turns a session's unread `finished` row into `needsInput` in
+ * place when the finished turn left open questions, `mark_unread_session_notification_needs_input`,
+ * `server/src/notification_feed/store.rs`), or when an unread `needsInput` row escalates from not
+ * awaiting approval to `awaitingApproval: true` (clearing `awaitingApproval` never re-emits). A row only marked
+ * read or unread again (`markUnread`, `deferUnread`, another client) is no new event.
  *
  * - Without a live event channel the feed is read every `POLL_INTERVAL_MS`. A computer whose gxserver
  *   offers `stream=notifications` (capability `notificationStream`) announces each change; its feed
@@ -58,9 +59,15 @@ export type FeedEventSourceDeps = {
   clearInterval(handle: unknown): void;
 };
 
+type SeenRow = {
+  kind: FeedRow['kind'];
+  /** Sticky once true for this row id and kind so resolving or flickering an approval never re-notifies. */
+  awaitingApproval: boolean;
+};
+
 type MachineState = {
-  /** Each row's kind at the last read, by row id; null until a (re)baseline read. */
-  seen: Map<string, FeedRow['kind']> | null;
+  /** Each row's last observed kind and approval escalation state, by row id; null until a (re)baseline read. */
+  seen: Map<string, SeenRow> | null;
   lastReadAt: number;
   failing: boolean;
   streamed: boolean;
@@ -161,9 +168,28 @@ export class FeedEventSource {
 
   private ingest(machineId: string, state: MachineState, snapshot: FeedSnapshot): void {
     const previous = state.seen;
-    state.seen = new Map(snapshot.rows.map((row) => [row.id, row.kind]));
+    state.seen = new Map(
+      snapshot.rows.map((row) => {
+        const prior = previous?.get(row.id);
+        return [
+          row.id,
+          {
+            kind: row.kind,
+            awaitingApproval:
+              row.awaitingApproval === true || (prior?.kind === row.kind && prior.awaitingApproval === true),
+          },
+        ];
+      }),
+    );
     if (previous === null) return;
-    const fresh = snapshot.rows.filter((row) => !row.read && previous.get(row.id) !== row.kind).reverse();
+    const fresh = snapshot.rows
+      .filter((row) => {
+        if (row.read) return false;
+        const prior = previous.get(row.id);
+        if (prior === undefined || prior.kind !== row.kind) return true;
+        return row.kind === 'needsInput' && row.awaitingApproval === true && !prior.awaitingApproval;
+      })
+      .reverse();
     if (fresh.length === 0) return;
     const label = this.deps.machines().find((machine) => machine.id === machineId)?.label ?? machineId;
     for (const row of fresh) this.deps.log(`${label}: notification feed event received (${row.kind})`);

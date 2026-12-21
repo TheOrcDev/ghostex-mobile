@@ -65,6 +65,7 @@ import { FilterGlyph, FolderPlusGlyph, AlarmGlyph } from '../../components/sessi
 import { PlusGlyph } from '../../components/sessions/icons';
 import {
   CARD_HAT_ANCHOR,
+  ONE_LINE_CARD_HAT_ANCHOR,
   SLIM_HAT_ANCHOR,
   StatusSlot,
   statusLook,
@@ -96,6 +97,7 @@ import WallTileRow from '../wall/WallTileRow';
 import { lifecycleSessionAction, parkSessionAction, type BulkSessionAction, type Overlay } from './session-actions';
 import { shelfOpen, useUnifiedListStore } from './unified-list-store';
 import { unifiedPinnedPeersOf } from './pinned-move';
+import { useSettingsStore } from '../../settings/store';
 
 export { shelfOpen, useUnifiedListStore };
 
@@ -444,7 +446,19 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, selectedSessionKey, view, storeReady, inventoriesReady]);
-  useOpenUnifiedDraftsOnArrival(view.drafts, on);
+  const liveUnifiedDrafts = useMemo(
+    () =>
+      view.drafts.filter((row) => {
+        const inv = inventoriesByMachineId[row.machine];
+        return inv !== undefined && inv.hasLoaded && !inv.fromCache;
+      }),
+    [view.drafts, inventoriesByMachineId],
+  );
+  const anyLiveComputer = computers.some((computer) => {
+    const inv = inventoriesByMachineId[computer.machineId];
+    return inv !== undefined && inv.hasLoaded && !inv.fromCache;
+  });
+  useOpenUnifiedDraftsOnArrival(liveUnifiedDrafts, on && anyLiveComputer);
   const layout = { groupByProject: organization.unifiedGroupByProject, projectOrder: organization.unifiedProjectOrder };
   const groups = useMemo(
     (): UnifiedGroup<GhostexSession>[] =>
@@ -469,10 +483,11 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       computers.map((computer) => {
         const { projects, sessions } = unifiedMachineInput(computer, false);
         const withSessions = new Set(sessions.filter((session) => !session.isBrowser).map((session) => session.projectId));
+        const inv = inventoriesByMachineId[computer.machineId];
         return {
           machine: computer.machineId,
           label: computer.label,
-          connected: (inventoriesByMachineId[computer.machineId]?.lastError ?? null) === null,
+          connected: inv !== undefined && inv.hasLoaded && !inv.fromCache && inv.lastError === null,
           projects: projects.map((project) => ({ ...project, hasSessions: withSessions.has(project.projectId) })),
         };
       }),
@@ -503,13 +518,16 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     return icons;
   }, [view, inventoriesByMachineId]);
 
+  // One-line cards: the first thread's tree line rises a shorter way to the hat (UnifiedCard `ONE_LINE_CARD_HAT_ANCHOR`).
+  const oneLineCards = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
   const items = useMemo((): UnifiedListItem[] => {
     const list: UnifiedListItem[] = [];
     // A card, then the threads drawn under it, each its own item (tiles on the wall).
     const pushCard = (item: Extract<UnifiedListItem, { kind: 'card' | 'slim' }>): void => {
       list.push(item);
       // The first thread's tree line rises to the card's hat; each later one to the row above it, one line or two.
-      let anchor: number | undefined = item.kind === 'slim' ? SLIM_HAT_ANCHOR : CARD_HAT_ANCHOR;
+      let anchor: number | undefined =
+        item.kind === 'slim' ? SLIM_HAT_ANCHOR : oneLineCards ? ONE_LINE_CARD_HAT_ANCHOR : CARD_HAT_ANCHOR;
       for (const line of drawnLines(item.row)) {
         if (line.kind === 'thread') {
           list.push({ kind: 'thread', key: `thread:${line.row.id}`, row: line.row, nesting: line.nesting, anchor });
@@ -638,6 +656,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     machines,
     inventoriesByMachineId,
     workChipActions,
+    oneLineCards,
   ]);
 
   // The session wall: each run of cards and shelf rows as rows of tiles; every other item keeps its place.

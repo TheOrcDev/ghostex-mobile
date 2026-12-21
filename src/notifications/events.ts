@@ -2,7 +2,7 @@
  * Agent events: what the computer reported (`HostEvent`), the session it belongs to as the phone's
  * session list knows it (`SessionFacts`), and the event the phone notifies about (`AttentionEvent`).
  *
- * The events that notify: finished, waiting for you (approvals such as bash or rm included), has a question, ended
+ * The events that notify: finished, waiting for approval, has a question, waiting for you, ended
  * with an error. Nothing else notifies: no session start or end, no "agent runs", no user abort. Those reach the
  * phone only as summary changes, never as one of the notifying host kinds. A message the computer could not send
  * (`sendFailed`) is a row of the attention list only, as on the desktop, which shows no banner and plays no sound for
@@ -24,7 +24,7 @@ import {
 import { attentionAlerts } from './attentionAlerts';
 import { isSessionlessRow, type FeedRow } from './feedContract';
 
-export type AttentionKind = 'finished' | 'waiting' | 'question' | 'failed';
+export type AttentionKind = 'finished' | 'approval' | 'question' | 'waiting' | 'failed';
 
 /**
  * The host kinds that can notify. An Expo push message names its event
@@ -47,6 +47,10 @@ export type HostEvent = {
   eventId: string;
   /** ISO time of the event. */
   occurredAt: string;
+  /** The feed row reports an open approval or permission card (`awaitingApproval`); absent otherwise. */
+  awaitingApproval?: boolean;
+  /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
+  openSessionId?: string;
 };
 
 /** What the phone's session list says about the event's session. */
@@ -58,6 +62,8 @@ export type SessionFacts = {
   projectName: string;
   /** The session's title in the list ('' when it has none). */
   title: string;
+  /** An approval or permission card waits for the user (takes precedence over questions and plain waits). */
+  awaitingApproval?: boolean;
   /** Questions the agent waits on that the computer counts (Codex questions and question forms). */
   pendingQuestionCount: number;
   /**
@@ -91,8 +97,10 @@ export type AttentionEvent = {
   /** The session's title as the computer's session list has it ('' when it has none). */
   sessionTitle: string;
   occurredAt: string;
-  /** A worker's own news (not an approval or other wait only the user can end): the Workers choice decides. */
+  /** A worker's own news (its finished turn, question or error, not an approval or a plain wait): Workers decides. */
   worker?: boolean;
+  /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
+  openSessionId?: string;
 };
 
 /** The session as the computer's session list has it, or undefined when it does not list it. */
@@ -112,6 +120,7 @@ export function sessionFacts(
     ),
     projectName: session.projectName,
     title: session.displayTitle,
+    awaitingApproval: session.awaitingApproval,
     pendingQuestionCount: session.pendingQuestionCount,
     awaitingAnswer: summary.capabilities.awaitingAnswer && session.awaitingAnswer,
     attentionId: session.attentionEventId,
@@ -135,17 +144,26 @@ export function hostEventFromFeedRow(machineId: string, row: FeedRow): HostEvent
     kind: row.kind,
     eventId: row.id,
     occurredAt: row.createdAt,
+    ...(row.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(row.openSessionId !== undefined && row.openSessionId.length > 0 ? { openSessionId: row.openSessionId } : {}),
   };
 }
 
-/** The event to notify about, or null when this event never notifies. */
+/**
+ * The event to notify about, or null when this event never notifies. A needs-input event is, in this order, an
+ * approval (the row or the session list reports an open approval card), a question (the session list shows a pending
+ * question, `hasQuestion`) or a plain wait, as the computer files it (CDXC:Notifications 2026-12-02 in
+ * server/src/push/events.rs, `classify_needs_input`).
+ */
 export function mapEvent(event: HostEvent, facts: SessionFacts | undefined): AttentionEvent | null {
   if (facts === undefined) return null;
   let kind: AttentionKind;
   if (event.kind === 'finished') kind = 'finished';
   else if (event.kind === 'failed') kind = 'failed';
   else if (event.kind === 'needsInput') {
-    kind = hasQuestion(facts.pendingQuestionCount, facts.awaitingAnswer) ? 'question' : 'waiting';
+    if (event.awaitingApproval === true || facts.awaitingApproval === true) kind = 'approval';
+    else if (hasQuestion(facts.pendingQuestionCount, facts.awaitingAnswer)) kind = 'question';
+    else kind = 'waiting';
   } else return null;
   return {
     eventId: event.eventId,
@@ -158,6 +176,9 @@ export function mapEvent(event: HostEvent, facts: SessionFacts | undefined): Att
     projectName: facts.projectName,
     sessionTitle: facts.title,
     occurredAt: event.occurredAt,
-    ...(facts.worker === true && kind !== 'waiting' ? { worker: true } : {}),
+    ...(facts.worker === true && kind !== 'waiting' && kind !== 'approval' ? { worker: true } : {}),
+    ...(event.openSessionId !== undefined && event.openSessionId.length > 0
+      ? { openSessionId: event.openSessionId }
+      : {}),
   };
 }

@@ -42,7 +42,7 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { WebView, type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import type { ShouldStartLoadRequest, WebViewErrorEvent } from 'react-native-webview/lib/WebViewTypes';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
@@ -94,6 +94,8 @@ import {
 } from '../webPreview/urls';
 import { BAND_ROW_HEIGHT, BAND_ROW_PADDING, TOOLBAR_BUTTON_SIZE, TOOLBAR_PADDING, useWebPreviewStyles } from './web-preview/styles';
 import { showAlert } from '../components/common/dialog/alert';
+import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
+import { LINK_LONG_PRESS_SCRIPT } from '../webPreview/linkLongPress';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WebPreview'>;
 
@@ -775,7 +777,16 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     }, [canGoBack]),
   );
 
-  const linkRewriteScript = useMemo(() => buildLinkRewriteScript(forwardedPairs), [forwardedPairs]);
+  const linkRewriteScript = useMemo(
+    () => `${buildLinkRewriteScript(forwardedPairs)}\n${LINK_LONG_PRESS_SCRIPT}`,
+    [forwardedPairs],
+  );
+  // Touch and hold a link for Open link in default browser and Copy link (webPreview/linkLongPress.ts).
+  const heldLinkMenu = useHeldLinkMenu();
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent): void => void heldLinkMenu.takeMessage(event.nativeEvent.data),
+    [heldLinkMenu],
+  );
 
   // On the iPhone Duo's side bar: Close, Back,
   // Reload and "More options", whose menu holds Forward, Desktop Site and Open in Browser, and Reload
@@ -1109,6 +1120,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
               style={styles.webview}
               onNavigationStateChange={handleNavigationStateChange}
               onShouldStartLoadWithRequest={handleShouldStartLoad}
+              onMessage={handleMessage}
               onError={handleLoadError}
               renderError={renderLoadFailure}
               // Android runs the before-content script at navigation start, ahead of the new document,
@@ -1151,6 +1163,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           ) : null}
         </View>
       </View>
+      {heldLinkMenu.menu}
       {railMenu !== null ? (
         <ContextMenu
           visible

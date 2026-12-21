@@ -69,7 +69,7 @@ function scanInventoryTransitions(): void {
 
   for (const [machineId, inventory] of Object.entries(inventories)) {
     const summary = inventory.summary;
-    if (summary === null) continue;
+    if (!inventory.hasLoaded || inventory.fromCache || summary === null) continue;
     const firstSnapshot = !observedMachines.has(machineId);
     const seenKeys = new Set<string>();
 

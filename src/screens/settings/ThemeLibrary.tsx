@@ -47,7 +47,7 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../../compon
 import { machineDisplayLabel } from '../../machines/store';
 import { useSettingsStore, type GhostexSettings } from '../../settings/store';
 import { patchThemeSettings } from '../../settingsSync/settingsSync';
-import { artworkById, artworkThumbSource, isKnownArtworkId } from '../../theme/artworks';
+import { artworkThumbSource, isKnownArtworkId } from '../../theme/artworks';
 import {
   communityThemeMatches,
   communityThemePatch,
@@ -92,23 +92,6 @@ import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { useThemeComputer } from './themeComputer';
 
 type Tab = 'builtIn' | 'community' | 'yours';
-
-/** The desktop's screenshots of each built-in theme (apps/desktop/assets/modals/settings/theme-previews). */
-const BUILT_IN_PREVIEWS: Readonly<Record<string, ImageSourcePropType>> = {
-  default: require('../../../assets/theme-previews/default.webp'),
-  moonwater: require('../../../assets/theme-previews/moonwater.webp'),
-  'polar-night': require('../../../assets/theme-previews/polar-night.webp'),
-  glasshouse: require('../../../assets/theme-previews/glasshouse.webp'),
-  'red-earth': require('../../../assets/theme-previews/red-earth.webp'),
-  'deep-current': require('../../../assets/theme-previews/deep-current.webp'),
-  'night-garden': require('../../../assets/theme-previews/night-garden.webp'),
-  'nocturne-canyon': require('../../../assets/theme-previews/nocturne-canyon.webp'),
-  'firefly-forest': require('../../../assets/theme-previews/firefly-forest.webp'),
-  'ember-forge': require('../../../assets/theme-previews/ember-forge.webp'),
-  'synthwave-84': require('../../../assets/theme-previews/synthwave-84.webp'),
-  inkstone: require('../../../assets/theme-previews/inkstone.webp'),
-  'orchid-dusk': require('../../../assets/theme-previews/orchid-dusk.webp'),
-};
 
 /** The narrowest a card gets before the grid drops a column. */
 const MIN_CARD_WIDTH = 150;
@@ -203,9 +186,8 @@ function useCommunityThemes(active: boolean): { state: CommunityState; retry: ()
   return { state, retry };
 }
 
-function builtInCard(look: ThemeLook, settings: GhostexSettings, communityOn: boolean): Card {
-  const art = look.artId !== null ? artworkById(look.artId) : undefined;
-  const picture = BUILT_IN_PREVIEWS[look.id] ?? (look.artId !== null ? artworkThumbSource(look.artId) : null);
+function builtInCard(look: ThemeLook, settings: GhostexSettings, communityOn: boolean, appearance: Appearance): Card {
+  const patch = themeLookPatch(look, settings.themeRoles);
   return {
     key: `builtin-${look.id}`,
     name: look.name,
@@ -214,18 +196,19 @@ function builtInCard(look: ThemeLook, settings: GhostexSettings, communityOn: bo
     description: '',
     credits: null,
     dark: true,
-    picture,
-    gradient: look.preview.gradient ?? art?.previewStops ?? null,
+    picture: null,
+    gradient: null,
     tint: look.preview.work,
-    drawn: null,
+    drawn: <LookPicture look={lookSettings(settings, patch)} light={false} appearance={appearance} />,
     applied: !communityOn && themeLookMatches(settings, look),
-    apply: () => patchThemeSettings(themeLookPatch(look, settings.themeRoles)),
+    apply: () => patchThemeSettings(patch),
     saved: null,
   };
 }
 
 /** The Light setup's Default card: Ghostex's default light look, filling the Light setup only. */
-function lightDefaultCard(settings: GhostexSettings, communityOn: boolean): Card {
+function lightDefaultCard(settings: GhostexSettings, communityOn: boolean, appearance: Appearance): Card {
+  const patch = defaultSetupPatch(true, settings.themeRoles);
   return {
     key: 'builtin-default-light',
     name: 'Default',
@@ -234,12 +217,12 @@ function lightDefaultCard(settings: GhostexSettings, communityOn: boolean): Card
     description: '',
     credits: null,
     dark: false,
-    picture: artworkThumbSource('gm-light'),
-    gradient: artworkById('gm-light')?.previewStops ?? null,
+    picture: null,
+    gradient: null,
     tint: '#fcf3da',
-    drawn: null,
+    drawn: <LookPicture look={lookSettings(settings, patch)} light appearance={appearance} />,
     applied: !communityOn && defaultSetupMatches(settings, true),
-    apply: () => patchThemeSettings(defaultSetupPatch(true, settings.themeRoles)),
+    apply: () => patchThemeSettings(patch),
     saved: null,
   };
 }
@@ -271,13 +254,19 @@ function savedOn(savedAt: string): string {
   return Number.isNaN(at.getTime()) ? 'Saved' : `Saved ${at.getDate()} ${MONTHS[at.getMonth()]}`;
 }
 
-/** A saved look's colours in the shown setup: its artwork, its window's tint, and its accent. */
-function savedLookColours(
-  theme: SavedTheme,
-  settings: GhostexSettings,
+/**
+ * A theme's settings for its preview: `patch` over the user's settings with no artwork of their own, so a theme
+ * without artwork previews as a plain window.
+ */
+function lookSettings(settings: GhostexSettings, patch: Partial<GhostexSettings>): GhostexSettings {
+  return { ...settings, windowArt: 'none', windowArtLight: 'none', ...patch } as GhostexSettings;
+}
+
+/** A look's colours in the shown setup: its artwork, its window's tint, and its accent. */
+function lookColours(
+  look: GhostexSettings,
   light: boolean,
 ): { art: ImageSourcePropType | null; tint: string; accent: string | null } {
-  const look = { ...settings, ...theme.settings } as GhostexSettings;
   const artId = light ? look.windowArtLight : look.windowArt;
   const art = isKnownArtworkId(artId) ? artworkThumbSource(artId) : null;
   const preset = light ? look.lightThemePreset : look.darkThemePreset;
@@ -291,29 +280,45 @@ function savedLookColours(
   return { art, tint, accent };
 }
 
-/** A saved look's picture: a little Ghostex window in its colours (sidebar, work area, accent) over its artwork. */
-function SavedLookPicture({
-  theme,
-  settings,
-  light,
-  appearance,
-}: {
-  theme: SavedTheme;
-  settings: GhostexSettings;
-  light: boolean;
-  appearance: Appearance;
-}) {
-  const { art, tint, accent } = savedLookColours(theme, settings, light);
-  const ink = colorWithOpacity(light ? '#18181b' : '#fafafa', 30);
+/**
+ * A theme's picture, drawn from its own settings: a little Ghostex window (the sidebar with the window's lights and
+ * three session rows, a reply, your message in the accent, a shorter reply and the chat box) in its colours, over its
+ * artwork when it has one. Built-in themes and Your themes use the same layout, as on the desktop.
+ *
+ * CDXC:Theming 2026-12-10 DECISION: User: "I hate how our themes have different images they are not the same
+ * consistent image please instead of showing a preview I think for the theme previews let's just do a simple
+ * sidebar/rail/chatbox/ etc that shows how the theme looks programatically with the art behind or not behind so we
+ * don't need to take and update screenshots like we do now". The built-in themes' screenshots (assets/theme-previews)
+ * are gone. SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/theme/mini_window.rs (the desktop's).
+ */
+function LookPicture({ look, light, appearance }: { look: GhostexSettings; light: boolean; appearance: Appearance }) {
+  const { art, tint, accent } = lookColours(look, light);
+  const inkBase = light ? '#18181b' : '#fafafa';
+  const ink = (opacity: number) => colorWithOpacity(inkBase, opacity);
+  const accentColour = accent ?? colorWithOpacity(appearance.foreground, 40);
   const cover = art !== null ? 72 : 100;
+  const row = (selected: boolean, width: `${number}%`) => (
+    <View style={[miniStyles.row, selected && { backgroundColor: ink(12) }]}>
+      <View style={[miniStyles.dot, { backgroundColor: selected ? accentColour : ink(30) }]} />
+      <View style={[miniStyles.line, { backgroundColor: ink(selected ? 50 : 24), width }]} />
+    </View>
+  );
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: tint }]}>
       {art !== null ? <Image source={art} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
       <View style={miniStyles.window}>
-        <View style={[miniStyles.sidebar, { backgroundColor: colorWithOpacity(tint, cover) }]}>
-          <View style={[miniStyles.line, { backgroundColor: ink, width: '70%' }]} />
-          <View style={[miniStyles.line, { backgroundColor: ink, width: '55%' }]} />
-          <View style={[miniStyles.line, { backgroundColor: ink, width: '62%' }]} />
+        <View
+          style={[miniStyles.sidebar, { backgroundColor: colorWithOpacity(tint, cover), borderRightColor: ink(8) }]}
+        >
+          <View style={miniStyles.lights}>
+            {[0, 1, 2].map((index) => (
+              <View key={index} style={[miniStyles.dot, { backgroundColor: ink(30) }]} />
+            ))}
+          </View>
+          <View style={[miniStyles.line, { backgroundColor: ink(16), width: '45%' }]} />
+          {row(true, '75%')}
+          {row(false, '60%')}
+          {row(false, '70%')}
         </View>
         <View
           style={[
@@ -321,21 +326,25 @@ function SavedLookPicture({
             { backgroundColor: colorWithOpacity(light ? '#ffffff' : '#000000', art !== null ? 28 : 18) },
           ]}
         >
-          <View style={[miniStyles.bubble, { backgroundColor: accent ?? colorWithOpacity(appearance.foreground, 22) }]} />
-          <View style={[miniStyles.line, { backgroundColor: ink, width: '80%' }]} />
-          <View style={[miniStyles.line, { backgroundColor: ink, width: '64%' }]} />
+          <View style={[miniStyles.line, { backgroundColor: ink(34), width: '75%' }]} />
+          <View style={[miniStyles.line, { backgroundColor: ink(22), width: '55%' }]} />
+          <View
+            style={[
+              miniStyles.bubble,
+              { backgroundColor: colorWithOpacity(accentColour, 40), borderColor: colorWithOpacity(accentColour, 80) },
+            ]}
+          />
+          <View style={[miniStyles.line, { backgroundColor: ink(22), width: '45%' }]} />
+          <View style={[miniStyles.chatBox, { borderColor: ink(20), backgroundColor: ink(5) }]}>
+            <View style={[miniStyles.send, { backgroundColor: accentColour }]} />
+          </View>
         </View>
       </View>
     </View>
   );
 }
 
-function savedCard(
-  theme: SavedTheme,
-  settings: GhostexSettings,
-  light: boolean,
-  appearance: Appearance,
-): Card {
+function savedCard(theme: SavedTheme, settings: GhostexSettings, light: boolean, appearance: Appearance): Card {
   return {
     key: `saved-${theme.id}`,
     name: theme.name,
@@ -347,7 +356,9 @@ function savedCard(
     picture: null,
     gradient: null,
     tint: null,
-    drawn: <SavedLookPicture theme={theme} settings={settings} light={light} appearance={appearance} />,
+    drawn: (
+      <LookPicture look={{ ...settings, ...theme.settings } as GhostexSettings} light={light} appearance={appearance} />
+    ),
     applied: isSavedThemeOnScreen(theme, settings),
     apply: () => applyLook(theme.settings),
     saved: theme,
@@ -491,8 +502,8 @@ export function ThemeLibrarySection({ light }: { light: boolean }) {
   const communityOn = communityApplied !== null;
   const needle = query.trim().toLowerCase();
   const builtInAll = light
-    ? [lightDefaultCard(settings, communityOn)]
-    : ALL_THEME_LOOKS.map((look) => builtInCard(look, settings, communityOn));
+    ? [lightDefaultCard(settings, communityOn, appearance)]
+    : ALL_THEME_LOOKS.map((look) => builtInCard(look, settings, communityOn, appearance));
   const builtIn = builtInAll.filter((card) => matches(card, needle, light));
   const community = communityThemes
     .map((theme) => communityCard(theme, settings))
@@ -793,33 +804,68 @@ const miniStyles = StyleSheet.create({
     position: 'absolute',
     left: '9%',
     right: '9%',
-    top: '14%',
-    bottom: '14%',
+    top: '12%',
+    bottom: '12%',
     flexDirection: 'row',
     borderRadius: 5,
     overflow: 'hidden',
   },
   sidebar: {
-    width: '32%',
-    paddingHorizontal: 5,
-    paddingTop: 7,
-    gap: 4,
+    width: '34%',
+    paddingHorizontal: 4,
+    paddingVertical: 5,
+    gap: 3,
+    borderRightWidth: StyleSheet.hairlineWidth,
+  },
+  lights: {
+    flexDirection: 'row',
+    gap: 2,
+    marginBottom: 1,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 9,
+    paddingHorizontal: 2,
+    borderRadius: 2.5,
+  },
+  dot: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 1.75,
   },
   work: {
     flex: 1,
-    paddingHorizontal: 7,
-    paddingTop: 7,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
     gap: 4,
   },
   bubble: {
     alignSelf: 'flex-end',
-    width: '46%',
-    height: 7,
-    borderRadius: 3.5,
+    width: '50%',
+    height: 9,
+    borderRadius: 4,
+    borderWidth: 1,
   },
   line: {
     height: 3,
     borderRadius: 1.5,
+  },
+  chatBox: {
+    marginTop: 'auto',
+    height: 13,
+    borderRadius: 4,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 3,
+  },
+  send: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
   },
   plus: {
     alignItems: 'center',

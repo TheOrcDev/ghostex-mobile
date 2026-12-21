@@ -29,7 +29,7 @@ import {
 } from '../../machines/store';
 import { useAppearance } from '../../theme/useAppearance';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
-import { Caption, NoticeCard, SectionHeader, ToggleRow, useSettingsStyles } from './SettingsControls';
+import { Caption, NoticeCard, SectionHeader, ToggleRow, useSettingsStyles, type RowCardSpec } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
 const CALL_TIMEOUT_MS = 15_000;
@@ -87,7 +87,8 @@ export function MemoryGuardRows() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const { machine, machines } = useMemoryComputer(pickedId);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // The switch whose save failed, and why: its error card sits in that switch's row.
+  const [saveError, setSaveError] = useState<{ key: keyof Values; message: string } | null>(null);
   const machineId = machine?.id ?? null;
 
   const load = useCallback(() => {
@@ -117,9 +118,22 @@ export function MemoryGuardRows() {
     void saveValue(machine, patch).then((error) => {
       if (error === null) return;
       setLoaded({ kind: 'values', values: before });
-      setSaveError(`Couldn't save it on ${machineDisplayLabel(machine)}: ${error}`);
+      const key = (Object.keys(patch)[0] ?? 'memoryGuardEnabled') as keyof Values;
+      setSaveError({ key, message: `Couldn't save it on ${machineDisplayLabel(machine)}: ${error}` });
     });
   };
+
+  // Notify me shows only while the guard is on; its failed save goes to the guard's row once it is hidden.
+  const errorRow =
+    saveError === null || loaded.kind !== 'values'
+      ? null
+      : saveError.key === 'memoryGuardNotify' && loaded.values.memoryGuardEnabled
+        ? 'memoryGuardNotify'
+        : 'memoryGuardEnabled';
+  const cardFor = (key: keyof Values): RowCardSpec | null =>
+    saveError !== null && errorRow === key
+      ? { tone: 'error', title: "Couldn't save the setting", detail: saveError.message }
+      : null;
 
   return (
     <>
@@ -146,6 +160,7 @@ export function MemoryGuardRows() {
             label="Stop sessions that run the computer out of memory"
             value={loaded.values.memoryGuardEnabled}
             onValueChange={(next) => change({ memoryGuardEnabled: next })}
+            card={cardFor('memoryGuardEnabled')}
           />
           <Caption>
             When {machineDisplayLabel(machine)} is about to run out of memory, Ghostex stops the build, test run or dev
@@ -158,6 +173,7 @@ export function MemoryGuardRows() {
                 label="Notify me when it steps in"
                 value={loaded.values.memoryGuardNotify}
                 onValueChange={(next) => change({ memoryGuardNotify: next })}
+                card={cardFor('memoryGuardNotify')}
               />
               <Caption>
                 A notification on the computer and this phone whenever Ghostex stops or restarts something to free
@@ -165,7 +181,6 @@ export function MemoryGuardRows() {
               </Caption>
             </>
           ) : null}
-          {saveError !== null ? <NoticeCard title="Couldn't save the setting" detail={saveError} /> : null}
         </>
       ) : null}
     </>

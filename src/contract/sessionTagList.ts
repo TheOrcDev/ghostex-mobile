@@ -5,7 +5,7 @@
  * not run; the list itself arrives through Sidebar organization sync (settingsSync/sidebarOrganization.ts).
  *
  * CDXC:Sidebar 2026-11-12 SEE-ALSO: packages/gx-core/src/sidebar_view/tags.rs; the phone's Tag As menu, its tag
- * filter and Settings › Sidebar & Sessions › Session Tags read the synced list with the desktop's rules.
+ * filter and Settings › Sessions › Session Tags read the synced list with the desktop's rules.
  *
  * The six status entries (`type: 'status'`, ids `status-…`) are worked out from each session's state, never stored
  * on a session: they order Group sessions by tags (contract/unified/sessionGroups.ts) and are never a Tag As choice

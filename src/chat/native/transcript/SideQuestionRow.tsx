@@ -26,12 +26,13 @@ import {
   TITLE_ROW_GAP,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { Glyph } from '../cards/icons';
 import { useDisclosure } from './state';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
+import { GhostexUiScale } from '../../../theme/palette';
 
 /** The gap under a side question at Message spacing Default (desktop `side_question.rs`). */
 const GAP_BELOW = 13;
@@ -81,7 +82,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
           {time.length > 0 ? <Text style={[styles.time, { color: theme.muted }]}>{time}</Text> : null}
         </Pressable>
         {open ? (
-          <View style={[styles.body, singleLineOpenBody(theme)]}>
+          <SingleLineOpenBody foldKey={`side-question:${message.id}`} onClose={toggle} style={styles.body}>
             {answer.length > 0 ? (
               <SideAnswer
                 dispatch={dispatch}
@@ -91,7 +92,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
             ) : (
               <Text style={[styles.note, { color: theme.muted }]}>No answer was saved for this side question.</Text>
             )}
-          </View>
+          </SingleLineOpenBody>
         ) : null}
       </View>
     </View>
@@ -108,7 +109,7 @@ const styles = chatTextSheet({
     height: SINGLE_LINE_HEADER_HEIGHT,
   },
   question: { flex: 1, minWidth: 0 },
-  time: { flexShrink: 0, fontSize: 12, lineHeight: 16 },
+  time: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16 },
   body: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 },
   note: { fontSize: 13 },
 });

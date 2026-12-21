@@ -17,10 +17,11 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
-import { useVerticalBarSpace } from '../common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../common/modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type ExportTranscriptSheetProps = {
   visible: boolean;
@@ -51,8 +52,9 @@ export default function ExportTranscriptSheet({
   onClose,
 }: ExportTranscriptSheetProps) {
   const appearance = useAppearance();
+  useHoldAutoReload(visible, 'export-transcript');
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,9 +76,9 @@ export default function ExportTranscriptSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, bar.padding]} onPress={onClose}>
+      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
+          style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
           onPress={(event) => event.stopPropagation()}
         >
           <Text style={styles.title}>Transcript Exported</Text>
@@ -135,7 +137,6 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
     paddingTop: 14,
-    paddingBottom: 24,
     paddingHorizontal: 12,
     maxHeight: '80%',
   },

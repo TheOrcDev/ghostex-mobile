@@ -49,8 +49,10 @@ export function FirstMessageCard({
   const expanded = isTrue(card, 'expanded');
   const collapsedLines = num(card, 'collapsedLines') ?? 2;
   const message = str(card, 'text');
-  // Collapsed, the card shows the message without its blank lines (the core's `preview`), so the
-  // skill line's blank line does not take one of the two lines from the request under it.
+  // The core leaves the coordinator's skill line out of `text` (CDXC:Coordinators 2026-12-08 in
+  // gx-chat-core first_message.rs); a message that was only that line shows no text.
+  const hasText = message.trim().length > 0;
+  // Collapsed, the card shows the message without its blank lines (the core's `preview`).
   const preview = str(card, 'preview') || message;
   const title = str(card, 'title');
   const note = str(card, 'note');
@@ -66,7 +68,7 @@ export function FirstMessageCard({
           </Text>
         ) : null}
       </View>
-      {expanded ? (
+      {!hasText ? null : expanded ? (
         <ScrollView style={styles.scroll} nestedScrollEnabled alwaysBounceVertical={false}>
           <Text style={styles.text} selectable>
             {message}

@@ -29,7 +29,7 @@ import {
   TITLE_ROW_GAP,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { FoldChevron } from './foldChevron';
@@ -245,11 +245,11 @@ export function FilesFold({
           unread ? (
             (notice ?? null)
           ) : (
-            <View style={[styles.cardBody, singleLineOpenBody(theme)]}>
+            <SingleLineOpenBody foldKey={foldKey} onClose={onToggle} style={styles.cardBody}>
               {rows.map((file, index) => (
                 <FileFoldEntryRow key={index} stackId={stackId} index={index} file={file} colors={colors} />
               ))}
-            </View>
+            </SingleLineOpenBody>
           )
         ) : null}
       </View>
@@ -273,10 +273,7 @@ export function FilesFold({
         </View>
         {shimmer ? (
           <View style={[styles.shimmerBox, styles.fill]}>
-            <Text
-              numberOfLines={1}
-              style={[styles.foldLabel, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}
-            >
+            <Text numberOfLines={1} style={[styles.foldLabel, { color: dimmed(theme.prose, DESCRIBED_LABEL_OPACITY) }]}>
               {highlightLabel(label, find, foldKey)}
             </Text>
             <Shimmer color={theme.light ? '#000000' : '#ffffff'} />
@@ -538,7 +535,13 @@ export function FileChangeDiff({
   const numbered = lines.some((line) => typeof line.old === 'number' || typeof line.new === 'number');
   const status = str(file, 'status');
   return (
-    <View style={[styles.well, { backgroundColor: colors.well }, borderTop && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline }]}>
+    <View
+      style={[
+        styles.well,
+        { backgroundColor: colors.well },
+        borderTop && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.hairline },
+      ]}
+    >
       {shown.length === 0 ? (
         <Text style={[styles.code, styles.pad, { color: theme.muted }]}>
           {status === 'deleted' ? 'File removed' : 'Empty file'}

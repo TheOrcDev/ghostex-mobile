@@ -13,20 +13,26 @@
  */
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
+import { isCloudBoxMachineId } from '../cloudBoxes/types';
+import { isDemoMachine } from '../demo/identity';
+import { enabledMachines, useMachinesStore } from '../machines/store';
+import { wasDialedInThisRun } from '../remote/connection';
 import { useTerminalStore } from '../terminal/sessions';
 import { logAppEvent } from './appLog';
 import { recoverConnections } from './autoReconnect';
 
 let reconciled = false;
 
-/** Closes native terminals no tab owns, then checks every enabled computer's connection once. Never throws. */
+/** Closes native terminals no tab owns, then checks only connections inherited from before a JS restart. Never throws. */
 export async function reconcileInheritedNative(): Promise<void> {
   if (reconciled) return;
   reconciled = true;
+  let orphanCount = 0;
   try {
     const keys = await GhostexNative.listTerminals();
     const owned = new Set(useTerminalStore.getState().tabs.map((tab) => tab.sessionKey));
     const orphans = keys.filter((key) => !owned.has(key));
+    orphanCount = orphans.length;
     if (orphans.length > 0) {
       logAppEvent(`App: closing ${orphans.length} terminals left from before the restart`);
       await Promise.all(orphans.map((key) => GhostexNative.closeTerminal(key).catch(() => undefined)));
@@ -34,5 +40,20 @@ export async function reconcileInheritedNative(): Promise<void> {
   } catch (error) {
     logAppEvent(`App: could not list the terminals left from before the restart (${String(error).slice(0, 120)})`);
   }
-  recoverConnections('app started');
+  // On a cold start no native connection or terminal was inherited; running `recoverConnections('app started')`
+  // with `verify: true` would discard the initial inventory refresh and append a redundant `echo` probe after dial.
+  const machines = enabledMachines(useMachinesStore.getState());
+  const inheritedMachineIds: string[] = [];
+  await Promise.all(
+    machines.map(async (machine) => {
+      if (isDemoMachine(machine) || isCloudBoxMachineId(machine.id) || wasDialedInThisRun(machine.id)) return;
+      const connected = await GhostexNative.isConnected(machine.id).catch(() => false);
+      if (connected && !wasDialedInThisRun(machine.id)) inheritedMachineIds.push(machine.id);
+    }),
+  );
+  if (inheritedMachineIds.length > 0) {
+    recoverConnections('app started', inheritedMachineIds);
+  } else if (orphanCount > 0) {
+    recoverConnections('app started');
+  }
 }

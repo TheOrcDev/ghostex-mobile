@@ -50,7 +50,9 @@ export function routeLine(
 /** A computer's connection as its tab draws it, from its list read (the tab strip and the sheet share it). */
 export function inventoryConnectionState(
   inventory:
-    | Pick<MachineInventory, 'hasLoaded' | 'retrying' | 'refreshing' | 'summary' | 'lastError'>
+    | (Pick<MachineInventory, 'hasLoaded' | 'retrying' | 'refreshing' | 'summary' | 'lastError'> & {
+        fromCache?: boolean;
+      })
     | undefined,
 ): MachineTabConnectionState {
   // CDXC:RemoteMachines 2026-11-15 DECISION:
@@ -61,6 +63,7 @@ export function inventoryConnectionState(
   if (
     inventory === undefined ||
     !inventory.hasLoaded ||
+    inventory.fromCache === true ||
     inventory.retrying ||
     (inventory.refreshing && inventory.summary === null)
   ) {

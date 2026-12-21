@@ -206,6 +206,12 @@ export function NoticeCard({
       />,
     );
   }
+  // CDXC:AgentProviders 2026-12-12 DECISION in packages/gx-chat-core/src/questions/sign_in.rs (Q1436): Codex's code
+  // sign-in has no box: the card's words carry its one-time code, and its page opens from here.
+  const signInLink = str(notice, 'signInLink');
+  if (!collapsed && signInCode === null && signInLink.startsWith('https://')) {
+    body.push(<SignInPageButton key="sign-in-page" link={signInLink} />);
+  }
   // CDXC:AgentProviders 2026-11-14 DECISION in server/src/carry_on_compaction.rs (GitHub #608, Q3238): a card
   // Ghostex makes itself can carry checkboxes (Compact first; one per thread on the stopped-threads card, Q68) with an
   // (i) that shows why on a tap; a tap on a row sends its `answer`, and gxserver redraws the card (desktop notice.rs
@@ -493,7 +499,12 @@ export function NoticeCard({
     }
     // The every-account-full card's "Sign in …" (gx-chat-core questions/account_wait.rs):
     // opens the computer's Accounts screen on that account's sign-in, as AccountsPanel's Reconnect does.
-    if (str(action, 'kind') === 'accountSignIn') {
+    // A signed-out card's Sign in again (server/src/session_chat_account_sign_in.rs, `accountId`) runs the login on
+    // the computer, whose browser the person holding the phone doesn't see, so it opens that computer's Accounts
+    // screen on the account's sign-in, whose page and code box are here (matches the desktop's notice.rs).
+    // A gxserver without `accountId` keeps the old answer.
+    const remoteSignIn = str(action, 'id') === 'reconnectAccount' && str(action, 'accountId') !== '';
+    if (str(action, 'kind') === 'accountSignIn' || (remoteSignIn && onHostAction)) {
       if (onHostAction) {
         const accountId = str(action, 'accountId');
         actions.push(
@@ -528,11 +539,14 @@ export function NoticeCard({
     accountWait.provider.length > 0 &&
     typeof accountWait.mode !== 'string' &&
     typeof accountWait.acknowledgedAt !== 'string';
+  // A card whose own Not now closes it (gxserver's `ownsDismiss`) gets no second close button.
+  const ownsDismiss = notice.ownsDismiss === true && typeof document.noticeError !== 'string';
   if (
-    ((notice.choices === null || notice.choices === undefined) &&
+    !ownsDismiss &&
+    (((notice.choices === null || notice.choices === undefined) &&
       (notice.dialog === null || notice.dialog === undefined)) ||
-    typeof document.noticeError === 'string' ||
-    unacknowledgedPoolWait
+      typeof document.noticeError === 'string' ||
+      unacknowledgedPoolWait)
   ) {
     footerEnd.push(
       <ToneButton key="dismiss" kind="secondary" label="Dismiss" onPress={() => dispatch({ type: 'dismissNotice' })} />,
@@ -628,6 +642,21 @@ export function NoticeCard({
       accessibilityLabel={collapsed ? 'Show all options' : 'Show less'}
       onPressHeader={foldable ? () => setExpandedKey(collapsed ? key : null) : undefined}
     />
+  );
+}
+
+/** Open sign-in page on a sign-in card without a code box (Codex's code sign-in). Only a web page (https) opens. */
+function SignInPageButton({ link }: { link: string }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.actionMenuButton}>
+      <ToneButton
+        kind="secondary"
+        icon="external-link"
+        label="Open sign-in page"
+        onPress={() => void Linking.openURL(link).catch(() => undefined)}
+      />
+    </View>
   );
 }
 

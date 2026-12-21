@@ -22,6 +22,7 @@ import {
   DESKTOP_CONTROL_TOOL_IDS,
   refreshMachineTools,
   runRowAction,
+  skillAgentRows,
   skillRow,
   tooOldMessage,
   toolRow,
@@ -110,7 +111,7 @@ function Row({
             icon={
               action.operation === 'update' ? (
                 <RefreshGlyph size={14} color={appearance.foreground} />
-              ) : action.operation === 'uninstallSkill' ? undefined : (
+              ) : action.operation === 'uninstallSkill' || action.operation === 'linkSkill' ? undefined : (
                 <DownloadGlyph size={14} color={appearance.foreground} />
               )
             }
@@ -370,7 +371,9 @@ export default function MachineToolsSection({
             cli.installed !== true && cli.pathFix ? { label: copy.repair, operation: 'addCliFolderToPath' } : null,
         };
   // Skills Settings doesn't list (no catalog name) stay off the phone too.
-  const skillRows = (integrations?.data?.skills ?? []).filter((skill) => (skill.name ?? '') !== '').map(skillRow);
+  const skillRows = (integrations?.data?.skills ?? [])
+    .filter((skill) => (skill.name ?? '') !== '')
+    .flatMap((skill) => [skillRow(skill), ...skillAgentRows(skill)]);
   return (
     <>
       <Text style={formStyles.sectionLabel}>{copy.agentsLabel}</Text>

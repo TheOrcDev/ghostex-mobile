@@ -42,6 +42,10 @@ export type ActionFields = {
   /** One of a board card's answers, sent to the coordinator ("B4: Yes"). A pick-several ask's Send
    * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). */
   coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[] };
+  /** Optimistic Live page submission lifecycle synced from `pageAnswers.ts` into `gx-chat-core`. */
+  pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
+  pageSubmitSettled: { pageId: string; seenOnly?: boolean };
+  pageSubmitFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
@@ -52,6 +56,10 @@ export type ActionFields = {
   openCoordinatorFlowPage: {};
   /** The Autopilot pill: Autopilot itself on a coordinator, this session elsewhere (gx-chat-core `extras/autopilot.rs`). */
   toggleAutopilot: {};
+  /** Chat extensions (gx-chat-core `extras/chat_extensions.rs`): an Extensions pill row, a slot page's answer, Undo. */
+  runChatExtensionAction: { extension: string; action: string };
+  applyChatExtensionEffects: { extension: string; effects: unknown[]; draftText: string; error?: string };
+  undoChatExtension: { id: number };
   /** Autopilot's "Leave it" on the card it is looking at (gx-chat-core `extras/autopilot_card.rs`). */
   leaveAutopilotCard: {};
   /** Boosts (gx-chat-core `extras/boosts.rs`): a Boost into or out of the chat box (`text` is the
@@ -66,8 +74,10 @@ export type ActionFields = {
   dismissNextMessage: {};
   /** Selected words become one of the user's Boosts, named by their first words. */
   saveAsBoost: { text: string };
-  /** "Hide for this chat" on a coordinator's model warning pill (gx-chat-core `extras/coordinator_quality.rs`). */
-  dismissCoordinatorQuality: {};
+  /** A coordinator's Low effort warning: its X folds it to an "i" icon (`collapsed: true`), a tap on the icon opens it again (gx-chat-core `extras/coordinator_quality.rs`). Phone: `cards/ChatPills.tsx` `QualityPill`. */
+  setCoordinatorQualityCollapsed: { collapsed: boolean };
+  /** A GBot chat's desk strip opens the desk (`open: true`) or folds it (gx-chat-core `extras/gbot_desk.rs`). Phone: `cards/GbotDesk.tsx`. */
+  setGbotDeskOpen: { open: boolean };
   /** The owner's Send, Edit or Decline on a guest's message (gx-chat-core `extras/collab.rs`). Desktop: `collab.rs`. */
   resolveCollabMessage: { heldId: string; action: 'send' | 'edit' | 'decline' };
   /** A coordinator tip's example put in the chat box at the caret; nothing is sent. */
@@ -83,7 +93,14 @@ export type ActionFields = {
   bringBackSideChat: { sessionId?: string };
   deleteSideChat: { sessionId?: string };
   /** Save (`secret`) or Decline (`decline: true`) of a secret request card; the value is never kept. */
-  answerSecretRequest: { requestId: string; secret?: string; decline?: boolean; dismiss?: boolean };
+  answerSecretRequest: {
+    requestId: string;
+    open?: boolean;
+    name?: string;
+    secret?: string;
+    decline?: boolean;
+    dismiss?: boolean;
+  };
   /** Finish sign-in under a sign-in card's code box (core `questions/sign_in.rs`); the code is never kept. */
   signInCode: { agentId: string; signInId: string; code: string };
   /** A button of a card the core makes above the chat box (gx-chat-core `extras/composer_cards.rs`). */
@@ -151,6 +168,12 @@ export type ActionFields = {
   markPagesSeen: { ids: string[] };
   /** Snooze on a form or page: For later for `hours` (1, 6, 24 or 168), brought back by gxserver (gx-chat-core `questions/later.rs`). */
   snoozeQuestion: { id: string; hours: number };
+  /** Withdraw a Live page right away (reversible for 10 s via `undoWithdrawPage`). */
+  withdrawPage: { id: string; title?: string };
+  /** Reverse a Live page withdrawal within the 10-second Undo window. */
+  undoWithdrawPage: { id: string };
+  /** Ask the owning agent to revise and replace a Live page, keeping draft answers. */
+  requestPageChanges: { id: string; text: string; title?: string; pickedSoFar?: string };
   /** A form or chart of the Resources list opens in the sheet and the chat stays where it is (gx-chat-core `questions/resource_modal.rs`). */
   openResource: { id: string };
   closeResource: {};
@@ -211,7 +234,7 @@ export type ActionFields = {
   // ---- sending ------------------------------------------------------------------------------
   /** `interrupt`: interrupt and send, which stops the agent's running turn first (the core's `interrupts_turn`). */
   /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). */
-  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; interrupt?: boolean; caret?: number };
+  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number };
   queue: { text: string; draftVersion: DraftVersion; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */
@@ -231,6 +254,7 @@ export type ActionFields = {
 
   // ---- the queue ----------------------------------------------------------------------------
   retryQueue: { promptId: string };
+  pauseQueue: { promptId: string; paused: boolean };
   /** `edit: true` moves the row's text back into the composer. */
   removeQueue: { promptId: string; edit?: boolean };
   sendQueue: { promptId: string };
@@ -314,7 +338,7 @@ export type ActionFields = {
   inlineAnswerText: { form?: string; tag?: string; text: string };
   /** The reader's own words on a whole form or page (its dock row's Reply), sent as one message
    * already tagged with the questions it still asks ("Q12 Q13: words"). Desktop: `reply_popover.rs`. */
-  questionsReply: { id: string; text: string };
+  questionsReply: { id: string; text: string; reply?: string };
   asyncQuestionToggle: {};
   asyncQuestionNavigate: { direction: string };
   asyncQuestionText: { key: string; text: string };

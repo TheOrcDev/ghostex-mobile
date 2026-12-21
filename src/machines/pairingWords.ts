@@ -11,6 +11,10 @@
 import { sha256 } from './sha256';
 
 export const PAIRING_WORDS_DOMAIN = 'ghostex-pairing-words-v1';
+export const PAIRING_PIN_DOMAIN = 'ghostex-pairing-pin-v1';
+export const PAIRING_PIN_LENGTH = 4;
+/** 31 unambiguous uppercase alphanumeric characters (skips 0/O/1/I/L). Matches packages/gx-protocol/src/pairing.rs. */
+export const PAIRING_PIN_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const PAIRING_STATUS_DOMAIN = 'ghostex-pairing-status-v1';
 export const DEVICE_TOKEN_RENEW_DOMAIN = 'ghostex-device-token-v1';
 
@@ -57,6 +61,39 @@ export function pairingMatchWords(digest: Uint8Array): string[] {
 /** The words for the QR's nonce and this phone's device public key (base64, as sent). */
 export function matchWords(nonce: string, devicePublicKey: string): string[] {
   return pairingMatchWords(sha256(new TextEncoder().encode(pairingWordsInput(nonce, devicePublicKey))));
+}
+
+/** `ghostex-pairing-pin-v1\n<nonce>\n<devicePublicKey>`, UTF-8, no trailing newline. */
+export function pairingPinInput(nonce: string, devicePublicKey: string): string {
+  return `${PAIRING_PIN_DOMAIN}\n${nonce}\n${devicePublicKey}`;
+}
+
+/** 4-character unambiguous uppercase PIN derived from 4 big-endian u32 chunks of SHA-256. */
+export function pairingMatchPin(digest: Uint8Array): string {
+  const len = PAIRING_PIN_ALPHABET.length;
+  let out = '';
+  for (let i = 0; i < PAIRING_PIN_LENGTH; i++) {
+    const base = i * 4;
+    const word =
+      ((digest[base] ?? 0) * 16777216 +
+        (((digest[base + 1] ?? 0) << 16) | ((digest[base + 2] ?? 0) << 8) | (digest[base + 3] ?? 0))) >>>
+      0;
+    out += PAIRING_PIN_ALPHABET[word % len] ?? '';
+  }
+  return out;
+}
+
+/** The 4-character PIN for the QR's nonce and this phone's device public key (base64, as sent). */
+export function matchPin(nonce: string, devicePublicKey: string): string {
+  return pairingMatchPin(sha256(new TextEncoder().encode(pairingPinInput(nonce, devicePublicKey))));
+}
+
+/** Whether two 4-character pairing PINs match. */
+export function samePin(a: string | undefined, b: string | undefined): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  const na = a.trim().toUpperCase();
+  const nb = b.trim().toUpperCase();
+  return na.length === PAIRING_PIN_LENGTH && na === nb;
 }
 
 /** What a pending phone signs to ask for its status. */

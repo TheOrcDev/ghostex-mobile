@@ -15,6 +15,8 @@ import { SearchGlyph, XGlyph } from '../../../components/sessions/icons';
 import { SettingsSearchCopy } from '../../../copy';
 import { useInventoryStore } from '../../../inventory/store';
 import { useMachinesStore } from '../../../machines/store';
+import { overallPreset } from '../../../settings/experience';
+import { useSettingsStore } from '../../../settings/store';
 import { useSidebarOrganization } from '../../../settingsSync/sidebarOrganization';
 import { GhostexRadii, GhostexStrokeWidth } from '../../../theme/palette';
 import { useAppearance } from '../../../theme/useAppearance';
@@ -114,13 +116,17 @@ export function SettingsSearchResults({
 }) {
   const styles = useSettingsStyles();
   const query = useSettingsSearchStore((state) => state.query);
-  // The sidebar chosen in Sidebar & Sessions, read as that page reads it: a Unified-only row leads elsewhere without it.
+  // The sidebar chosen in Sessions, read as that page reads it: a Unified-only row leads elsewhere without it.
   const selectedSummary = useInventoryStore((state) => {
     const machineId = useMachinesStore.getState().selectedMachineId;
     return machineId === null ? null : (state.inventoriesByMachineId[machineId]?.serverSummary ?? null);
   });
   const sidebarView = useSidebarOrganization(selectedSummary).sidebarView;
-  const results = useMemo(() => searchSettings(query, pages, sidebarView), [query, pages, sidebarView]);
+  const advanced = useSettingsStore((store) => overallPreset(store.settings) === 'advanced');
+  const results = useMemo(
+    () => searchSettings(query, pages, sidebarView, advanced),
+    [query, pages, sidebarView, advanced],
+  );
 
   if (results.length === 0) {
     return (

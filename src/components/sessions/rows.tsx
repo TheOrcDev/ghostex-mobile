@@ -30,7 +30,7 @@ import {
   type GhostexProjectIcon,
 } from '../../contract/mobileSummary';
 import { decodeBase64Utf8 } from '../../docs/remoteFiles';
-import { GhostexPalette, mixHexColors, SidebarPalette } from '../../theme/palette';
+import { GhostexPalette, GhostexUiScale, mixHexColors, SidebarPalette } from '../../theme/palette';
 import { isLightBackground, readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { measureInWindow as measurePress } from '../common/measureInWindow';
@@ -219,6 +219,12 @@ export const DRAWER_SCALE = 1.25;
 export function ds(value: number): number {
   return Math.round(value * DRAWER_SCALE * 2) / 2;
 }
+
+/**
+ * The corner of the sessions list's rows and cards, before the drawer scale: the UI scale's small corner, as on the
+ * desktop.
+ */
+export const ROW_RADIUS = GhostexUiScale.small;
 
 /**
  * CDXC:SessionStatus 2026-10-20 DECISION:
@@ -850,7 +856,7 @@ export function selectedFill(surface: string, ink: SidebarInk): string {
 }
 
 /** The hairline and top highlight drawn over a selected card; `radius` is the card's own. */
-export function SelectedCardOutline({ radius = ds(5) }: { radius?: number }) {
+export function SelectedCardOutline({ radius = ds(ROW_RADIUS) }: { radius?: number }) {
   const styles = selectedStyles(useSidebarInk());
   return (
     <>
@@ -960,7 +966,7 @@ const collectionInkStyles = inkStyleSheets((ink) =>
     },
     headerActive: {
       backgroundColor: ink.selected,
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     headerPressed: {
       backgroundColor: inkWash(ink, 0.04),
@@ -1046,7 +1052,7 @@ const headerBoxInkStyles = inkStyleSheets((ink) =>
       paddingLeft: ds(5 + 18),
       paddingRight: ds(6),
       gap: ds(10),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     rowActive: {
       backgroundColor: ink.selected,
@@ -1113,8 +1119,11 @@ export function ProjectHeaderRow({
   noProject = false,
   folderProblem,
   onFolderMark,
+  foldersChip,
 }: {
   title: string;
+  /** The folder count chip of a project with extra folders (./ProjectFolders.tsx), right after the name. */
+  foldersChip?: ReactNode;
   /**
    * The project's folder is missing: the slashed computer after its name, amber (grey while its drive is away), whose
    * tap opens the project's sheet (CDXC:Projects 2026-11-20 in contract/folderProblem.ts).
@@ -1175,6 +1184,7 @@ export function ProjectHeaderRow({
       onToggle={onToggle}
       onMenu={home !== undefined ? () => home.onMenu() : onMenu}
     >
+      {home === undefined && !noProject ? foldersChip : null}
       {folderProblem !== undefined && home === undefined ? (
         <HeaderButton
           accessibilityLabel={
@@ -1256,7 +1266,7 @@ export function ProjectMachineIcons({ machineIds }: { machineIds: readonly strin
 
 // ---------------------------------------------------------------------------
 // PROJECT_EMPTY: an open project with no sessions (desktop native_sidebar/rows.rs):
-// a "New Session" row in the session-row geometry whose tap opens a terminal.
+// a "New Session" row in the session-row geometry whose tap starts the project's remembered agent.
 // ---------------------------------------------------------------------------
 
 export function ProjectEmptyRow({ text, onPress }: { text: string; onPress?: () => void }) {
@@ -1280,7 +1290,7 @@ const emptyInkStyles = inkStyleSheets((ink) =>
       height: TOUCH_ROW_HEIGHT,
       justifyContent: 'center',
       paddingLeft: ds(26),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     rowPressed: {
       backgroundColor: 'rgba(128,128,128,0.12)',
@@ -1454,7 +1464,7 @@ const toggleInkStyles = inkStyleSheets((ink) =>
       height: ds(34),
       justifyContent: 'center',
       opacity: 0.8,
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     rowCard: {
       paddingLeft: ds(26),

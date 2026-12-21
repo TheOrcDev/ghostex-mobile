@@ -48,6 +48,7 @@ import { NotSentCopy } from '../../copy/terminal';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
+import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
 import type { RootStackParamList } from '../../navigation/types';
 import { lifecycleMutation, renameMutation, runSessionCommand } from '../../sessions/sessionCommands';
 import { acknowledgeSessionAttention } from '../../terminal/attention';
@@ -514,14 +515,14 @@ export function useTerminalAgentActions({
     [agentTarget, reportAgentFailure, setAgentOverlay],
   );
 
-  /** Skills install on the computer the agents run on (desktop: Settings > Integrations > Agent skills). */
+  /** The Skills menu's Configure: Settings › Agents Hub on this session's computer and project. */
   const configureSkills = useCallback((): void => {
     setAgentOverlay(AGENT_OVERLAY_NONE);
-    showAlert(
-      'Install skills on your computer',
-      'Open Ghostex on your computer and go to Settings > Integrations > Agent skills to install or remove Ghostex skills.',
-    );
-  }, [setAgentOverlay]);
+    const target = agentTarget();
+    if (target === null) return;
+    openAgentsHubAt(target.machine.id, agentsHubProjectPath(target.machine.id, target.projectId));
+    navigation.navigate('SettingsPage', { page: 'agentsHub' });
+  }, [agentTarget, navigation, setAgentOverlay]);
 
   const handleMenuAction = useCallback(
     (id: TerminalMenuActionId): void => {

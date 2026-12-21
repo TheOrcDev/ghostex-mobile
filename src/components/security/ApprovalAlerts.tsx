@@ -44,7 +44,11 @@ export default function ApprovalAlerts() {
       <View style={styles.card} accessibilityRole="alert" testID="approval-alert">
         <Text style={styles.title}>{ApprovalAlertCopy.title(computer)}</Text>
         <Text style={styles.body}>{ask?.question ?? alert.request.summary}</Text>
-        {ask !== null && ask.words.length > 0 && <Text style={styles.words}>{ask.words.join(' · ')}</Text>}
+        {ask?.pin !== undefined ? (
+          <Text style={styles.words}>{`PIN: ${ask.pin}`}</Text>
+        ) : ask !== null && ask.words.length > 0 ? (
+          <Text style={styles.words}>{ask.words.join(' · ')}</Text>
+        ) : null}
         {live.length > 1 && <Text style={styles.more}>{ApprovalAlertCopy.more(live.length - 1)}</Text>}
         <View style={styles.buttons}>
           <Pressable

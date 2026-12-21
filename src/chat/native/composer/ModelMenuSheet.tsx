@@ -107,8 +107,8 @@ export function ModelMenuSheet({
   const [cursor, setCursor] = useState<string | null>(null);
   /** The level the Reasoning list last moved to this visit (`model_effort`). */
   const [effort, setEffort] = useState<string | null>(null);
-  /** The footer button whose choices are open. */
-  const [openButton, setOpenButton] = useState<number | null>(null);
+  /** Use the setting id so adding or removing Context cannot retarget an open choice list. */
+  const [openButton, setOpenButton] = useState<string | null>(null);
   /** The row whose description the info button opened. */
   const [about, setAbout] = useState<string | null>(null);
   /** The search field's text, which the core filters by (`modelMenuView` query). */
@@ -184,7 +184,7 @@ export function ModelMenuSheet({
     .map(obj)
     .filter((entry): entry is JsonRecord => entry !== null)
     .map((setting) => reasoningFor(setting, highlighted, highlighted === null ? null : effortFor(highlighted, effort)));
-  const open = openButton === null ? undefined : buttons[openButton];
+  const open = buttons.find((button) => str(button, 'id') === openButton);
   // A button that went away with a new document takes its open list with it.
   useEffect(() => {
     if (openButton !== null && open === undefined) setOpenButton(null);
@@ -225,7 +225,7 @@ export function ModelMenuSheet({
     );
   const listHeight = Math.min(340, Math.round(height * 0.4));
 
-  /** Desktop's Enter (the default) and Option+Enter (`secondary`, this session only): the highlighted row with its level, then close. */
+  /** Desktop's Enter and Option+Enter (`secondary`, the other scope; Settings > Chat > Picking a model decides which is the default one): the highlighted row with its level, then close. */
   const apply = (secondary: boolean): void => {
     if (disabled || highlighted === null) return;
     const action: UserAction = { type: 'modelMenuPick', key: str(highlighted, 'key'), secondary };
@@ -240,7 +240,7 @@ export function ModelMenuSheet({
     if (setting === undefined || disabled || isTrue(setting, 'disabled')) return;
     const toggle = obj(setting.toggle);
     if (toggle === null) {
-      if (arr(setting.choices).length > 0) setOpenButton(index);
+      if (arr(setting.choices).length > 0) setOpenButton(str(setting, 'id'));
       return;
     }
     dispatch({
@@ -629,7 +629,7 @@ function ModeChoices({ rows, onChoose }: { rows: JsonRecord[]; onChoose: (comman
 
 /**
  * CDXC:SessionChat 2026-09-25 WHY:
- * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the footer's Reasoning list is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row hands off (a draft switches agent), which one button names.
+ * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the footer's Reasoning list is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter; with Settings > Chat > Picking a model set to This chat only (`pickSessionOnly`), Use in this session is the primary one. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row hands off (a draft switches agent), which one button names.
  */
 function ApplyBar({
   menu,
@@ -692,6 +692,12 @@ function ApplyBar({
           button(label, false, true)
         ) : !own ? (
           button(handoff ? `Hand off to ${agent}` : `Switch to ${agent}`, true, true)
+        ) : isTrue(menu, 'sessionScope') && isTrue(menu, 'pickSessionOnly') ? (
+          // CDXC:SessionChat 2026-12-12 SEE-ALSO: with Settings > Chat > Picking a model set to This chat only, the core makes the plain pick the session one (`pick_is_secondary` in gx-chat-core's model_picker.rs, the user's words on `model_pick_scope`), so Use in this session is the primary button and Save as default the other.
+          <>
+            {button('Save as default', true, false)}
+            {button('Use in this session', false, true)}
+          </>
         ) : isTrue(menu, 'sessionScope') ? (
           <>
             {button('Use in this session', true, false)}

@@ -40,6 +40,7 @@ import { useAppearance } from '../../theme/useAppearance';
 import { useUpdateNotice } from '../../updates/updateNotice';
 import { isDemoMachine } from '../../demo/identity';
 import { useMachinesStore } from '../../machines/store';
+import { useConnectorsListed } from '../../settings/connectors';
 import { SETTINGS_PAGE_ORDER, SETTINGS_PAGES, type SettingsPageId } from './pages';
 import { LinkRow, SettingsPageEdgesContext, useSettingsStyles } from './SettingsControls';
 import { settingsColumnsFor, type ColumnRoute } from './columnRules';
@@ -78,10 +79,11 @@ export function SettingsPageList({
   const rowSelected = (page: SettingsPageId): boolean | undefined =>
     selected === undefined ? undefined : page === selected;
   const demoOn = useMachinesStore((state) => state.machines.some((machine) => isDemoMachine(machine)));
-  const pages = useMemo(
-    (): readonly SettingsPageId[] => (demoOn ? [...SETTINGS_PAGE_ORDER, 'demo'] : SETTINGS_PAGE_ORDER),
-    [demoOn],
-  );
+  const connectorsOn = useConnectorsListed();
+  const pages = useMemo((): readonly SettingsPageId[] => {
+    const listed = connectorsOn ? SETTINGS_PAGE_ORDER : SETTINGS_PAGE_ORDER.filter((page) => page !== 'connectors');
+    return demoOn ? [...listed, 'demo'] : listed;
+  }, [demoOn, connectorsOn]);
   const searching = useSettingsSearching();
   return (
     <>
@@ -112,6 +114,7 @@ export function SettingsPageList({
           <LinkRow
             key={page}
             title={SETTINGS_PAGES[page].title}
+            badge={SETTINGS_PAGES[page].badge}
             description={SETTINGS_PAGES[page].description}
             selected={rowSelected(page)}
             onPress={open}

@@ -138,7 +138,7 @@ export function bringBackFork(machine: MachineRecord, session: GhostexSession, f
     machine,
     bringBackForkCommand(session.sessionId, session.projectId),
     'Bringing back to parent…',
-    () => 'Brought back to the parent session.',
+    () => 'Brought back. Its new messages are in the chat it came from now.',
     feedback,
   );
 }

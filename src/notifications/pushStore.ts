@@ -28,12 +28,12 @@ import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
-import { chatMachineLink } from '../chat/rust/machine-link';
+import { chatMachineLink, onChatLinkHandshake } from '../chat/rust/machine-link';
 import { useInventoryStore } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { handleBackgroundPush } from './backgroundPush';
-import { pushAccepted, recordPushShownByIos } from './feedStore';
+import { pushAccepted, recordPushShownByIos, setPushSplitSupported } from './feedStore';
 import { updateLiveActivity } from './liveActivity';
 import {
   BACKGROUND_PUSH_TASK,
@@ -75,11 +75,21 @@ const PUSH_SESSION_NAMES_CAPABILITY = 'pushSessionNames';
 /** gxserver's capability for `alerts` (Sound, Silent or Off for each kind) in `/api/registerPushToken`. */
 const PUSH_ALERT_CHOICES_CAPABILITY = 'pushAlertChoices';
 
+/** gxserver's capability for separate `approvals`, `questions`, `waiting` and `workerQuestions` in `alerts`. */
+const PUSH_SEPARATE_NEEDS_YOU_CAPABILITY = 'pushSeparateNeedsYou';
+
 /** Whether the computer's endpoint lists `pushAlertChoices`; false while its link has settled no endpoint. */
 function offersAlertChoices(machineId: string): boolean {
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
   if (machine === undefined) return false;
   return chatMachineLink(machine).capabilities()?.includes(PUSH_ALERT_CHOICES_CAPABILITY) ?? false;
+}
+
+/** Whether the computer's endpoint lists `pushSeparateNeedsYou`; false while its link has settled no endpoint. */
+function offersSeparateNeedsYou(machineId: string): boolean {
+  const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
+  if (machine === undefined) return false;
+  return chatMachineLink(machine).capabilities()?.includes(PUSH_SEPARATE_NEEDS_YOU_CAPABILITY) ?? false;
 }
 
 /** gxserver's capability for `sounds` (the notification sound file of each kind) in `/api/registerPushToken`. */
@@ -111,7 +121,9 @@ function offersSessionNames(machineId: string): boolean {
 /**
  * One registration request to a computer's gxserver over its warm link. `current` is the pass's check that the
  * master switch and the token still ask for it: looking up the link's route can take a handshake, so it is checked
- * again once the route is known, and nothing is sent when it no longer holds (`superseded`). A registration goes
+ * again once the route is known, and nothing is sent when it no longer holds (`superseded`). A registration built
+ * while the link knew nothing of the computer's endpoint is not sent either (`superseded`): the pass that follows
+ * builds it by what the computer offers. A registration goes
  * only to a computer whose endpoint lists `pushNotifications` (`noPush` otherwise); a removal goes to any, since
  * an earlier registration may still be there. Any saved computer can be asked: a pass asks only enabled ones (it
  * checks that right before), a removal also a hidden one.
@@ -124,6 +136,7 @@ async function sendPushToken(
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
   if (machine === undefined) return 'unreachable';
   const link = chatMachineLink(machine);
+  const offersKnownBefore = offersPush(machineId) !== null;
   const route = await link.route();
   if (route === 'legacy') return 'legacy';
   if (route !== 'socket') return 'unreachable';
@@ -133,6 +146,7 @@ async function sendPushToken(
     const offers = offersPush(machineId);
     if (offers === null) return 'unreachable';
     if (!offers) return 'noPush';
+    if (!offersKnownBefore) return 'superseded';
   }
   let answer = await link.rpc(REGISTER_PUSH_TOKEN_METHOD, params, PUSH_TOKEN_REQUEST_TIMEOUT_MS);
   if (
@@ -187,11 +201,13 @@ const registration = new PushTokenRegistration({
   offersAlertChoices,
   offersSounds,
   sounds: pushSounds,
+  offersSeparateNeedsYou,
   sessionNames: () => useSettingsStore.getState().settings.liveActivitySessionNames,
   hideProjectNames: () => useSettingsStore.getState().settings.hideProjectNames,
   quietWhileActive: () => useSettingsStore.getState().settings.quietPhoneWhileActive,
   send: sendPushToken,
   accepted: pushAccepted,
+  splitSupported: setPushSplitSupported,
   log: logAppEvent,
   startTimer,
   inFront: () => AppState.currentState === 'active',
@@ -277,6 +293,7 @@ export function initPushNotifications(): void {
       nextHideProjectNames === hideProjectNames &&
       nextQuietPhoneWhileActive === quietPhoneWhileActive &&
       next.choices === switches.choices &&
+      next.workerQuestions === switches.workerQuestions &&
       next.enabled === switches.enabled &&
       next.finished === switches.finished &&
       next.waiting === switches.waiting &&
@@ -308,6 +325,9 @@ export function initPushNotifications(): void {
   AppState.addEventListener('change', (next) => {
     if (next === 'active') sync();
   });
+  // A link's handshake settles what its computer offers (also after Ghostex there was updated): a pass registers by
+  // it now instead of at the next occasion, so a computer that takes separate choices gets them.
+  onChatLinkHandshake(() => sync());
   void registerBackgroundPushTask().catch(() => {
     logAppEvent('Push: the background task for pushes was not registered');
   });

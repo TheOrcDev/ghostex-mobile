@@ -6,7 +6,16 @@
  * details the core ships (`rowDetails`, keyed by the screen's own row key) land on the right row.
  */
 
-import { useCallback, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  createElement,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 
 import type { Json, ProjectedMessage, TranscriptItem } from '../../rust/document';
 import type { UserAction } from '../../rust/actions';
@@ -35,10 +44,7 @@ type RetiredAnswerCard = {
 
 function isPendingAnswersRowId(id: string): boolean {
   return (
-    id.startsWith('pending:') ||
-    id.startsWith('startup:') ||
-    id.startsWith('form:') ||
-    id.startsWith('launch-pending:')
+    id.startsWith('pending:') || id.startsWith('startup:') || id.startsWith('form:') || id.startsWith('launch-pending:')
   );
 }
 
@@ -53,8 +59,7 @@ function extractAnswerCards(items: readonly TranscriptItem[]): {
   const cards: AnswerCardSignature[] = [];
   const rowIds = new Set<string>();
   const visitMessage = (raw: ProjectedMessage | Json | undefined) => {
-    const msg =
-      raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as ProjectedMessage) : null;
+    const msg = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as ProjectedMessage) : null;
     if (!msg || msg.role !== 'user') return;
     const primary = obj(msg.pageAnswers);
     if (!primary) return;
@@ -64,7 +69,12 @@ function extractAnswerCards(items: readonly TranscriptItem[]): {
     const promptId =
       msg.startupDelivery?.promptId ??
       (rowId.startsWith('pending:startup:') ? rowId.slice('pending:startup:'.length) : null);
-    const list = [primary, ...arr(msg.extraPageAnswers).map(obj).filter((c): c is NonNullable<typeof c> => c !== null)];
+    const list = [
+      primary,
+      ...arr(msg.extraPageAnswers)
+        .map(obj)
+        .filter((c): c is NonNullable<typeof c> => c !== null),
+    ];
     for (let occurrence = 0; occurrence < list.length; occurrence += 1) {
       const card = list[occurrence]!;
       const pageId = str(card, 'pageId');
@@ -105,6 +115,54 @@ export class DisclosureStore {
   private readonly claimedAnswerCardPrefixes = new Set<string>();
   private readonly cancelledAnswerPromptIds = new Set<string>();
   private readonly pendingNotifyKeys = new Set<string>();
+  /** Every fold drawn inside each fold, at any depth (`FoldInside`). */
+  private readonly inside = new Map<string, Set<string>>();
+
+  /** Fold `key` was drawn inside each of `parents` (outermost first). Kept after it unmounts, so
+   * reopening a parent can still close it. */
+  noteInside(parents: readonly string[], key: string): void {
+    for (const parent of parents) {
+      if (parent === key) continue;
+      let held = this.inside.get(parent);
+      if (held === undefined) {
+        held = new Set();
+        this.inside.set(parent, held);
+      }
+      held.add(key);
+    }
+  }
+
+  /**
+   * Fold `key` opens again: every fold drawn inside it while it was last open starts closed.
+   *
+   * CDXC:SessionChat 2026-12-08 DECISION: User: "when i collapse then expand one of the higher lines
+   * on the left or by clicking on the header itself in the chat transcript then we shouldn't remember
+   * what was expanded/collapsed before we should just collapse everything under there". Closing a
+   * fold, by its header or by the line down its left, closes every fold inside it. The rule is
+   * gx-chat-core `transcript/fold_nesting.rs` (`FoldNesting::close`), which the desktop runs; the
+   * phone's folds are drawing state the hidden core never sees, so this mirrors it.
+   */
+  private closeInside(key: string): void {
+    const found = new Set<string>();
+    const pending = [key];
+    while (pending.length > 0) {
+      const next = pending.pop()!;
+      const held = this.inside.get(next);
+      if (held === undefined) continue;
+      this.inside.delete(next);
+      for (const inner of held) {
+        if (inner !== key && !found.has(inner)) {
+          found.add(inner);
+          pending.push(inner);
+        }
+      }
+    }
+    for (const inner of found) {
+      this.expanded.delete(inner);
+      this.collapsed.add(inner);
+      this.listeners.get(inner)?.forEach((listener) => listener());
+    }
+  }
 
   /** Remember a prompt cancelled by `removeQueue` so its card disclosures never migrate elsewhere. */
   noteCancelledPrompt(promptId: string): void {
@@ -211,8 +269,7 @@ export class DisclosureStore {
 
     const insertedCards = currentCards.filter((card) => !this.prevAnswerRowIds.has(card.rowId));
     const removedPromptIds = new Set<string>();
-    const hasAnyDisclosure =
-      this.expanded.size > 0 || this.collapsed.size > 0 || this.retiredAnswerCards.length > 0;
+    const hasAnyDisclosure = this.expanded.size > 0 || this.collapsed.size > 0 || this.retiredAnswerCards.length > 0;
     for (const prevCard of this.prevAnswerCards) {
       if (!isPendingAnswersRowId(prevCard.rowId) || currentRowIds.has(prevCard.rowId)) continue;
       if (prevCard.promptId && this.cancelledAnswerPromptIds.has(prevCard.promptId)) {
@@ -269,7 +326,12 @@ export class DisclosureStore {
         const rowOrderNewestFirst: string[] = [];
         for (let i = currentCards.length - 1; i >= 0; i -= 1) {
           const rowId = currentCards[i]!.rowId;
-          if (!cardsByRow.has(rowId) && !isPendingAnswersRowId(rowId) && this.prevAnswerRowIds.has(rowId) && recentSet.has(rowId)) {
+          if (
+            !cardsByRow.has(rowId) &&
+            !isPendingAnswersRowId(rowId) &&
+            this.prevAnswerRowIds.has(rowId) &&
+            recentSet.has(rowId)
+          ) {
             rowOrderNewestFirst.push(rowId);
             cardsByRow.set(rowId, []);
           }
@@ -336,6 +398,7 @@ export class DisclosureStore {
       this.expanded.delete(key);
       this.collapsed.add(key);
     } else {
+      this.closeInside(key);
       this.collapsed.delete(key);
       this.expanded.add(key);
     }
@@ -370,8 +433,22 @@ export class DisclosureStore {
   }
 }
 
+/** The folds a row is drawn inside, outermost first (`FoldInside`). */
+const FoldParents = createContext<readonly string[]>([]);
+
+/** Draw `children` inside fold `foldKey`: the folds among them close when it reopens (`closeInside`). */
+export function FoldInside({ foldKey, children }: { foldKey: string; children: ReactNode }) {
+  const parents = useContext(FoldParents);
+  const value = useMemo(() => (foldKey ? [...parents, foldKey] : parents), [parents, foldKey]);
+  return createElement(FoldParents.Provider, { value }, children);
+}
+
 /** `[open, toggle]` for one row. */
 export function useDisclosure(store: DisclosureStore, key: string, openByDefault = false): [boolean, () => void] {
+  const parents = useContext(FoldParents);
+  useEffect(() => {
+    if (key && parents.length > 0) store.noteInside(parents, key);
+  }, [store, key, parents]);
   const subscribe = useCallback((listener: () => void) => store.subscribe(key, listener), [store, key]);
   const open = useSyncExternalStore(subscribe, () => store.isOpen(key, openByDefault));
   const toggle = useCallback(() => store.toggle(key, store.isOpen(key, openByDefault)), [store, key, openByDefault]);

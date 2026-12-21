@@ -82,8 +82,12 @@ export function useHiddenPages(chat: string): readonly HiddenPage[] {
 /** How long after Hide the count is asked for, so it counts the reader's last pick (the desktop waits as long). */
 const STATUS_AFTER_MS = 400;
 const STATUS_TIMEOUT_MS = 10_000;
-/** How often a hidden page is asked again whether it was answered meanwhile. */
-const STATUS_AGAIN_MS = 5_000;
+/**
+ * How often a hidden page is asked again whether it was answered meanwhile: as often as the
+ * desktop's hidden page window asks (apps/desktop/src/app/window/visual_page_modal/source.rs
+ * `HIDDEN_SOURCE_CHECK_EVERY`), since nobody reads the pill's count to the second.
+ */
+const STATUS_AGAIN_MS = 10_000;
 
 /** The watch each hidden page has, so hiding it again does not start a second one. */
 const watches = new Map<string, number>();

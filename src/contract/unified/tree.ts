@@ -85,6 +85,10 @@ export function unifiedCoordinatorKey(machineKey: string, projectId: string, ses
   return `${machineKey}|${projectId}|${sessionId}`;
 }
 
+function isLeadLinked(session: UnifiedSessionInput): boolean {
+  return (session.coordinatorSessionId ?? '') === '' && (session.leadSessionId ?? '') !== '';
+}
+
 function isBusy(session: UnifiedSessionInput): boolean {
   return session.threadState === 'working' || session.threadState === 'waiting' || session.activity === 'working';
 }
@@ -230,6 +234,7 @@ export function nestUnifiedRows<S>(
     const facts: Subtree = {
       matched: row.matched,
       listed:
+        isLeadLinked(session) ||
         isRecent(session, nowMs) ||
         needsYou(session) ||
         session.isFocused === true ||
@@ -282,6 +287,7 @@ export function nestUnifiedRows<S>(
     // the row itself leaves its fold alone (gx-core tree.rs `lay_out`).
     const forced = !narrowed && query && !unfolded && matchBelow;
     const open = narrowed ? matchBelow : unfolded || forced;
+    const leadParent = row.session.isCoordinator !== true;
     const tally = { total: 0, working: 0, approval: 0 };
     const banner = {
       finished: 0,
@@ -293,27 +299,39 @@ export function nestUnifiedRows<S>(
     };
     for (const child of row.threads) {
       const work = child.session.work;
-      if (!child.shown && isFinished(child.session)) banner.finished += 1;
-      // gx-core `offer_in_banner`: answered for all at once, by the coordinator's computer.
-      child.cleanupInBanner = work?.offerCleanup === true && work.offerCleanupAll && child.machine === row.machine;
-      if (child.cleanupInBanner) {
-        banner.cleanupOffers += 1;
-        const kept = work?.autoKept ?? null;
-        if (kept !== null) {
-          if (!banner.autoKeptReasons.includes(kept)) banner.autoKeptReasons.push(kept);
-          banner.autoKept += 1;
+      if (!leadParent) {
+        if (!child.shown && isFinished(child.session)) banner.finished += 1;
+        // gx-core `offer_in_banner`: answered for all at once, by the coordinator's computer.
+        child.cleanupInBanner = work?.offerCleanup === true && work.offerCleanupAll && child.machine === row.machine;
+        if (child.cleanupInBanner) {
+          banner.cleanupOffers += 1;
+          const kept = work?.autoKept ?? null;
+          if (kept !== null) {
+            if (!banner.autoKeptReasons.includes(kept)) banner.autoKeptReasons.push(kept);
+            banner.autoKept += 1;
+          }
         }
-      }
-      if (work !== undefined && work.autoCleaned !== null) {
-        banner.autoCleaned += 1;
-        if (work.autoCleaned) banner.autoCleanedUndo += 1;
+        if (work !== undefined && work.autoCleaned !== null) {
+          banner.autoCleaned += 1;
+          if (work.autoCleaned) banner.autoCleanedUndo += 1;
+        }
+      } else {
+        child.cleanupInBanner = false;
       }
       tally.total += 1;
-      if (child.session.threadState === 'working') tally.working += 1;
+      if (
+        child.session.threadState === 'working' ||
+        (isLeadLinked(child.session) && child.session.activity === 'working')
+      ) {
+        tally.working += 1;
+      }
       const listedChild = child.shown;
-      child.shown = narrowed || forced
-        ? child.subtreeMatched
-        : listedChild || olderShown || (narrowingHere && child.subtreeMatched);
+      child.shown =
+        narrowed || forced
+          ? child.subtreeMatched
+          : leadParent
+            ? true
+            : listedChild || olderShown || (narrowingHere && child.subtreeMatched);
     }
     tally.approval = approvalsBelow(row);
     const foldedStatus: FoldedStatus = {
@@ -362,7 +380,7 @@ export function nestUnifiedRows<S>(
       older: total - listed,
       olderShown,
       heldOpen: matchBelow && (narrowed || query),
-      olderRow: open && !narrowed && !forced && total > listed,
+      olderRow: !leadParent && open && !narrowed && !forced && total > listed,
       badge: badgeOf(tally),
       foldedStatus,
       teamStatus,
@@ -472,7 +490,9 @@ export function treeDeadlineMs<S>(tops: readonly UnifiedRow<S>[], nowMs: number)
   const visit = (row: UnifiedRow<S>, nested: boolean) => {
     const session = row.session;
     if (nested && !isBusy(session) && session.lastInteractionMs !== null) keep(session.lastInteractionMs + RECENT_THREAD_MS);
-    if ((session.coordinatorSessionId ?? '') !== '') keep(session.snoozedUntilMs);
+    if ((session.coordinatorSessionId ?? '') !== '' || (session.leadSessionId ?? '') !== '') {
+      keep(session.snoozedUntilMs);
+    }
     for (const child of row.threads) visit(child, true);
   };
   for (const top of tops) visit(top, false);

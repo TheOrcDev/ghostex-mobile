@@ -47,6 +47,7 @@ import { answeredColor } from './askCard';
 import { Glyph } from './icons';
 import { openChatImageViewer, type ChatImage } from './overlayStore';
 import { ChatButton } from './primitives';
+import { runSentCardAction, sentCardActions, type SentCardContext } from './sentCardActions';
 
 const EMPTY_IMAGES = {};
 /** How near the list's top the next older page is asked for, in screens of cards. */
@@ -118,6 +119,17 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
   const items = history.items ?? [];
   const canFork = fork !== null && document.forkFromMessageAvailable === true;
   const canRewind = document.rewindAvailable === true && document.rewindEnabled === true;
+  const cardContext: SentCardContext = {
+    dispatch,
+    fork,
+    canFork,
+    canRewind,
+    draft: chat.state?.composer.text ?? '',
+  };
+  const buttonActions = (item: SentHistoryItem) => {
+    const actions = sentCardActions(item, cardContext);
+    return [...actions.filter((action) => action.key === 'jump'), ...actions.filter((action) => action.key !== 'jump')];
+  };
   const run = (item: SentHistoryItem, action: () => void, keepOpen = false) => {
     setHeld(null);
     if (!keepOpen) close();
@@ -158,52 +170,15 @@ export function SentHistorySheet({ chat, document }: { chat: RustChat; document:
                   void Clipboard.setStringAsync(item.copyText).then(() => setCopied(id));
                 }}
               />
-              <ChatButton
-                label="Jump to message"
-                icon="arrow-up-right"
-                onPress={() =>
-                  run(item, () =>
-                    dispatch({ type: 'sentHistoryJump', messageId: item.id, timestamp: item.timestamp }),
-                  )
-                }
-              />
-              {item.referenceLink ? (
+              {/* Jump to message first, as the desktop card's button, then the ⋯ rows in their order. */}
+              {buttonActions(item).map((action) => (
                 <ChatButton
-                  label="Copy reference"
-                  icon="hash"
-                  onPress={() => run(item, () => void Clipboard.setStringAsync(item.referenceLink ?? ''), true)}
+                  key={action.key}
+                  label={action.label}
+                  icon={action.icon}
+                  onPress={() => run(item, () => runSentCardAction(action.key, item, cardContext), action.keepOpen)}
                 />
-              ) : null}
-              {item.referencePill ? (
-                <ChatButton
-                  label="Reference in chat"
-                  icon="quote"
-                  onPress={() =>
-                    run(item, () =>
-                      dispatch({ type: 'appendToDraft', text: item.referencePill ?? '', inline: true }),
-                    )
-                  }
-                />
-              ) : null}
-              {item.draft.length > 0 ? (
-                <ChatButton
-                  label="Put back in the chat box"
-                  icon="pencil"
-                  onPress={() => run(item, () => dispatch({ type: 'appendToDraft', text: item.draft, draft: chat.state?.composer.text ?? '' }))}
-                />
-              ) : null}
-              {canRewind ? (
-                <ChatButton
-                  label="Rewind to here"
-                  icon="arrow-back-up"
-                  onPress={() =>
-                    run(item, () => dispatch({ type: 'rewindOpen', messageId: item.id, prompt: item.copyText }))
-                  }
-                />
-              ) : null}
-              {canFork ? (
-                <ChatButton label="Fork from here" icon="git-branch" onPress={() => run(item, () => fork(item.id))} />
-              ) : null}
+              ))}
             </View>
           </SentCard>
     );

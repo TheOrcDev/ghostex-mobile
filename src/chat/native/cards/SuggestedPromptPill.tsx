@@ -117,7 +117,7 @@ export function SuggestedPromptPill({
   const disable = (): void => {
     dismiss();
     if (machine === null) {
-      onToast("Couldn't turn off suggested prompts: this chat has no computer.", true);
+      onToast('Suggestions still on. Reconnect to the computer, then try again.', true);
       return;
     }
     void chatMachineLink(machine)

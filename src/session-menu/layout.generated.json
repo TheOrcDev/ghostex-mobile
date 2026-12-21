@@ -280,6 +280,10 @@
       "icon": "info-circle",
       "label": "Details"
     },
+    "projectFolders": {
+      "icon": "folders",
+      "label": "Folders"
+    },
     "projectGroup": {
       "icon": "folder",
       "label": "Project Group"
@@ -713,6 +717,9 @@
         "submenu": "copy"
       },
       {
+        "row": "projectFolders"
+      },
+      {
         "rows": [
           {
             "row": "projectGroup"
@@ -1017,6 +1024,9 @@
           }
         ],
         "submenu": "copy"
+      },
+      {
+        "row": "projectFolders"
       },
       {
         "rows": [

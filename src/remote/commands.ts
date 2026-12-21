@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GhostexNative, type ExecResult } from '../../modules/ghostex-native/src';
 import { isDemoMachineId } from '../demo/identity';
 import { execDemoCommand } from '../demo/world';
@@ -20,9 +21,10 @@ import {
   wslProbeFailureDetail,
 } from './powershell';
 import { noteLinkAnswer, trackLinkTransfer } from './linkActivity';
-import { MAX_ADMISSION_WAIT_MS, withCommandChannel } from './channelBudget';
+import { type CommandPriority, MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
 import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
+import { readStartupKey } from '../app/startupStorage';
 import { File, FileMode } from 'expo-file-system';
 import {
   WINDOWS_UPLOAD_PIECE_BYTES,
@@ -39,27 +41,116 @@ export type RemoteEnvironment = { kind: 'posix' } | { kind: 'powershell' } | { k
 export const WSL_PROBE_FAILED_CODE = 'E_WSL_PROBE_FAILED';
 
 export type RemoteScript = { posix: string; powershell: string };
+const REMOTE_ENV_STORAGE_KEY = 'remoteEnv.cache.v1';
 const environments = new Map<string, Promise<RemoteEnvironment>>();
 const resolved = new Map<string, RemoteEnvironment>();
+/** Machines whose cached environment has already succeeded on the current connection. */
+const verifiedThisConnection = new Set<string>();
+/** Machines forgotten via `forgetRemoteEnvironment` before persisted cache hydration settled. */
+const forgottenEnvs = new Set<string>();
+let persistedEnvsLoaded: Promise<void> | null = null;
+let persistedEnvs: Record<string, RemoteEnvironment> = {};
 const PROBE_TIMEOUT = 15000;
 
+onConnectionEnding((machineId) => {
+  verifiedThisConnection.delete(machineId);
+});
+
+function isValidRemoteEnvironment(value: unknown): value is RemoteEnvironment {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (record.kind === 'posix' || record.kind === 'powershell') return true;
+  return record.kind === 'wsl' && typeof record.distribution === 'string' && record.distribution.length > 0;
+}
+
+function sameRemoteEnvironment(a: RemoteEnvironment, b: RemoteEnvironment): boolean {
+  if (a.kind !== b.kind) return false;
+  return a.kind === 'wsl' && b.kind === 'wsl' ? a.distribution === b.distribution : true;
+}
+
+function shouldPersistEnv(machineId: string): boolean {
+  return machineId.length > 0 && !machineId.startsWith('__') && !isDemoMachineId(machineId);
+}
+
+function loadPersistedEnvironments(): Promise<void> {
+  persistedEnvsLoaded ??= readStartupKey(REMOTE_ENV_STORAGE_KEY)
+    .then((raw) => {
+      if (raw === null) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null) return;
+      let pruned = false;
+      for (const [id, entry] of Object.entries(parsed as Record<string, unknown>)) {
+        if (forgottenEnvs.has(id)) {
+          pruned = true;
+          continue;
+        }
+        if (isValidRemoteEnvironment(entry)) {
+          if (!(id in persistedEnvs)) persistedEnvs[id] = entry;
+          if (!resolved.has(id)) resolved.set(id, entry);
+        }
+      }
+      if (pruned) {
+        void AsyncStorage.setItem(REMOTE_ENV_STORAGE_KEY, JSON.stringify(persistedEnvs)).catch(() => undefined);
+      }
+    })
+    .catch(() => undefined);
+  return persistedEnvsLoaded;
+}
+
+function persistEnvironment(machineId: string, env: RemoteEnvironment | null): void {
+  if (!shouldPersistEnv(machineId)) return;
+  if (env === null) {
+    forgottenEnvs.add(machineId);
+    if (!(machineId in persistedEnvs)) return;
+    delete persistedEnvs[machineId];
+  } else {
+    forgottenEnvs.delete(machineId);
+    const existing = persistedEnvs[machineId];
+    if (existing !== undefined && sameRemoteEnvironment(existing, env)) return;
+    persistedEnvs[machineId] = env;
+  }
+  void AsyncStorage.setItem(REMOTE_ENV_STORAGE_KEY, JSON.stringify(persistedEnvs)).catch(() => undefined);
+}
+
+/** Hydrates persisted remote environments ahead of first connect (best-effort, non-throwing). */
+export function hydrateRemoteEnvironments(): Promise<void> {
+  return loadPersistedEnvironments();
+}
+
 /** A command over the machine's connection; its answer proves the connection alive (`linkActivity.ts`). */
-function exec(machineId: string, command: string, timeoutMs: number): Promise<ExecResult> {
+function exec(
+  machineId: string,
+  command: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
     command,
-    withCommandChannel(machineId, timeoutMs, () =>
-      noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs)),
+    withCommandChannel(
+      machineId,
+      timeoutMs,
+      () => noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs)),
+      priority,
     ),
   );
 }
 
-function execWithInput(machineId: string, command: string, input: string, timeoutMs: number): Promise<ExecResult> {
+function execWithInput(
+  machineId: string,
+  command: string,
+  input: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
     command,
-    withCommandChannel(machineId, timeoutMs, () =>
-      noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs)),
+    withCommandChannel(
+      machineId,
+      timeoutMs,
+      () => noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs)),
+      priority,
     ),
   );
 }
@@ -248,27 +339,65 @@ async function uploadToWindows(
 }
 
 export function forgetRemoteEnvironment(machineId: string): void {
+  forgottenEnvs.add(machineId);
   environments.delete(machineId);
   resolved.delete(machineId);
+  verifiedThisConnection.delete(machineId);
+  persistEnvironment(machineId, null);
 }
 
 export function cachedRemoteEnvironment(machineId: string): RemoteEnvironment | undefined {
   return resolved.get(machineId);
 }
 
-/** Each connection pins its login environment, including the selected WSL distribution. */
-export function remoteEnvironment(machineId: string): Promise<RemoteEnvironment> {
-  const existing = environments.get(machineId);
-  if (existing !== undefined) return existing;
+function reprobeEnvironment(machineId: string): Promise<RemoteEnvironment> {
+  resolved.delete(machineId);
+  verifiedThisConnection.delete(machineId);
+  environments.delete(machineId);
   const request = probeEnvironment(machineId)
     .then((target) => {
-      if (environments.get(machineId) === request) resolved.set(machineId, target);
+      if (environments.get(machineId) === request) {
+        resolved.set(machineId, target);
+        verifiedThisConnection.add(machineId);
+        persistEnvironment(machineId, target);
+      }
       return target;
     })
     .catch((error: unknown) => {
       if (environments.get(machineId) === request) environments.delete(machineId);
       throw error;
     });
+  environments.set(machineId, request);
+  return request;
+}
+
+/** Each computer retains its last-known login environment across reconnects and launches, re-probing on mismatch. */
+export function remoteEnvironment(machineId: string): Promise<RemoteEnvironment> {
+  const cached = resolved.get(machineId);
+  if (cached !== undefined) return Promise.resolve(cached);
+  const existing = environments.get(machineId);
+  if (existing !== undefined) return existing;
+  let request!: Promise<RemoteEnvironment>;
+  request = (async (): Promise<RemoteEnvironment> => {
+    if (shouldPersistEnv(machineId)) {
+      await loadPersistedEnvironments();
+      const persisted = resolved.get(machineId) ?? persistedEnvs[machineId];
+      if (persisted !== undefined) {
+        resolved.set(machineId, persisted);
+        return persisted;
+      }
+    }
+    const target = await probeEnvironment(machineId);
+    if (environments.get(machineId) === request) {
+      resolved.set(machineId, target);
+      verifiedThisConnection.add(machineId);
+      persistEnvironment(machineId, target);
+    }
+    return target;
+  })().catch((error: unknown) => {
+    if (environments.get(machineId) === request) environments.delete(machineId);
+    throw error;
+  });
   environments.set(machineId, request);
   return request;
 }
@@ -330,25 +459,75 @@ function wslScript(target: Extract<RemoteEnvironment, { kind: 'wsl' }>, posix: s
 }
 
 /** Windows exec scripts travel over stdin, avoiding OpenSSH's Windows command-line limit. */
-async function execScript(machineId: string, script: string, timeoutMs: number): Promise<ExecResult> {
+async function execScript(
+  machineId: string,
+  script: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   // The script travels as base64 read through `$input`: a `[Console]::In` read hangs when it arrives late.
   const loader = powershellCommand(
     powershellPrelude + `& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(${stdinBase64Bytes})))`,
   );
-  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs));
+  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs, priority));
 }
 
 function readableResult(result: ExecResult): ExecResult {
   return { ...result, stderr: readablePowerShellError(result.stderr) };
 }
 
-export async function execRemoteCommand(machineId: string, command: string, timeoutMs: number): Promise<ExecResult> {
-  if (isDemoMachineId(machineId)) return execDemoCommand(command);
-  const target = await remoteEnvironment(machineId);
-  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs);
+function runCommandForEnv(
+  machineId: string,
+  target: RemoteEnvironment,
+  command: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
+  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs, priority);
   return execScript(
     machineId,
     target.kind === 'powershell' ? windowsCliScript(cliArguments(command)) : wslScript(target, command),
+    timeoutMs,
+    priority,
+  );
+}
+
+export async function execRemoteCommand(
+  machineId: string,
+  command: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
+  if (isDemoMachineId(machineId)) return execDemoCommand(command);
+  const target = await remoteEnvironment(machineId);
+  const wasVerified = verifiedThisConnection.has(machineId);
+  const result = await runCommandForEnv(machineId, target, command, timeoutMs, priority);
+  if (wasVerified) return result;
+  if (result.exitCode === 0) {
+    verifiedThisConnection.add(machineId);
+    return result;
+  }
+  try {
+    const fresh = await reprobeEnvironment(machineId);
+    if (!sameRemoteEnvironment(target, fresh)) {
+      return await runCommandForEnv(machineId, fresh, command, timeoutMs, priority);
+    }
+  } catch {
+    // Keep the original command result if re-probing fails.
+  }
+  return result;
+}
+
+function runScriptForEnv(
+  machineId: string,
+  target: RemoteEnvironment,
+  script: RemoteScript,
+  timeoutMs: number,
+): Promise<ExecResult> {
+  if (target.kind === 'posix') return exec(machineId, loginShellCommand(script.posix), timeoutMs);
+  return execScript(
+    machineId,
+    target.kind === 'powershell' ? powershellPrelude + script.powershell : wslScript(target, script.posix),
     timeoutMs,
   );
 }
@@ -360,12 +539,22 @@ export async function execRemoteScript(
 ): Promise<ExecResult> {
   if (isDemoMachineId(machineId)) return execDemoCommand(script.posix);
   const target = await remoteEnvironment(machineId);
-  if (target.kind === 'posix') return exec(machineId, loginShellCommand(script.posix), timeoutMs);
-  return execScript(
-    machineId,
-    target.kind === 'powershell' ? powershellPrelude + script.powershell : wslScript(target, script.posix),
-    timeoutMs,
-  );
+  const wasVerified = verifiedThisConnection.has(machineId);
+  const result = await runScriptForEnv(machineId, target, script, timeoutMs);
+  if (wasVerified) return result;
+  if (result.exitCode === 0) {
+    verifiedThisConnection.add(machineId);
+    return result;
+  }
+  try {
+    const fresh = await reprobeEnvironment(machineId);
+    if (!sameRemoteEnvironment(target, fresh)) {
+      return await runScriptForEnv(machineId, fresh, script, timeoutMs);
+    }
+  } catch {
+    // Keep the original script result if re-probing fails.
+  }
+  return result;
 }
 
 export function terminalCommandFor(target: RemoteEnvironment, command: string): string {

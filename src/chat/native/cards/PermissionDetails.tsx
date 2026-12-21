@@ -127,7 +127,7 @@ const useStyles = themedStyles((P) => ({
   },
   well: {
     gap: 4,
-    borderRadius: 8,
+    borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: P.light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.06)',
@@ -146,7 +146,7 @@ const useStyles = themedStyles((P) => ({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 1,
   },
   reasonIcon: {

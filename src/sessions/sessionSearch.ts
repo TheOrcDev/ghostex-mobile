@@ -243,7 +243,93 @@ function isCodexSessionIdTitle(title: string): boolean {
   return CODEX_SESSION_ID.test(sanitized);
 }
 
-/** `is_default_session_search_title`: creation defaults, numbers, paths and status words. */
+/** Shell / shell add-on bracketed tags whose startup warnings must never name a session or tab. */
+const SHELL_ADDON_WARNING_TAGS = new Set([
+  'oh-my-zsh',
+  'omz',
+  'oh-my-bash',
+  'omb',
+  'oh-my-posh',
+  'oh-my-fish',
+  'omf',
+  'powerlevel10k',
+  'p10k',
+  'powerlevel9k',
+  'starship',
+  'zinit',
+  'zplug',
+  'zgen',
+  'zgenom',
+  'zim',
+  'zimfw',
+  'antigen',
+  'antibody',
+  'antidote',
+  'prezto',
+  'sheldon',
+  'zcomet',
+  'bash-it',
+  'ble.sh',
+  'fisher',
+  'zsh-autosuggestions',
+  'zsh-syntax-highlighting',
+  'zsh-completions',
+  'zsh-autocomplete',
+  'compinit',
+  'compaudit',
+  'compfix',
+  'direnv',
+  'nvm',
+  'fnm',
+  'volta',
+  'nodenv',
+  'pyenv',
+  'rbenv',
+  'goenv',
+  'jenv',
+  'tfenv',
+  'asdf',
+  'mise',
+  'rtx',
+  'sdkman',
+  'conda',
+  'mamba',
+]);
+
+const SHELL_WARNING_PREFIXES = [
+  'zsh compinit:',
+  'compinit:',
+  'compaudit:',
+  'direnv: loading ',
+  'direnv: unloading',
+  'direnv: export ',
+  'direnv: error ',
+  'last login: ',
+  'the default interactive shell is now zsh',
+  'to update your account to use zsh',
+] as const;
+
+/** Same rule as gxserver's `is_shell_warning_title` (server/src/agents/terminal_title.rs). */
+export function isShellWarningTitle(title: string): boolean {
+  const trimmed = title.trim();
+  if (trimmed.length === 0) return false;
+  if (trimmed.startsWith('[')) {
+    const close = trimmed.indexOf(']');
+    if (close > 1) {
+      const tag = trimmed.slice(1, close).trim().toLowerCase();
+      const after = trimmed.slice(close + 1);
+      const followedByBoundary = after.length === 0 || /^[\s:]/.test(after);
+      if (followedByBoundary && SHELL_ADDON_WARNING_TAGS.has(tag)) return true;
+      if ((tag === 'warn' || tag === 'error') && after.trimStart().toLowerCase().startsWith('- (starship::')) {
+        return true;
+      }
+    }
+  }
+  const lower = collapseWhitespace(trimmed).toLowerCase();
+  return SHELL_WARNING_PREFIXES.some((prefix) => lower.startsWith(prefix));
+}
+
+/** `is_default_session_search_title`: creation defaults, numbers, paths, status words and shell warnings. */
 export function isDefaultSessionSearchTitle(title: string): boolean {
   const normalized = collapseWhitespace(title);
   if (normalized.length === 0) return false;
@@ -256,7 +342,8 @@ export function isDefaultSessionSearchTitle(title: string): boolean {
     PLACEHOLDER_TITLES.has(lower) ||
     normalized.startsWith('~') ||
     normalized.startsWith('/') ||
-    ['…/', '…\\', '.../', '...\\'].some((prefix) => normalized.startsWith(prefix))
+    ['…/', '…\\', '.../', '...\\'].some((prefix) => normalized.startsWith(prefix)) ||
+    isShellWarningTitle(normalized)
   );
 }
 
@@ -304,7 +391,7 @@ function filterSearchable<T>(
   items: readonly T[],
   fieldsOf: (item: T) => SearchFields,
   query: string,
-  catalog: GhostexCustomSessionTags | undefined,
+  catalog: GhostexCustomSessionTags | undefined
 ): T[] {
   const tokens = normalizeSessionSearchValue(query)
     .split(/\s+/)
@@ -645,8 +732,7 @@ function searchWords(query: string): string[] {
     }
   };
   for (const ch of query) {
-    const folded =
-      ch === '\u2018' || ch === '\u2019' ? "'" : ch === '\u201c' || ch === '\u201d' ? '"' : ch;
+    const folded = ch === '\u2018' || ch === '\u2019' ? "'" : ch === '\u201c' || ch === '\u201d' ? '"' : ch;
     if (folded === '"') {
       flush();
       inQuotes = !inQuotes;
@@ -749,7 +835,7 @@ export function searchSessions(
   sources: readonly SessionSearchSource[],
   query: string,
   nowMs: number,
-  options?: SessionSearchOptions,
+  options?: SessionSearchOptions
 ): SessionSearchGroup[] {
   const queryEmpty = query.trim().length === 0;
   const closedOnly = options?.closedOnly === true;
@@ -798,7 +884,7 @@ export function searchSessions(
     }
     // `filter_previous`: no web pages, deduped, then the query; an empty query keeps every title.
     const closedPool = source.closed.filter(
-      (session) => session.agentIcon !== 'browser' && (!hasProjectFilter || session.projectId === projectId),
+      (session) => session.agentIcon !== 'browser' && (!hasProjectFilter || session.projectId === projectId)
     );
     const deduped = dedupeClosed(closedPool);
     const titleMatched = queryEmpty ? deduped : filterSearchable(deduped, closedFields, query, catalog);
@@ -831,15 +917,14 @@ export function searchSessions(
         chatLine: chatLine(
           chat,
           sessionAgentName({ agent: closed.agentName, agentName: closed.agentName, agentIcon: closed.agentIcon }),
-          words,
+          words
         ),
         score: queryEmpty ? 0 : matchScore(matched, exact, chat),
       });
     }
   }
   rows.sort(
-    (left, right) =>
-      right.score - left.score || right.timestamp - left.timestamp || left.key.localeCompare(right.key),
+    (left, right) => right.score - left.score || right.timestamp - left.timestamp || left.key.localeCompare(right.key)
   );
   // A search is one list, best match first (as the desktop's), so no day headings.
   if (!queryEmpty) return rows.length === 0 ? [] : [{ heading: '', rows }];

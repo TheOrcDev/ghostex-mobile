@@ -28,6 +28,7 @@ import {
   SINGLE_LINE_TITLE,
   SingleLineTile,
   singleLineShell,
+  SingleLineOpenBody,
   singleLineOpenBody,
   singleLinePressed,
 } from './singleLineCard';
@@ -105,7 +106,10 @@ export function hasVisibleTools(
     return (
       tool !== null &&
       (cardsAsRows ||
-        (tool.exchange !== true && tool.sentMessage !== true && tool.plan !== true && obj(workflowCards[str(tool, 'workflow')]) === null))
+        (tool.exchange !== true &&
+          tool.sentMessage !== true &&
+          tool.plan !== true &&
+          obj(workflowCards[str(tool, 'workflow')]) === null))
     );
   });
 }
@@ -262,11 +266,9 @@ function ToolRunRows({ message, boxed = false }: { message: ProjectedMessage; bo
           // call inside to take up the space when that line is gone". The card's rows carry no rail
           // and take its full width; every other open tool group keeps its `DisclosureBody` rail.
           // SEE-ALSO: the desktop's `unboxed_tool_rows` in native_chat/tool_run.rs.
-          <View
-            style={[styles.cardBody, styles.column, singleLineOpenBody(theme)]}
-          >
+          <SingleLineOpenBody foldKey={lineKey} onClose={toggleSimple} style={[styles.cardBody, styles.column]}>
             {rows(visible)}
-          </View>
+          </SingleLineOpenBody>
         ) : (message.readImages ?? []).length > 0 ? (
           <View style={styles.cardPictures}>
             <ReadImageStrip images={message.readImages} inset={FOLDED_CALLS_INSET} />
@@ -376,7 +378,9 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
   const band = look.userStyle === 'band';
   const left = look.messageLayout === 'left';
   const fills = useChatGlassFills(theme);
-  const frame = band ? [styles.shellBand, { backgroundColor: userBandFill(theme) }] : { backgroundColor: fills.userBubble };
+  const frame = band
+    ? [styles.shellBand, { backgroundColor: userBandFill(theme) }]
+    : { backgroundColor: fills.userBubble };
   const { disclosures } = useNativeChatUi();
   const card = obj(message.shellCard);
   const hasBody = card?.hasBody === true;
@@ -620,17 +624,15 @@ function ToolDetail({
     const command = tool.glyph === 'terminal';
     // The first block's label row carries the copy button, which copies the whole call (the core's `copyText`).
     const copyText = str(detail, 'copyText');
-  // A cut output being read back whole (gx-chat-core `output_cut.rs`): its copy waits for the full text.
-  const copyPending = detail.loadingFullOutput === true;
+    // A cut output being read back whole (gx-chat-core `output_cut.rs`): its copy waits for the full text.
+    const copyPending = detail.loadingFullOutput === true;
     const parts = [];
     // The full description first: the row's title above is cut to one line (`ToolDescription`).
     const description = str(tool, 'description');
     // A web or file search opens onto its results as rows (gx-chat-core `transcript/search_results.rs`).
     const searchResults = obj(detail.searchResults);
     if (searchResults !== null) {
-      parts.push(
-        <SearchResults key="results" results={searchResults} copyText={copyText} copyPending={copyPending} />,
-      );
+      parts.push(<SearchResults key="results" results={searchResults} copyText={copyText} copyPending={copyPending} />);
     } else if (input.length > 0) {
       parts.push(
         <ToolBody
@@ -655,12 +657,11 @@ function ToolDetail({
         />,
       );
       if (capped) {
-        parts.push(
-          <ShowAllLines key="show-all" count={outputLines.length} onPress={() => setShowAll(true)} />,
-        );
+        parts.push(<ShowAllLines key="show-all" count={outputLines.length} onPress={() => setShowAll(true)} />);
       }
     }
-    if (parts.length > 0 && description.length > 0) parts.unshift(<ToolDescription key="description" text={description} />);
+    if (parts.length > 0 && description.length > 0)
+      parts.unshift(<ToolDescription key="description" text={description} />);
     if (parts.length > 0) {
       // The rail hangs from the middle of the glyph tile, which the row's padding moved right of the
       // marker column the rail is measured from.
@@ -708,49 +709,52 @@ const QuietStepRow = memo(function QuietStepRow({
   const find = useRowFind();
   const trigger = (
     <Pressable
-        disabled={!hasDetail && filePath.length === 0}
-        onPress={hasDetail ? toggle : undefined}
-        {...(filePath.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: filePath }) } : {})}
-        accessibilityRole="button"
-        accessibilityLabel={`Tool ${name}: ${preview}`}
-        accessibilityState={{ expanded }}
-        style={[styles.quietStepTrigger, subagent.length > 0 && styles.quietStepTriggerBeside]}
-      >
-        {({ pressed }) => (
-          <>
-            <QuietStatusMark
-              mark={
-                status === 'failed'
-                  ? 'failed'
-                  : status === 'stopped'
-                    ? 'stopped'
-                    : status === 'running'
-                      ? 'running'
-                      : 'done'
-              }
-            />
-            <Text numberOfLines={1} style={[
-                styles.quietStepLine,
-                subagent.length > 0 && styles.quietStepLineBeside,
-                { color: pressed ? theme.muted : quietDim(theme) },
-              ]}>
-              <Text style={[styles.quietStepName, { color: status === 'failed' ? theme.error : theme.muted }]}>
-                {highlightLabel(name, find, key)}
-              </Text>
-              {preview.length > 0 ? '  ' : ''}
-              <Text style={styles.quietStepPreview}>
-                {highlightLabel(preview, find, `tool-preview:${messageId}:${index}`)}
-              </Text>
+      disabled={!hasDetail && filePath.length === 0}
+      onPress={hasDetail ? toggle : undefined}
+      {...(filePath.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: filePath }) } : {})}
+      accessibilityRole="button"
+      accessibilityLabel={`Tool ${name}: ${preview}`}
+      accessibilityState={{ expanded }}
+      style={[styles.quietStepTrigger, subagent.length > 0 && styles.quietStepTriggerBeside]}
+    >
+      {({ pressed }) => (
+        <>
+          <QuietStatusMark
+            mark={
+              status === 'failed'
+                ? 'failed'
+                : status === 'stopped'
+                  ? 'stopped'
+                  : status === 'running'
+                    ? 'running'
+                    : 'done'
+            }
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.quietStepLine,
+              subagent.length > 0 && styles.quietStepLineBeside,
+              { color: pressed ? theme.muted : quietDim(theme) },
+            ]}
+          >
+            <Text style={[styles.quietStepName, { color: status === 'failed' ? theme.error : theme.muted }]}>
+              {highlightLabel(name, find, key)}
             </Text>
-            {/* The picture the call opened from disk, at the step's right (gx-chat-core `read_images.rs`). */}
-            {arr(tool.images).length > 0 ? (
-              <View style={styles.quietStepPictures}>
-                <ReadImages images={tool.images} inset={0} />
-              </View>
-            ) : null}
-          </>
-        )}
-      </Pressable>
+            {preview.length > 0 ? '  ' : ''}
+            <Text style={styles.quietStepPreview}>
+              {highlightLabel(preview, find, `tool-preview:${messageId}:${index}`)}
+            </Text>
+          </Text>
+          {/* The picture the call opened from disk, at the step's right (gx-chat-core `read_images.rs`). */}
+          {arr(tool.images).length > 0 ? (
+            <View style={styles.quietStepPictures}>
+              <ReadImages images={tool.images} inset={0} />
+            </View>
+          ) : null}
+        </>
+      )}
+    </Pressable>
   );
   return (
     <View style={styles.quietStep}>
@@ -861,7 +865,7 @@ const styles = chatTextSheet({
     gap: 8,
     paddingHorizontal: ROW_PAD_X,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 10,
     minWidth: 0,
     flexShrink: 1,
   },
@@ -886,7 +890,7 @@ const styles = chatTextSheet({
     gap: 8,
     paddingHorizontal: ROW_PAD_X,
     paddingVertical: 2,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   // In the boxed card (`boxed` above): past its horizontal inset, and past its 5.5pt top or bottom
   // padding where the toggle is the first or last row; the shell's overflow clips the corners.

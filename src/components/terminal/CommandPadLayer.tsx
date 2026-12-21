@@ -370,7 +370,7 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionTitle: {
       marginTop: 4,
-      fontSize: 10,
+      fontSize: 11,
       fontWeight: '600',
       letterSpacing: 0.5,
       textTransform: 'uppercase',

@@ -40,7 +40,10 @@ export async function runFirstAsk(
   const on = answer === 'granted';
   // The default choices either way: refused, the master switch is off, and turning it on later finds them.
   settings.set(
-    withAlertChoices({ ...settings.get(), enabled: on, askedAt: now().toISOString() }, { ...DEFAULT_ALERT_CHOICES }),
+    withAlertChoices(
+      { ...settings.get(), enabled: on, workerQuestions: false, askedAt: now().toISOString() },
+      { ...DEFAULT_ALERT_CHOICES },
+    ),
   );
   return answer;
 }

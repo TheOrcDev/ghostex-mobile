@@ -64,6 +64,8 @@ import { startVoice, useVoiceStore, voiceActive } from '../../voice/conversation
 import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
+import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
+import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
@@ -72,16 +74,19 @@ import { NativeChatCards, NativeChatOverlays, PageSheet, ResourceSheet, question
 import { ErrorLine } from './cards/ErrorLine';
 import { WorkDock, dockHeightCap, workDockShown } from './cards/WorkCards';
 import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedPromptPill';
+import { useChatColumn } from './chatColumn';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
+import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import { num, obj, str } from './cards/json';
 import { remoteWorkerNotice, remoteWorkerOfAction } from './cards/remoteWorker';
 import { PILLS_IN_DOCK_BAR, PillsStrip, type PillsStripLinks } from './cards/PillsStrip';
 import { SwitchToNativeSheet, SwitchToTerminalSheet } from './cards/SwitchToNativeSheet';
+import { GbotDeskBar } from './cards/GbotDesk';
 import { SideChatBar } from './cards/SideChats';
 import { useTerminalStore } from '../../terminal/sessions';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
@@ -93,8 +98,10 @@ import {
   chatCardsShown,
   chatErrorCardsShown,
 } from './cards/NativeChatCards';
+import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
 import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
+import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
 import { ModelMenuSheet } from './composer/ModelMenuSheet';
 import type { MenuRow } from './composer/MenuSheet';
 import { attachIntakeImages } from './composer/imageIntake';
@@ -118,7 +125,10 @@ import {
 } from './transcript';
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
-import { ChatToast, type Toast } from './ChatToast';
+import type { ToastKind } from '../../components/common/toastLook';
+import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
+import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
+import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
 import { TranscriptMenuSheet, type TranscriptMenuHost } from './transcript/TranscriptMenu';
 import {
@@ -214,6 +224,11 @@ export default function NativeChatScreen({
     if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), HANDOFF_OPEN_DELAY_MS);
     else setHandoff(next);
   }, []);
+  const [chiefPick, setChiefPick] = useState<ChiefAgentPick | null>(null);
+  const openChiefAgentChange = useCallback((next: ChiefAgentPick) => {
+    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), HANDOFF_OPEN_DELAY_MS);
+    else setChiefPick(next);
+  }, []);
   // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
   const [page, setShownPage] = useState<ComputerAddress | null>(null);
   // The pages this chat's page sheet put aside with Hide, as pills in the strip (`cards/hiddenPages.ts`).
@@ -243,9 +258,12 @@ export default function NativeChatScreen({
     onSwitchToTerminal,
     requestSwitchToTerminal,
     openHandoff,
+    openChiefAgentChange,
     setPage,
     setGbotSettings,
   );
+  // A chat extension's answer that changed the draft raises its Undo toast once (gx-chat-core `chatExtensionUndo`).
+  useChatExtensionUndo(chat, document?.chatExtensionUndo ?? null, showUndo);
   const openMachineLink = useOpenMachineLink();
   /**
    * A link the page followed: another page replaces it, a web address goes to the phone's browser
@@ -605,6 +623,10 @@ export default function NativeChatScreen({
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
         voiceNavigation.navigate('SettingsPage', { page: 'autopilot' });
+      } else if (action === 'openAgentsHub') {
+        // The Skills menu's Manage skills: Settings › Agents Hub on this chat's computer and project.
+        openAgentsHubAt(machine.id, agentsHubProjectPath(machine.id, projectId));
+        voiceNavigation.navigate('SettingsPage', { page: 'agentsHub' });
       } else if (action === 'voiceSettings') {
         // The Dictate menu's Voice settings: Settings › Voice, already on this chat's computer.
         chooseVoiceComputer(machine.id);
@@ -771,6 +793,7 @@ export default function NativeChatScreen({
     setDetailsOpen(false);
     setShownPage(null);
     setHandoff(null);
+    setChiefPick(null);
     setGbotSettings(null);
     setSavedPromptsOpen(false);
     closePillMenu();
@@ -831,30 +854,22 @@ export default function NativeChatScreen({
   );
 
   /**
-   * Where the transcript and the composer sit in the chat column, for the composer's `room`: the
-   * column's height less what sits above the transcript, a strip of transcript kept in view and the
-   * rows between the transcript and the composer (the working card, the cards, the pills). None of
-   * these move while the composer's card tweens its height, so the room does not chase it.
+   * The composer's `room`: the column's height less what sits above the transcript, a strip of
+   * transcript kept in view and the rows between the transcript and the composer (the working card,
+   * the cards, the pills). None of these move while the composer's card tweens its height, so the room
+   * does not chase it (`chatColumn.ts`).
    */
-  const [composerFrame, setComposerFrame] = useState({
-    height: -1,
-    transcriptTop: -1,
-    transcriptBottom: -1,
-    composerTop: -1,
-    composerHeight: -1,
-  });
+  const { column, transcript, composer, frame: columnFrame, measure: measureColumn } = useChatColumn();
   // In a pane, the chat's own size stands for the window's (`chatPlacement`).
   const [paneSize, setPaneSize] = useState<{ width: number; height: number } | null>(null);
   const placement = useMemo<ChatPlacement>(() => ({ inPane, size: inPane ? paneSize : null }), [inPane, paneSize]);
   const composerRoom =
-    composerFrame.height < 0 || composerFrame.transcriptTop < 0 || composerFrame.composerTop < 0
+    columnFrame.composerHeight < 0
       ? undefined
-      : Math.round(
-          composerFrame.height -
-            composerFrame.transcriptTop -
-            (composerExpanded ? 0 : TRANSCRIPT_KEPT_IN_VIEW) -
-            (composerFrame.composerTop - composerFrame.transcriptBottom),
-        );
+      : columnFrame.height -
+        columnFrame.transcriptTop -
+        (composerExpanded ? 0 : TRANSCRIPT_KEPT_IN_VIEW) -
+        columnFrame.between;
 
   // The dock's height cap: a share of the space between what sits above the transcript and the
   // chat box (`dockHeightCap`), and whether the chat box has the caret with the keyboard up, which
@@ -864,10 +879,10 @@ export default function NativeChatScreen({
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
   const dockCap =
-    composerFrame.height < 0 || composerFrame.transcriptTop < 0
+    columnFrame.height < 0
       ? undefined
       : dockHeightCap(
-          composerFrame.height - composerFrame.transcriptTop - Math.max(0, composerFrame.composerHeight),
+          columnFrame.height - columnFrame.transcriptTop - Math.max(0, columnFrame.composerHeight),
           keyboardUp,
         );
   // The working status rides on the dock's bar while the dock shows (desktop `composer.rs`: with a
@@ -913,6 +928,7 @@ export default function NativeChatScreen({
       <ForkFromMessageProvider value={forkFromMessage}>
         <OpenAutopilotSettingsProvider value={openAutopilotSettings}>
           <DictatedFormBoxes chat={chat} />
+          <PrivatePasteProvider key={JSON.stringify([machine?.id,projectId,sessionId])}>
           <ChatPlacementProvider value={placement}>
             {/* An Expo view takes no `pointerEvents`, so the preloading chat's stays on the view inside. */}
             <GhostexImageIntakeView
@@ -922,31 +938,29 @@ export default function NativeChatScreen({
               onDropActive={(event) => setDropActive(event.nativeEvent.active)}
             >
               <View
+                ref={column}
                 style={[styles.root, { backgroundColor: theme.background, overflow: 'hidden' }]}
                 pointerEvents={visible ? 'auto' : 'none'}
                 onLayout={(event) => {
                   const { width, height } = event.nativeEvent.layout;
-                  setComposerFrame((now) => ({ ...now, height }));
+                  measureColumn();
                   if (inPane)
                     setPaneSize((now) => (now?.width === width && now.height === height ? now : { width, height }));
                 }}
               >
                 <ScreenArtBackdrop baseColor={theme.background} area="chat" lightOverride={theme.light} />
                 {chat.state?.error ? <ErrorLine message={chat.state.error} style={styles.error} /> : null}
+                {document ? <GbotDeskBar chat={chat} document={document} /> : null}
                 {document ? <SideChatBar chat={chat} document={document} /> : null}
                 <TranscriptSearchBar chat={chat} />
-                <View
-                  style={styles.transcript}
-                  onLayout={(event) => {
-                    const { y, height } = event.nativeEvent.layout;
-                    setComposerFrame((now) => ({ ...now, transcriptTop: y, transcriptBottom: y + height }));
-                  }}
-                >
+                <View ref={transcript} style={styles.transcript} onLayout={measureColumn}>
                   <TabSwipeView swipe={tabSwipe} shown={!parked}>
-                    <NativeTranscript chat={chat} active={visible} />
+                    <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
                   </TabSwipeView>
+                  {/* The chat's toast, just above its controls (ChatToast.tsx). */}
+                  <ChatToast toast={toast} />
                 </View>
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
@@ -975,6 +989,17 @@ export default function NativeChatScreen({
                     gapBelow={suggestedPromptGapBelow(dockShown)}
                     onAccepted={() => setPromptFocusRequests((count) => count + 1)}
                     onToast={(message, error) => show(message, error)}
+                  />
+                ) : null}
+                {/* Chat extensions' HTML slots, above the dock as on the desktop (`extensions/ChatExtensionSlots.tsx`). */}
+                {composerShown ? (
+                  <ChatExtensionSlots
+                    chat={chat}
+                    slots={document?.chatExtensionSlots}
+                    machine={machine}
+                    projectId={projectId}
+                    sessionId={sessionId}
+                    gapBelow={suggestedPromptGapBelow(dockShown)}
                   />
                 ) : null}
                 {/* The dock: what needs the reader, under any error banners and over the working card
@@ -1016,12 +1041,7 @@ export default function NativeChatScreen({
                   <SpinnerNotice title="Switching to Terminal-based" gapBelow={STACK_GAP - COMPOSER_TOP_PADDING} />
                 ) : null}
                 {!composerShown ? null : (
-                  <View
-                    onLayout={(event) => {
-                      const { y: composerTop, height: composerHeight } = event.nativeEvent.layout;
-                      setComposerFrame((now) => ({ ...now, composerTop, composerHeight }));
-                    }}
-                  >
+                  <View ref={composer} onLayout={measureColumn}>
                     <NativeComposer
                       projectId={projectId}
                       sessionId={sessionId}
@@ -1042,11 +1062,12 @@ export default function NativeChatScreen({
                       {...(composerRoom !== undefined ? { room: composerRoom } : {})}
                       {...(document !== null
                         ? {
-                            renderStrip: (draftToggles) => (
+                            renderStrip: (draftToggles, controlPanel) => (
                               <PillsStrip
                                 chat={chat}
                                 document={document}
                                 draftToggles={draftToggles}
+                                controlPanel={controlPanel}
                                 menu={pillMenu}
                                 onMenuChange={setPillMenu}
                                 armed={armed}
@@ -1056,6 +1077,7 @@ export default function NativeChatScreen({
                                 onShowPage={showHiddenPage}
                                 onClosePage={closeHiddenPage}
                                 onSessionDetailsPress={openDetails}
+                                onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
                                 onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
                                 onCancelSwitchToNative={cancelSwitchToNative}
                                 onDismissNativeSwitch={dismissNativeSwitch}
@@ -1121,6 +1143,14 @@ export default function NativeChatScreen({
                   onClose={() => setHandoff(null)}
                   onFailure={(failure, message) => show(message, true, failure)}
                 />
+                <ChiefAgentChange
+                  pick={chiefPick}
+                  machine={machine}
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  onClose={() => setChiefPick(null)}
+                  onFailure={(failure, message) => show(message, true, failure)}
+                />
                 <NativeChatOverlays
                   chat={chat}
                   renderTranscriptItem={renderSubagentRow}
@@ -1157,7 +1187,6 @@ export default function NativeChatScreen({
                     onSaved={(name) => show('Chats opened from now on start with the changes.', false, `${name} saved`)}
                   />
                 ) : null}
-                <ChatToast toast={toast} />
                 {dropActive ? (
                   <View
                     pointerEvents="none"
@@ -1173,6 +1202,7 @@ export default function NativeChatScreen({
               </View>
             </GhostexImageIntakeView>
           </ChatPlacementProvider>
+          </PrivatePasteProvider>
         </OpenAutopilotSettingsProvider>
       </ForkFromMessageProvider>
     </NativeChatUiProvider>
@@ -1252,6 +1282,7 @@ function useChatViewRequests(
   /** The core's `switchToTerminal`: the switch, asked first, on a Native chat (`askOrShowTerminal`). */
   onCoreSwitchToTerminal: () => void,
   onHandoff: (request: HandoffRequest) => void,
+  onChangeChiefAgent: (pick: ChiefAgentPick) => void,
   onOpenPage: (page: ComputerAddress) => void,
   onOpenGbotSettings: (settings: { botId: string; tab?: GbotSettingsTab }) => void,
 ): {
@@ -1269,9 +1300,15 @@ function useChatViewRequests(
   // to open one, not a dependency of the listener below).
   const workerRows = useRef<unknown>(null);
   workerRows.current = obj(chat.state?.document?.coordinatorThreadsPanel)?.rows ?? null;
-  const show = useCallback((message: string, error: boolean, title?: string) => {
+  const show = useCallback((message: string, error: boolean, title?: string, kind?: ToastKind) => {
     counter.current += 1;
-    setToast({ id: counter.current, message, error, ...(title !== undefined ? { title } : {}) });
+    setToast({
+      id: counter.current,
+      message,
+      error,
+      ...(title !== undefined ? { title } : {}),
+      ...(kind !== undefined ? { kind } : {}),
+    });
   }, []);
   // The Inbox's Undo toast (WorkCards.tsx `onUndoToast`): what was marked, with Undo.
   const showUndo = useCallback((message: string, durationMs: number, undo: () => void) => {
@@ -1293,13 +1330,14 @@ function useChatViewRequests(
                 id: counter.current,
                 message: request.message,
                 error: request.level === 'error',
+                ...(toastKindOfLevel(request.level) !== undefined ? { kind: toastKindOfLevel(request.level) } : {}),
                 ...(request.title !== undefined ? { title: request.title } : {}),
                 action: request.action,
                 ...(request.durationMs !== undefined ? { durationMs: request.durationMs } : {}),
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title);
+            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
             return;
           case 'open':
             if (request.target.kind === 'url') {
@@ -1328,6 +1366,13 @@ function useChatViewRequests(
             show('Saved to Markdown', false);
             return;
           case 'hostAction': {
+            if (request.action === 'workReplyFailed') {
+              const failedText = (request.params as { text?: unknown } | null)?.text;
+              if (typeof failedText === 'string' && failedText.length > 0) {
+                keepReplyDraft({ machine, projectId, sessionId }, SESSION_REPLY_ROW, failedText);
+              }
+              return;
+            }
             if (request.action === 'terminalView') onSwitchToTerminal();
             else if (request.action === 'switchToTerminal') onCoreSwitchToTerminal();
             // A page's Export (gx-chat-core `questions/page_export.rs`): shared on the iPhone, saved on Android.
@@ -1360,9 +1405,9 @@ function useChatViewRequests(
             else if (request.action === 'selectForkBranch') {
               void openForkBranch(machine, request.params).catch(() =>
                 show(
-                  'The session could not be resumed. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that branch',
+                  "Couldn't open that branch",
                 ),
               );
             } else if (
@@ -1387,25 +1432,30 @@ function useChatViewRequests(
                 (params) => navigation.navigate('Terminal', params),
               ).then((done) => {
                 if (!done)
-                  show('The chat now runs on its cloud box. Open it from the sessions list.', false, 'Cloud box ready');
+                  show('The chat now runs on its cloud box. Open it from your chat list.', false, 'Cloud box ready');
               });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'connectors') {
-              // The Session details panel's Connectors Manage: the phone has no Connectors settings.
-              show('Open Settings › Connectors in Ghostex on your computer.', false, 'Connectors');
+              // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
+              pickConnectorsComputer(machineId);
+              navigation.navigate('SettingsPage', { page: 'connectors' });
             } else if (request.action === 'openSettingsPage') {
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
             } else if (request.action === 'openAgentsHubSkill') {
-              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any
-              // other document of the computer; the phone has no Agents Hub.
-              const path = (request.params as { path?: unknown } | null)?.path;
+              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any other document
+              // of the computer (an older computer has no Agents Hub to show it in); one without a file opens its
+              // page in Settings › Agents Hub.
+              const params = request.params as { path?: unknown; name?: unknown } | null;
+              const path = params?.path;
               if (typeof path === 'string' && path.length > 0) {
                 openComputerFile(navigation, machineId, path, { projectId, notify: show, openPage: onOpenPage });
               } else {
-                show('Open it in Agents Hub in Ghostex on your computer.', false, 'Skill');
+                const name = typeof params?.name === 'string' ? params.name : '';
+                openAgentsHubAt(machineId, agentsHubProjectPath(machineId, projectId), name);
+                navigation.navigate('SettingsPage', { page: 'agentsHub' });
               }
             } else if (request.action === 'reviewChanges') {
               // The Session details sheet's Changes: the phone's Changes view of this project, which
@@ -1429,9 +1479,9 @@ function useChatViewRequests(
                 const other = otherId !== null ? machineTargetFor(otherId) : null;
                 if (other === null) {
                   show(
-                    'That session runs on a computer this phone is not connected to.',
+                    "It's on a computer this phone isn't connected to.",
                     false,
-                    'Could not open that session',
+                    "Couldn't open that chat",
                   );
                   return;
                 }
@@ -1439,9 +1489,9 @@ function useChatViewRequests(
               }
               void openForkBranch(target, request.params).catch(() =>
                 show(
-                  'The session could not be opened. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that session',
+                  "Couldn't open that chat",
                 ),
               );
             } else if (request.action === 'openCoordinatorThread') {
@@ -1457,9 +1507,9 @@ function useChatViewRequests(
               // closed (`openCoordinatorThread`), so the action carries no lifecycleState and nothing is woken here.
               void openForkBranch(machine, request.params).catch(() =>
                 show(
-                  'The thread could not be opened. Try again from the sessions list.',
+                  'Open it from your chat list.',
                   true,
-                  'Could not open that worker',
+                  "Couldn't open that worker",
                 ),
               );
             } else if (request.action === 'openSideChat') {
@@ -1500,13 +1550,17 @@ function useChatViewRequests(
                   'Could not run the command',
                 ),
               );
-            } else if (request.action === 'handoffToModel') {
+            } else if (request.action === 'handoffToModel' || request.action === 'changeChiefAgent') {
               const params = (
                 typeof request.params === 'object' && request.params !== null ? request.params : {}
               ) as Record<string, unknown>;
               const text = (key: string): string =>
                 typeof params[key] === 'string' ? (params[key] as string).trim() : '';
               if (text('provider').length === 0 || text('model').length === 0) return;
+              if (request.action === 'changeChiefAgent') {
+                onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
+                return;
+              }
               handoffs.current += 1;
               const next: HandoffRequest = {
                 id: handoffs.current,
@@ -1525,6 +1579,7 @@ function useChatViewRequests(
       machine,
       machineId,
       navigation,
+      onChangeChiefAgent,
       onHandoff,
       onOpenGbotSettings,
       onOpenPage,

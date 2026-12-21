@@ -12,11 +12,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
+import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { coordinatorGuideCommand } from '../../commands/ghostexCli';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 /**
  * The playbook a project's coordinators read (`ghostex coordinator guide --project-id`, which every
@@ -40,6 +42,7 @@ export type CoordinatorPlaybookSheetProps = {
 };
 
 export default function CoordinatorPlaybookSheet({ load, computer, onClose }: CoordinatorPlaybookSheetProps) {
+  useHoldAutoReload(true, 'coordinator-playbook');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [guide, setGuide] = useState<string | null>(null);
@@ -62,10 +65,11 @@ export default function CoordinatorPlaybookSheet({ load, computer, onClose }: Co
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const placement = useFoldCardPlacement({ avoidsKeyboard: false, belowSafeAreaTop: true });
+  const safe = useModalSafeArea();
+  const placement = useFoldCardPlacement({ avoidsKeyboard: false });
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, placement.style]} onPress={onClose}>
+      <Pressable style={[styles.backdrop, safe.cardPadding(24), placement.style]} onPress={onClose}>
         <Pressable style={styles.card} onLayout={placement.onCardLayout} onPress={(event) => event.stopPropagation()}>
           <Text style={styles.title}>Coordinator playbook</Text>
           <Text style={styles.body}>

@@ -29,7 +29,7 @@ const RPC_TIMEOUT_MS = 15_000;
 const REMOVE_TIMEOUT_MS = 180_000;
 
 type ListedDevice = { id: string; name: string; legacy: boolean };
-type PendingDevice = { id: string; name: string; words: string[]; approvalId: string; phone: boolean };
+type PendingDevice = { id: string; name: string; pin?: string; words: string[]; approvalId: string; phone: boolean };
 export type PairedDevicesList = { devices: ListedDevice[]; pending: PendingDevice[] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -46,12 +46,14 @@ export function readPairedDevicesList(result: unknown): PairedDevicesList | null
         : [],
     );
   const pending = (Array.isArray(result.pending) ? result.pending : []).filter(isRecord).flatMap((device) => {
+    const pin = typeof device.pin === 'string' && device.pin.trim().length > 0 ? device.pin.trim().toUpperCase() : undefined;
     const words = Array.isArray(device.words) ? device.words.filter((word) => typeof word === 'string') : [];
-    return typeof device.id === 'string' && typeof device.name === 'string' && words.length > 0
+    return typeof device.id === 'string' && typeof device.name === 'string' && (pin !== undefined || words.length > 0)
       ? [
           {
             id: device.id,
             name: device.name,
+            pin,
             words,
             approvalId: typeof device.approvalId === 'string' ? device.approvalId : '',
             phone: device.platform === 'ios' || device.platform === 'android',
@@ -154,8 +156,14 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
               <Text style={formStyles.rowLabel}>
                 {copy.waiting(device.name, device.phone, machineDisplayLabel(machine))}
               </Text>
-              <Text style={formStyles.rowLabel}>{device.words.join(' · ')}</Text>
-              <Text style={formStyles.rowDetail}>{copy.waitingDetail(device.name, device.phone)}</Text>
+              <Text style={formStyles.rowLabel}>
+                {device.pin !== undefined ? `PIN: ${device.pin}` : device.words.join(' · ')}
+              </Text>
+              <Text style={formStyles.rowDetail}>
+                {device.pin !== undefined
+                  ? copy.waitingPinDetail(device.name, device.phone)
+                  : copy.waitingDetail(device.name, device.phone)}
+              </Text>
             </View>
             <View style={{ gap: 6 }}>
               {hasApproverKey() && device.approvalId ? (

@@ -1,5 +1,5 @@
 /**
- * Group sessions by tags switched on the phone (Sort & Filter or Settings › Sidebar & Sessions). Turning it on first
+ * Group sessions by tags switched on the phone (Sort & Filter or Settings › Sessions). Turning it on first
  * saves the held Session Tags list with the status entries it lacks put at its top, every held entry kept as it is
  * (place, flags, and custom tags or separators this phone's catalog does not know), through the same Sidebar
  * organization writer, so the groups' order rests on a stored list rather than on how each app reads an older one;

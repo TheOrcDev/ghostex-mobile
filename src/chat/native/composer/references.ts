@@ -5,7 +5,7 @@
  * (`composer_references.rs`).
  */
 
-import { findUploadTokens, uploadPath } from '../../rust/uploadTokens';
+import { findUploadTokens, isUploadPath, uploadPath } from '../../rust/uploadTokens';
 import { arr, obj } from './json';
 
 export type ComposerReference = {
@@ -85,10 +85,37 @@ export function createDraftReferenceParser(): (draft: string, answer: unknown) =
     const parsed =
       answer !== null && answer !== undefined
         ? parseReferences(draft, answer)
-        : rebaseReferences(last.draft, last.references, draft);
+        : withLandedUpload(last.draft, rebaseReferences(last.draft, last.references, draft), draft);
     last = { draft, references: parsed };
     return withUploadStandIns(draft, parsed);
   };
+}
+
+/**
+ * `references` (carried over the edit from `before` to `after`) with the pill of an upload that landed in that edit:
+ * its stand-in (`[Image #1](ghostex-upload:N)`) kept its label and got the file's path, so it stays one pill until the
+ * core's answer for `after` settles it.
+ *
+ * CDXC:SessionChat 2026-12-21 WHY:
+ * A stand-in is the phone's own pill (`withUploadStandIns`), not one the core parsed, so the rebase had nothing to
+ * carry over its landing: until the core answered, the field showed the raw `[Image #1](/path)`, then the chip again,
+ * and the caret went to the start of the text with those two new texts, although `ComposerModel.landUpload` leaves
+ * the caret alone because the chip reads the same.
+ */
+function withLandedUpload(before: string, references: ComposerReference[], after: string): ComposerReference[] {
+  const edit = diffEdit(before, after);
+  const shift = edit.inserted.length - (edit.removedEnd - edit.start);
+  for (const standIn of findUploadTokens(before)) {
+    const pathStart = before.indexOf('](', standIn.start) + 2;
+    if (edit.start < pathStart || edit.removedEnd > standIn.end - 1) continue;
+    const end = standIn.end + shift;
+    const path = after.slice(pathStart, end - 1);
+    if (path.length === 0 || isUploadPath(path) || /[()\n]/u.test(path) || after[end - 1] !== ')') continue;
+    const kind = standIn.label.startsWith('Image #') ? 'image' : 'file';
+    const landed = { start: standIn.start, end, kind, label: standIn.label, path };
+    return [...references, landed].sort((a, b) => a.start - b.start);
+  }
+  return references;
 }
 
 /**

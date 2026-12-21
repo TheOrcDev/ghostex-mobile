@@ -4,18 +4,41 @@
  * them (`new_thread_picker_place.rs`).
  */
 
-import { filterProjectChoices, type UnifiedProjectChoice } from './choices';
+import {
+  filterProjectChoices,
+  projectPickerEntries,
+  type UnifiedChoiceWorktree,
+  type UnifiedProjectChoice,
+} from './choices';
 
 export type ProjectListRow =
   | { kind: 'heading'; key: string; label: string }
-  | { kind: 'project'; key: string; choice: UnifiedProjectChoice };
+  | { kind: 'project'; key: string; choice: UnifiedProjectChoice }
+  /** A worktree under its project's row (`withWorktrees`). */
+  | { kind: 'worktree'; key: string; choice: UnifiedProjectChoice; worktree: UnifiedChoiceWorktree };
 
-export function projectPickerRows(choices: readonly UnifiedProjectChoice[], query: string): ProjectListRow[] {
-  const found = filterProjectChoices(choices, query);
+/** `withWorktrees`: each project's worktrees under it, and the search finds them too (`projectPickerEntries`). */
+export function projectPickerRows(
+  choices: readonly UnifiedProjectChoice[],
+  query: string,
+  withWorktrees = false,
+): ProjectListRow[] {
+  const found = withWorktrees
+    ? projectPickerEntries(choices, query)
+    : filterProjectChoices(choices, query).map((choice) => ({ choice, worktree: null }));
   const rows: ProjectListRow[] = [];
-  const sections = query.trim().length === 0 && found.some((choice) => choice.recent);
+  const sections = query.trim().length === 0 && found.some(({ choice }) => choice.recent);
   let heading: 'recent' | 'all' | null = null;
-  for (const choice of found) {
+  for (const { choice, worktree } of found) {
+    if (worktree !== null) {
+      rows.push({
+        kind: 'worktree',
+        key: `${choice.repoKey}\n${worktree.projectId || worktree.key || worktree.label}`,
+        choice,
+        worktree,
+      });
+      continue;
+    }
     const section = choice.recent ? 'recent' : 'all';
     if (sections && section !== heading) {
       heading = section;

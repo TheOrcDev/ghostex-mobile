@@ -24,10 +24,7 @@ import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 
 import Animated, { FadeIn } from 'react-native-reanimated';
 
-import {
-  NestedVerticalScroll,
-  useHorizontalSwipeGesture,
-} from '../../../components/common/HorizontalSwipe';
+import { NestedVerticalScroll, useHorizontalSwipeGesture } from '../../../components/common/HorizontalSwipe';
 
 import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../../../components/common/verticalBar/VerticalBarArea';
@@ -38,6 +35,7 @@ import { transcriptItemKey, type ChatDocument, type TranscriptItem } from '../..
 import type { RustChat } from '../../rust/useRustChat';
 import { EmptyTranscript } from '../cards';
 import { holdForAnswer, holdsTranscript, releaseAnswerHold, useAnswerHold } from './answerHold';
+import { useReaderPlace } from './readerPlace';
 import { QuestionReplyHost } from './QuestionReply';
 import {
   ChatImagesProvider,
@@ -74,6 +72,13 @@ import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail, statusTailShown } from '../cards/WorkingCard';
 import { quietLinesOf } from './quietLines';
 import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import {
+  clearActiveTranscriptOffset,
+  noteActiveTranscriptAnchor,
+  noteActiveTranscriptOffset,
+  takePendingRestoreScroll,
+  type PendingRestoreScroll,
+} from '../../../updates/reloadRestore';
 
 /**
  * `scroll-bottom.json`: the pill's look and how far from the bottom it appears.
@@ -122,6 +127,8 @@ export type NativeTranscriptProps = {
    * the other pane) never takes it over, and its unmount never clears it.
    */
   active?: boolean;
+  /** Stable `${machineId}:${sessionId}` key used to save and restore scroll offset across OTA reloads. */
+  sessionKey?: string;
 };
 
 type Row = { item: TranscriptItem; index: number };
@@ -167,7 +174,20 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
       uploadFiles: chat.uploadFiles,
       queryAsync: chat.queryAsync,
     }),
-    [dispatch, chat.uploadFiles, chat.queryAsync, collapsePageCards, filePreviews, main, mutedThinking, simple, theme, workOpen, working, toolLines],
+    [
+      dispatch,
+      chat.uploadFiles,
+      chat.queryAsync,
+      collapsePageCards,
+      filePreviews,
+      main,
+      mutedThinking,
+      simple,
+      theme,
+      workOpen,
+      working,
+      toolLines,
+    ],
   );
   // The document is parsed afresh per frame, so the flags are keyed by their content.
   const flagsSignature =
@@ -247,7 +267,7 @@ function SubagentRow({ item }: { item: TranscriptItem }) {
 const QUESTION_SETTLE_MS = 80;
 const QUESTION_SETTLE_TRIES = 15;
 
-export function NativeTranscript({ chat, items, main = true, active = true }: NativeTranscriptProps) {
+export function NativeTranscript({ chat, items, main = true, active = true, sessionKey }: NativeTranscriptProps) {
   const theme = useTranscriptTheme();
   const state = chat.state;
   const document = state?.document ?? null;
@@ -432,22 +452,8 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
   const listOffset = useRef(0);
   const revealFocusedField = useTranscriptFieldReveal(listRef, listOffset);
 
-  const onScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset } = event.nativeEvent;
-      // Inverted: the offset is the distance from the bottom.
-      const offset = contentOffset.y;
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
-      listOffset.current = offset;
-      if (!main) return;
-      // Following the newest turn again opens a collapsed box (desktop's scroll handler).
-      if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
-    },
-    [collapsed, dispatch, main],
-  );
-
   const answerHeld = useAnswerHold((hold) => hold.held);
-  const { fadeKey, newestKey, newestRowRef, onNewestLayout, releaseReplyHold } = useReplyArrival({
+  const { fadeKey, newestKey, newestRowRef, onNewestLayout, releaseReplyHold, replyHeld } = useReplyArrival({
     rows,
     enabled: main,
     listRef,
@@ -457,11 +463,152 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
     margin: QUESTION_PILL.jumpMargin,
     held: answerHeld,
   });
+  // A reader scrolled up keeps their place when rows are replaced (`readerPlace.ts`).
+  const rowKeys = useMemo(() => rows.map(transcriptItemKey), [rows]);
+  const onAnchorNoted = useCallback(
+    (anchor: { key: string; topFromList: number } | null) => {
+      if (main && active && sessionKey) noteActiveTranscriptAnchor(sessionKey, anchor);
+    },
+    [active, main, sessionKey],
+  );
+  const place = useReaderPlace({
+    enabled: main,
+    rowKeys,
+    listRef,
+    listOffset,
+    rootRef,
+    edge: SCROLL_BOTTOM.edgeThreshold,
+    replyHeld,
+    onAnchorNoted,
+  });
+
+  // Restore scroll position once rows arrive right after an over-the-air reload (Q2155 `state-restore`).
+  // First jump to the saved scrollOffset (or anchor index), then snap the saved anchor row to its
+  // exact viewport Y once FlatList lays it out so variable-height cards never cause a 1-turn drift.
+  const restoredScrollFor = useRef<string | null>(null);
+  const restoreTargetRef = useRef<(PendingRestoreScroll & { until: number; snapped: boolean; jumpedIndex: boolean }) | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const applyPendingRestoreScroll = useCallback(() => {
+    const target = restoreTargetRef.current;
+    if (target === null) return;
+    if (Date.now() > target.until) {
+      restoreTargetRef.current = null;
+      return;
+    }
+    const anchorKey = target.anchorKey;
+    const anchorTop = target.anchorTop;
+    if (anchorKey !== undefined && anchorTop !== undefined) {
+      const root = rootRef.current;
+      const anchorView = place.viewForKey(anchorKey);
+      if (root !== null && anchorView !== undefined) {
+        root.measureInWindow((_rx, listTop) => {
+          anchorView.measureInWindow((_ax, rowTop, _aw, height) => {
+            if (height <= 0 || restoreTargetRef.current !== target) return;
+            // Inverted list: a larger scrollOffset moves rows further down the screen.
+            const moved = anchorTop - (rowTop - listTop);
+            if (Math.abs(moved) <= 2) {
+              target.snapped = true;
+              return;
+            }
+            const next = Math.max(0, listOffset.current + moved);
+            listOffset.current = next;
+            listRef.current?.scrollToOffset({ offset: next, animated: false });
+          });
+        });
+        return;
+      }
+      if (!target.jumpedIndex) {
+        const index = dataRef.current.findIndex((entry) => transcriptItemKey(entry.item) === anchorKey);
+        if (index >= 0) {
+          target.jumpedIndex = true;
+          listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+          return;
+        }
+      }
+    }
+    if (!target.snapped) {
+      listRef.current?.scrollToOffset({ offset: target.offset, animated: false });
+    }
+  }, [place]);
+  useEffect(() => {
+    if (!main || !active || !sessionKey || rows.length === 0) return;
+    if (restoredScrollFor.current === sessionKey) return;
+    const saved = takePendingRestoreScroll(sessionKey);
+    if (saved === null) return;
+    restoredScrollFor.current = sessionKey;
+    listOffset.current = saved.offset;
+    setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    noteActiveTranscriptOffset(sessionKey, saved.offset);
+    restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
+    // Start with the saved offset right away so FlatList mounts rows around the saved spot.
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToOffset({ offset: saved.offset, animated: false });
+      applyPendingRestoreScroll();
+    });
+    const t1 = setTimeout(applyPendingRestoreScroll, 150);
+    const t2 = setTimeout(applyPendingRestoreScroll, 350);
+    const t3 = setTimeout(applyPendingRestoreScroll, 700);
+    const t4 = setTimeout(applyPendingRestoreScroll, 1_200);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
+    };
+  }, [active, applyPendingRestoreScroll, main, rows.length, sessionKey]);
+  useEffect(() => {
+    if (!main || !sessionKey) return undefined;
+    return () => {
+      restoreTargetRef.current = null;
+      clearActiveTranscriptOffset(sessionKey);
+    };
+  }, [main, sessionKey]);
+  const onScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset } = event.nativeEvent;
+      // Inverted: the offset is the distance from the bottom.
+      const offset = contentOffset.y;
+      listOffset.current = offset;
+      const restoring = restoreTargetRef.current;
+      if (restoring !== null) {
+        if (Date.now() > restoring.until) {
+          restoreTargetRef.current = null;
+        } else if (restoring.anchorKey === undefined && Math.abs(offset - restoring.offset) <= 4) {
+          restoreTargetRef.current = null;
+        } else {
+          setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+          return;
+        }
+      }
+      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
+      place.onScroll();
+      if (!main) return;
+      // Following the newest turn again opens a collapsed box (desktop's scroll handler).
+      if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
+    },
+    [active, collapsed, dispatch, main, place, sessionKey],
+  );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
     releaseReplyHold();
   }, [releaseReplyHold]);
+  const onScrollBeginDrag = useCallback(() => {
+    restoreTargetRef.current = null;
+    releaseHolds();
+    place.onDragStart();
+  }, [place, releaseHolds]);
+  const onContentSizeChange = useCallback(() => {
+    if (restoreTargetRef.current !== null) {
+      applyPendingRestoreScroll();
+      return;
+    }
+    place.onContentSizeChange();
+  }, [applyPendingRestoreScroll, place]);
   const jumpToBottom = useCallback(() => {
+    restoreTargetRef.current = null;
     releaseHolds();
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
     dispatch({ type: 'composerExpand' });
@@ -494,7 +641,9 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
         item={row.item}
         index={row.index}
         fadeIn={fadeKey !== null && transcriptItemKey(row.item) === fadeKey}
-        newest={main && transcriptItemKey(row.item) === newestKey ? { ref: newestRowRef, onLayout: onNewestLayout } : null}
+        newest={
+          main && transcriptItemKey(row.item) === newestKey ? { ref: newestRowRef, onLayout: onNewestLayout } : null
+        }
         first={row.index === 0}
         findNeedle={searchItems.has(row.index) ? searchNeedle : ''}
         findActive={activeItem === row.index ? activeInRow : null}
@@ -502,6 +651,7 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
         findActiveLabelOccurrence={activeLabelOccurrence ?? 0}
         widthPercent={rowWidth}
         rowGap={rowGap}
+        placeRef={place.rowRef(transcriptItemKey(row.item))}
       />
     ),
     [
@@ -514,6 +664,7 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
       newestKey,
       newestRowRef,
       onNewestLayout,
+      place.rowRef,
       rowGap,
       rowWidth,
       searchItems,
@@ -602,7 +753,13 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
             ? { minIndexForVisible: 0 }
             : { minIndexForVisible: 0, autoscrollToTopThreshold: SCROLL_BOTTOM.edgeThreshold }
         }
-        onScrollBeginDrag={releaseHolds}
+        onScrollBeginDrag={onScrollBeginDrag}
+        onScrollEndDrag={place.onDragEnd}
+        onMomentumScrollBegin={place.onCoastStart}
+        onMomentumScrollEnd={place.onCoastEnd}
+        onContentSizeChange={onContentSizeChange}
+        onViewableItemsChanged={place.onViewableItemsChanged}
+        viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"
         // Android's scroll-into-view for a focused field is mirrored in an inverted list; the
         // question form's fields reveal themselves instead (`fieldReveal.ts`).
@@ -721,6 +878,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   findActiveLabelOccurrence,
   widthPercent,
   rowGap,
+  placeRef,
 }: {
   item: TranscriptItem;
   /** The row's place in the transcript list, which Quiet View's lines name (`quietView.tsx`). */
@@ -741,6 +899,8 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   widthPercent: number | null;
   /** The space the row ends with (Message spacing, `messageSpacing.ts`). */
   rowGap: number;
+  /** Where the row sits, for keeping a reader's place (`readerPlace.ts`). */
+  placeRef: (view: ViewInstance | null) => void;
 }) {
   const theme = useTranscriptTheme();
   // Quiet View: a shut line draws nothing for the rows under it, not even their gap.
@@ -769,11 +929,8 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
       style={[styles.rowOuter, first && styles.rowFirst]}
     >
       <View
-        style={[
-          styles.rowInner,
-          bottom !== ROW_GAP && { paddingBottom: bottom },
-          columnPercentStyle(widthPercent),
-        ]}
+        ref={placeRef}
+        style={[styles.rowInner, bottom !== ROW_GAP && { paddingBottom: bottom }, columnPercentStyle(widthPercent)]}
       >
         <RowFindContext.Provider value={find}>
           {quiet !== null ? (
@@ -800,17 +957,16 @@ function StatusTailFrame({
   return (
     <View style={styles.rowOuter}>
       <View
-        style={[
-          styles.rowInner,
-          rowGap !== ROW_GAP && { paddingBottom: rowGap },
-          columnPercentStyle(widthPercent),
-        ]}
+        style={[styles.rowInner, rowGap !== ROW_GAP && { paddingBottom: rowGap }, columnPercentStyle(widthPercent)]}
       >
         <StatusTail document={document} />
       </View>
     </View>
   );
 }
+
+/** Any row with a point on screen counts as on screen (`readerPlace.ts`). */
+const VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0 },

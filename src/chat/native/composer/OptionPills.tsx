@@ -16,6 +16,7 @@ import { Glyph, ModeGlyph } from './icons';
 import { arr, isTrue, num, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { sessionDetailsRingOf } from '../cards/SessionDetailsSheet';
+import { GhostexUiScale } from '../../../theme/palette';
 
 export type PillKind = 'model' | 'options' | 'mode' | 'context';
 
@@ -105,9 +106,9 @@ export function OptionPills({
   const modelMenu = obj(document.modelMenu);
   const merged = modelMenu !== null;
   const optionsOverflowed = document.composerOverflow?.optionsOverflowed === true;
-  const loadingModel = str(labels, 'model').length === 0;
   const modelLabel =
     (merged ? str(obj(modelMenu?.pill), 'label') : '') || str(labels, 'modelDisplay') || str(labels, 'model');
+  const loadingModel = modelLabel.length === 0;
   const suffix = merged && !loadingModel ? str(obj(modelMenu?.pill), 'suffix') : '';
   const agentIcon = str(labels, 'agentIcon');
   const AgentIcon = agentIcon.length > 0 ? AGENT_ICONS[agentIcon] : undefined;
@@ -274,7 +275,7 @@ const useStyles = themedStyles((P) => ({
     flexShrink: 0,
   },
   agentTile: { width: 14, height: 14, borderRadius: 3, alignItems: 'center', justifyContent: 'center' },
-  agentInitial: { color: '#111111', fontSize: 9, fontWeight: '700' },
+  agentInitial: { color: '#111111', fontSize: 11, fontWeight: '700' },
   agentName: { color: P.primary, fontSize: 13, fontWeight: '500' },
   pill: {
     flexDirection: 'row',
@@ -300,6 +301,6 @@ const useStyles = themedStyles((P) => ({
   ring: { width: 30, height: 30, marginLeft: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   accountMark: { width: 19, height: 19, marginRight: 2, alignItems: 'center', justifyContent: 'center' },
   accountLogo: { ...StyleSheet.absoluteFill, opacity: 0.3, alignItems: 'center', justifyContent: 'center' },
-  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: 9.9, fontWeight: '600' },
+  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: GhostexUiScale.textMark, fontWeight: '600' },
   accountIndicatorCodex: { color: '#7db8fb' },
 }));

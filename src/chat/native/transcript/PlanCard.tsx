@@ -23,7 +23,7 @@ import {
   TITLE_ROW_GAP,
   singleLinePressed,
   singleLineShell,
-  singleLineOpenBody,
+  SingleLineOpenBody,
 } from './singleLineCard';
 import { useDisclosure } from './state';
 import { openTranscriptMenu } from './transcriptMenuStore';
@@ -96,9 +96,9 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
         <FoldChevron open={open} size={12} color={theme.muted} />
       </Pressable>
       {open ? (
-        <View style={[styles.body, singleLineOpenBody(theme)]}>
+        <SingleLineOpenBody foldKey={`plan-card:${id}`} onClose={toggle} style={styles.body}>
           <Markdown text={str(plan, 'markdown')} references={plan.references} color={theme.prose} />
-        </View>
+        </SingleLineOpenBody>
       ) : null}
     </View>
   );

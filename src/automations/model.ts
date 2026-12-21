@@ -23,7 +23,15 @@ export type AutomationSchedule =
   | { readonly kind: 'interval'; readonly everyMs: number }
   | { readonly kind: 'daily'; readonly time: string; readonly timezone: string }
   | { readonly kind: 'weekly'; readonly days: readonly number[]; readonly time: string; readonly timezone: string }
-  | { readonly kind: 'cron'; readonly expression: string; readonly timezone: string };
+  | { readonly kind: 'cron'; readonly expression: string; readonly timezone: string }
+  /** An event trigger (gxserver server/src/automations/events.rs): runs when something happens. */
+  | {
+      readonly kind: 'event';
+      readonly event: string;
+      readonly sessionId?: string;
+      readonly allProjects: boolean;
+      readonly cooldownMinutes?: number;
+    };
 
 export type AutomationExecutionMode =
   | { readonly kind: 'local' }
@@ -34,6 +42,28 @@ export type AutomationExecutionMode =
       readonly expiresAt?: string;
       readonly sessionId?: string;
     };
+
+export type AutomationReportTo =
+  | { readonly kind: 'user' }
+  | { readonly kind: 'chief' }
+  | { readonly kind: 'projectCoordinator' }
+  | {
+      readonly kind: 'session';
+      readonly projectId: string;
+      readonly sessionId: string;
+      readonly title?: string;
+    };
+
+export type AutomationReportToTargetOption = {
+  readonly projectId: string;
+  readonly sessionId: string;
+  readonly title: string;
+};
+
+export type AutomationReportToOptions = {
+  readonly chief?: AutomationReportToTargetOption;
+  readonly projectCoordinator?: AutomationReportToTargetOption;
+};
 
 export type AutomationDefinition = {
   readonly id: string;
@@ -47,6 +77,7 @@ export type AutomationDefinition = {
   readonly projectIds: readonly string[];
   readonly schedule: AutomationSchedule;
   readonly executionMode: AutomationExecutionMode;
+  readonly reportTo?: AutomationReportTo;
   readonly model?: string;
   readonly effort?: string;
   readonly ownerBotId?: string;
@@ -76,11 +107,15 @@ export type AutomationState = {
   readonly agents: readonly AutomationAgentOption[];
   readonly automations: readonly AutomationDefinition[];
   readonly defaultAgentId: string | null;
+  readonly defaultReportTo?: AutomationReportTo;
+  readonly defaultReportToSource?: string;
   readonly projectCanUseWorktrees: boolean;
   readonly projectId: string;
   readonly projectName: string;
   readonly projectPath: string;
   readonly projects: readonly AutomationTargetProject[];
+  readonly reportToOptions?: AutomationReportToOptions;
+  readonly reportToOptionsByProject?: Readonly<Record<string, AutomationReportToOptions>>;
   readonly runs: readonly AutomationRun[];
   readonly worktreeUnavailableReason: string | null;
 };
@@ -154,6 +189,20 @@ function parseSchedule(raw: unknown): AutomationSchedule | null {
       const expression = trimmedText(obj.expression);
       return expression === null ? null : { kind: 'cron', expression, timezone: trimmedText(obj.timezone) ?? '' };
     }
+    case 'event': {
+      const event = trimmedText(obj.event);
+      if (event === null) return null;
+      const sessionId = trimmedText(obj.sessionId);
+      const cooldownMinutes =
+        typeof obj.cooldownMinutes === 'number' && Number.isFinite(obj.cooldownMinutes) ? obj.cooldownMinutes : undefined;
+      return {
+        kind: 'event',
+        event,
+        allProjects: obj.allProjects === true,
+        ...(sessionId !== null ? { sessionId } : {}),
+        ...(cooldownMinutes !== undefined ? { cooldownMinutes } : {}),
+      };
+    }
     default:
       return null;
   }
@@ -176,6 +225,51 @@ function parseExecutionMode(raw: unknown): AutomationExecutionMode {
     };
   }
   return { kind: 'local' };
+}
+
+function parseReportTo(raw: unknown): AutomationReportTo | undefined {
+  const obj = asRecord(raw);
+  if (obj === null) return undefined;
+  const kind = trimmedText(obj.kind);
+  switch (kind) {
+    case 'user':
+      return { kind: 'user' };
+    case 'chief':
+      return { kind: 'chief' };
+    case 'projectCoordinator':
+      return { kind: 'projectCoordinator' };
+    case 'session': {
+      const sessionId = trimmedText(obj.sessionId);
+      if (sessionId === null) return undefined;
+      const projectId = trimmedText(obj.projectId) ?? '';
+      const title = trimmedText(obj.title) ?? undefined;
+      return { kind: 'session', projectId, sessionId, ...(title !== undefined ? { title } : {}) };
+    }
+    default:
+      return undefined;
+  }
+}
+
+function parseReportToTargetOption(raw: unknown): AutomationReportToTargetOption | undefined {
+  const obj = asRecord(raw);
+  if (obj === null) return undefined;
+  const projectId = trimmedText(obj.projectId);
+  const sessionId = trimmedText(obj.sessionId);
+  if (projectId === null || sessionId === null) return undefined;
+  const title = trimmedText(obj.title) ?? sessionId;
+  return { projectId, sessionId, title };
+}
+
+function parseReportToOptions(raw: unknown): AutomationReportToOptions | undefined {
+  const obj = asRecord(raw);
+  if (obj === null) return undefined;
+  const chief = parseReportToTargetOption(obj.chief);
+  const projectCoordinator = parseReportToTargetOption(obj.projectCoordinator);
+  if (chief === undefined && projectCoordinator === undefined) return undefined;
+  return {
+    ...(chief !== undefined ? { chief } : {}),
+    ...(projectCoordinator !== undefined ? { projectCoordinator } : {}),
+  };
 }
 
 function parseAgent(raw: unknown): AutomationAgentOption | null {
@@ -217,6 +311,7 @@ function parseDefinition(raw: unknown, fallbackProjectId: string): AutomationDef
     ? obj.projectIds.map(trimmedText).filter((value): value is string => value !== null)
     : [];
   const resolvedProjectIds = projectIds.length > 0 ? projectIds : fallbackProjectId.length > 0 ? [fallbackProjectId] : [];
+  const reportTo = parseReportTo(obj.reportTo);
   const model = trimmedText(obj.model) ?? undefined;
   const effort = trimmedText(obj.effort) ?? undefined;
   const ownerBotId = trimmedText(obj.ownerBotId) ?? undefined;
@@ -232,6 +327,7 @@ function parseDefinition(raw: unknown, fallbackProjectId: string): AutomationDef
     projectIds: resolvedProjectIds,
     schedule,
     executionMode: parseExecutionMode(obj.executionMode),
+    ...(reportTo !== undefined ? { reportTo } : {}),
     ...(model !== undefined ? { model } : {}),
     ...(effort !== undefined ? { effort } : {}),
     ...(ownerBotId !== undefined ? { ownerBotId } : {}),
@@ -301,15 +397,21 @@ export function parseAutomationState(raw: unknown): AutomationState {
         .filter((entry): entry is AutomationRun => entry !== null)
         .sort(compareRunsNewestFirst)
     : [];
+  const defaultReportTo = parseReportTo(obj.defaultReportTo);
+  const defaultReportToSource = trimmedText(obj.defaultReportToSource) ?? undefined;
+  const reportToOptions = parseReportToOptions(obj.reportToOptions);
   return {
     agents,
     automations,
     defaultAgentId: trimmedText(obj.defaultAgentId),
+    ...(defaultReportTo !== undefined ? { defaultReportTo } : {}),
+    ...(defaultReportToSource !== undefined ? { defaultReportToSource } : {}),
     projectCanUseWorktrees: obj.projectCanUseWorktrees === true,
     projectId,
     projectName: trimmedText(obj.projectName) ?? '',
     projectPath: trimmedText(obj.projectPath) ?? '',
     projects,
+    ...(reportToOptions !== undefined ? { reportToOptions } : {}),
     runs,
     worktreeUnavailableReason: trimmedText(obj.worktreeUnavailableReason),
   };
@@ -337,11 +439,15 @@ export function mergeAutomationStates(
   const automationsById = new Map<string, AutomationDefinition>();
   const runsById = new Map<string, AutomationRun>();
   const projectsById = new Map<string, AutomationTargetProject>();
+  const reportToOptionsByProject: Record<string, AutomationReportToOptions> = {};
 
   for (const project of fallbackProjects) {
     projectsById.set(project.projectId, project);
   }
   for (const state of states) {
+    if (state.projectId.length > 0 && state.reportToOptions !== undefined) {
+      reportToOptionsByProject[state.projectId] = state.reportToOptions;
+    }
     for (const agent of state.agents) {
       if (!agentsById.has(agent.agentId)) agentsById.set(agent.agentId, agent);
     }
@@ -378,15 +484,20 @@ export function mergeAutomationStates(
   const runs = [...runsById.values()].sort(compareRunsNewestFirst);
   const first = states[0];
 
+  const hasProjectReportTo = Object.keys(reportToOptionsByProject).length > 0;
   return {
     agents: [...agentsById.values()],
     automations,
     defaultAgentId: first?.defaultAgentId ?? null,
+    ...(first?.defaultReportTo !== undefined ? { defaultReportTo: first.defaultReportTo } : {}),
+    ...(first?.defaultReportToSource !== undefined ? { defaultReportToSource: first.defaultReportToSource } : {}),
     projectCanUseWorktrees: false,
     projectId: '',
     projectName: 'All projects',
     projectPath: '',
     projects: [...projectsById.values()],
+    ...(first?.reportToOptions !== undefined ? { reportToOptions: first.reportToOptions } : {}),
+    ...(hasProjectReportTo ? { reportToOptionsByProject } : {}),
     runs,
     worktreeUnavailableReason: null,
   };
@@ -416,10 +527,15 @@ export function replaceProjectSlice(merged: AutomationState, nextProjectState: A
     return left.name.localeCompare(right.name);
   });
   const runs = [...keptRuns, ...nextProjectState.runs].sort(compareRunsNewestFirst);
+  const nextReportToByProject =
+    nextProjectState.reportToOptions !== undefined
+      ? { ...(merged.reportToOptionsByProject ?? {}), [pid]: nextProjectState.reportToOptions }
+      : merged.reportToOptionsByProject;
   return {
     ...merged,
     agents: [...mergedAgents.values()],
     projects: [...mergedProjects.values()],
+    ...(nextReportToByProject !== undefined ? { reportToOptionsByProject: nextReportToByProject } : {}),
     automations,
     runs,
   };
@@ -621,6 +737,69 @@ export function describeSchedule(schedule: AutomationSchedule): string {
       return `Weekly at ${schedule.time}`;
     case 'cron':
       return describeCron(schedule.expression);
+    case 'event':
+      return describeTrigger(schedule.event, schedule.sessionId, schedule.allProjects);
+  }
+}
+
+/** An event trigger in words, as gxserver's `event_sentence` and the desktop's `describe_trigger` say it. */
+function describeTrigger(event: string, sessionId: string | undefined, allProjects: boolean): string {
+  const which =
+    sessionId !== undefined
+      ? `session ${sessionId}`
+      : allProjects
+        ? 'a session in any project'
+        : 'a session in this project';
+  switch (event) {
+    case 'sessionFinished':
+      return `When ${which} finishes a turn`;
+    case 'sessionNeedsInput':
+      return `When ${which} needs input`;
+    case 'pullRequestChanged':
+      return allProjects ? 'When a linked PR changes, in any project' : 'When a PR linked to this project changes';
+    case 'signal':
+      return 'When a script or CI step fires it';
+    default:
+      return 'On an event';
+  }
+}
+
+/** True for an automation that runs on an event trigger rather than a clock. */
+export function isEventAutomation(automation: AutomationDefinition): boolean {
+  return automation.schedule.kind === 'event';
+}
+
+
+export function reportToOptionsForProject(
+  state: AutomationState,
+  projectId: string,
+): AutomationReportToOptions | undefined {
+  if (projectId.length > 0 && state.reportToOptionsByProject?.[projectId] !== undefined) {
+    return state.reportToOptionsByProject[projectId];
+  }
+  return state.reportToOptions;
+}
+
+export function describeReportTo(
+  reportTo: AutomationReportTo | undefined,
+  options?: AutomationReportToOptions,
+): string {
+  if (reportTo === undefined || reportTo.kind === 'user') {
+    return 'Just me (sidebar)';
+  }
+  switch (reportTo.kind) {
+    case 'chief':
+      return 'Ghostex AI';
+    case 'projectCoordinator': {
+      const title = options?.projectCoordinator?.title?.trim();
+      return title !== undefined && title.length > 0
+        ? `Project coordinator (${title})`
+        : 'Project coordinator';
+    }
+    case 'session': {
+      const title = reportTo.title?.trim();
+      return title !== undefined && title.length > 0 ? title : reportTo.sessionId;
+    }
   }
 }
 

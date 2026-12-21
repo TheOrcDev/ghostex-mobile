@@ -1,6 +1,6 @@
 /**
  * Ghostex's own prompt queue above the input (`queue.rs`, React's `session-chat-queue-rows.tsx`):
- * one line per prompt with its grip, preview, and Retry / Edit / Send now / Delete. A phone has no
+ * one line per prompt with its grip, preview, and Retry / Edit / Pause / Send now / Delete. A phone has no
  * hover, so the controls stay on screen (React's `@media (hover: none)` rule). Dragging the grip
  * moves a row (`moveQueue`, the drop desktop sends).
  */
@@ -30,7 +30,11 @@ function notSent(reason: string | null | undefined): string {
   for (const lead of ['Not sent.', 'Not sent:', 'Not delivered:']) {
     if (text.startsWith(lead)) text = text.slice(lead.length).trimStart();
   }
-  for (const tail of [' Retry, or open Terminal view to check it.', ' Open Terminal view to check it.', ' Send it again.']) {
+  for (const tail of [
+    ' Retry, or open Terminal view to check it.',
+    ' Open Terminal view to check it.',
+    ' Send it again.',
+  ]) {
     if (text.endsWith(tail)) text = text.slice(0, -tail.length).trimEnd();
   }
   return text.length > 0 ? `Not sent: ${text}` : 'Not sent.';
@@ -185,6 +189,7 @@ function QueueRow({
   const P = useTranscriptTheme();
   const busy = prompt.busy;
   const failed = prompt.state === 'failed';
+  const paused = prompt.paused === true;
   const locked = blocked || busy;
   const reason = waitReason(prompt);
   const label = (prompt.waitLabel ?? '').trim();
@@ -233,6 +238,16 @@ function QueueRow({
       show: capabilities.canEdit,
       disabled: locked,
     },
+    // CDXC:SessionChat 2026-12-12 DECISION: User: "let me please pause sending a queued item so it stays bottom of
+    // queue". Pause / Resume sits beside Send now as on the desktop (native_chat/queue.rs); gxserver keeps a paused row
+    // at the bottom and never sends it on its own (session_chat_queue.rs `deliverable_head`).
+    {
+      glyph: paused ? 'player-play' : 'mode-pause',
+      label: paused ? 'Resume' : 'Pause',
+      action: { type: 'pauseQueue', promptId: prompt.id, paused: !paused },
+      show: prompt.canPause === true,
+      disabled: busy,
+    },
     {
       glyph: 'arrow-up',
       label: 'Send now',
@@ -254,6 +269,7 @@ function QueueRow({
       style={[
         styles.row,
         failed ? styles.rowFailed : null,
+        paused ? styles.rowPaused : null,
         dragging ? styles.rowDragging : null,
         { transform: [{ translateY: offset }], zIndex: dragging ? 2 : 0 },
       ]}
@@ -284,7 +300,11 @@ function QueueRow({
         style={({ pressed }) => [styles.body, pressed ? styles.bodyPressed : null]}
       >
         <Text
-          style={[styles.text, failed ? styles.textFailed : null, prompt.state === 'sending' ? styles.textSending : null]}
+          style={[
+            styles.text,
+            failed ? styles.textFailed : null,
+            prompt.state === 'sending' ? styles.textSending : null,
+          ]}
           numberOfLines={1}
         >
           {prompt.preview}
@@ -326,7 +346,7 @@ function QueueRow({
           onLongPress={() => onDetailPress('wait', true)}
           style={({ pressed }) => [styles.waitChip, pressed ? styles.actionPressed : null]}
         >
-          <Glyph name="clock" size={11} color={P.muted} />
+          <Glyph name={paused ? 'mode-pause' : 'clock'} size={11} color={P.muted} />
           <Text style={styles.waitChipText} numberOfLines={1}>
             {label}
           </Text>
@@ -369,10 +389,19 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.composerBackground,
   },
   rowFailed: {},
+  rowPaused: { opacity: 0.55, borderStyle: 'dashed' },
   rowDragging: { backgroundColor: P.cardPanel, opacity: 0.9 },
   grip: { width: 26, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   gripInert: { opacity: 0.35 },
-  body: { flex: 1, minWidth: 0, height: ROW_HEIGHT - 2, flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 6 },
+  body: {
+    flex: 1,
+    minWidth: 0,
+    height: ROW_HEIGHT - 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 6,
+  },
   bodyPressed: { backgroundColor: P.controlPressed },
   text: { flex: 1, minWidth: 64, color: P.muted, fontSize: 13 },
   pictureChip: {

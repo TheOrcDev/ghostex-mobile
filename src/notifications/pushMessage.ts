@@ -17,6 +17,8 @@ export const PUSH_NOTIFICATIONS_CAPABILITY = 'pushNotifications';
  * One push message's event: any kind (only the notifying ones notify, `mapEvent`), '' without a feed row id.
  * `worker`: a coordinator's thread's own news, which the computer sends by the phone's Workers choice
  * (CDXC:Notifications 2026-11-14 in server/src/worker_alerts.rs); absent from an older computer.
+ * `openSessionId`: the session a tap opens when it differs from `sessionId` (e.g. a worker approval opens its
+ * coordinator); absent from an older computer.
  */
 export type PushEvent = {
   kind: string;
@@ -24,6 +26,7 @@ export type PushEvent = {
   sessionId: string;
   notificationId: string;
   worker?: boolean;
+  openSessionId?: string;
 };
 
 /** Printable ASCII without spaces, as the computer writes its identifiers. */
@@ -48,7 +51,15 @@ export function pushEventFromData(data: unknown): PushEvent | null {
     if (id === null) return null;
     notificationId = id;
   }
-  return { kind, machineId, sessionId, notificationId, ...(record.worker === true ? { worker: true } : {}) };
+  const openSessionId = record.openSessionId !== undefined ? identifier(record.openSessionId, 64) : null;
+  return {
+    kind,
+    machineId,
+    sessionId,
+    notificationId,
+    ...(record.worker === true ? { worker: true } : {}),
+    ...(openSessionId !== null ? { openSessionId } : {}),
+  };
 }
 
 /**

@@ -43,6 +43,8 @@ export type UsageAccount = {
   readonly email: string;
   /** What the computer says about reading this account's usage; empty when nothing. */
   readonly usageError: string;
+  readonly readAt?: number;
+  readonly stale?: boolean;
   /** One per usage window, in the answer's order. */
   readonly meters: readonly UsageColumn[];
   /** The login reports no usage window: the pane says "Usage is unavailable for this login." instead of bars. */
@@ -105,18 +107,27 @@ export type LimitReset = {
   readonly expiresIn: string | null;
   /** Why it may not work now, or null. */
   readonly note: string | null;
+  /**
+   * "Fable" for a reset that only covers Fable, or null for one that covers all usage, which shows no label (gxserver's
+   * `scope`, as desktop's Usage window shows it). A chat core built before the label leaves it out.
+   */
+  readonly scope: string | null;
   /** The body of its "Use this reset now?": what it clears and how many resets are left after it. */
   readonly confirm: string;
 };
 
 /** An account on the Limits tab: its limits, every one the same row, and the resets it can use. */
 export type LimitsAccount = UsageAccount & {
+  readonly readingFrom?: string;
+  readonly readingOffline?: boolean;
   /** In the order the computer lists them; empty when none could be read. */
   readonly limits: readonly LimitBar[];
   /** Soonest expiring first; empty when the computer sent no details. */
   readonly limitResets: readonly LimitReset[];
   /** No limit could be read and Try again can read it again (the core's rule, the computer's too). */
   readonly tryAgain: boolean;
+  /** The card's name in the computer's saved Limits order (the core's `limits_card_key`); empty when it has none. */
+  readonly limitsKey: string;
 };
 
 const LIGHT_MONOCHROME_ICONS = new Set<AgentIconId>([
@@ -250,7 +261,7 @@ function buildUsageOnlyColumns(row: unknown, projected: unknown, nowMs: number):
  * the computer has the hub's management key) appended to `accounts` as a saved account, so the core projects its
  * meters like any other. A hub account whose login is also a saved Claude Swap or Codex Swap account here is left out:
  * the Swap one already shows it, as the computer's sidebar does (apps/desktop/src/app/titlebar/account_usage.rs
- * `distinct_accounts`); an unsaved or turned-off Swap login doesn't count. Hub accounts the hub turned off are left
+ * `distinct_accounts`); pausing a login also hides its hub duplicate. Hub accounts the hub turned off are left
  * out too.
  *
  * SEE-ALSO: server/src/accounts/hub/mod.rs (`rows`), server/src/accounts/hub/sidebar.rs.
@@ -260,13 +271,18 @@ export function withHubAccounts(answer: unknown): unknown {
   const hubs = arr(root?.cliproxyHubs);
   if (root === null || root === undefined || hubs.length === 0) return answer;
   const accounts = arr(root.accounts);
-  // Only a Swap login saved here, not turned off and signed in stands in for its hub twin, matched by provider, email and,
-  // when both name one, Codex workspace (gxserver's `swapLogins`; older computers: the saved accounts themselves).
-  const saved = Array.isArray(root.swapLogins)
-    ? arr(root.swapLogins)
-    : accounts.filter(
-        (row) => isTrue(row, 'registered') && !isTrue(row, 'userDisabled') && str(row, 'status') === 'ready',
-      );
+  // Older computers omit paused logins from swapLogins. They must not reappear
+  // via a hub with the same provider, email and (for Codex) workspace.
+  const saved = [
+    ...arr(root.swapLogins),
+    ...accounts.filter(
+      (row) =>
+        isTrue(row, 'registered') &&
+        (isTrue(row, 'userDisabled') ||
+          str(row, 'status') === 'disabled' ||
+          (!Array.isArray(root.swapLogins) && str(row, 'status') === 'ready')),
+    ),
+  ];
   const swapLogin = (provider: string, email: string, workspace: string) =>
     email.length > 0 &&
     saved.some((row) => {
@@ -355,7 +371,8 @@ function savedAccounts(
     const provider = str(row, 'provider').trim().toLowerCase();
     const usageOnly = isTrue(row, 'usageOnly');
     const supported = usageOnly ? provider.length > 0 : MANAGED_PROVIDERS.some((entry) => entry === provider);
-    if (!supported || !isTrue(row, 'registered') || isTrue(row, 'userDisabled')) continue;
+    if (!supported || !isTrue(row, 'registered') || isTrue(row, 'userDisabled') || str(row, 'status') === 'disabled')
+      continue;
     accounts.push({ row, provider, usageOnly, index });
   }
   return accounts;
@@ -388,8 +405,19 @@ export function savedAccountRows(answer: unknown): unknown[] {
 }
 
 /**
- * The accounts in the order of the core's `limitsCards` (closest to a limit first, then the ones without a readable
- * limit), each with its card's limits. `cards[i].index` is the account's position in `accounts`.
+ * The order the user arranged the Limits cards in, as the computer keeps it (`limitsOrder`, gxserver's
+ * accounts/limits_order.rs); null from a computer too old to keep one, which can't save a moved card either.
+ */
+export function savedLimitsOrder(answer: unknown): string[] | null {
+  const order = obj(answer)?.limitsOrder;
+  if (!Array.isArray(order)) return null;
+  return order.filter((key): key is string => typeof key === 'string' && key.length > 0);
+}
+
+/**
+ * The accounts in the order of the core's `limitsCards` (the user's saved order, then the rest closest to a limit
+ * first, then the ones without a readable limit), each with its card's limits. `cards[i].index` is the account's
+ * position in `accounts`.
  */
 export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unknown): LimitsAccount[] {
   const ordered: LimitsAccount[] = [];
@@ -402,7 +430,7 @@ export function orderByLimitsCards(accounts: readonly UsageAccount[], cards: unk
     const limitResets = arr(obj(card)?.resets)
       .map(limitReset)
       .filter((reset): reset is LimitReset => reset !== null);
-    ordered.push({ ...account, limits, limitResets, tryAgain: isTrue(card, 'tryAgain') });
+    ordered.push({ ...account, limits, limitResets, tryAgain: isTrue(card, 'tryAgain'), limitsKey: str(card, 'key') });
   }
   return ordered;
 }
@@ -418,6 +446,7 @@ function limitReset(value: unknown): LimitReset | null {
     expiresAt: orNull(str(value, 'expiresAt')),
     expiresIn: orNull(str(value, 'expiresIn')),
     note: orNull(str(value, 'note')),
+    scope: orNull(str(value, 'scope').trim()),
     confirm: str(value, 'confirm'),
   };
 }
@@ -452,6 +481,8 @@ export function buildUsageMeters(answer: unknown, columns: unknown, nowMs: numbe
       name,
       email: email === name ? '' : email,
       usageError: str(row, 'usageError'),
+      readAt: num(row, 'usageUpdatedAt') ?? (Date.parse(str(row, 'usageUpdatedAt')) || 0),
+      stale: isTrue(row, 'usageStale'),
       meters,
       unavailable: meters.length === 0,
       hub: str(row, 'hubLabel'),

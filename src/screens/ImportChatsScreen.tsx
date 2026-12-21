@@ -382,7 +382,7 @@ export default function ImportChatsScreen({ navigation, route }: Props) {
   );
 }
 
-/** The app's logo at the row's size: Claude's mark in its colour, T3 Code's letters on an outlined tile. */
+/** The app's logo at the row's size: Claude's mark in its colour, T3 Code's letters on an outlined tile, Codex's mark for the ChatGPT and Codex apps. */
 function SourceLogo({ id, appearance }: { id: string; appearance: Appearance }) {
   if (id === 't3Code') {
     return (
@@ -393,11 +393,16 @@ function SourceLogo({ id, appearance }: { id: string; appearance: Appearance }) 
       </View>
     );
   }
-  const Claude = AGENT_ICONS.claude;
+  // The ChatGPT and Codex apps' chats are Codex chats (gxserver's `codex` source).
+  const agent = id === 'codex' ? 'codex' : 'claude';
+  const Claude = AGENT_ICONS[agent];
   return Claude === undefined ? (
     <View style={logoStyles.tile} />
   ) : (
-    <Claude size={18} color={agentAccent('claude', appearance.light)} />
+    <Claude
+      size={18}
+      color={agent === 'codex' ? appearance.foreground : agentAccent('claude', appearance.light)}
+    />
   );
 }
 

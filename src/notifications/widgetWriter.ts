@@ -73,6 +73,7 @@ export type WidgetWriter = {
    * usage read, once that read and the write it leads to are done.
    */
   sync: (inputs: WidgetInputs) => Promise<void>;
+  invalidateUsage: (machineId: string) => void;
 };
 
 /** The last write deleted the snapshot. */
@@ -146,6 +147,7 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
     return deps.readUsageBars(machineId).then(
       (bars) => {
         read.done = true;
+        if (usageReads.get(machineId) !== read) return;
         usage.set(machineId, { readAt: deps.now(), bars });
         return lastInputs === null ? Promise.resolve() : write(lastInputs);
       },
@@ -157,6 +159,10 @@ export function createWidgetWriter(deps: WidgetWriterDeps): WidgetWriter {
   };
 
   return {
+    invalidateUsage(machineId) {
+      usage.delete(machineId);
+      usageReads.delete(machineId);
+    },
     sync: (inputs) => {
       lastInputs = inputs;
       return Promise.all([write(inputs), readUsage(inputs)]).then(() => undefined);

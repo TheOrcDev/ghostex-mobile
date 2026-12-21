@@ -68,7 +68,7 @@ const MOVE_ACTIONS = [
 ];
 
 /**
- * Settings › Sidebar & Sessions › Session Tags: the desktop's Tag filter list (`sidebarSessionTagListItems`), one
+ * Settings › Sessions › Session Tags: the desktop's Tag filter list (`sidebarSessionTagListItems`), one
  * switch per entry in the list's order, synced with the computers. A tag switched off leaves the Tag As menu and the
  * tag filter (it is hidden and disabled, as the desktop's two buttons together); adding, renaming and deleting tags
  * stay on the computer. While Group sessions by tags is on, the six status entries are listed too, each with its

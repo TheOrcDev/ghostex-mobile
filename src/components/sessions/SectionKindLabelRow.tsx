@@ -12,7 +12,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { SectionStatusCounts } from '../../contract/grouping';
-import { ds, inkStyleSheets, inkWash, useSidebarInk } from './rows';
+import { ROW_RADIUS, ds, inkStyleSheets, inkWash, useSidebarInk } from './rows';
 import StatusDotStack from './StatusDotStack';
 
 /** Whether a collapsed section has any status dot to show in `StatusDotStack`. */
@@ -143,7 +143,7 @@ const kindLabelInkStyles = inkStyleSheets((ink) =>
       height: ds(20),
       paddingLeft: ds(5),
       paddingRight: ds(6),
-      borderRadius: ds(5),
+      borderRadius: ds(ROW_RADIUS),
     },
     rowPressed: {
       backgroundColor: inkWash(ink, 0.06),

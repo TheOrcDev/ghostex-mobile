@@ -13,6 +13,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { chatMachineLink } from '../../chat/rust/machine-link';
 import {
   coordinatorEditCommand,
   coordinatorStatusCommand,
@@ -123,13 +124,13 @@ export function useSessionMenuRunner({
             (entry) => entry.sessionId === target.sessionId,
           ) ?? null;
       if (machine === null || session === null) {
-        notify('That session is no longer on the computer.', true);
+        notify('That chat was closed on the computer.', true);
         return;
       }
       /** A row the screen performs for its selected session, only while this is still it. */
       const onSelected = (perform: () => void): void => {
         if (isSelected(target)) perform();
-        else notify('That session is no longer selected.', true);
+        else notify('Open that chat first, then try again.', true);
       };
       switch (command.type) {
         case 'command': {
@@ -236,6 +237,21 @@ export function useSessionMenuRunner({
         }
         onSave={async (edit) => {
           await runGhostexCli(machine, coordinatorEditCommand(session.globalRef, edit));
+          if (edit.standingRules !== undefined) {
+            const answer = await chatMachineLink(machine).rpc(
+              'coordinatorControlPanel',
+              {
+                projectId: session.projectId,
+                sessionId: session.sessionId,
+                op: 'ruleSave',
+                rules: edit.standingRules,
+              },
+              15_000,
+            );
+            if (answer.error !== null) {
+              throw new Error(answer.error.message);
+            }
+          }
           close();
           notify(COORDINATOR_UPDATED_NOTICE, false);
         }}
@@ -253,7 +269,7 @@ export function useSessionMenuRunner({
       <WorkLinkPicker
         kind={linkKind}
         gitProvider={resolveGitHostProvider({
-          provider: session.work?.pullRequestProvider,
+          provider: session.work?.pullRequestProvider ?? project?.gitProvider,
           prUrl: session.work?.pullRequestUrl,
           remoteUrl: project?.gitRemoteOriginUrl,
         })}
