@@ -385,6 +385,7 @@ export function WorkButton({
   accessibilityLabel,
   keep,
   iconOnly,
+  hitSlop,
   hasDot,
 }: {
   label: string;
@@ -392,6 +393,8 @@ export function WorkButton({
   /** Only its icon, in a square at the buttons' height: the dock's Details and Reply (its label
    * is what a screen reader says). */
   iconOnly?: boolean;
+  /** Isolated icon buttons can extend to the edges of a dedicated tap area. */
+  hitSlop?: number;
   trailing?: ReactNode;
   disabled?: boolean;
   onPress: () => void;
@@ -409,7 +412,7 @@ export function WorkButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled === true}
-      hitSlop={WORK_BUTTON_SLOP}
+      hitSlop={hitSlop ?? WORK_BUTTON_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
