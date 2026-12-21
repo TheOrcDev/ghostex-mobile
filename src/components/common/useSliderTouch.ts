@@ -1,0 +1,165 @@
+/**
+ * The touch handling of a horizontal slider (`SteppedSlider`, and the handoff sheet's History slider): while a finger
+ * holds the slider, only that finger moves it, and its last place stays once it is lifted. Spread `touchTrack` on the
+ * view the slider is touched on, `SLIDER_TOUCH_HEIGHT` high, and give everything drawn in it `pointerEvents="none"`,
+ * so a touch on the slider always starts on that view.
+ *
+ * A finger can take the slider when it came down on the touch track, or on the thumb where that reaches past an end.
+ * It takes it as it comes down or, when the slider was `disabled` or another view held the touch then, with its next
+ * move. Of two such fingers, the one that came down first goes first.
+ *
+ * What React Native's touch events leave open, and is settled here:
+ * - `locationX` and `locationY` are within the touch track only for a finger that is alone. On iOS they are within the
+ *   view the finger came down on; on Android, for every finger, within the view under the gesture's first finger.
+ *   Places are therefore read as `pageX` against where the touch track was when the first finger came down on it.
+ * - An event's own fields can be another finger's, so a finger is found by its `identifier` in `changedTouches`.
+ * - Android hands the slider every finger of a gesture that began on it, also one that came down beside it.
+ */
+
+import { useRef, useState } from 'react';
+import { Platform, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+
+/** The thumb's width and height, centred on the value and on the touch track's middle. */
+export const SLIDER_THUMB_SIZE = 20;
+export const SLIDER_TOUCH_HEIGHT = 36;
+
+/** Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch. */
+const HIT_SLOP = { left: SLIDER_THUMB_SIZE / 2, right: SLIDER_THUMB_SIZE / 2 };
+
+type NativeTouch = GestureResponderEvent['nativeEvent'];
+
+/** A finger that came down while nothing held the slider. */
+type SliderTouch = {
+  identifier: number;
+  /** When it came down: a later finger can get the same `identifier`. */
+  startedAt: number | undefined;
+  /** Where the touch track's top left corner is on the screen for this finger. */
+  trackPageX: number;
+  trackPageY: number;
+  /** Whether it came down on the slider, so that it can take it. */
+  onSlider: boolean;
+};
+
+type SliderTouchOptions = {
+  /** Where the thumb is, from 0 (left end) to 1 (right end). */
+  progress: number;
+  /** While true, no finger takes the slider, and one holding it no longer moves it. */
+  disabled?: boolean;
+  /** The finger's place along the touch track, from 0 to 1. */
+  onSlide: (ratio: number) => void;
+};
+
+export function useSliderTouch({ progress, disabled = false, onSlide }: SliderTouchOptions) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const touches = useRef<SliderTouch[]>([]);
+  /** The finger that took the slider. */
+  const holder = useRef<SliderTouch | null>(null);
+  /** Where the holder was lifted, with the event that ended it, until that event is done. */
+  const lift = useRef<{ x: number; event: NativeTouch } | null>(null);
+
+  /** `x`: points from the touch track's left edge. */
+  const slideTo = (x: number): void => {
+    if (disabled || trackWidth <= 0) return;
+    onSlide(Math.min(1, Math.max(0, x / trackWidth)));
+  };
+
+  const isOnSlider = (x: number, y: number): boolean => {
+    if (trackWidth <= 0 || (x >= 0 && x <= trackWidth)) return true;
+    const reach = SLIDER_THUMB_SIZE / 2;
+    return Math.abs(x - progress * trackWidth) <= reach && Math.abs(y - SLIDER_TOUCH_HEIGHT / 2) <= reach;
+  };
+
+  const startOf = (event: GestureResponderEvent, identifier: number) => event.touchHistory.touchBank[identifier];
+
+  /** The fingers in `touches` that are among `present`. */
+  const knownAmong = (event: GestureResponderEvent, present: NativeTouch['touches']): SliderTouch[] =>
+    touches.current.filter(
+      ({ identifier, startedAt }) =>
+        present.some((touch) => touch.identifier === identifier) &&
+        startOf(event, identifier)?.startTimeStamp === startedAt,
+    );
+
+  /** The finger of this event that can take the slider. */
+  const fingerToTake = (event: GestureResponderEvent): SliderTouch | undefined => {
+    const { changedTouches, identifier, pageX, pageY, locationX, locationY } = event.nativeEvent;
+    const known = knownAmong(event, changedTouches);
+    // A finger that came down while another view held the touch is not known here. That happens on iOS only, where an
+    // event with one changed finger reaches the slider only if that finger came down on it; with several, the event's
+    // own fields can be those of a finger elsewhere, so such a finger waits for a move of its own.
+    if (known.length > 0 || changedTouches.length !== 1) return known.find((touch) => touch.onSlider);
+    const start = startOf(event, identifier);
+    if (start === undefined) return undefined;
+    const trackPageX = pageX - locationX;
+    const trackPageY = pageY - locationY;
+    if (!isOnSlider(start.startPageX - trackPageX, start.startPageY - trackPageY)) return undefined;
+    return { identifier, startedAt: start.startTimeStamp, trackPageX, trackPageY, onSlider: true };
+  };
+
+  const handleStartShouldSet = (event: GestureResponderEvent): boolean => {
+    const { identifier, pageX, pageY, locationX, locationY, touches: down } = event.nativeEvent;
+    const others = knownAmong(event, down);
+    const trackPageX = others[0]?.trackPageX ?? pageX - locationX;
+    const trackPageY = others[0]?.trackPageY ?? pageY - locationY;
+    const y = pageY - trackPageY;
+    // Only Android asks about a finger beside the slider, and only while another one is down: a finger that is alone
+    // hit the touch track.
+    const beside = Platform.OS === 'android' && down.length > 1 && (y < 0 || y > SLIDER_TOUCH_HEIGHT);
+    const onSlider = !beside && isOnSlider(pageX - trackPageX, y);
+    const startedAt = startOf(event, identifier)?.startTimeStamp;
+    touches.current = [...others, { identifier, startedAt, trackPageX, trackPageY, onSlider }];
+    return onSlider && !disabled;
+  };
+
+  const placeOf = (event: GestureResponderEvent, { identifier, trackPageX }: SliderTouch): number | undefined => {
+    const touch = event.nativeEvent.changedTouches.find((changed) => changed.identifier === identifier);
+    return touch === undefined ? undefined : touch.pageX - trackPageX;
+  };
+
+  const handleMove = (event: GestureResponderEvent): void => {
+    const x = holder.current === null ? undefined : placeOf(event, holder.current);
+    if (x !== undefined) slideTo(x);
+  };
+
+  const handleGrant = (event: GestureResponderEvent): void => {
+    holder.current = fingerToTake(event) ?? null;
+    handleMove(event);
+  };
+
+  const takeLift = (): void => {
+    const lifted = lift.current;
+    lift.current = null;
+    if (lifted !== null) slideTo(lifted.x);
+  };
+
+  const handleEnd = (event: GestureResponderEvent): void => {
+    const x = holder.current === null ? undefined : placeOf(event, holder.current);
+    if (x === undefined) return;
+    holder.current = null;
+    lift.current = { x, event: event.nativeEvent };
+    // React Native ends a cancelled touch too and then terminates it within the same event; a cancelled touch was not
+    // let go, so its place doesn't count. The release (no finger left on the slider) also comes within this event. With
+    // another finger still on the slider neither does, and the lift counts once the event is done.
+    queueMicrotask(takeLift);
+  };
+
+  const handleTerminate = (event: GestureResponderEvent): void => {
+    holder.current = null;
+    // Terminated by a later event (another finger cancelled, or a view taking the touch over), the lift still counts.
+    if (lift.current?.event === event.nativeEvent) lift.current = null;
+    else takeLift();
+  };
+
+  return {
+    touchTrack: {
+      hitSlop: HIT_SLOP,
+      onLayout: (event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width),
+      onStartShouldSetResponder: handleStartShouldSet,
+      onMoveShouldSetResponder: (event: GestureResponderEvent) => !disabled && fingerToTake(event) !== undefined,
+      onResponderGrant: handleGrant,
+      onResponderMove: handleMove,
+      onResponderEnd: handleEnd,
+      onResponderRelease: takeLift,
+      onResponderTerminate: handleTerminate,
+    },
+  };
+}

@@ -25,13 +25,12 @@ import {
   Switch,
   Text,
   View,
-  type GestureResponderEvent,
-  type LayoutChangeEvent,
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { SwitchRow } from '../../../components/common/SwitchRow';
+import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from '../../../components/common/useSliderTouch';
 import type { GhostexAgentLauncher } from '../../../contract/mobileSummary';
 import { resolveAgentArtId } from '../../../contract/mobileSummary';
 import {
@@ -717,13 +716,9 @@ function SelectRow({
   );
 }
 
-/** History's thumb width and height, centred on the stop and on the touch track's middle. */
-const HISTORY_THUMB_SIZE = 20;
-const HISTORY_TOUCH_HEIGHT = 36;
-
 /**
  * History's slider row: the label and its value on one line, the slider under it, snapping to
- * `HANDOFF_HISTORY_STOPS`. The touch handling is `SteppedSlider`'s (components/common), over the
+ * `HANDOFF_HISTORY_STOPS`. The touch handling is `SteppedSlider`'s (`useSliderTouch`), over the
  * stops rather than a linear range and in this sheet's colors.
  */
 function HistorySlider({
@@ -736,7 +731,6 @@ function HistorySlider({
   onChange: (turns: number) => void;
 }) {
   const styles = useStyles();
-  const [trackWidth, setTrackWidth] = useState(0);
   const last = HANDOFF_HISTORY_STOPS.length - 1;
   const index = handoffHistoryStopIndex(history.turns);
   const progress = index / last;
@@ -745,66 +739,11 @@ function HistorySlider({
     const turns = HANDOFF_HISTORY_STOPS[Math.min(last, Math.max(0, next))];
     if (turns !== undefined && turns !== history.turns) onChange(turns);
   };
-  // Where the touch track starts on the screen, taken when a touch starts; moves are read as `pageX` against it, since
-  // `locationX` is relative to the view under the finger (see `SteppedSlider`).
-  const trackPageX = useRef(0);
-  // The finger that took the slider, where it was lifted, and a touch turned down beside the thumb: as in
-  // `SteppedSlider`, only that finger moves the value, its lift counts unless the same event cancels it, and a
-  // cancelled touch keeps the value it had.
-  const finger = useRef<number | null>(null);
-  const lift = useRef<{ pageX: number; event: GestureResponderEvent['nativeEvent'] } | null>(null);
-  const declined = useRef<{ identifier: number; startedAt: number | undefined } | null>(null);
-  const handleTouch = (pageX: number): void => {
-    if (disabled || trackWidth <= 0) return;
-    moveTo(Math.round(Math.min(1, Math.max(0, (pageX - trackPageX.current) / trackWidth)) * last));
-  };
-  const fingerIn = (touches: GestureResponderEvent['nativeEvent']['touches']) =>
-    touches.find((touch) => touch.identifier === finger.current);
-  const takeLift = (): void => {
-    const lifted = lift.current;
-    lift.current = null;
-    if (lifted !== null) handleTouch(lifted.pageX);
-  };
-  // On the touch track, or on the thumb where it reaches past an end (see `SteppedSlider`).
-  const handleStartShouldSet = (event: GestureResponderEvent): boolean => {
-    const { identifier, locationX, locationY } = event.nativeEvent;
-    const onThumb =
-      Math.abs(locationX - progress * trackWidth) <= HISTORY_THUMB_SIZE / 2 &&
-      Math.abs(locationY - HISTORY_TOUCH_HEIGHT / 2) <= HISTORY_THUMB_SIZE / 2;
-    if (trackWidth <= 0 || (locationX >= 0 && locationX <= trackWidth) || onThumb) return true;
-    declined.current = { identifier, startedAt: event.touchHistory.touchBank[identifier]?.startTimeStamp };
-    return false;
-  };
-  const handleMoveShouldSet = (event: GestureResponderEvent): boolean => {
-    const { identifier } = event.nativeEvent;
-    const startedAt = event.touchHistory.touchBank[identifier]?.startTimeStamp;
-    return !(declined.current?.identifier === identifier && declined.current.startedAt === startedAt);
-  };
-  const handleGrant = (event: GestureResponderEvent): void => {
-    // The track and thumb ignore touches, so a touch starts on the touch track and its `locationX` is within it.
-    const { identifier, pageX, locationX } = event.nativeEvent;
-    finger.current = identifier;
-    trackPageX.current = pageX - locationX;
-    handleTouch(pageX);
-  };
-  const handleMove = (event: GestureResponderEvent): void => {
-    const touch = fingerIn(event.nativeEvent.changedTouches);
-    if (touch !== undefined) handleTouch(touch.pageX);
-  };
-  const handleEnd = (event: GestureResponderEvent): void => {
-    const touch = fingerIn(event.nativeEvent.changedTouches);
-    if (touch === undefined) return;
-    finger.current = null;
-    lift.current = { pageX: touch.pageX, event: event.nativeEvent };
-    // A release or a cancel's terminate comes within this event; otherwise the lift counts once it is done.
-    queueMicrotask(takeLift);
-  };
-  const handleTerminate = (event: GestureResponderEvent): void => {
-    finger.current = null;
-    // Terminated by the event that ended the finger: it was cancelled (see `SteppedSlider`).
-    if (lift.current?.event === event.nativeEvent) lift.current = null;
-    else takeLift();
-  };
+  const { touchTrack } = useSliderTouch({
+    progress,
+    disabled,
+    onSlide: (ratio) => moveTo(Math.round(ratio * last)),
+  });
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>
       <View style={styles.historyHeader}>
@@ -823,16 +762,7 @@ function HistorySlider({
           if (event.nativeEvent.actionName === 'increment') moveTo(index + 1);
           if (event.nativeEvent.actionName === 'decrement') moveTo(index - 1);
         }}
-        onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
-        // Half the thumb's width: the thumb reaches that far past either end and stays a place to start a touch.
-        hitSlop={{ left: HISTORY_THUMB_SIZE / 2, right: HISTORY_THUMB_SIZE / 2 }}
-        onStartShouldSetResponder={(event) => !disabled && handleStartShouldSet(event)}
-        onMoveShouldSetResponder={(event) => !disabled && handleMoveShouldSet(event)}
-        onResponderGrant={handleGrant}
-        onResponderMove={handleMove}
-        onResponderEnd={handleEnd}
-        onResponderRelease={takeLift}
-        onResponderTerminate={handleTerminate}
+        {...touchTrack}
         style={styles.historyTouch}
       >
         <View pointerEvents="none" style={styles.historyTrack}>
@@ -923,15 +853,15 @@ const useStyles = themedStyles((P) => ({
   historyRow: { paddingHorizontal: 12, paddingTop: 6, borderTopWidth: 1, borderTopColor: P.menuBorder },
   historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   historyValue: { color: P.muted, fontSize: 14, fontVariant: ['tabular-nums'] },
-  historyTouch: { height: HISTORY_TOUCH_HEIGHT, marginHorizontal: 10, justifyContent: 'center' },
+  historyTouch: { height: SLIDER_TOUCH_HEIGHT, marginHorizontal: 10, justifyContent: 'center' },
   historyTrack: { height: 4, borderRadius: 2, backgroundColor: P.ring, overflow: 'hidden' },
   historyFill: { height: '100%', borderRadius: 2, backgroundColor: P.foreground },
   historyThumb: {
     position: 'absolute',
-    width: HISTORY_THUMB_SIZE,
-    height: HISTORY_THUMB_SIZE,
-    marginLeft: -HISTORY_THUMB_SIZE / 2,
-    borderRadius: HISTORY_THUMB_SIZE / 2,
+    width: SLIDER_THUMB_SIZE,
+    height: SLIDER_THUMB_SIZE,
+    marginLeft: -SLIDER_THUMB_SIZE / 2,
+    borderRadius: SLIDER_THUMB_SIZE / 2,
     backgroundColor: P.send.ink,
     borderWidth: 2,
     borderColor: P.foreground,
