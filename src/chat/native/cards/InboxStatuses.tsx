@@ -24,6 +24,7 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { Sheet } from '../composer/Sheet';
 import { WorkButton, WorkDescription, WorkMenuList, openWorkReply, type WorkMenuRow } from './workItemParts';
@@ -166,6 +167,7 @@ export function StatusesSection({
             const thread = str(row, 'thread');
             const key = str(row, 'key');
             const sent = str(row, 'sent');
+            const sentTime = sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null;
             const seenLabel = str(row, 'seenLabel') || 'Seen';
             const rowLabel = [str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
             return (
@@ -179,14 +181,23 @@ export function StatusesSection({
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <View style={styles.rowMeta}>
-                    <StatusRowMark row={row} inFinished={finished} size={13} />
-                    <Text style={styles.rowThread} numberOfLines={1}>
-                      {thread}
-                    </Text>
-                    {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
+                  <View style={[inboxRow.line, seenCommand !== null && styles.withSeen]}>
+                    <InboxRowIcon>
+                      <StatusRowMark row={row} inFinished={finished} size={13} />
+                    </InboxRowIcon>
+                    <View style={inboxRow.title}>
+                      <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
+                      {thread.length > 0 ? (
+                        <View style={styles.rowMeta}>
+                          <Text style={styles.rowThread} numberOfLines={1}>
+                            {thread}
+                          </Text>
+                          {sentTime}
+                        </View>
+                      ) : null}
+                    </View>
+                    {thread.length === 0 ? sentTime : null}
                   </View>
-                  <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
                 </Pressable>
                 {/* Seen, at the row's end: the phone has no hover, so it always shows (Q706). */}
                 {seenCommand !== null ? (
@@ -453,7 +464,6 @@ const useStyles = themedStyles((P) => ({
   row: {
     alignSelf: 'stretch',
     minWidth: 0,
-    gap: 3,
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: 8,
@@ -469,8 +479,9 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 7,
     flexShrink: 0,
   },
-  rowMeta: { paddingRight: 28, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  withSeen: { paddingRight: 28 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
+  rowMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowThread: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
   rowSent: {
     flexShrink: 0,
