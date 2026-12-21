@@ -1090,6 +1090,8 @@ export type WorkMenuRow = {
   label: string;
   icon: GlyphName;
   command?: JsonRecord;
+  /** Target for the chat's ReplySheet (Ask for changes… on a Live page row). */
+  replyTarget?: JsonRecord;
   snooze?: JsonRecord[];
   /** Words a pick copies to the clipboard (Copy as Markdown). */
   copy?: string;
@@ -1221,6 +1223,14 @@ export function workMenuRows(
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
   if (snooze.length > 0) rows.push({ label: 'Snooze', icon: 'moon', snooze });
+  const askForChanges = obj(actions.askForChanges);
+  if (askForChanges !== null) {
+    rows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+  }
+  const withdraw = obj(actions.withdraw);
+  if (withdraw !== null) {
+    rows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+  }
   if (markdown.length > 0) rows.push({ label: 'Copy as Markdown', icon: 'markdown', copy: markdown });
   const copied = reference.length > 0 ? reference : mention;
   if (copied.length > 0) rows.push({ label: 'Copy reference', icon: 'hash', copy: copied });
@@ -1254,11 +1264,14 @@ export function SnoozeLine() {
 export function WorkMenuList({
   rows,
   onPick,
+  onReplyTarget,
   onCopied,
   header,
 }: {
   rows: WorkMenuRow[];
   onPick: (command: JsonRecord) => void;
+  /** Opens the chat's ReplySheet for a row carrying `replyTarget` (Ask for changes…). */
+  onReplyTarget?: (target: JsonRecord) => void;
   /** After a row that copies (`copy`) put its words on the clipboard: the sheet closes. */
   onCopied?: () => void;
   header?: ReactNode;
@@ -1306,6 +1319,7 @@ export function WorkMenuList({
           accessibilityRole="button"
           onPress={() => {
             if (row.snooze !== undefined) setSnoozing(row.snooze);
+            else if (row.replyTarget !== undefined) onReplyTarget?.(row.replyTarget);
             else if (row.copy !== undefined) {
               void Clipboard.setStringAsync(row.copy);
               onCopied?.();

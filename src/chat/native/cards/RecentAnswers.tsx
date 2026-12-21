@@ -30,6 +30,9 @@ export type RecentView = { mode: 'history' } | { mode: 'answer'; key: string; ba
  */
 export function recentGlyph(row: JsonRecord): { name: GlyphName; color: string } {
   const status = str(row, 'status');
+  if (str(row, 'kind') === 'withdrawnPage' || status === 'withdrawn') {
+    return { name: 'file-minus', color: '#888888' };
+  }
   if (status === 'denied' || status === 'dropped') return { name: 'shield-x', color: STATUS_COLOR.blocked };
   const byKind: Record<string, GlyphName> = {
     page: 'file',
@@ -90,6 +93,8 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
   // breaks (gx-chat-core extras/recent_answers.rs `outcome`, where the user's decision lives).
   const outcome = str(row, 'outcome').trim();
   const showOutcome = outcome.length > 0;
+  const undo = obj(row.undo);
+  const undoLabel = str(row, 'undoLabel') || 'Undo';
   const age = str(row, 'age');
   const pressable = obj(row.open) !== null || obj(row.readOnly) !== null || obj(row.showInChat) !== null;
   const held = menuRows.length > 0;
@@ -113,6 +118,20 @@ export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustC
           <Text style={styles.rowOutcome} numberOfLines={1}>
             {outcome}
           </Text>
+        ) : null}
+        {undo !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={undoLabel}
+            hitSlop={6}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              chat.dispatch(undo as never);
+            }}
+            style={({ pressed }) => [styles.undoBtn, pressed && { backgroundColor: P.ink(0.14) }]}
+          >
+            <Text style={styles.undoText}>{undoLabel}</Text>
+          </Pressable>
         ) : null}
         {age.length > 0 ? <Text style={styles.rowAge}>{age}</Text> : null}
       </Pressable>
@@ -368,6 +387,14 @@ const useStyles = themedStyles((P) => ({
     color: P.muted,
   },
   rowAge: { flexShrink: 0, lineHeight: PROSE_LINE, fontSize: PROSE_SIZE - 1, color: P.muted },
+  undoBtn: {
+    flexShrink: 0,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: P.ink(0.08),
+  },
+  undoText: { fontSize: PROSE_SIZE - 1.5, fontWeight: '500', color: P.foreground },
   history: { paddingHorizontal: 8, paddingBottom: 8, gap: 8 },
   /**
    * CDXC:Sidebar 2026-12-06 SEE-ALSO: the border is on this wrapper and the field inside is bare, because an Android

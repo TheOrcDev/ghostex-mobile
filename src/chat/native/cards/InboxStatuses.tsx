@@ -11,8 +11,8 @@
  * packages/gx-chat-core/src/extras/inbox_statuses.rs; the desktop draws the same section
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { CountBadge } from '../../../components/common/CountBadge';
 import type { ChatDocument } from '../../rust/document';
@@ -28,7 +28,7 @@ import { InboxRowIcon, inboxRow } from './InboxRow';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { Sheet } from '../composer/Sheet';
 import { WorkButton, WorkDescription, WorkMenuList, openWorkReply, type WorkMenuRow } from './workItemParts';
-import { useQuestionReplyOwner } from '../transcript/QuestionReply';
+import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
 /**
@@ -92,6 +92,7 @@ export function StatusesSection({
   value,
   dispatch,
   onShow,
+  scope = null,
   part,
   openOverride,
   onToggle,
@@ -99,6 +100,7 @@ export function StatusesSection({
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
+  scope?: ReplyDraftScope | null;
   /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
   openOverride?: boolean;
@@ -106,6 +108,10 @@ export function StatusesSection({
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
+  const owner = useQuestionReplyOwner();
+  const [menuRow, setMenuRow] = useState<JsonRecord | null>(null);
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
   const open = openOverride ?? !isTrue(value, 'folded');
   const count = typeof value.count === 'number' ? value.count : 0;
   // Finished's rows take its count's green (user: "color icons under finished with green pls").
@@ -177,11 +183,13 @@ export function StatusesSection({
             const belowTitle = finished && (thread.length > 0 || seenCommand !== null);
             const seenLabel = str(row, 'seenLabel') || 'Seen';
             const rowLabel = [str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
+            const hasLongPressMenu = obj(row.askForChanges) !== null || obj(row.withdraw) !== null;
             return (
               <View key={key} style={!finished && styles.suggestionRow}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={rowLabel}
+                  {...workActions(hasLongPressMenu ? () => setMenuRow(row) : undefined)}
                   style={({ pressed }) => [
                     styles.row,
                     !finished && styles.suggestionText,
@@ -245,6 +253,49 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
+      {(() => {
+        if (menuRow === null) return null;
+        const menuRows: WorkMenuRow[] = [];
+        const askForChanges = obj(menuRow.askForChanges);
+        if (askForChanges !== null) {
+          menuRows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+        }
+        const withdraw = obj(menuRow.withdraw);
+        if (withdraw !== null) {
+          menuRows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+        }
+        const seen = obj(menuRow.seen);
+        if (seen !== null) {
+          menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
+        }
+        if (menuRows.length === 0) return null;
+        return (
+          <Sheet
+            visible
+            onClose={() => setMenuRow(null)}
+            onDismissed={() => {
+              const run = afterMenuDismiss.current;
+              afterMenuDismiss.current = null;
+              run?.();
+            }}
+            title={str(menuRow, 'title')}
+          >
+            <WorkMenuList
+              rows={menuRows}
+              onReplyTarget={(target) => {
+                setMenuRow(null);
+                const openReply = () => openWorkReply(target, owner, scope);
+                if (Platform.OS === 'ios') afterMenuDismiss.current = openReply;
+                else openReply();
+              }}
+              onPick={(command) => {
+                setMenuRow(null);
+                dispatch(command as never);
+              }}
+            />
+          </Sheet>
+        );
+      })()}
     </View>
   );
   if (part === 'header') return header;

@@ -706,7 +706,18 @@ export type ChatDocument = {
   answersBelow?: string[];
   /** Question pages not answered whose questions were withdrawn, some or all, by page id
    * (gx-chat-core `open_questions.rs` `withdrawn_pages`). */
-  withdrawnPages?: { [pageId: string]: { tags: string[]; total: number; replaced?: boolean } };
+  withdrawnPages?: {
+    [pageId: string]: {
+      tags: string[];
+      total: number;
+      replaced?: boolean;
+      replacedBy?: { id?: string; title?: string; url?: string };
+      withdrawnByUser?: boolean;
+      retired?: boolean;
+      updating?: boolean;
+      updatingTarget?: string;
+    };
+  };
   /** How many open questions each Live page still asks, by page id
    * (gx-chat-core `questions/open_questions.rs` `page_open_question_counts`). */
   pageOpenQuestions?: { [pageId: string]: number };
