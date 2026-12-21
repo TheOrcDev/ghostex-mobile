@@ -101,7 +101,7 @@ export const SETTINGS_PAGES: Readonly<
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
-  // Settings › Agents Hub (AgentsHubPage.tsx); the chat's Configure / Install more opens it too.
+  // Settings › Agents Hub (AgentsHubPage.tsx); the chat's Manage skills opens it too.
   agentsHub: {
     title: 'Agents Hub',
     description: 'Skills and instructions for every agent. Ghostex keeps them all in step.',

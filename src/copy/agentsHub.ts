@@ -160,9 +160,11 @@ export const AgentsHubCopy = localized({
   subagent: 'Subagent',
   command: 'Command',
   settingsFiles: 'Agent settings files',
-  settingsFilesDetail: 'The files behind each agent. Apps and MCP servers are in Settings › Connectors.',
+  settingsFilesDetail: 'The files behind each agent.',
   internalFiles: 'Files agents keep for themselves',
   internalFilesDetail: (names: string) => `${names}. Read-only here.`,
+  appsAndMcp: 'Apps and MCP servers',
+  appsAndMcpDetail: 'In Settings › Connectors',
   // Needs attention.
   fixTitle: 'Claude skips AGENTS.md here',
   fixDetail: 'Claude reads CLAUDE.md and stops there. Pick what Claude should do.',

@@ -183,7 +183,9 @@ export function SkillView({ name }: { name: string }) {
     <>
       <ViewTitle
         title={skill.name}
-        detail={[skill.description, skill.ghostex ? AgentsHubCopy.ghostexSkill : ''].filter(Boolean).join(' ')}
+        detail={skill.description}
+        detailLines={3}
+        note={skill.ghostex ? AgentsHubCopy.ghostexSkill : null}
       />
 
       <SettingsSection name="settings:agentsHub:skill:mode">

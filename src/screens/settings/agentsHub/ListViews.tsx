@@ -194,6 +194,7 @@ export function BuiltInView({ agentId }: { agentId: string }) {
 export function MoreView() {
   const { hub, open } = useHub();
   const view = useViewer();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [menu, setMenu] = useState<RowMenu | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const appearance = useAppearance();
@@ -300,6 +301,15 @@ export function MoreView() {
               />
             ))
           : null}
+      </SettingsSection>
+
+      <SettingsSection name="settings:agentsHub:connectors">
+        <HubRow
+          title={AgentsHubCopy.appsAndMcp}
+          description={AgentsHubCopy.appsAndMcpDetail}
+          chevron
+          onPress={() => navigation.navigate('SettingsPage', { page: 'connectors' })}
+        />
       </SettingsSection>
       <MenuSheet menu={menu} onClose={() => setMenu(null)} />
     </>

@@ -231,14 +231,31 @@ export function BackRow({ label, onPress }: { label: string; onPress: () => void
 }
 
 /** A view's name and its one line, under its back row. */
-export function ViewTitle({ title, detail }: { title: string; detail?: string | null }) {
+export function ViewTitle({
+  title,
+  detail,
+  detailLines,
+  note,
+}: {
+  title: string;
+  detail?: string | null;
+  /** Clamps `detail` (a skill's description shows at most 3 lines, as on the desktop). */
+  detailLines?: number;
+  /** A line under the clamped detail that is never cut off. */
+  note?: string | null;
+}) {
   const appearance = useAppearance();
   return (
     <View style={local.titleBlock}>
       <Text style={[local.title, { color: appearance.foreground }]} selectable>
         {title}
       </Text>
-      {detail ? <Text style={[local.detail, { color: appearance.muted }]}>{detail}</Text> : null}
+      {detail ? (
+        <Text style={[local.detail, { color: appearance.muted }]} numberOfLines={detailLines}>
+          {detail}
+        </Text>
+      ) : null}
+      {note ? <Text style={[local.detail, { color: appearance.muted }]}>{note}</Text> : null}
     </View>
   );
 }

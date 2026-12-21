@@ -623,7 +623,7 @@ export default function NativeChatScreen({
         useMachinesStore.getState().selectMachine(machine.id);
         voiceNavigation.navigate('SettingsPage', { page: 'autopilot' });
       } else if (action === 'openAgentsHub') {
-        // The Skills menu's Configure / Install more: Settings › Agents Hub on this chat's computer and project.
+        // The Skills menu's Manage skills: Settings › Agents Hub on this chat's computer and project.
         openAgentsHubAt(machine.id, agentsHubProjectPath(machine.id, projectId));
         voiceNavigation.navigate('SettingsPage', { page: 'agentsHub' });
       } else if (action === 'voiceSettings') {
