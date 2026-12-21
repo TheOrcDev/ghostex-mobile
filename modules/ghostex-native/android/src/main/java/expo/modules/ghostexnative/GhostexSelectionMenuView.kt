@@ -43,6 +43,10 @@ class GhostexSelectionMenuView(context: Context, appContext: AppContext) : ExpoV
   private val onHold by EventDispatcher()
 
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+  // CDXC:SessionChat 2026-12-21 WHY: A reading drag can still be below Android's
+  // scroll threshold when the long press fires. Reserve half that distance for
+  // finger jitter, keeping the system hold delay and scroll threshold intact.
+  private val holdSlop = touchSlop / 2f
   private var downX = 0f
   private var downY = 0f
   private var holdPending = false
@@ -72,16 +76,18 @@ class GhostexSelectionMenuView(context: Context, appContext: AppContext) : ExpoV
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> armHold(event)
       MotionEvent.ACTION_MOVE ->
-        if (holdPending && (abs(event.rawX - downX) > touchSlop || abs(event.rawY - downY) > touchSlop)) {
-          cancelHold()
+        if (abs(event.rawX - downX) > holdSlop || abs(event.rawY - downY) > holdSlop) {
+          cancelForDrag()
         }
-      MotionEvent.ACTION_POINTER_DOWN -> cancelHold()
+      MotionEvent.ACTION_POINTER_DOWN -> cancelForDrag()
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
         cancelHold()
         HoldGuard.release(this)
       }
     }
-    return super.dispatchTouchEvent(event)
+    // Empty padding has no child to accept DOWN. Keep receiving MOVE/CANCEL
+    // while our timer is armed, even when the scroll parent takes over.
+    return super.dispatchTouchEvent(event) || holdPending
   }
 
   override fun onDetachedFromWindow() {
@@ -114,6 +120,11 @@ class GhostexSelectionMenuView(context: Context, appContext: AppContext) : ExpoV
     if (hits.any { ownsHold(it) }) return
     holdPending = true
     postDelayed(holdTimer, ViewConfiguration.getLongPressTimeout().toLong())
+  }
+
+  private fun cancelForDrag() {
+    cancelHold()
+    HoldGuard.cancelPending(this)
   }
 
   private fun cancelHold() {
@@ -338,6 +349,11 @@ private object HoldGuard : View.OnLongClickListener {
     owner = WeakReference(by)
     mode = chosen
     target.setOnLongClickListener(this)
+  }
+
+  fun cancelPending(by: GhostexSelectionMenuView) {
+    // Releasing the listener alone would let Android select a word instead.
+    if (owner?.get() === by) view?.get()?.cancelLongPress()
   }
 
   fun release(by: GhostexSelectionMenuView) {
