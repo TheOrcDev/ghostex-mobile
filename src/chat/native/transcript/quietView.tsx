@@ -15,7 +15,7 @@
  */
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import type { Json, ProjectedMessage, QuietAnswers, QuietStretch, TranscriptItem } from '../../rust/document';
 import { QuestionExchangeCards } from '../cards';
@@ -311,14 +311,19 @@ export function SummaryQuietRun({ line, rows }: { line: QuietStretch; rows: Proj
   );
 }
 
-/** An answers card drawn shut as its own line, "You answered “…” · 7 answers"; opened, the card follows it. */
+/**
+ * An answers card drawn shut as its own line, "You answered “…” · 7 answers", with the page's open
+ * button; opened, the card follows it. It starts shut whatever Expand the last turn says
+ * (CDXC:SessionChat 2026-12-21 DECISION on gx-chat-core `QuietAnswers`).
+ */
 function AnswersLine({ card, children }: { card: QuietAnswers; children: ReactNode }) {
-  const { theme } = useTranscriptEnv();
+  const { theme, dispatch } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, card.key, card.open === true);
   const segments: QuietSegment[] = [{ text: card.text }];
   if ((card.count ?? '').length > 0) segments.push({ text: ` · ${card.count}` });
   const outsideColor = theme.light ? '#059669' : '#34d399';
+  const pageUrl = typeof card.page?.url === 'string' ? card.page.url : '';
   return (
     <View style={[styles.column, { gap: 4 }]}>
       <QuietLine
@@ -333,6 +338,19 @@ function AnswersLine({ card, children }: { card: QuietAnswers; children: ReactNo
         open={open}
         expandable
         onPress={toggle}
+        trailing={
+          pageUrl.length > 0 ? (
+            <Pressable
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Open the page"
+              onPress={() => dispatch({ type: 'openMarkdownLink', href: pageUrl, external: false })}
+              style={styles.openPage}
+            >
+              <Glyph name="arrow-up-right" size={13} color={theme.muted} />
+            </Pressable>
+          ) : null
+        }
       />
       {open ? <AnswersUnderQuietLine.Provider value>{children}</AnswersUnderQuietLine.Provider> : null}
     </View>
@@ -341,4 +359,5 @@ function AnswersLine({ card, children }: { card: QuietAnswers; children: ReactNo
 
 const styles = chatTextSheet({
   column: { minWidth: 0 },
+  openPage: { width: 22, height: 22, borderRadius: 5, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
 });
