@@ -3,6 +3,7 @@ import {
   actionAllowed,
   parsePanelAction,
   panelReviewRequest,
+  panelReviewKey,
   splitPanelReviews,
 } from '../src/contract/extensionPanels.ts';
 
@@ -33,4 +34,13 @@ test('neither a regular row tap nor a menu title can trigger a send', () => {
   expect(base.menu).toEqual([open]);
   expect(splitPanelReviews(base).reviews).toEqual([]);
   expect(row.action).toBe(review);
+});
+
+test('the same review shares one receipt until the row, message or revision changes', () => {
+  const panel = { ...place, machineId: 'm', extensionId: 'reviews' };
+  const key = panelReviewKey(panel, 'b', 'row', review);
+  expect(panelReviewKey({ ...panel }, 'b', 'row', { ...review })).toBe(key);
+  expect(panelReviewKey(panel, 'b', 'another', review)).not.toBe(key);
+  expect(panelReviewKey(panel, 'b', 'row', { ...review, draft: 'new' })).not.toBe(key);
+  expect(panelReviewKey({ ...panel, revision: 13 }, 'b', 'row', review)).not.toBe(key);
 });

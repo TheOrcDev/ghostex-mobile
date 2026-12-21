@@ -28,6 +28,7 @@ import {
   TEXT_PREVIEW_LINES,
   parseText,
   isPanelReview,
+  panelReviewKey,
   splitPanelReviews,
   type PanelReview,
   type ChecklistItem,
@@ -51,6 +52,7 @@ export type PanelPlace = {
 export type PanelRefFacts = { title: string; dot: string | null };
 
 export type PanelHandlers = {
+  reviews: ReadonlyMap<string, 'Sending…' | 'Sent'>;
   run: (place: PanelPlace, blockId: string, itemId: string | undefined, action: PanelAction) => void;
   /** Long press on a row or map item: its own menu, then the project's or session's menu. */
   rowMenu: (place: PanelPlace, blockId: string, row: PanelRow, anchor: MenuAnchor) => void;
@@ -291,17 +293,22 @@ function Review({
 }): ReactElement {
   const styles = blockInkStyles(useSidebarInk());
   const canSend = place.granted.includes('coordinators.message');
+  const status = handlers.reviews.get(panelReviewKey(place, blockId, itemId, action));
   return (
     <View style={styles.review}>
       <Text style={styles.subtitle}>Coordinator · {action.project}</Text>
       <Text style={styles.buttonText}>{action.draft}</Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => handlers.run(place, blockId, itemId, action)}
-        style={({ pressed }) => [styles.button, styles.buttonPrimary, pressed ? styles.rowPressed : null]}
-      >
-        <Text style={styles.buttonText}>{canSend ? 'Send review' : 'Open draft'}</Text>
-      </Pressable>
+      {status ? (
+        <Text style={styles.subtitle}>{status}</Text>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => handlers.run(place, blockId, itemId, action)}
+          style={({ pressed }) => [styles.button, styles.buttonPrimary, pressed ? styles.rowPressed : null]}
+        >
+          <Text style={styles.buttonText}>{canSend ? 'Send review' : 'Open draft'}</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

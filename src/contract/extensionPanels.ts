@@ -439,6 +439,23 @@ export function splitPanelReviews<T extends PanelRow | ChecklistItem>(item: T): 
   };
 }
 
+export function panelReviewKey(
+  place: { machineId: string; extensionId: string; revision: number },
+  blockId: string,
+  itemId: string | undefined,
+  action: Extract<PanelAction, { kind: 'messageCoordinator' }>,
+): string {
+  return JSON.stringify([
+    place.machineId,
+    place.extensionId,
+    place.revision,
+    blockId,
+    itemId,
+    action.project,
+    action.draft,
+  ]);
+}
+
 export function panelReviewRequest(
   action: PanelAction,
   place: { granted: readonly string[]; revision: number },
