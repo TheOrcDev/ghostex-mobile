@@ -168,6 +168,12 @@ export type ActionFields = {
   markPagesSeen: { ids: string[] };
   /** Snooze on a form or page: For later for `hours` (1, 6, 24 or 168), brought back by gxserver (gx-chat-core `questions/later.rs`). */
   snoozeQuestion: { id: string; hours: number };
+  /** Withdraw a Live page right away (reversible for 10 s via `undoWithdrawPage`). */
+  withdrawPage: { id: string; title?: string };
+  /** Reverse a Live page withdrawal within the 10-second Undo window. */
+  undoWithdrawPage: { id: string };
+  /** Ask the owning agent to revise and replace a Live page, keeping draft answers. */
+  requestPageChanges: { id: string; text: string; title?: string; pickedSoFar?: string };
   /** A form or chart of the Resources list opens in the sheet and the chat stays where it is (gx-chat-core `questions/resource_modal.rs`). */
   openResource: { id: string };
   closeResource: {};

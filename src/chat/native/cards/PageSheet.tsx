@@ -242,6 +242,9 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
   const [pictures, setPictures] = useState<ImageViewerList | null>(null);
   const [armed, setArmed] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [canSnooze, setCanSnooze] = useState(true);
+  const [canAskForChanges, setCanAskForChanges] = useState(false);
+  const [canWithdraw, setCanWithdraw] = useState(false);
   const [sourceCheckEpoch, setSourceCheckEpoch] = useState(0);
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
@@ -345,9 +348,12 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     };
   }, [attempt, page, pageId]);
 
-  // Reset `changed` only when switching pages, not on background/foreground transitions.
+  // Reset source flags only when switching pages, not on background/foreground transitions.
   useEffect(() => {
     setChanged(false);
+    setCanSnooze(true);
+    setCanAskForChanges(false);
+    setCanWithdraw(false);
   }, [page, pageId]);
 
   // Asks the page's gxserver whether the file it was published from changed, only while the app is active.
@@ -380,16 +386,25 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
           if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
           transientError = true;
         } else {
-          const status = (answer.result ?? {}) as { refreshable?: unknown; changed?: unknown };
+          const status = (answer.result ?? {}) as {
+            refreshable?: unknown;
+            changed?: unknown;
+            questionsLeft?: unknown;
+            canAskForChanges?: unknown;
+            canWithdraw?: unknown;
+          };
+          if (typeof status.questionsLeft === 'boolean') setCanSnooze(status.questionsLeft);
+          if (typeof status.canAskForChanges === 'boolean') setCanAskForChanges(status.canAskForChanges);
+          if (typeof status.canWithdraw === 'boolean') setCanWithdraw(status.canWithdraw);
           // A page published without its file's path (an older `ghostex show`) never changes.
-          if (status.refreshable !== true) return;
-          alreadyChanged = status.changed === true;
+          if (status.refreshable !== true && typeof status.questionsLeft !== 'boolean') return;
+          alreadyChanged = status.refreshable === true && status.changed === true;
           if (!refreshingRef.current) setChanged(alreadyChanged);
         }
       }
       timer = setTimeout(() => void check(), nextDelay(alreadyChanged, transientError));
     };
-    timer = setTimeout(() => void check(), SOURCE_CHECK_FAST_MS);
+    timer = setTimeout(() => void check(), 50);
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
@@ -708,16 +723,24 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
             // sheet closes, and so does one put in the chat box, which then shows its pill.
             <CardMoreMenu
               rows={pageMenuRows(pageId, {
-                snooze: true,
+                snooze: canSnooze,
                 starred: starredPages?.includes(pageId) ?? false,
                 shared: canShare ? sharedPages.has(pageId) : null,
                 title,
                 theme: pageTheme,
+                askForChanges: canAskForChanges,
+                withdraw: canWithdraw,
               })}
               onTheme={(theme) => {
                 webviewRef.current?.injectJavaScript(setThemeScript(theme));
                 setPageTheme(theme);
               }}
+              onAskForChanges={() => {
+                webviewRef.current?.injectJavaScript(
+                  'window.__ghostexKit&&window.__ghostexKit.openChangeBox&&window.__ghostexKit.openChangeBox();true;',
+                );
+              }}
+              onWithdrawn={close}
               dispatch={chat.dispatch}
               color={P.primary}
               onSnoozed={close}

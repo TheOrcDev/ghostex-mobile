@@ -64,7 +64,7 @@ import {
   useQuestionFlash,
   type QuestionFlash,
 } from '../transcript/OpenQuestions';
-import { useDropWaitingReply } from '../transcript/QuestionReply';
+import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { CODE_SIZE, MONO_FONT, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   TranscriptEnvProvider,
@@ -87,6 +87,7 @@ import {
   WorkDescription,
   WorkMenuList,
   isClearLabel,
+  openWorkReply,
   rowMarkdown,
   workMenuRows,
 } from './workItemParts';
@@ -883,13 +884,14 @@ export function WorkDock({
                   {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
                   {statusSections.flatMap((section) => [
                     <DockStick key={`status-head:${str(section, 'id')}`}>
-                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="header" />
+                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} scope={scope} part="header" />
                     </DockStick>,
                     <StatusesSection
                       key={`status-body:${str(section, 'id')}`}
                       value={section}
                       dispatch={dispatch}
                       onShow={setSheetKey}
+                      scope={scope}
                       part="body"
                     />,
                   ])}
@@ -901,6 +903,7 @@ export function WorkDock({
                         value={shownStatuses ?? statuses}
                         dispatch={dispatch}
                         onShow={setSheetKey}
+                        scope={scope}
                         part="header"
                         openOverride={showStatuses}
                         onToggle={() =>
@@ -917,6 +920,7 @@ export function WorkDock({
                       value={shownStatuses ?? statuses}
                       dispatch={dispatch}
                       onShow={setSheetKey}
+                      scope={scope}
                       part="body"
                       openOverride={showStatuses}
                     />
@@ -1579,6 +1583,9 @@ function DockRow({
   });
   const [menu, setMenu] = useState(false);
   const [dupesOpen, setDupesOpen] = useState(false);
+  const replyOwner = useQuestionReplyOwner();
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
   const kind = str(row, 'kind');
   const unread = onClose === undefined && isTrue(row, 'unread');
   const duplicates =
@@ -2037,10 +2044,31 @@ function DockRow({
         </View>
       ) : null}
       {menuRows.length > 0 ? (
-        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
+        <Sheet
+          visible={menu}
+          onClose={() => setMenu(false)}
+          onDismissed={() => {
+            const run = afterMenuDismiss.current;
+            afterMenuDismiss.current = null;
+            run?.();
+          }}
+          title={str(row, 'title')}
+        >
           <WorkMenuList
             rows={menuRows}
             onCopied={() => setMenu(false)}
+            onReplyTarget={(target) => {
+              setMenu(false);
+              const openReply = () => openWorkReply(target, replyOwner, scope);
+              if (afterSheet !== undefined) {
+                onClose?.();
+                afterSheet(openReply);
+              } else if (Platform.OS === 'ios') {
+                afterMenuDismiss.current = openReply;
+              } else {
+                openReply();
+              }
+            }}
             onPick={(command) => {
               setMenu(false);
               dispatch(command as never);
