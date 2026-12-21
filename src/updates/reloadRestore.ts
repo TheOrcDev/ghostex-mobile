@@ -17,6 +17,7 @@ import { Appearance as NativeAppearance } from 'react-native';
 import { logAppEvent } from '../app/appLog';
 import { navigationRef, personNavigations } from '../app/deepLinks';
 import { readStartupKey } from '../app/startupStorage';
+import { hasPendingReplyDraftSave } from '../chat/native/cards/replyDrafts';
 import { busyChatHostReason, flushOpenChatDrafts } from '../chat/rust/host';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useMachinesStore } from '../machines/store';
@@ -27,6 +28,12 @@ import { resolveAppearance } from '../theme/useAppearance';
 import { useVoiceStore, voiceActive } from '../voice/conversation';
 import { isDictationBusy } from '../voice/dictation';
 import { isPhoneRecognitionActive } from '../voice/phoneDictation';
+import {
+  noteAutoReloadEdit,
+  saveWithStrictTimeout,
+  terminalDraftsBlockReason,
+  type SaveOutcome,
+} from './autoApplyGuard';
 
 export const RELOAD_RESTORE_STORAGE_KEY = 'updates.reloadRestore.v1';
 
@@ -61,6 +68,7 @@ const autoReloadHolds = new Map<string, string>();
 
 /** Blocks automatic OTA reload until the returned release function is called. */
 export function holdAutoReload(token: string, reason: string): () => void {
+  noteAutoReloadEdit();
   autoReloadHolds.set(token, reason);
   return () => {
     autoReloadHolds.delete(token);
@@ -147,14 +155,14 @@ export function autoReloadBlockReason(): string | null {
   }
   if (voiceActive(useVoiceStore.getState().phase)) return 'voice-call';
   if (isDictationBusy() || isPhoneRecognitionActive()) return 'dictation';
+  if (hasPendingReplyDraftSave()) return 'reply-draft-saving';
 
   const chatReason = busyChatHostReason();
   if (chatReason !== null) return chatReason;
 
   const terminal = useTerminalStore.getState();
-  for (const draft of Object.values(terminal.textEditorDraftBySessionKey)) {
-    if (draft.trim().length > 0) return 'terminal-draft';
-  }
+  const terminalDraftReason = terminalDraftsBlockReason(terminal.textEditorDraftBySessionKey);
+  if (terminalDraftReason !== null) return terminalDraftReason;
   // Never kill a standalone interactive shell tab behind the user's back.
   for (const tab of terminal.tabs) {
     if (tab.kind === 'shell' && tab.state !== 'closed') return 'shell-tab';
@@ -210,23 +218,26 @@ function buildSnapshot(): ReloadRestoreSnapshot | null {
   };
 }
 
-/** Flushes open chat drafts and persists the open chat + scroll spot before `Updates.reloadAsync()`. Never throws. */
-export async function saveReloadRestoreSnapshot(): Promise<void> {
+/**
+ * Flushes open chat drafts and persists the open chat + scroll spot before `Updates.reloadAsync()`.
+ * Strictly reports `{ ok: false, reason: 'timeout' | 'error' }` if any draft flush, snapshot write,
+ * or deadline fails — callers on the automatic reload path must defer whenever `!result.ok`.
+ */
+export function saveReloadRestoreSnapshot(): Promise<SaveOutcome> {
   const snapshot = buildSnapshot();
-  const work = (async () => {
+  return saveWithStrictTimeout(async () => {
     await flushOpenChatDrafts();
     if (snapshot === null) {
-      await AsyncStorage.removeItem(RELOAD_RESTORE_STORAGE_KEY).catch(() => undefined);
+      await AsyncStorage.removeItem(RELOAD_RESTORE_STORAGE_KEY);
     } else {
-      await AsyncStorage.setItem(RELOAD_RESTORE_STORAGE_KEY, JSON.stringify(snapshot)).catch(() => undefined);
+      await AsyncStorage.setItem(RELOAD_RESTORE_STORAGE_KEY, JSON.stringify(snapshot));
     }
-  })();
-  await Promise.race([
-    work,
-    new Promise<void>((resolve) => {
-      setTimeout(resolve, SAVE_TIMEOUT_MS);
-    }),
-  ]);
+  }, SAVE_TIMEOUT_MS);
+}
+
+/** Removes any pending restore snapshot (used when a late edit cancels an automatic reload). */
+export async function clearReloadRestoreSnapshot(): Promise<void> {
+  await AsyncStorage.removeItem(RELOAD_RESTORE_STORAGE_KEY).catch(() => undefined);
 }
 
 function parseSnapshot(raw: string | null): ReloadRestoreSnapshot | null {

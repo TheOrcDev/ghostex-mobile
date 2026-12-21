@@ -23,6 +23,7 @@ import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useMachinesStore } from '../machines/store';
 import { useSettingsStore, type PreferredAgentInterface } from '../settings/store';
+import { noteAutoReloadEdit } from '../updates/autoApplyGuard';
 import {
   moveTab,
   openSplit,
@@ -1068,6 +1069,7 @@ export const useTerminalStore = create<TerminalState>()((set, get) => {
     setTextEditorDraft: (sessionKey, text) => {
       const { [sessionKey]: current, ...others } = get().textEditorDraftBySessionKey;
       if (current === text || (current === undefined && text.length === 0)) return;
+      noteAutoReloadEdit();
       set({ textEditorDraftBySessionKey: text.length === 0 ? others : { ...others, [sessionKey]: text } });
     },
   };

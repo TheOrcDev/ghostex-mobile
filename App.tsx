@@ -52,6 +52,7 @@ import { initAppUpdates } from './src/updates/appUpdateStore';
 import { initTestFlightNotice } from './src/updates/testFlightNotice';
 import { initOverTheAirUpdates } from './src/updates/overTheAir';
 import { OverTheAirWatcher } from './src/updates/OverTheAirWatcher';
+import { noteAutoReloadEdit } from './src/updates/autoApplyGuard';
 import { RELOAD_RESTORE_STORAGE_KEY, restoreAfterReload } from './src/updates/reloadRestore';
 import { useCollapseStore } from './src/components/sessions/collapseStore';
 import { useLauncherStore } from './src/components/sessions/launcherStore';
@@ -334,6 +335,7 @@ export default function App() {
               });
             }}
             onStateChange={() => {
+              noteAutoReloadEdit();
               noteCrashRoute(navigationRef.getCurrentRoute()?.name);
               reportMobileView(navigationRef.getCurrentRoute());
             }}

@@ -92,6 +92,7 @@ import {
 import { forgetRecording, requestEnded, wordsAsked, wordsAwaited } from '../../voice/dictation';
 import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAloudChat } from '../../voice/readAloud';
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
+import { chatHostsBlockReason, flushAllStrictly, noteAutoReloadEdit } from '../../updates/autoApplyGuard';
 
 /** Which chat a host serves. */
 export type RustChatTarget = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
@@ -660,6 +661,14 @@ export class RustChatHost {
     else if (action.type === 'dictationAnchor')
       this.dictationAnchor = action.clear === true ? null : this.composer.dictationPoint();
     else {
+      if (
+        action.type === 'editDraft' ||
+        action.type === 'saveDraft' ||
+        action.type.startsWith('question') ||
+        action.type.startsWith('form')
+      ) {
+        noteAutoReloadEdit();
+      }
       if (action.type === 'loadPageThumbnail' && (action.theme === 'dark' || action.theme === 'light')) {
         this.pageThumbnailRequestedTheme.set(action.pageId.toLowerCase(), action.theme);
       }
@@ -771,7 +780,10 @@ export class RustChatHost {
 
   /** The composer text field's own events. */
   readonly composerInput = {
-    edited: (text: string, selection?: { start: number; end: number }) => this.composer.edited(text, selection),
+    edited: (text: string, selection?: { start: number; end: number }) => {
+      noteAutoReloadEdit();
+      this.composer.edited(text, selection);
+    },
     selected: (selection: { start: number; end: number }) => this.composer.selected(selection),
     focused: () => this.composer.focused(),
     blurred: () => this.composer.blurred(),
@@ -780,7 +792,10 @@ export class RustChatHost {
     dismissCompactPrompt: () => this.composer.dismissCompactPrompt(),
     clearCompactPromptGuard: () => this.composer.clearCompactPromptGuard(),
     /** Replaces the whole draft (a picked saved prompt), desktop's `insert_prompt`; `caret` when the caller knows where it belongs (a dictation), the end otherwise. */
-    replace: (text: string, caret: number | null = null) => this.composer.replace(text, caret, false),
+    replace: (text: string, caret: number | null = null) => {
+      noteAutoReloadEdit();
+      this.composer.replace(text, caret, false);
+    },
   };
 
   /**
@@ -1899,7 +1914,7 @@ export class RustChatHost {
     return { kind: 'toast', level: 'error', message: reason };
   }
 
-  /** Exposes the storage key and live draft state so OTA reload can flush any in-flight edit. */
+  /** Exposes the storage key and live draft state so OTA reload can flush any in-flight edit. Rejects on write failure. */
   flushDraftToStorage(): Promise<void> {
     const doc = this.state.document;
     const composer = this.composer.state;
@@ -1914,7 +1929,7 @@ export class RustChatHost {
       submitted: false,
       parked: false,
     });
-    return writeRecord({ store: 'drafts', suffix: this.sessionKey }, payload, nowMs).catch(() => undefined);
+    return writeRecord({ store: 'drafts', suffix: this.sessionKey }, payload, nowMs);
   }
 
   private fail(message: string): void {
@@ -1947,68 +1962,16 @@ export function onRustChatHostStarted(listener: (machineId: string, host: RustCh
   };
 }
 
-function hasDirtyQuestionDrafts(drafts: unknown): boolean {
-  if (!Array.isArray(drafts)) return false;
-  for (const item of drafts) {
-    if (typeof item !== 'object' || item === null) continue;
-    const record = item as { other?: unknown; indices?: unknown };
-    if (typeof record.other === 'string' && record.other.trim().length > 0) return true;
-    if (Array.isArray(record.indices) && record.indices.length > 0) return true;
-  }
-  return false;
-}
-
 /**
  * Why an open chat should block an automatic OTA reload right now, or `null` when safe.
- * Blocks on active streaming/working turns, in-flight sends or uploads, secret-masked local
- * drafts, unsent new-chat drafts, open resource/prompt modals, and any inline form or question
- * card with typed answers or picks.
+ * Never auto-reloads while ANY unsent composer text exists (`chat-draft`), or during active
+ * streaming/working turns, in-flight sends or uploads, failed pictures, secret drafts, open
+ * resource/prompt modals, or any inline form or question card with typed answers or picks.
  */
 export function busyChatHostReason(): string | null {
-  for (const entry of hosts.values()) {
-    const state = entry.host.getState();
-    const composer = state.composer;
-    const doc = state.document;
-    if (composer.pendingSend || composer.heldSend !== null) return 'pending-send';
-    if (!composer.ready && composer.text.length > 0) return 'booting-draft';
-    if (composer.text.length > 0 && looksLikeSecret(composer.text)) return 'secret-draft';
-    if (composer.failedPictures.length > 0) return 'failed-picture';
-    for (const token of Object.values(composer.uploadTokens)) {
-      if (token === 'uploading') return 'uploading';
-    }
-    if (doc === null) continue;
-    if (
-      doc.working === true ||
-      doc.transcriptWorking === true ||
-      doc.sessionWorking === true ||
-      doc.status === 'working' ||
-      doc.status === 'starting'
-    ) {
-      return 'streaming';
-    }
-    if (doc.draftKeptOnDevice === true) return 'secret-draft';
-    if (doc.availableAgents !== null && doc.availableAgents !== undefined && composer.text.trim().length > 0) {
-      return 'new-chat-draft';
-    }
-    if (doc.resourceModal !== null && doc.resourceModal !== undefined) return 'resource-modal';
-    if (doc.prompt !== null && doc.prompt !== undefined) return 'blocking-prompt';
-    const card = doc.questionCard as { drafts?: unknown } | null | undefined;
-    if (card !== null && card !== undefined && typeof card === 'object' && hasDirtyQuestionDrafts(card.drafts)) {
-      return 'dirty-question-card';
-    }
-    if (doc.questionForms && typeof doc.questionForms === 'object') {
-      for (const rawForm of Object.values(doc.questionForms)) {
-        if (typeof rawForm !== 'object' || rawForm === null) continue;
-        const form = rawForm as { state?: unknown; sendInFlight?: unknown; notes?: unknown; drafts?: unknown };
-        if (form.state === 'sending' || form.sendInFlight === true) return 'sending-form';
-        if (form.state === 'open') {
-          if (typeof form.notes === 'string' && form.notes.trim().length > 0) return 'dirty-form';
-          if (hasDirtyQuestionDrafts(form.drafts)) return 'dirty-form';
-        }
-      }
-    }
-  }
-  return null;
+  const snapshots = [];
+  for (const entry of hosts.values()) snapshots.push(entry.host.getState());
+  return chatHostsBlockReason(snapshots);
 }
 
 /** Whether any open chat currently blocks an automatic OTA reload. */
@@ -2016,11 +1979,11 @@ export function hasBusyChatHost(): boolean {
   return busyChatHostReason() !== null;
 }
 
-/** Flushes every open chat's live composer draft straight to AsyncStorage before an OTA reload. */
-export async function flushOpenChatDrafts(): Promise<void> {
+/** Flushes every open chat's live composer draft straight to AsyncStorage before reload. Rejects if ANY write fails. */
+export function flushOpenChatDrafts(): Promise<void> {
   const pending: Promise<void>[] = [];
   for (const entry of hosts.values()) pending.push(entry.host.flushDraftToStorage());
-  await Promise.allSettled(pending);
+  return flushAllStrictly(pending);
 }
 
 /** Every open `RustChatHost` currently mounted for `machineId`. */

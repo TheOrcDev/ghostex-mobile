@@ -25,6 +25,7 @@ import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { isCloudBoxMachineId } from '../../../cloudBoxes/types';
 import { chatMachineLink } from '../../rust/machine-link';
 import { sessionChatRpc } from '../../rust/transport';
+import { noteAutoReloadEdit } from '../../../updates/autoApplyGuard';
 
 /** The chat a draft belongs to. */
 export type ReplyDraftScope = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
@@ -96,6 +97,11 @@ function legacyReplyDraftRow(reply: {
 
 let restored: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Whether a recently edited reply draft has not yet flushed to AsyncStorage. */
+export function hasPendingReplyDraftSave(): boolean {
+  return persistTimer !== null;
+}
 
 /** Reads the phone's copy once per run of the app. */
 function restore(): Promise<void> {
@@ -236,6 +242,7 @@ export function replyDraft(scope: ReplyDraftScope | null, row: string | null): s
 
 /** The Reply sheet's words changed: kept now, saved on the computer after a pause. */
 export function keepReplyDraft(scope: ReplyDraftScope, row: string, text: string): void {
+  noteAutoReloadEdit();
   const key = draftKey(scope, row);
   const words = text.slice(0, MAX_TEXT_CHARS);
   useDrafts.setState((state) => {

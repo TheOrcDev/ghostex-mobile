@@ -25,8 +25,10 @@ import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { logAppEvent } from '../app/appLog';
 import { formatDuration } from '../app/foregroundClock';
+import { autoReloadEditVersion, runAutoApplyUpdate, saveWithStrictTimeout } from './autoApplyGuard';
 import {
   autoReloadBlockReason,
+  clearReloadRestoreSnapshot,
   reloadThemeBackgroundColor,
   saveReloadRestoreSnapshot,
 } from './reloadRestore';
@@ -113,9 +115,7 @@ export function checkForAppUpdate(): Promise<OverTheAirCheckOutcome> {
   return checkInFlight;
 }
 
-/** Run the downloaded update now, saving the open chat and scroll spot with a themed fade transition. */
-export async function restartToApplyUpdate(): Promise<void> {
-  await saveReloadRestoreSnapshot();
+async function reloadBundleNow(): Promise<void> {
   const backgroundColor = reloadThemeBackgroundColor();
   try {
     await Updates.reloadAsync({ reloadScreenOptions: { backgroundColor, fade: true } });
@@ -125,30 +125,44 @@ export async function restartToApplyUpdate(): Promise<void> {
   }
 }
 
+/** Run the downloaded update now (user-initiated), saving the open chat and scroll spot with a themed fade transition. */
+export async function restartToApplyUpdate(): Promise<void> {
+  await saveReloadRestoreSnapshot();
+  await reloadBundleNow();
+}
+
 async function tryAutoApplyPendingUpdate(awayMs: number): Promise<boolean> {
   const updateId = pendingUpdateId;
   if (updateId === null || autoApplying) return false;
-  const blocked = autoReloadBlockReason();
-  if (blocked !== null) {
-    logAppEvent(`OTA: deferred silent update on return (${blocked})`);
-    return false;
-  }
   autoApplying = true;
   try {
-    const lastApplied = await AsyncStorage.getItem(LAST_AUTO_APPLIED_KEY).catch(() => null);
-    if (lastApplied === updateId) {
-      logAppEvent(`OTA: skipped auto-apply for ${updateId.slice(0, 8)} (already tried once)`);
+    const outcome = await runAutoApplyUpdate(updateId, {
+      blockReason: autoReloadBlockReason,
+      editVersion: autoReloadEditVersion,
+      readLastAutoAppliedId: () => AsyncStorage.getItem(LAST_AUTO_APPLIED_KEY),
+      saveSnapshot: saveReloadRestoreSnapshot,
+      clearSnapshot: clearReloadRestoreSnapshot,
+      markAutoAppliedId: async (id) => {
+        const res = await saveWithStrictTimeout(() => AsyncStorage.setItem(LAST_AUTO_APPLIED_KEY, id), 500);
+        return res.ok;
+      },
+      clearLastAutoAppliedId: async (id) => {
+        const current = await AsyncStorage.getItem(LAST_AUTO_APPLIED_KEY).catch(() => null);
+        if (current === id) await AsyncStorage.removeItem(LAST_AUTO_APPLIED_KEY).catch(() => undefined);
+      },
+      reload: async () => {
+        logAppEvent(`OTA: applying update ${updateId.slice(0, 8)} silently after ${formatDuration(awayMs)} in the background`);
+        await reloadBundleNow();
+      },
+    });
+    if (!outcome.applied) {
+      logAppEvent(
+        outcome.reason === 'already-tried'
+          ? `OTA: skipped auto-apply for ${updateId.slice(0, 8)} (already tried once)`
+          : `OTA: deferred silent update on return (${outcome.reason})`,
+      );
       return false;
     }
-    // Re-check after AsyncStorage read in case the user started voice/navigation meanwhile.
-    const blockedAfterRead = autoReloadBlockReason();
-    if (blockedAfterRead !== null) {
-      logAppEvent(`OTA: deferred silent update on return (${blockedAfterRead})`);
-      return false;
-    }
-    await AsyncStorage.setItem(LAST_AUTO_APPLIED_KEY, updateId).catch(() => undefined);
-    logAppEvent(`OTA: applying update ${updateId.slice(0, 8)} silently after ${formatDuration(awayMs)} in the background`);
-    await restartToApplyUpdate();
     return true;
   } catch (error) {
     logAppEvent(`OTA: silent update reload failed (${errorText(error).slice(0, 120)})`);

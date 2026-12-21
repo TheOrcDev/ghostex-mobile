@@ -31,6 +31,7 @@ import { useKeyboardInset } from '../chat/native/composer/useKeyboardInset';
 import { TabSwipeView, type TabSwipe } from '../chat/native/TabSwipe';
 import { userBubbleTint } from '../chat/native/transcript/theme';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { noteAutoReloadEdit } from '../updates/autoApplyGuard';
 import { useHoldAutoReload } from '../updates/reloadRestore';
 import { DemoCopy } from './copy';
 import { demoProjectName, demoTranscript, sendDemoMessage, type DemoTurn } from './world';
@@ -56,7 +57,7 @@ export default function DemoChatView({ sessionId, visible, tabSwipe, parked, onC
   const [turns, setTurns] = useState<readonly DemoTurn[]>(() => demoTranscript(sessionId));
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState<string | null>(null);
-  useHoldAutoReload(visible && (draft.trim().length > 0 || streaming !== null), 'demo-chat');
+  useHoldAutoReload(draft.length > 0 || streaming !== null, 'demo-chat');
   const scrollRef = useRef<ScrollViewInstance>(null);
   const composerRef = useRef<ViewInstance>(null);
   const { inset: keyboardInset, onAnchorLayout } = useKeyboardInset(composerRef);
@@ -137,7 +138,10 @@ export default function DemoChatView({ sessionId, visible, tabSwipe, parked, onC
       >
         <TextInput
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={(next) => {
+            noteAutoReloadEdit();
+            setDraft(next);
+          }}
           placeholder={`Message ${demoProjectName(sessionId)}`}
           placeholderTextColor={appearance.muted}
           style={styles.input}
