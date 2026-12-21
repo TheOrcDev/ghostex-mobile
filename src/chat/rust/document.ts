@@ -450,7 +450,16 @@ export type QuietTurnLook = {
 };
 
 /** An answers card drawn shut as its own small line: a row's id, or `<turn id>#questions`. */
-export type QuietAnswers = { id: string; key: string; text: string; count?: string; open?: boolean; outside?: boolean };
+export type QuietAnswers = {
+  id: string;
+  key: string;
+  text: string;
+  count?: string;
+  open?: boolean;
+  outside?: boolean;
+  /** The answered page to open again (`{url, title, file?}`), for one page; absent from older cores. */
+  page?: { url?: string; title?: string };
+};
 
 /** The document's `quietView`: absent where the chat has no Quiet View settings (an older computer). */
 export type QuietViewDocument = {
