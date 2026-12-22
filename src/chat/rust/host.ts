@@ -1600,11 +1600,12 @@ export class RustChatHost {
           .catch(() => undefined);
         return;
       // The compact card's pick, kept app-wide on this chat's computer for the card's countdown
-      // (CDXC:SessionChat 2026-12-07 in packages/gx-chat-core/src/composer/compact_prompt.rs). An
-      // older computer refuses the key, and the countdown then keeps Compact, then send.
+      // (CDXC:SessionChat 2026-12-22 at `PICKED_COMPACT` in
+      // packages/gx-chat-core/src/composer/compact_prompt.rs). A computer with an older Ghostex does
+      // not give a picked Compact back, and the countdown there sends.
       case 'rememberCompactBeforeSendingChoice': {
         const choice = fields.choice;
-        if (choice !== 'compact' && choice !== 'send') return;
+        if (choice !== 'compact-picked' && choice !== 'send') return;
         void chatMachineLink(this.target.machine)
           .rpc(
             'dispatchRendererCommand',

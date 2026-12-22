@@ -163,6 +163,16 @@ export function StatusesSection({
       </DockHeaderEnd>
     </Pressable>
   );
+  // The held row's actions; none while no menu is open.
+  const menuRows: WorkMenuRow[] = [];
+  const askForChanges = obj(menuRow?.askForChanges);
+  if (askForChanges !== null) {
+    menuRows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+  }
+  const withdraw = obj(menuRow?.withdraw);
+  if (withdraw !== null) menuRows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+  const seen = obj(menuRow?.seen);
+  if (seen !== null) menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
   const body = (
     <View>
       {open
@@ -253,49 +263,36 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
-      {(() => {
-        if (menuRow === null) return null;
-        const menuRows: WorkMenuRow[] = [];
-        const askForChanges = obj(menuRow.askForChanges);
-        if (askForChanges !== null) {
-          menuRows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
-        }
-        const withdraw = obj(menuRow.withdraw);
-        if (withdraw !== null) {
-          menuRows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
-        }
-        const seen = obj(menuRow.seen);
-        if (seen !== null) {
-          menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
-        }
-        if (menuRows.length === 0) return null;
-        return (
-          <Sheet
-            visible
-            onClose={() => setMenuRow(null)}
-            onDismissed={() => {
-              const run = afterMenuDismiss.current;
-              afterMenuDismiss.current = null;
-              run?.();
-            }}
-            title={str(menuRow, 'title')}
-          >
-            <WorkMenuList
-              rows={menuRows}
-              onReplyTarget={(target) => {
-                setMenuRow(null);
-                const openReply = () => openWorkReply(target, owner, scope);
-                if (Platform.OS === 'ios') afterMenuDismiss.current = openReply;
-                else openReply();
-              }}
-              onPick={(command) => {
-                setMenuRow(null);
-                dispatch(command as never);
-              }}
-            />
-          </Sheet>
-        );
-      })()}
+      {/*
+        CDXC:Coordinators 2026-12-22 WHY: the Sheet stays mounted while no menu is open, as WorkCards.tsx keeps its
+        own. Drawn only while `menuRow` was set, it left the tree in the update that closed it, and React Native's
+        Modal calls `onDismiss` from its own state, so on iOS Ask for changes… never opened its Reply (GitHub #2081).
+        `Sheet` keeps drawing the last row's title and actions while it slides away.
+      */}
+      <Sheet
+        visible={menuRows.length > 0}
+        onClose={() => setMenuRow(null)}
+        onDismissed={() => {
+          const run = afterMenuDismiss.current;
+          afterMenuDismiss.current = null;
+          run?.();
+        }}
+        title={str(menuRow, 'title')}
+      >
+        <WorkMenuList
+          rows={menuRows}
+          onReplyTarget={(target) => {
+            setMenuRow(null);
+            const openReply = () => openWorkReply(target, owner, scope);
+            if (Platform.OS === 'ios') afterMenuDismiss.current = openReply;
+            else openReply();
+          }}
+          onPick={(command) => {
+            setMenuRow(null);
+            dispatch(command as never);
+          }}
+        />
+      </Sheet>
     </View>
   );
   if (part === 'header') return header;

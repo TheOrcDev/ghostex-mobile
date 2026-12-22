@@ -25,17 +25,16 @@ const SIDE_CHAT_ALIAS_PREFIX = '/side ';
 
 /** The toolbar controls in desktop's order, which is also the order they fold into More actions
  * (`toolbar.rs`, `COMPOSER_CONTROLS`). Maximize is no button here: the phone's is the Expand row of More actions. Files & Links, Summary mode (under
- * View) and Stash Prompt are always More actions rows, and Dictate always shows right before Send and
- * never folds (desktop CDXC:SessionChat 2026-10-20). */
+ * View) and Stash Prompt are always More actions rows; Attach is always a More actions row, and Dictate always shows right before Send and
+ * never folds (desktop CDXC:SessionChat 2026-10-20 and 2026-12-22). */
 export const COMPOSER_CONTROLS = [
   { id: 'note', action: 'sessionNote', label: 'Note', icon: 'titlebar/note.svg' },
-  { id: 'attach', action: 'attachPath', label: 'Attach a file or folder', icon: 'titlebar/paperclip.svg' },
   { id: 'terminal', action: 'terminalView', label: 'Terminal View', icon: 'titlebar/terminal-2.svg' },
 ] as const;
 
 export type ComposerControlId = (typeof COMPOSER_CONTROLS)[number]['id'];
 /** A host gate under `composerActions`: the toolbar controls plus the More actions rows they gate. */
-export type ComposerActionId = ComposerControlId | 'summary' | 'stash' | 'dictate';
+export type ComposerActionId = ComposerControlId | 'attach' | 'summary' | 'stash' | 'dictate';
 
 export function overflowed(document: ChatDocument, id: string): boolean {
   return document.composerOverflow?.overflowed?.includes(id) === true || rowFolded(document, id);
@@ -473,11 +472,19 @@ export function moreActionsRows({
       case 'chatToolbar': {
         // The toolbar controls folded off the chat box, in their own words (`COMPOSER_CONTROLS`).
         const rows: MenuRow[] = [];
+        // Attach has no button on the chat box (desktop `toolbar.rs`, CDXC:SessionChat 2026-12-22).
+        if (available('attach')) {
+          rows.push({
+            label: 'Attach a file or folder',
+            iconPath: 'titlebar/paperclip.svg',
+            command: { type: 'composerHost', action: 'attachPath' },
+          });
+        }
         /*
          * CDXC:SessionChat 2026-11-28 DECISION:
          * User: "please add the button to expand the chat box to the options of the chat box under 3 dots on mobile".
          * Desktop's chat box has Maximize on its toolbar (`toolbar.rs`, `maximizeComposer`); the phone's box has no
-         * room for it, so Expand is the first of the toolbar's rows here, with desktop's maximize/minimize glyphs. It
+         * room for it on its row (a long text shows it at its top right, `composerRows.ts`), so Expand is a row here, with desktop's maximize/minimize glyphs. It
          * grows the box over the transcript (`NativeComposer`'s `expanded`) and reads Collapse while it does.
          */
         if (expanded !== undefined) {
@@ -485,13 +492,6 @@ export function moreActionsRows({
             label: expanded ? 'Collapse' : 'Expand',
             iconPath: expanded ? 'titlebar/minimize.svg' : 'titlebar/maximize.svg',
             command: { type: 'composerHost', action: 'toggleExpanded' },
-          });
-        }
-        if (folded('attach') && available('attach')) {
-          rows.push({
-            label: 'Attach a file or folder',
-            iconPath: 'titlebar/paperclip.svg',
-            command: { type: 'composerHost', action: 'attachPath' },
           });
         }
         // Terminal View never folds for width on the phone's full chat box (`NativeComposer`), so it is a row only in a

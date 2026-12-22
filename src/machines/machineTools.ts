@@ -95,7 +95,8 @@ export function anyJobActive(tools: MachineTools): boolean {
 
 // ---- requests -----------------------------------------------------------------------------------
 
-type Answer<T> = { result: T } | { error: string };
+/** `refused`: the computer itself answered no, so asking again changes nothing. */
+type Answer<T> = { result: T } | { error: string; refused?: boolean };
 
 async function call<T>(machine: MachineConnectionTarget, method: string, params: unknown): Promise<Answer<T>> {
   const link = chatMachineLink(machine);
@@ -104,8 +105,20 @@ async function call<T>(machine: MachineConnectionTarget, method: string, params:
   if (route === 'legacy') return { error: tooOldMessage(computer) };
   if (route !== 'socket') return { error: link.routeBusy() ? FailureCopy.channelsBusy : unreachableMessage(computer) };
   const answer = await link.rpc(method, params, READ_TIMEOUT_MS);
-  if (answer.error !== null) return { error: answerError(answer.error, unreachableMessage(computer), computer) };
+  if (answer.error !== null)
+    return {
+      error: answerError(answer.error, unreachableMessage(computer), computer),
+      refused: answer.error.code !== 'unreachable',
+    };
   return { result: answer.result as T };
+}
+
+/** One call of the password sheet (AgentUpdatePasswordSheet); `password` is sent as it is and kept nowhere. */
+export function passwordPrompt(
+  machine: MachineConnectionTarget,
+  params: { action: string; run?: string; agentIds?: string[]; password?: string },
+): Promise<Answer<unknown>> {
+  return call(machine, 'agentCliMaintenance', params);
 }
 
 function part<T>(answer: Answer<unknown>, pick: (result: unknown) => T | null): Part<T> {
