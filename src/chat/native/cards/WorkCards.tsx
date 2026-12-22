@@ -126,6 +126,7 @@ import {
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
+import { useChatViewSize } from '../chatPlacement';
 import { IdleLine, WorkingLine } from './WorkingCard';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import {
@@ -1149,6 +1150,11 @@ const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = 
   [false, false, true, true],
   [false, false, false, true],
 ];
+/** The least width of a split chat whose bar shows words, at the standard text size: there they take three lines. Larger
+ * text needs its square, as fewer words fit on a line and each line is higher. Below it the bar shows numbers alone. */
+const WORDS_LEAST_WIDTH = 300;
+/** The room beside the bar: the dock's column (`dockColumn`) and the surface's borders. */
+const HEAD_SIDES = 12 * 2 + 2;
 
 /** The header's counts and their marks, with their words (desktop `work_dock_header`). */
 const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[] = [
@@ -1396,9 +1402,18 @@ function DockHeader({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  // What the bar shows follows the window's width, also in a chat that has only a part of it: there the bar takes more
-  // lines instead of dropping words.
-  const { width, fontScale } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // The chat's own width in a split. One of the iPhone Duo's panes knows it. Two tabs side by side do not, but they
+  // meet in the middle of the window, so there a bar in half the window or less tells it.
+  const viewWidth = useChatViewSize().width;
+  const [barWidth, setBarWidth] = useState<number | null>(null);
+  const chatWidth =
+    barWidth !== null && barWidth + HEAD_SIDES <= windowWidth / 2 + 1 ? barWidth + HEAD_SIDES : viewWidth;
+  // A split chat shows what the whole window would, on more lines, while it has the room; else what fits its own width,
+  // without words. The room is the chat's width and the text size alone, so no word comes or goes as the agent works.
+  const roomForWords =
+    chatWidth >= windowWidth || chatWidth >= WORDS_LEAST_WIDTH * Math.max(1, fontScale) * Math.max(1, fontScale);
+  const width = roomForWords ? windowWidth : chatWidth;
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
   // CDXC:Coordinators 2026-12-08 DECISION: User, of the Inbox bar overflowing on the phone and
@@ -1435,6 +1450,7 @@ function DockHeader({
     HEAD_CHIP_PAD * 2 + 13 + 5 + String(count).length * 8 + (word !== null ? 4 + word.length * 7.4 : 0);
   // What fits, tried in the order things drop: [statuses count, words, Inbox word, In progress].
   const fits = ([statuses, words, inboxWord, moving]: readonly boolean[]) => {
+    if (words && !roomForWords) return false;
     const shownCounts = allCounts.filter((entry) => moving || entry.group.id !== 'moving');
     const widths = [HEAD_CHIP_PAD * 2 + 14 + (inboxWord ? 5 + INBOX_NAME.length * 7.6 : 0)];
     for (const entry of shownCounts) {
@@ -1455,7 +1471,10 @@ function DockHeader({
   return (
     <Pressable
       accessible={false}
-      onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
+      onLayout={(event) => {
+        setBarWidth(event.nativeEvent.layout.width);
+        onHeight(event.nativeEvent.layout.height);
+      }}
       onLongPress={onMore}
       onPress={collapsible ? onToggle : jump}
       style={({ pressed }) => [
@@ -3143,7 +3162,7 @@ const useStyles = themedStyles((P) => ({
   },
   dockHeadShut: { borderRadius: 11 },
   // Everything right of the status, wrapped at the right end and kept on the bar's bottom edge, so a status that comes
-  // or goes moves nothing. Only a key too wide for a line of its own shrinks: its word breaks inside it.
+  // or goes moves nothing.
   dockKeys: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -3163,10 +3182,10 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    flexShrink: 1,
+    flexShrink: 0,
     paddingHorizontal: HEAD_CHIP_PAD,
   },
-  inboxTitleText: { flexShrink: 1, fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
+  inboxTitleText: { fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
   dockStatus: {
     flexGrow: 1000,
     maxWidth: '100%',
@@ -3175,12 +3194,12 @@ const useStyles = themedStyles((P) => ({
     gap: 8,
     overflow: 'hidden',
   },
-  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 1, paddingHorizontal: HEAD_CHIP_PAD },
+  dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
   dockCountChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    flexShrink: 1,
+    flexShrink: 0,
     paddingHorizontal: HEAD_CHIP_PAD,
     paddingVertical: 2,
     borderRadius: 6,
@@ -3188,13 +3207,12 @@ const useStyles = themedStyles((P) => ({
     borderColor: 'transparent',
   },
   dockCountLabel: {
-    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   dockCountNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
-  dockCountName: { flexShrink: 1, fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
+  dockCountName: { fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
   dockChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   sourcesChip: {
     flexDirection: 'row',
