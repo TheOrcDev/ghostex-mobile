@@ -26,6 +26,8 @@ import { useSyncedEntriesStore } from './syncedEntries';
 
 export const SCREENSHOT_MODE_SYNC_KEY = 'always/setting/screenshotMode';
 export const SCREENSHOT_MODE_AUTO_SYNC_KEY = 'always/setting/screenshotModeAuto';
+/** The desktop's "Turn on Broadcast mode automatically" (Settings > Accounts > Privacy); absent means on. */
+const BROADCAST_AUTO_ON_SYNC_KEY = 'always/setting/broadcastAutoOn';
 
 const PHONE_CAPTURE_PREFIX = 'phoneCapture:';
 const FIRST_NOTICE_KEY = 'broadcastMode.firstNoticeShown.v1';
@@ -41,6 +43,11 @@ export function useBroadcastModeAuto(): string {
     const value = state.values[SCREENSHOT_MODE_AUTO_SYNC_KEY];
     return typeof value === 'string' ? value : '';
   });
+}
+
+/** Whether a screen recording may turn Broadcast mode on by itself. */
+export function useBroadcastAutoOn(): boolean {
+  return useSyncedEntriesStore((state) => state.values[BROADCAST_AUTO_ON_SYNC_KEY] !== false);
 }
 
 /** Non-hook snapshot of whether Broadcast mode is currently active. */
@@ -131,7 +138,8 @@ function queueCaptureWrite(write: () => Promise<void>): Promise<void> {
  * Applies a phone screen-capture state change (screen recording or mirroring) following
  * contract §2 rules 1 and 2:
  * - Auto on: if `screenshotMode` is false, write `screenshotMode = true` and
- *   `screenshotModeAuto = "phoneCapture:<phoneId>"` in one edit. If already true, write nothing.
+ *   `screenshotModeAuto = "phoneCapture:<phoneId>"` in one edit. If already true, or if the synced
+ *   `broadcastAutoOn` switch is off ("Off: only you turn it on"), write nothing.
  * - Auto off: only if `screenshotMode === true` and `screenshotModeAuto === "phoneCapture:<phoneId>"`,
  *   write `screenshotMode = false` and `screenshotModeAuto = ""` in one edit and show a toast.
  *
@@ -147,8 +155,8 @@ export function handlePhoneScreenCaptureChange(captured: boolean): Promise<void>
     return queueCaptureWrite(async () => {
       await ensureSettingsSyncLoaded();
       const phoneId = await getSettingsSyncPhoneId();
-      const isOn = useSyncedEntriesStore.getState().values[SCREENSHOT_MODE_SYNC_KEY] === true;
-      if (!isOn) {
+      const values = useSyncedEntriesStore.getState().values;
+      if (values[SCREENSHOT_MODE_SYNC_KEY] !== true && values[BROADCAST_AUTO_ON_SYNC_KEY] !== false) {
         await editSyncedEntries([
           [SCREENSHOT_MODE_SYNC_KEY, true],
           [SCREENSHOT_MODE_AUTO_SYNC_KEY, `${PHONE_CAPTURE_PREFIX}${phoneId}`],

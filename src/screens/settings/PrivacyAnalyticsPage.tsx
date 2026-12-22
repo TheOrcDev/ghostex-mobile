@@ -37,6 +37,7 @@ import { useSettingsStore } from '../../settings/store';
 import {
   broadcastAutoOriginLabel,
   setBroadcastModeByHand,
+  useBroadcastAutoOn,
   useBroadcastMode,
   useBroadcastModeAuto,
 } from '../../settingsSync/broadcastMode';
@@ -54,6 +55,12 @@ import {
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { Masked } from '../../broadcast/Masked';
+
+/** Android tells apps about a screen recording from version 15 on; before that only a mirrored screen is seen. */
+const BROADCAST_AUTO_CAPTION =
+  Platform.OS === 'android' && Number(Platform.Version) < 35
+    ? 'Turns on automatically while this phone mirrors its screen. Turn it on yourself before you record: this Android version does not tell apps about a recording.'
+    : 'Turns on automatically while this phone records or mirrors its screen.';
 
 type SyncedSettingState = { kind: 'loading' } | ReadAnalyticsSettingResult;
 type PreviewState = { kind: 'idle' } | { kind: 'loading' } | TelemetryPreviewResult;
@@ -102,6 +109,7 @@ export default function PrivacyAnalyticsPage() {
   const setSetting = useSettingsStore((state) => state.setSetting);
   const broadcastMode = useBroadcastMode();
   const broadcastModeAuto = useBroadcastModeAuto();
+  const broadcastAutoOn = useBroadcastAutoOn();
   const broadcastAutoLabel = broadcastAutoOriginLabel(broadcastModeAuto);
 
   const [remoteState, setRemoteState] = useState<SyncedSettingState>({ kind: 'loading' });
@@ -229,10 +237,11 @@ export default function PrivacyAnalyticsPage() {
         <SectionHeader title="Broadcast mode" />
         <ToggleRow
           label="Broadcast mode"
-          detail="Hide account emails and names, computer hosts and user names, keys, IPs, pairing and sharing codes, Find results, terminals, and non-local web previews while streaming or recording. Syncs across your computers and this phone, and turns on automatically while this phone records or mirrors its screen."
+          detail="Hide account emails and names, computer hosts and user names, keys, IPs, pairing and sharing codes, Find results, terminals, and non-local web previews while streaming or recording. Syncs across your computers and this phone."
           value={broadcastMode}
           onValueChange={(next) => void setBroadcastModeByHand(next)}
         />
+        {broadcastAutoOn ? <Caption>{BROADCAST_AUTO_CAPTION}</Caption> : null}
         {broadcastMode && broadcastAutoLabel !== null ? <Caption>{broadcastAutoLabel}</Caption> : null}
         {!settingsSyncThroughPhone ? (
           <Caption>Settings Sync through this phone is off, so this switch applies to this phone only.</Caption>
