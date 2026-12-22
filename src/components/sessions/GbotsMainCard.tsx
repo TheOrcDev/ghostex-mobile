@@ -9,7 +9,7 @@
  * pill and card (apps/desktop/src/app/native_sidebar/gbots_main_card.rs).
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import type { MachineRecord } from '../../machines/store';
@@ -182,12 +182,15 @@ export function GbotsMainPill({
   run,
   onShowMain,
   onWidth,
+  room = Number.POSITIVE_INFINITY,
 }: {
   status: GbotsMainStatus | null;
   run: (params: Record<string, unknown>) => Promise<void>;
   onShowMain: ((machineId: string) => void) | null;
   /** Told the room the pill takes in its row, 0 while it does not show. */
   onWidth?: (width: number) => void;
+  /** The most room it may take there; a longer name is cut off. */
+  room?: number;
 }): ReactElement | null {
   const ink = useSidebarInk();
   const styles = mainInkStyles(ink);
@@ -196,6 +199,13 @@ export function GbotsMainPill({
   const mainMachine = useMachineOfServer(status?.main?.serverId ?? null);
   const shown = status !== null && status.computers.length >= 2;
   const onLayout = useReportedWidth(pillRef, shown, PILL_MARGIN, onWidth);
+  // Not below 0: the layout ignores a negative greatest width.
+  const maxWidth = Math.max(0, Math.min(PILL_MAX_WIDTH, room - PILL_MARGIN));
+  // Another greatest width can lay the pill out anew: told before paint too, so no button stands cut off for a frame.
+  useLayoutEffect(() => {
+    if (!shown || onWidth === undefined) return;
+    measureInWindow(pillRef, ({ width }) => onWidth(width + PILL_MARGIN));
+  }, [shown, maxWidth, onWidth]);
   if (!shown) return null;
   const close = (): void => setMenu(null);
   const items = computerItems(status, run, close);
@@ -223,7 +233,7 @@ export function GbotsMainPill({
         accessibilityLabel="Main computer"
         accessibilityHint="Your GBots live and run on your main computer"
         onPress={() => measureInWindow(pillRef, setMenu)}
-        style={({ pressed }) => [styles.pill, pressed ? styles.pressed : null]}
+        style={({ pressed }) => [styles.pill, { maxWidth }, pressed ? styles.pressed : null]}
       >
         <Text style={styles.pillText} numberOfLines={1}>
           {status.main === null ? 'Pick main computer' : `On ${status.main.name}`}
@@ -408,6 +418,7 @@ export function GbotsMainCard({
 }
 
 const PILL_MARGIN = 8;
+const PILL_MAX_WIDTH = 160;
 
 const mainInkStyles = inkStyleSheets((ink) =>
   StyleSheet.create({
@@ -415,7 +426,6 @@ const mainInkStyles = inkStyleSheets((ink) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 4,
-      maxWidth: 160,
       height: 26,
       paddingHorizontal: 9,
       marginLeft: PILL_MARGIN,

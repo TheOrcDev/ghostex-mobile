@@ -1721,12 +1721,17 @@ export default function SessionsScreen({ navigation }: Props) {
   const [updateWidth, setUpdateWidth] = useState(0);
   const [mainPillWidth, setMainPillWidth] = useState(0);
   const withGap = (width: number): number => (width > 0 ? width + HEADER_GAP : 0);
-  const keptWidth =
+  const widthBesidePill =
     withGap(updateWidth) +
-    withGap(mainPillWidth) +
     withGap(wallSwitchShown ? WALL_SWITCH_WIDTH : 0) +
     Children.count(modeButtons) * (HEADER_BAND_BUTTONS.size + HEADER_BAND_BUTTONS.gap);
+  const keptWidth = widthBesidePill + withGap(mainPillWidth);
   const buttonsRoom = inBand ? headerPlacement.frame.width - BAND_ROW_PADDING - HEADER_GAP - keptWidth : 0;
+  // The computer pill gets what the menu leaves in a row without a title, so a long name is cut off earlier there. This
+  // never counts the pill's own measured width: the two would chase each other.
+  const mainPillRoom = inBand
+    ? headerPlacement.frame.width - BAND_ROW_PADDING - widthBesidePill - HEADER_GAP - HEADER_BAND_BUTTONS.size
+    : undefined;
   // Where not even the menu fits beside a title without width, the title's gap goes too.
   const titleShown = !inBand || buttonsRoom >= HEADER_BAND_BUTTONS.size;
   // The side bar's entries as the band has them: the list/tiles switch keeps its own place there, and in the menu the
@@ -1799,6 +1804,7 @@ export default function SessionsScreen({ navigation }: Props) {
             run={gbotsMain.run}
             onShowMain={(machineId) => selectMachine(machineId)}
             onWidth={inBand ? setMainPillWidth : undefined}
+            room={mainPillRoom}
           />
         ) : null}
         {wallSwitchShown ? (
