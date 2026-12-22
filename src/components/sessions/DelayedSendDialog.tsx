@@ -20,6 +20,7 @@ import { useFoldCardPlacement } from '../common/foldAvoidance';
 import KeyboardAvoidingContainer from '../common/keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from '../common/keyboard/KeyboardAwareScrollView';
 import { SwitchRow } from '../common/SwitchRow';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { formatDeadlineCountdown, remainingMsUntil, useNowTick } from './timerCountdown';
 
 /** After a delay uses whole minutes; Specific time can leave a partial minute. */
@@ -83,6 +84,7 @@ export default function DelayedSendDialog({
   onCancel,
 }: DelayedSendDialogProps) {
   const appearance = useAppearance();
+  useHoldAutoReload(visible, 'delayed-send');
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [hours, setHours] = useState('0');
   const [minutes, setMinutes] = useState('5');

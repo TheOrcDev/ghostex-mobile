@@ -22,6 +22,13 @@ export type SyncedEntriesState = {
   serverIdByMachine: Record<string, string>;
 };
 
+/** Shared with Send with on every paired computer. Missing on older profiles means off. */
+export const QUEUE_WHILE_WORKING_KEY = 'always/setting/chatQueueWhileWorking';
+
+export function queueWhileWorking(state: SyncedEntriesState): boolean {
+  return state.values[QUEUE_WHILE_WORKING_KEY] === true;
+}
+
 export const useSyncedEntriesStore = create<SyncedEntriesState>(() => ({
   loaded: false,
   entriesKnown: false,

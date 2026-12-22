@@ -72,6 +72,13 @@ import { rowGapOf, useRowGap } from './messageSpacing';
 import { StatusTail, statusTailShown } from '../cards/WorkingCard';
 import { quietLinesOf } from './quietLines';
 import { QuietItem, QuietLinesContext, QuietRow, useQuietRow } from './quietView';
+import {
+  clearActiveTranscriptOffset,
+  noteActiveTranscriptAnchor,
+  noteActiveTranscriptOffset,
+  takePendingRestoreScroll,
+  type PendingRestoreScroll,
+} from '../../../updates/reloadRestore';
 
 /**
  * `scroll-bottom.json`: the pill's look and how far from the bottom it appears.
@@ -120,6 +127,8 @@ export type NativeTranscriptProps = {
    * the other pane) never takes it over, and its unmount never clears it.
    */
   active?: boolean;
+  /** Stable `${machineId}:${sessionId}` key used to save and restore scroll offset across OTA reloads. */
+  sessionKey?: string;
 };
 
 type Row = { item: TranscriptItem; index: number };
@@ -258,7 +267,7 @@ function SubagentRow({ item }: { item: TranscriptItem }) {
 const QUESTION_SETTLE_MS = 80;
 const QUESTION_SETTLE_TRIES = 15;
 
-export function NativeTranscript({ chat, items, main = true, active = true }: NativeTranscriptProps) {
+export function NativeTranscript({ chat, items, main = true, active = true, sessionKey }: NativeTranscriptProps) {
   const theme = useTranscriptTheme();
   const state = chat.state;
   const document = state?.document ?? null;
@@ -456,6 +465,12 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
   });
   // A reader scrolled up keeps their place when rows are replaced (`readerPlace.ts`).
   const rowKeys = useMemo(() => rows.map(transcriptItemKey), [rows]);
+  const onAnchorNoted = useCallback(
+    (anchor: { key: string; topFromList: number } | null) => {
+      if (main && active && sessionKey) noteActiveTranscriptAnchor(sessionKey, anchor);
+    },
+    [active, main, sessionKey],
+  );
   const place = useReaderPlace({
     enabled: main,
     rowKeys,
@@ -464,30 +479,136 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
     rootRef,
     edge: SCROLL_BOTTOM.edgeThreshold,
     replyHeld,
+    onAnchorNoted,
   });
+
+  // Restore scroll position once rows arrive right after an over-the-air reload (Q2155 `state-restore`).
+  // First jump to the saved scrollOffset (or anchor index), then snap the saved anchor row to its
+  // exact viewport Y once FlatList lays it out so variable-height cards never cause a 1-turn drift.
+  const restoredScrollFor = useRef<string | null>(null);
+  const restoreTargetRef = useRef<(PendingRestoreScroll & { until: number; snapped: boolean; jumpedIndex: boolean }) | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const applyPendingRestoreScroll = useCallback(() => {
+    const target = restoreTargetRef.current;
+    if (target === null) return;
+    if (Date.now() > target.until) {
+      restoreTargetRef.current = null;
+      return;
+    }
+    const anchorKey = target.anchorKey;
+    const anchorTop = target.anchorTop;
+    if (anchorKey !== undefined && anchorTop !== undefined) {
+      const root = rootRef.current;
+      const anchorView = place.viewForKey(anchorKey);
+      if (root !== null && anchorView !== undefined) {
+        root.measureInWindow((_rx, listTop) => {
+          anchorView.measureInWindow((_ax, rowTop, _aw, height) => {
+            if (height <= 0 || restoreTargetRef.current !== target) return;
+            // Inverted list: a larger scrollOffset moves rows further down the screen.
+            const moved = anchorTop - (rowTop - listTop);
+            if (Math.abs(moved) <= 2) {
+              target.snapped = true;
+              return;
+            }
+            const next = Math.max(0, listOffset.current + moved);
+            listOffset.current = next;
+            listRef.current?.scrollToOffset({ offset: next, animated: false });
+          });
+        });
+        return;
+      }
+      if (!target.jumpedIndex) {
+        const index = dataRef.current.findIndex((entry) => transcriptItemKey(entry.item) === anchorKey);
+        if (index >= 0) {
+          target.jumpedIndex = true;
+          listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+          return;
+        }
+      }
+    }
+    if (!target.snapped) {
+      listRef.current?.scrollToOffset({ offset: target.offset, animated: false });
+    }
+  }, [place]);
+  useEffect(() => {
+    if (!main || !active || !sessionKey || rows.length === 0) return;
+    if (restoredScrollFor.current === sessionKey) return;
+    const saved = takePendingRestoreScroll(sessionKey);
+    if (saved === null) return;
+    restoredScrollFor.current = sessionKey;
+    listOffset.current = saved.offset;
+    setAwayFromBottom(saved.offset > SCROLL_BOTTOM.edgeThreshold);
+    noteActiveTranscriptOffset(sessionKey, saved.offset);
+    restoreTargetRef.current = { ...saved, until: Date.now() + 2_500, snapped: false, jumpedIndex: false };
+    // Start with the saved offset right away so FlatList mounts rows around the saved spot.
+    const frame = requestAnimationFrame(() => {
+      listRef.current?.scrollToOffset({ offset: saved.offset, animated: false });
+      applyPendingRestoreScroll();
+    });
+    const t1 = setTimeout(applyPendingRestoreScroll, 150);
+    const t2 = setTimeout(applyPendingRestoreScroll, 350);
+    const t3 = setTimeout(applyPendingRestoreScroll, 700);
+    const t4 = setTimeout(applyPendingRestoreScroll, 1_200);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(t1);
+      clearTimeout(t2);
+      clearTimeout(t3);
+      clearTimeout(t4);
+    };
+  }, [active, applyPendingRestoreScroll, main, rows.length, sessionKey]);
+  useEffect(() => {
+    if (!main || !sessionKey) return undefined;
+    return () => {
+      restoreTargetRef.current = null;
+      clearActiveTranscriptOffset(sessionKey);
+    };
+  }, [main, sessionKey]);
   const onScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset } = event.nativeEvent;
       // Inverted: the offset is the distance from the bottom.
       const offset = contentOffset.y;
-      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
       listOffset.current = offset;
+      const restoring = restoreTargetRef.current;
+      if (restoring !== null) {
+        if (Date.now() > restoring.until) {
+          restoreTargetRef.current = null;
+        } else if (restoring.anchorKey === undefined && Math.abs(offset - restoring.offset) <= 4) {
+          restoreTargetRef.current = null;
+        } else {
+          setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+          return;
+        }
+      }
+      setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
+      if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
       if (!main) return;
       // Following the newest turn again opens a collapsed box (desktop's scroll handler).
       if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
     },
-    [collapsed, dispatch, main, place],
+    [active, collapsed, dispatch, main, place, sessionKey],
   );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
     releaseReplyHold();
   }, [releaseReplyHold]);
   const onScrollBeginDrag = useCallback(() => {
+    restoreTargetRef.current = null;
     releaseHolds();
     place.onDragStart();
   }, [place, releaseHolds]);
+  const onContentSizeChange = useCallback(() => {
+    if (restoreTargetRef.current !== null) {
+      applyPendingRestoreScroll();
+      return;
+    }
+    place.onContentSizeChange();
+  }, [applyPendingRestoreScroll, place]);
   const jumpToBottom = useCallback(() => {
+    restoreTargetRef.current = null;
     releaseHolds();
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
     dispatch({ type: 'composerExpand' });
@@ -636,7 +757,7 @@ export function NativeTranscript({ chat, items, main = true, active = true }: Na
         onScrollEndDrag={place.onDragEnd}
         onMomentumScrollBegin={place.onCoastStart}
         onMomentumScrollEnd={place.onCoastEnd}
-        onContentSizeChange={place.onContentSizeChange}
+        onContentSizeChange={onContentSizeChange}
         onViewableItemsChanged={place.onViewableItemsChanged}
         viewabilityConfig={VIEWABILITY}
         keyboardDismissMode="interactive"

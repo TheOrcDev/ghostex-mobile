@@ -31,6 +31,10 @@ import { SidebarPalette } from '../theme/palette';
 import {
   TEXT_PREVIEW_LINES,
   parseText,
+  isPanelReview,
+  panelReviewKey,
+  splitPanelReviews,
+  type PanelReview,
   type ChecklistItem,
   type PanelAction,
   type PanelBlock,
@@ -52,6 +56,7 @@ export type PanelPlace = {
 export type PanelRefFacts = { title: string; dot: string | null };
 
 export type PanelHandlers = {
+  reviews: ReadonlyMap<string, 'Sending…' | 'Sent'>;
   run: (place: PanelPlace, blockId: string, itemId: string | undefined, action: PanelAction) => void;
   /** Long press on a row or map item: its own menu, then the project's or session's menu. */
   rowMenu: (place: PanelPlace, blockId: string, row: PanelRow, anchor: MenuAnchor) => void;
@@ -201,23 +206,34 @@ export default function PanelBlockView({
       ) : null}
       {body.type === 'buttons' ? (
         <View style={styles.buttons}>
-          {body.items.map((button, index) => (
-            <Pressable
-              key={button.id ?? `button-${index}`}
-              accessibilityRole="button"
-              onPress={() => handlers.run(place, block.id, button.id, button.action)}
-              style={({ pressed }) => [
-                styles.button,
-                button.style === 'primary' ? styles.buttonPrimary : null,
-                pressed ? styles.rowPressed : null,
-              ]}
-            >
-              <PanelIcon source={place} name={button.icon} size={ds(13)} color={ink.text} />
-              <Text style={styles.buttonText} numberOfLines={1}>
-                <Masked text={button.title} />
-              </Text>
-            </Pressable>
-          ))}
+          {body.items.map((button, index) =>
+            isPanelReview(button.action) ? (
+              <Review
+                key={button.id ?? index}
+                action={button.action}
+                blockId={block.id}
+                itemId={button.id}
+                place={place}
+                handlers={handlers}
+              />
+            ) : (
+              <Pressable
+                key={button.id ?? `button-${index}`}
+                accessibilityRole="button"
+                onPress={() => handlers.run(place, block.id, button.id, button.action)}
+                style={({ pressed }) => [
+                  styles.button,
+                  button.style === 'primary' ? styles.buttonPrimary : null,
+                  pressed ? styles.rowPressed : null,
+                ]}
+              >
+                <PanelIcon source={place} name={button.icon} size={ds(13)} color={ink.text} />
+                <Text style={styles.buttonText} numberOfLines={1}>
+                  <Masked text={button.title} />
+                </Text>
+              </Pressable>
+            ),
+          )}
         </View>
       ) : null}
       {/* An extension's own page shows on the computer; the phone draws no extension pages. */}
@@ -244,7 +260,9 @@ export default function PanelBlockView({
               <Masked text={body.subtitle} />
             </Text>
           ) : null}
-          {body.action !== undefined ? (
+          {isPanelReview(body.action) ? (
+            <Review action={body.action} blockId={block.id} place={place} handlers={handlers} />
+          ) : body.action !== undefined ? (
             <Pressable
               accessibilityRole="button"
               onPress={() => handlers.run(place, block.id, undefined, body.action!)}
@@ -260,7 +278,54 @@ export default function PanelBlockView({
 }
 
 /** A row of a rows block or an item of a map group; a `project` or `session` item shows the computer's own name and dot. */
-function PanelRowView({
+function PanelRowView(props: Parameters<typeof BasePanelRow>[0]): ReactElement {
+  const { base, reviews } = splitPanelReviews(props.row);
+  return (
+    <>
+      <BasePanelRow {...props} row={base} />
+      {reviews.map((action, index) => (
+        <Review key={index} {...props} action={action} itemId={base.id} />
+      ))}
+    </>
+  );
+}
+
+function Review({
+  action,
+  blockId,
+  itemId,
+  place,
+  handlers,
+}: {
+  action: PanelReview;
+  blockId: string;
+  itemId?: string;
+  place: PanelPlace;
+  handlers: PanelHandlers;
+}): ReactElement {
+  const styles = blockInkStyles(useSidebarInk());
+  const canSend = place.granted.includes('coordinators.message');
+  const status = handlers.reviews.get(panelReviewKey(place, blockId, itemId, action));
+  return (
+    <View style={styles.review}>
+      <Text style={styles.subtitle}>Coordinator · {action.project}</Text>
+      <Text style={styles.buttonText}>{action.draft}</Text>
+      {status ? (
+        <Text style={styles.subtitle}>{status}</Text>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => handlers.run(place, blockId, itemId, action)}
+          style={({ pressed }) => [styles.button, styles.buttonPrimary, pressed ? styles.rowPressed : null]}
+        >
+          <Text style={styles.buttonText}>{canSend ? 'Send review' : 'Open draft'}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function BasePanelRow({
   row,
   blockId,
   place,
@@ -360,7 +425,19 @@ function PanelRowView({
   );
 }
 
-function ChecklistRow({
+function ChecklistRow(props: Parameters<typeof BaseChecklistRow>[0]): ReactElement {
+  const { base, reviews } = splitPanelReviews(props.item);
+  return (
+    <>
+      <BaseChecklistRow {...props} item={base} />
+      {reviews.map((action, index) => (
+        <Review key={index} {...props} action={action} itemId={base.id} />
+      ))}
+    </>
+  );
+}
+
+function BaseChecklistRow({
   item,
   editable,
   blockId,
@@ -698,6 +775,12 @@ const blockInkStyles = inkStyleSheets((ink) =>
       paddingLeft: ds(6),
       borderLeftWidth: StyleSheet.hairlineWidth,
       borderLeftColor: ink.threadLine,
+    },
+    review: {
+      width: '100%',
+      alignItems: 'flex-start',
+      padding: ds(8),
+      gap: ds(5),
     },
     buttons: {
       flexDirection: 'row',

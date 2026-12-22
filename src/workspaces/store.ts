@@ -17,6 +17,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 import { useInventoryStore } from '../inventory/store';
 import { useSpacesStore } from '../spaces/store';
 import { resolveWorkspaceId, sessionWorkspaceId, workspaceShowsSession } from './workspaceFilter';
@@ -60,7 +62,7 @@ export const useWorkspacesStore = create<WorkspacesState>()((set, get) => ({
 
   hydrate: async () => {
     if (get().hydrated) return;
-    const raw = await AsyncStorage.getItem(SELECTED_WORKSPACE_STORAGE_KEY);
+    const raw = await readStartupKey(SELECTED_WORKSPACE_STORAGE_KEY);
     // A pick made before hydration finished (a notification on a cold start) wins over the stored one.
     set({
       hydrated: true,

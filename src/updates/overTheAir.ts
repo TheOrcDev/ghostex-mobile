@@ -1,27 +1,45 @@
 /**
  * Over-the-air updates of the app's JavaScript (expo-updates), from Ghostex's own update server.
  *
- * expo-updates checks at every launch and downloads in the background; the update runs from the
- * next launch, or at once when the reader taps Restart (Settings › Updates, or the Update button on
- * the Sessions screen). A phone keeps the app
- * alive for days, so `initOverTheAirUpdates` also checks when the app comes back to the
- * foreground, at most every CHECK_INTERVAL_MS. Release builds turn updates on (app.config.js);
- * development builds and Metro leave `OTA_ENABLED` false and everything here does nothing.
+ * expo-updates checks at every launch and downloads in the background; `initOverTheAirUpdates` also
+ * checks when the app returns to the foreground at most every CHECK_INTERVAL_MS.
+ *
+ * CDXC:Updates 2026-12-21 DECISION (Q2154 `return-after-break`, Q2155 `urgent-flag` + `state-restore` + `safe-guards`):
+ * Routine updates no longer show the Sessions header Update pill. Once downloaded, they apply
+ * automatically either on the next cold start or when returning after AUTO_APPLY_AWAY_MS (30 min)
+ * in the background with a themed fade, open chat/scroll restore, and active-session safety guards.
+ * Urgent updates (`extra.ghostex.urgency === 'urgent'`) and store builds still show the Update pill
+ * immediately, and Settings › Updates always offers Restart to update for any downloaded bundle.
  *
  * An update only reaches a binary with the same runtime version (scripts/ota-runtime-version.js),
  * so new native code still needs a new APK, TestFlight build or store release.
  * SEE-ALSO: app.config.js (CDXC:Release 2026-10-23 DECISION), tooling/release-mobile/ota-server/.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
 import { AppState, Platform, type AppStateStatus } from 'react-native';
 
+import { logAppEvent } from '../app/appLog';
+import { formatDuration } from '../app/foregroundClock';
+import { autoReloadEditVersion, runAutoApplyUpdate, saveWithStrictTimeout } from './autoApplyGuard';
+import {
+  autoReloadBlockReason,
+  clearReloadRestoreSnapshot,
+  reloadThemeBackgroundColor,
+  saveReloadRestoreSnapshot,
+} from './reloadRestore';
+
 export const OTA_ENABLED = Updates.isEnabled;
 
 const CHECK_INTERVAL_MS = 30 * 60 * 1000;
+/** Minimum time in the background before silently applying a downloaded update on return. */
+const AUTO_APPLY_AWAY_MS = 30 * 60 * 1000;
+/** Circuit breaker: never auto-apply the same update id twice (protects against rollback loops). */
+const LAST_AUTO_APPLIED_KEY = 'updates.lastAutoAppliedId.v1';
 
 /** `https://ota.ghostex.dev/v1/manifest/production` → that server's status URL for `runtime`. */
 function statusUrl(runtimeVersion: string): string | null {
@@ -44,6 +62,13 @@ export function manifestAppVersion(manifest: Partial<Updates.Manifest> | undefin
 }
 
 let lastCheckAt = Date.now();
+let pendingUpdateId: string | null = null;
+let autoApplying = false;
+
+/** Records the currently downloaded-and-pending update id so foreground return can apply it silently. */
+export function noteDownloadedUpdate(updateId: string | null): void {
+  pendingUpdateId = updateId;
+}
 
 /** What one over-the-air check found. */
 export type OverTheAirCheckOutcome =
@@ -69,9 +94,17 @@ export function checkForAppUpdate(): Promise<OverTheAirCheckOutcome> {
   checkInFlight = (async (): Promise<OverTheAirCheckOutcome> => {
     try {
       const result = await Updates.checkForUpdateAsync();
-      if (result.isRollBackToEmbedded) return { kind: 'rollback' };
+      if (result.isRollBackToEmbedded) {
+        pendingUpdateId = '__rollback__';
+        return { kind: 'rollback' };
+      }
       if (!result.isAvailable) return { kind: 'none' };
-      await Updates.fetchUpdateAsync();
+      const fetched = await Updates.fetchUpdateAsync();
+      if (fetched.isNew && typeof fetched.manifest?.id === 'string') {
+        pendingUpdateId = fetched.manifest.id;
+      } else if (fetched.isRollBackToEmbedded) {
+        pendingUpdateId = '__rollback__';
+      }
       return { kind: 'downloaded' };
     } catch (error) {
       return { kind: 'error', message: errorText(error) };
@@ -82,19 +115,91 @@ export function checkForAppUpdate(): Promise<OverTheAirCheckOutcome> {
   return checkInFlight;
 }
 
-/** Run the downloaded update now. */
-export function restartToApplyUpdate(): Promise<void> {
-  return Updates.reloadAsync();
+async function reloadBundleNow(): Promise<void> {
+  const backgroundColor = reloadThemeBackgroundColor();
+  try {
+    await Updates.reloadAsync({ reloadScreenOptions: { backgroundColor, fade: true } });
+  } catch {
+    // Older native runtimes before reloadScreenOptions still accept a bare reloadAsync().
+    await Updates.reloadAsync();
+  }
+}
+
+/** Run the downloaded update now (user-initiated), saving the open chat and scroll spot with a themed fade transition. */
+export async function restartToApplyUpdate(): Promise<void> {
+  await saveReloadRestoreSnapshot();
+  await reloadBundleNow();
+}
+
+async function tryAutoApplyPendingUpdate(awayMs: number): Promise<boolean> {
+  const updateId = pendingUpdateId;
+  if (updateId === null || autoApplying) return false;
+  autoApplying = true;
+  try {
+    const outcome = await runAutoApplyUpdate(updateId, {
+      blockReason: autoReloadBlockReason,
+      editVersion: autoReloadEditVersion,
+      readLastAutoAppliedId: () => AsyncStorage.getItem(LAST_AUTO_APPLIED_KEY),
+      saveSnapshot: saveReloadRestoreSnapshot,
+      clearSnapshot: clearReloadRestoreSnapshot,
+      markAutoAppliedId: async (id) => {
+        const res = await saveWithStrictTimeout(() => AsyncStorage.setItem(LAST_AUTO_APPLIED_KEY, id), 500);
+        return res.ok;
+      },
+      clearLastAutoAppliedId: async (id) => {
+        const current = await AsyncStorage.getItem(LAST_AUTO_APPLIED_KEY).catch(() => null);
+        if (current === id) await AsyncStorage.removeItem(LAST_AUTO_APPLIED_KEY).catch(() => undefined);
+      },
+      reload: async () => {
+        logAppEvent(`OTA: applying update ${updateId.slice(0, 8)} silently after ${formatDuration(awayMs)} in the background`);
+        await reloadBundleNow();
+      },
+    });
+    if (!outcome.applied) {
+      logAppEvent(
+        outcome.reason === 'already-tried'
+          ? `OTA: skipped auto-apply for ${updateId.slice(0, 8)} (already tried once)`
+          : `OTA: deferred silent update on return (${outcome.reason})`,
+      );
+      return false;
+    }
+    return true;
+  } catch (error) {
+    logAppEvent(`OTA: silent update reload failed (${errorText(error).slice(0, 120)})`);
+    return false;
+  } finally {
+    autoApplying = false;
+  }
 }
 
 let installed = false;
 
-/** Foreground checks on top of expo-updates' own check at launch. */
+/** Foreground checks and 30+ min background-return silent apply on top of expo-updates' launch check. */
 export function initOverTheAirUpdates(): void {
   if (!OTA_ENABLED || installed) return;
   installed = true;
+  let lastStatus: AppStateStatus = AppState.currentState as AppStateStatus;
+  let backgroundSince: number | null = lastStatus === 'background' ? Date.now() : null;
   AppState.addEventListener('change', (status: AppStateStatus) => {
-    if (status === 'active' && Date.now() - lastCheckAt >= CHECK_INTERVAL_MS) void checkForAppUpdate();
+    if (status === 'background') {
+      if (backgroundSince === null) backgroundSince = Date.now();
+      lastStatus = status;
+      return;
+    }
+    if (status === 'active') {
+      const awayMs = backgroundSince === null ? 0 : Date.now() - backgroundSince;
+      backgroundSince = null;
+      lastStatus = status;
+      void (async () => {
+        if (awayMs >= AUTO_APPLY_AWAY_MS && pendingUpdateId !== null) {
+          const applied = await tryAutoApplyPendingUpdate(awayMs);
+          if (applied) return;
+        }
+        if (Date.now() - lastCheckAt >= CHECK_INTERVAL_MS) void checkForAppUpdate();
+      })();
+      return;
+    }
+    lastStatus = status;
   });
 }
 
@@ -126,7 +231,9 @@ export async function overTheAirReleaseVersion(): Promise<string | null> {
  * What an update carries about itself: `extra.ghostex` of the manifest ota-publish.mjs signs
  * (tooling/release-mobile/ota-publish.mjs). `version` and `gitSha` (the main repo commit) are in
  * every update; `mobileSha` (the phone app commit) and `whatsNew` (one short line per phone change
- * since the update before) only in updates published after 2026-11-12.
+ * since the update before) only in updates published after 2026-11-12; `urgency: 'urgent'` (from
+ * `--urgent` in `release:ota`) surfaces the Sessions header Update pill immediately instead of
+ * waiting for a break or cold start.
  */
 export type UpdateDetails = {
   id: string | null;
@@ -135,6 +242,7 @@ export type UpdateDetails = {
   mainSha: string | null;
   phoneSha: string | null;
   whatsNew: string[];
+  urgent: boolean;
 };
 
 function stringOrNull(value: unknown): string | null {
@@ -150,6 +258,7 @@ export function updateDetails(
   const whatsNew = Array.isArray(ghostex.whatsNew)
     ? ghostex.whatsNew.filter((line): line is string => typeof line === 'string' && line.length > 0)
     : [];
+  const urgent = ghostex.urgency === 'urgent' || ghostex.urgent === true;
   return {
     id: id ?? null,
     createdAt: createdAt instanceof Date && !Number.isNaN(createdAt.getTime()) ? createdAt : null,
@@ -157,6 +266,7 @@ export function updateDetails(
     mainSha: stringOrNull(ghostex.gitSha),
     phoneSha: stringOrNull(ghostex.mobileSha),
     whatsNew,
+    urgent,
   };
 }
 

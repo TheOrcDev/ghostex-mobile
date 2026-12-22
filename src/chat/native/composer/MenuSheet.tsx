@@ -24,6 +24,7 @@ import { themedStyles, useTranscriptTheme, type TranscriptTheme } from '../trans
 import { Sheet } from './Sheet';
 import { sessionMenuIcon } from '../../../session-menu/glyphs';
 import { InfoHint } from '../transcript/InfoHint';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { useConfirmInPlace, type ConfirmInPlace } from '../../../components/common/confirmInPlace';
 
 export type MenuRow = { [key: string]: unknown };
@@ -419,7 +420,9 @@ export function MenuRowView({
       {...(info.length > 0 ? { accessibilityHint: info.replace(/\n/gu, ' ') } : {})}
       disabled={disabled}
       onPress={() => {
-        if (children !== null) onOpen({ id: str(row, 'id'), title: label, rows: children });
+        // Snooze's Custom… asks for its end over this sheet, which stays up when that is cancelled.
+        if (isTrue(row, 'custom')) runSnoozeChoice<MenuRow>(row, (picked) => onRun(picked, false));
+        else if (children !== null) onOpen({ id: str(row, 'id'), title: label, rows: children });
         else if (command !== null && asks) confirm.press(confirmKey, () => onRun(command, isTrue(row, 'keepOpen')));
         else if (command !== null) onRun(command, isTrue(row, 'keepOpen'));
       }}

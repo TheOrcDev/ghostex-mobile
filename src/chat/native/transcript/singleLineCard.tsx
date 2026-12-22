@@ -162,7 +162,7 @@ export const SINGLE_LINE_HEADER_HEIGHT = SINGLE_LINE_CARD.height - 2 * BORDER;
  * as compact basically ... and we need this to apply on phone too". Picked C1 "slim" (36pt like the
  * rows inside a group, their 22pt tile and 14pt text, 4pt apart on an opened line's rail), C2
  * "without bg" (no fill or border; an opened card's body indented under its header with a hairline on
- * its left, `singleLineOpenBody`) and C3 "phone same". The relayed approval, the workflow card and the
+ * its left, `singleLineOpenBody`) and C3 "phone same". The workflow card and the
  * connection notice keep their box (`singleLineBoxedShell`). Desktop: cards.rs `SingleLineCard::shell`.
  */
 export function singleLineShell(_theme: TranscriptTheme): ViewStyle {

@@ -19,6 +19,7 @@ import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAw
 import { XGlyph } from '../../components/sessions/icons';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { Masked } from '../../broadcast/Masked';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type StandingRuleTrigger =
   | 'always'
@@ -144,6 +145,7 @@ export type CoordinatorDetailsSheetProps = {
 };
 
 export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }: CoordinatorDetailsSheetProps) {
+  useHoldAutoReload(true, 'coordinator-details');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [details, setDetails] = useState<CoordinatorDetails | null>(null);

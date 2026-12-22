@@ -2,7 +2,7 @@
  * CDXC:ServerLinks 2026-11-19 DECISION:
  * User (Q4194, 5A on the server link work, GitHub #674): the phone gets the computer's Paired
  * computers like the desktop's Settings > Devices: each server link the computer keeps with another
- * computer (two headless servers linked with `ghostex computers add`), where it stands, a row-wide
+ * computer (two headless servers linked with `ghostex computers add`), where it stands, a menu with an
  * Agent access switch and Remove, which ends the link on both computers. It asks that computer's
  * own gxserver (`serverLinks` over the chat link, with this phone's own token). A gxserver without
  * server links answers the call as unknown, and the section doesn't show, so nothing changes for a
@@ -143,6 +143,8 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
   );
 
   // Remove asks "Are you sure?" on its own button first (components/common/confirmInPlace.ts).
+  // CDXC:ServerLinks 2026-12-21 DECISION: Q2099 puts the switch in the computer menu.
+  const [menu, setMenu] = useState<string | null>(null);
   const confirm = useConfirmInPlace();
   const confirmRemove = (row: ServerLinkRow): void => {
     confirm.press(`remove:${row.serverId}`, () => {
@@ -157,13 +159,17 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
       <View style={formStyles.rowsCard}>
         {rows.map((row, index) => {
           const settled = row.state === 'linked' || row.state === 'incomingOnly';
-          const toggle = (on: boolean): void =>
+          const expanded = menu === row.serverId;
+          const toggle = (on: boolean): void => {
+            confirm.disarm();
+            setMenu(null);
             void send(
               row.serverId,
               { op: 'setAgentAccess', serverId: row.serverId, on },
               RPC_TIMEOUT_MS,
               copy.accessFailed,
             );
+          };
           const main = (
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{row.name}</Text>
@@ -172,7 +178,22 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
           );
           return (
             <View key={row.serverId} style={index === 0 ? formStyles.rowFirst : null}>
-              {settled ? (
+              <View style={formStyles.row}>
+                {main}
+                {settled && (
+                  <SetupButton
+                    small
+                    label="•••"
+                    accessibilityLabel={copy.menuLabel(row.name)}
+                    disabled={busy !== null}
+                    onPress={() => {
+                      confirm.disarm();
+                      setMenu(expanded ? null : row.serverId);
+                    }}
+                  />
+                )}
+              </View>
+              {settled && expanded && (
                 <SwitchRow
                   value={row.agentAccess}
                   onValueChange={toggle}
@@ -180,7 +201,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
                   label={copy.accessLabel(row.name)}
                   style={formStyles.row}
                 >
-                  {main}
+                  <Text style={[formStyles.rowLabel, formStyles.rowMain]}>{copy.access}</Text>
                   <Switch
                     value={row.agentAccess}
                     onValueChange={toggle}
@@ -189,17 +210,17 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
                     thumbColor={appearance.foreground}
                   />
                 </SwitchRow>
-              ) : (
-                <View style={formStyles.row}>{main}</View>
               )}
-              <View style={[formStyles.row, { justifyContent: 'flex-end' }]}>
-                <SetupButton
-                  small
-                  label={confirm.label(`remove:${row.serverId}`, copy.remove)}
-                  disabled={busy !== null}
-                  onPress={() => confirmRemove(row)}
-                />
-              </View>
+              {(!settled || expanded) && (
+                <View style={[formStyles.row, { justifyContent: 'flex-end' }]}>
+                  <SetupButton
+                    small
+                    label={confirm.label(`remove:${row.serverId}`, copy.remove)}
+                    disabled={busy !== null}
+                    onPress={() => confirmRemove(row)}
+                  />
+                </View>
+              )}
             </View>
           );
         })}

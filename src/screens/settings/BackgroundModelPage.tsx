@@ -23,6 +23,7 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import { favorites, PickRow, toggleFavorite, type SupervisorLabel } from './AutopilotSupervisorRows';
+import { modelPickerOpened } from './modelPickerOpened';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
@@ -206,8 +207,12 @@ export default function BackgroundModelPage() {
     void loadStatus();
   }, [machine?.id, loadStatus]);
 
+  /** The tab the computer was told is open (`modelPickerOpened`). */
+  const told = useRef<string | null>(null);
+  /** The latest `readMenu`, for the read that runs once the computer has the agent's new list. */
+  const readMenuRef = useRef<() => Promise<boolean>>(async () => false);
   const readMenu = useCallback(async (): Promise<boolean> => {
-    if (status === null) return false;
+    if (machine === null || status === null) return false;
     const id = ++reads.current;
     try {
       const answer = (await callMenu({
@@ -227,21 +232,25 @@ export default function BackgroundModelPage() {
         return false;
       }
       setMenu(next as JsonRecord);
+      modelPickerOpened(machine, next as JsonRecord, told, () => void readMenuRef.current());
       return true;
     } catch (err) {
       if (id === reads.current) setError(err instanceof Error ? err.message : String(err));
       return false;
     }
-  }, [callMenu, status]);
+  }, [machine, callMenu, status]);
+  readMenuRef.current = readMenu;
 
   const openPicker = async (): Promise<void> => {
     view.current = { tab: null, query: '', legacyOpen: false };
+    told.current = null;
     if (await readMenu()) setSheetOpen(true);
   };
 
   const closePicker = useCallback(() => {
     setSheetOpen(false);
     setMenu(null);
+    told.current = null;
     reads.current += 1;
   }, []);
 

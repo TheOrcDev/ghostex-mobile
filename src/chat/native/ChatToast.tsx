@@ -1,37 +1,45 @@
 /**
- * The chat's short-lived toast ("Copied", a link's error), shown at the top of the screen that holds
- * it: the session chat (`NativeChatScreen.tsx`) and the voice screen, whose copied lines say so the
- * same way. It floats over the transcript on a frosted surface (opaque with Reduce Transparency on);
- * an error leads with the tone cards' rose alert mark, its words in the calm text colours.
- *
- * CDXC:Dictate 2026-11-13 DECISION: User: "make all of the other errors also look nice", and no black or near-black fills on glass. Supersedes the toast's #1f1f1f fill and its whole-red error text.
+ * The chat's short-lived toast ("Copied", a link's error, the Inbox's Undo), shown just above the chat's controls:
+ * it sits at the bottom of the transcript, over the cards and the chat box (`NativeChatScreen.tsx`), as the
+ * desktop puts a chat's toast above its Inbox bar or chat box (CDXC:AppModal 2026-12-22 in
+ * apps/desktop/src/app/window/toast/placement.rs). It is the shared toast card (`toastLook.ts`): a neutral card with
+ * its kind's dot, and an action as the word alone behind a thin divider.
  */
 
-import { BlurView } from 'expo-blur';
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
-import { useReduceTransparency } from '../../components/common/reduceTransparency';
-import { errorHue } from './cards/ErrorLine';
-import { Glyph } from './cards/icons';
+import {
+  TOAST_DOT_SIZE,
+  toastCardColors,
+  toastDotColor,
+  toastShadow,
+  type ToastKind,
+} from '../../components/common/toastLook';
 import { useTranscriptTheme } from './transcript/theme';
 
 /** One toast; a new `id` shows it again even with the same words. One with an `action` (the
- * Inbox's Undo) shows its button at its end and stays `durationMs`. */
+ * Inbox's Undo) shows its button at its end and stays `durationMs`. `kind` colours its dot; without one an error
+ * is red and anything else green. */
 export type Toast = {
   id: number;
   title?: string;
   message: string;
   error: boolean;
+  kind?: ToastKind;
   action?: { label: string; onPress: () => void };
   durationMs?: number;
 } | null;
 
-/** A short-lived toast at the top of the chat. */
+/** The dot's kind for a chat toast request's `level`. */
+export function toastKindOfLevel(level: string | undefined): ToastKind | undefined {
+  return level === 'info' || level === 'success' || level === 'warning' || level === 'error' ? level : undefined;
+}
+
+/** A short-lived toast just above the chat's controls. */
 export function ChatToast({ toast }: { toast: Toast }) {
   const theme = useTranscriptTheme();
-  const opaque = useReduceTransparency();
   const opacity = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState<Toast>(null);
   useEffect(() => {
@@ -48,6 +56,8 @@ export function ChatToast({ toast }: { toast: Toast }) {
   const shownMessage = useWasmMaskedText(shown?.message ?? '');
   if (shown === null) return null;
   const action = shown.action;
+  const colors = toastCardColors(theme.light);
+  const kind: ToastKind = shown.kind ?? (shown.error ? 'error' : 'success');
   return (
     <Animated.View
       pointerEvents={action === undefined ? 'none' : 'box-none'}
@@ -57,59 +67,41 @@ export function ChatToast({ toast }: { toast: Toast }) {
       <View
         style={[
           styles.toast,
-          {
-            backgroundColor: opaque
-              ? theme.light
-                ? '#ffffff'
-                : '#2a2a2c'
-              : theme.light
-                ? 'rgba(255,255,255,0.72)'
-                : 'rgba(64,64,68,0.55)',
-            borderColor: theme.light ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.12)',
-          },
+          toastShadow(theme.light),
+          { backgroundColor: colors.background, borderColor: colors.border },
         ]}
       >
-        {opaque ? null : (
-          <BlurView
-            tint={theme.light ? 'light' : 'dark'}
-            intensity={60}
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, styles.frost]}
-          />
-        )}
-        {shown.error ? (
-          <View style={styles.mark}>
-            <Glyph name="alert-circle" size={15} color={errorHue(theme.light)} />
-          </View>
-        ) : null}
+        <View style={[styles.dot, { backgroundColor: toastDotColor(kind, theme.light) }]} />
         <View style={styles.words}>
           {shown.title !== undefined ? (
-            <Text style={[styles.toastTitle, { color: theme.foreground }]}>{shownTitle}</Text>
+            <Text style={[styles.toastTitle, { color: colors.title }]} numberOfLines={1}>
+              {shownTitle}
+            </Text>
           ) : null}
           <Text
             style={[
-              styles.toastText,
-              { color: shown.title === undefined ? theme.foreground : theme.cardMuted },
+              shown.title === undefined ? styles.toastTitle : styles.toastText,
+              { color: shown.title === undefined ? colors.title : colors.detail },
             ]}
+            numberOfLines={shown.title === undefined ? 1 : 2}
           >
             {shownMessage}
           </Text>
         </View>
         {action !== undefined ? (
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => {
-              action.onPress();
-              setShown(null);
-            }}
-            style={({ pressed }) => [
-              styles.action,
-              { backgroundColor: pressed ? theme.neutralFillPressed : theme.neutralFill },
-            ]}
-          >
-            <Text style={[styles.actionText, { color: theme.foreground }]}>{action.label}</Text>
-          </Pressable>
+          <View style={[styles.actionCell, { borderLeftColor: colors.divider }]}>
+            <Pressable
+              accessibilityRole="button"
+              hitSlop={8}
+              onPress={() => {
+                action.onPress();
+                setShown(null);
+              }}
+              style={({ pressed }) => [styles.action, pressed && { backgroundColor: colors.pressed }]}
+            >
+              <Text style={[styles.actionText, { color: colors.title }]}>{action.label}</Text>
+            </Pressable>
+          </View>
         ) : null}
       </View>
     </Animated.View>
@@ -117,23 +109,28 @@ export function ChatToast({ toast }: { toast: Toast }) {
 }
 
 const styles = StyleSheet.create({
-  toastRow: { position: 'absolute', top: 8, left: 16, right: 16, alignItems: 'center' },
+  toastRow: { position: 'absolute', bottom: 8, left: 16, right: 16, alignItems: 'center' },
   toast: {
     maxWidth: 420,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
+    borderRadius: 10,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 9,
-    overflow: 'hidden',
+    alignItems: 'center',
+    gap: 10,
   },
-  frost: { borderRadius: 14 },
-  mark: { paddingTop: 1.5 },
+  dot: {
+    alignSelf: 'flex-start',
+    marginTop: (18 - TOAST_DOT_SIZE) / 2,
+    width: TOAST_DOT_SIZE,
+    height: TOAST_DOT_SIZE,
+    borderRadius: TOAST_DOT_SIZE / 2,
+  },
   words: { flexShrink: 1, gap: 2 },
-  toastTitle: { fontSize: 13, fontWeight: '600' },
-  toastText: { fontSize: 13, lineHeight: 18 },
-  action: { marginVertical: -3, paddingHorizontal: 11, paddingVertical: 4, borderRadius: 7 },
+  toastTitle: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  toastText: { fontSize: 12, lineHeight: 17 },
+  actionCell: { borderLeftWidth: StyleSheet.hairlineWidth * 2, paddingLeft: 6 },
+  action: { paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 },
   actionText: { fontSize: 13, fontWeight: '600' },
 });

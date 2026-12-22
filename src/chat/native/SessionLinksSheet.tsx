@@ -216,15 +216,24 @@ export default function SessionLinksSheet({
     },
     [],
   );
+  // The long-press menu holds the session as it was when opened. Check the live flag too.
+  const machineSessions = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]?.summary?.sessions);
+  const linksHidden = visible
+    ? (machineSessions?.find((entry) => entry.sessionId === session.sessionId && entry.projectId === session.projectId)
+        ?.linksHidden ?? session.linksHidden)
+    : session.linksHidden;
   // Opening the sheet reads the session's links now rather than on their usual schedule
   // (server/src/server/session_links_sync.rs `want_session_links_now`).
   useEffect(() => {
     if (!visible) return;
+    if (linksHidden) return;
     void runSessionCommand(machine, refreshSessionLinksCommand(session.sessionId, session.projectId), {
       onError: () => {},
     });
-  }, [visible, machine, session.sessionId, session.projectId]);
-  const machineSessions = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]?.summary?.sessions);
+  }, [visible, machine, session.sessionId, session.projectId, linksHidden]);
+  useEffect(() => {
+    if (visible && linksHidden) onClose();
+  }, [visible, linksHidden, onClose]);
   const merged = coordinatorMergedWorktrees(session, machineSessions ?? []);
   const hasMerged = merged.items.length > 0 || merged.autoCleaned > 0;
   const emptyLinks: GhostexSessionLinks = { items: [], suggested: [], removed: [] };
@@ -236,7 +245,7 @@ export default function SessionLinksSheet({
       link.label,
     ]),
   );
-  if (published === undefined) return null;
+  if (linksHidden || published === undefined) return null;
   const links = sessionLinksWithoutRemoved(published, removing);
 
   const open = (url: string) => {

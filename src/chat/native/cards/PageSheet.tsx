@@ -31,7 +31,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -39,7 +39,6 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { foldUpperHalfInset } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
 import { WebPreviewCopy } from '../../../copy';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { describeForwardFailure, type WebPreviewFailure } from '../../../webPreview/forwards';
@@ -76,6 +75,7 @@ import {
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** How long the first back press keeps the sheet armed for a second one to close it. */
 const CLOSE_ARMED_FOR_MS = 2_000;
@@ -204,10 +204,10 @@ export type PageSheetProps = {
 };
 
 export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
+  useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const windowDims = useWindowDimensions();
   const canShare = useShareLinksSupported(machine);
   const { pages: sharedPages } = useMachineShares(machine.id);
@@ -223,8 +223,8 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [measuredSheetSize, windowDims.width, windowDims.height],
   );
   const pageOrigin = useMemo<PageOrigin>(
-    () => measuredPageOrigin ?? { x: bar.left, y: insets.top + SHEET_BAR_MIN_HEIGHT },
-    [measuredPageOrigin, bar.left, insets.top],
+    () => measuredPageOrigin ?? { x: safe.page.paddingLeft, y: safe.page.paddingTop + SHEET_BAR_MIN_HEIGHT },
+    [measuredPageOrigin, safe.page.paddingLeft, safe.page.paddingTop],
   );
   const webviewRef = useRef<WebView<object>>(null);
   // The machine record is rebuilt on every connection the inventory records; only its id matters.
@@ -243,6 +243,9 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
   const [pictures, setPictures] = useState<ImageViewerList | null>(null);
   const [armed, setArmed] = useState(false);
   const [changed, setChanged] = useState(false);
+  const [canSnooze, setCanSnooze] = useState(true);
+  const [canAskForChanges, setCanAskForChanges] = useState(false);
+  const [canWithdraw, setCanWithdraw] = useState(false);
   const [sourceCheckEpoch, setSourceCheckEpoch] = useState(0);
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
@@ -346,9 +349,12 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     };
   }, [attempt, page, pageId]);
 
-  // Reset `changed` only when switching pages, not on background/foreground transitions.
+  // Reset source flags only when switching pages, not on background/foreground transitions.
   useEffect(() => {
     setChanged(false);
+    setCanSnooze(true);
+    setCanAskForChanges(false);
+    setCanWithdraw(false);
   }, [page, pageId]);
 
   // Asks the page's gxserver whether the file it was published from changed, only while the app is active.
@@ -381,16 +387,25 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
           if (answer.error.code !== 'unreachable' && answer.error.code !== 'serverStarting') return;
           transientError = true;
         } else {
-          const status = (answer.result ?? {}) as { refreshable?: unknown; changed?: unknown };
+          const status = (answer.result ?? {}) as {
+            refreshable?: unknown;
+            changed?: unknown;
+            questionsLeft?: unknown;
+            canAskForChanges?: unknown;
+            canWithdraw?: unknown;
+          };
+          if (typeof status.questionsLeft === 'boolean') setCanSnooze(status.questionsLeft);
+          if (typeof status.canAskForChanges === 'boolean') setCanAskForChanges(status.canAskForChanges);
+          if (typeof status.canWithdraw === 'boolean') setCanWithdraw(status.canWithdraw);
           // A page published without its file's path (an older `ghostex show`) never changes.
-          if (status.refreshable !== true) return;
-          alreadyChanged = status.changed === true;
+          if (status.refreshable !== true && typeof status.questionsLeft !== 'boolean') return;
+          alreadyChanged = status.refreshable === true && status.changed === true;
           if (!refreshingRef.current) setChanged(alreadyChanged);
         }
       }
       timer = setTimeout(() => void check(), nextDelay(alreadyChanged, transientError));
     };
-    timer = setTimeout(() => void check(), SOURCE_CHECK_FAST_MS);
+    timer = setTimeout(() => void check(), 50);
     return () => {
       live = false;
       if (timer !== undefined) clearTimeout(timer);
@@ -587,11 +602,12 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
         if (!uri) return;
         const open = async () => {
           const current = new URL(uri);
-          if (new URL(event.nativeEvent.url).origin !== current.origin) return;
+          // Live pages are sandboxed, so Android names their origin "null"; iOS gives the page's address.
+          const from = event.nativeEvent.url;
+          if (from !== 'null' && new URL(from).origin !== current.origin) return;
           if (message.action === 'browser') {
-            current.hash = 'watch-' + message.id;
-            current.searchParams.delete('gx-floating');
-            await Linking.openURL(current.href);
+            // React Native's URL has no setter for the hash; the sheet's own settings are in it.
+            await Linking.openURL(`${withoutFragment(uri)}#watch-${message.id}`);
             return;
           }
           const video = new URL(message.url);
@@ -639,7 +655,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
       navigationBarTranslucent
     >
       <View
-        style={[styles.sheet, { paddingTop: insets.top, paddingBottom: insets.bottom }, bar.padding]}
+        style={[styles.sheet, safe.page]}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
@@ -710,16 +726,24 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
             // sheet closes, and so does one put in the chat box, which then shows its pill.
             <CardMoreMenu
               rows={pageMenuRows(pageId, {
-                snooze: true,
+                snooze: canSnooze,
                 starred: starredPages?.includes(pageId) ?? false,
                 shared: canShare ? sharedPages.has(pageId) : null,
                 title,
                 theme: pageTheme,
+                askForChanges: canAskForChanges,
+                withdraw: canWithdraw,
               })}
               onTheme={(theme) => {
                 webviewRef.current?.injectJavaScript(setThemeScript(theme));
                 setPageTheme(theme);
               }}
+              onAskForChanges={() => {
+                webviewRef.current?.injectJavaScript(
+                  'window.__ghostexKit&&window.__ghostexKit.openChangeBox&&window.__ghostexKit.openChangeBox();true;',
+                );
+              }}
+              onWithdrawn={close}
               dispatch={chat.dispatch}
               color={P.primary}
               onSnoozed={close}

@@ -20,7 +20,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { Masked } from '../../broadcast/Masked';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';
-import { useVerticalBarSpace } from './verticalBar/VerticalBarArea';
+import { useModalSafeArea } from './modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
 
 import { formatLogTime, logEntryBuild, logEntryText, useAppLogStore } from '../../app/appLog';
@@ -43,7 +43,7 @@ const EXPORT_ON_OPEN_DELAY_MS = 450;
 export default function LogsSheet({ visible, onClose, exportNow = false }: LogsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: true });
   const entries = useAppLogStore((state) => state.entries);
   const [copied, setCopied] = useState(false);
@@ -102,9 +102,9 @@ export default function LogsSheet({ visible, onClose, exportNow = false }: LogsS
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingContainer style={styles.fill}>
-        <Pressable style={[styles.backdrop, bar.padding]} onPress={onClose}>
+        <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
           <Pressable
-            style={[styles.sheet, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
+            style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
             onPress={(event) => event.stopPropagation()}
           >
             {reviewing ? (
@@ -191,7 +191,6 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
     paddingTop: 14,
-    paddingBottom: 24,
     paddingHorizontal: 12,
     maxHeight: '80%',
   },

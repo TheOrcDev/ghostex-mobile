@@ -6,12 +6,18 @@ import {
   PickerRow,
   READABLE_COLUMN,
   SectionHeader,
+  SettingsRowGroup,
   useSettingsStyles,
 } from '../../../screens/settings/SettingsControls';
-import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
+import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { useTranscriptTheme } from '../transcript/theme';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 type Rule = { when: string; agent: string; model: string; effort: string; computer: string };
 const checks = {
@@ -78,6 +84,19 @@ function diff(a: unknown, b: unknown, key = ''): string[] {
   return [key.trim() + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
 }
 
+// Measure inside the modal. An iOS page sheet already starts below the
+// clock, while the same presentation fills the Android window.
+function ControlPanelPage({ children }: React.PropsWithChildren) {
+  const styles = useSettingsStyles();
+  const { bottom } = useModalSafeArea();
+  const keyboardTop = useKeyboardTop();
+  return (
+    <KeyboardAvoidingContainer safeAreaTop style={[styles.container, { paddingBottom: keyboardTop === null ? bottom : 0 }]}>
+      {children}
+    </KeyboardAvoidingContainer>
+  );
+}
+
 export function CoordinatorControl({
   machine,
   projectId,
@@ -114,6 +133,7 @@ export function CoordinatorControl({
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
     [tryCase, setTry] = useState<number | null>(null);
+  useHoldAutoReload(open, 'coordinator-control');
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [open, tab, review, edit, error]);
@@ -187,6 +207,18 @@ export function CoordinatorControl({
       ]}
     >
       <Text style={[styles.cardLabel, active && { fontWeight: '600' }]}>{s}</Text>
+    </Pressable>
+  );
+  const action = (title: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      disabled={busy}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 44, justifyContent: 'center', paddingHorizontal: 4, opacity: busy || pressed ? 0.5 : 1,
+      })}
+    >
+      <Text style={{ color: P.accent, fontSize: 15, fontWeight: '500' }}>{title}</Text>
     </Pressable>
   );
   const field = (s: string, update: (value: string) => void, placeholder = '') => (
@@ -274,25 +306,36 @@ export function CoordinatorControl({
       <>
         {!review ? (
           <>
-            <PickerRow
-              label={destinations[tab]?.detail ?? 'Coordinator'}
-              sheetTitle="Control panel"
-              options={destinations}
-              value={tab}
-              onChange={(i) => {
-                if (busy) return;
-                back();
-                setTab(i);
-                if (i === 7) {
-                  setGuide('');
-                  setWorker('');
-                  void call('preview');
-                }
-              }}
-            />
-            {button((c.profile || 'Profiles') + '   ·   Save as…', () =>
-              setPicker(picker === 'profiles' ? '' : 'profiles')
-            )}
+            <SettingsRowGroup>
+              <PickerRow
+                label="Section"
+                sheetTitle="Control panel"
+                options={destinations}
+                value={tab}
+                onChange={(i) => {
+                  if (busy) return;
+                  back();
+                  setTab(i);
+                  if (i === 7) {
+                    setGuide('');
+                    setWorker('');
+                    void call('preview');
+                  }
+                }}
+              />
+              <View style={{ height: 1, marginLeft: 12, backgroundColor: P.ink(0.1) }} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: picker === 'profiles' }}
+                disabled={busy}
+                onPress={() => setPicker(picker === 'profiles' ? '' : 'profiles')}
+                style={({ pressed }) => [styles.row, styles.framed, pressed && styles.rowPressed]}
+              >
+                <Text style={styles.rowLabel}>Profiles</Text>
+                <Text style={[styles.value, { flexShrink: 1 }]} numberOfLines={1}>{c.profile || 'Save or switch'}</Text>
+                <Text style={styles.chevron}>{picker === 'profiles' ? '⌃' : '›'}</Text>
+              </Pressable>
+            </SettingsRowGroup>
             {picker === 'profiles' ? (
               <>
                 {label('Memory, goal, instructions and first message stay private.', true)}
@@ -310,17 +353,21 @@ export function CoordinatorControl({
           </>
         ) : null}
         {pending ? (
-          <>
-            {label(data.pending.revision === data.revision ? 'Agent edit waiting' : 'Outdated proposal')}
-            {!changes.length && data.pending.revision === data.revision
-              ? button('Review edit', () => {
-                  if (data.pending.draft) setDraft(data.pending.draft);
-                  setProposal(true);
-                  setReview(true);
-                })
-              : null}
-            {button('Dismiss edit', () => void call('dismiss'))}
-          </>
+          <View style={[styles.card, { gap: 0, paddingBottom: 0 }]}>
+            {label(data.pending.revision === data.revision
+              ? 'Your coordinator suggested changes.'
+              : 'Settings changed since this suggestion. It can no longer be applied.')}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+              {!changes.length && data.pending.revision === data.revision
+                ? action('Review suggestion', () => {
+                    if (data.pending.draft) setDraft(data.pending.draft);
+                    setProposal(true);
+                    setReview(true);
+                  })
+                : null}
+              {action('Dismiss suggestion', () => void call('dismiss'))}
+            </View>
+          </View>
         ) : null}
         {review ? (
           <>
@@ -331,7 +378,7 @@ export function CoordinatorControl({
           </>
         ) : (
           <>
-            <SectionHeader title={tabs[tab] ?? 'Coordinator'} />
+            {tab !== 0 || edit !== null ? <SectionHeader title={tabs[tab] ?? 'Coordinator'} /> : null}
             {tab === 0 ? (
               rule && edit !== null ? (
                 <>
@@ -371,7 +418,7 @@ export function CoordinatorControl({
                     <>
                       {edit > 0 ? button('Move up', () => move(edit, edit - 1)) : null}
                       {edit + 1 < c.rules.length ? button('Move down', () => move(edit, edit + 1)) : null}
-                      {button('Remove case', () => {
+                      {button('Remove rule', () => {
                         config({ rules: c.rules.filter((_, i) => i !== edit) });
                         back();
                       })}
@@ -381,11 +428,15 @@ export function CoordinatorControl({
                 </>
               ) : (
                 <>
-                  {button('+ Add case', () => {
-                    config({ rules: [...c.rules, { when: '', agent: '', model: '', effort: '', computer: '' }] });
-                    setEdit(c.rules.length);
-                  })}
-                  {sessionId && !changes.length && !pending ? button('Ask agent', () => setPicker('ask')) : null}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                    <Text accessibilityRole="header" style={[styles.cardLabel, { fontWeight: '600', paddingLeft: 4 }]}>
+                      Thread rules
+                    </Text>
+                    {action('+ Add rule', () => {
+                      config({ rules: [...c.rules, { when: '', agent: '', model: '', effort: '', computer: '' }] });
+                      setEdit(c.rules.length);
+                    })}
+                  </View>
                   {picker === 'ask' ? (
                     <>
                       {field(ask, setAsk, 'What should your coordinator change?')}
@@ -398,9 +449,8 @@ export function CoordinatorControl({
                       })}
                     </>
                   ) : null}
-                  {button('Try thread', () => setTry(tryCase === null ? c.rules.length : null))}
                   {tryCase !== null
-                    ? label('Choose a case to preview. Implementation stays with the original designer.')
+                    ? label('Choose a rule to preview. Implementation stays with the original designer.')
                     : null}
                   {[...c.rules, c.fallback].map((r, i) => (
                     <LinkRow
@@ -415,7 +465,13 @@ export function CoordinatorControl({
                       }}
                     />
                   ))}
-                  {label('First match wins. Follow-ups stay in their thread. Unavailable picks wait.', true)}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 }}>
+                    {action(tryCase === null ? 'Try a thread' : 'End preview', () =>
+                      setTry(tryCase === null ? c.rules.length : null)
+                    )}
+                    {sessionId && !changes.length && !pending ? action('Ask agent', () => setPicker('ask')) : null}
+                  </View>
+                  {label('The first matching rule wins. Follow-ups stay in the same thread. Unavailable picks wait.', true)}
                 </>
               )
             ) : null}
@@ -557,63 +613,69 @@ export function CoordinatorControl({
         ) : null}
       </Pressable>
       <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.container}
-        >
-          <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
-            <View style={{ flex: 1 }}>
-              <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
-                Control panel
-              </Text>
-              <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+        <SafeAreaProvider>
+          <ControlPanelPage>
+            <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Close Control panel"
+                onPress={() => setOpen(false)}
+                style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}
+              >
+                <Glyph name="chevron-left" size={24} color={P.foreground} />
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Text accessibilityRole="header" style={[styles.cardLabel, { fontSize: 18, fontWeight: '600' }]}>
+                  Control panel
+                </Text>
+                <Caption>{sessionId ? 'Running coordinator' : 'New coordinator'}</Caption>
+              </View>
             </View>
-            {button('Close', () => setOpen(false))}
-          </View>
-          <ScrollView
-            ref={scroll}
-            keyboardShouldPersistTaps="handled"
-            style={READABLE_COLUMN}
-            contentContainerStyle={[styles.list, { paddingTop: 0 }]}
-          >
-            {busy ? label('Working…') : null}
-            {error ? (
-              <>
-                {label(error)}
-                {button('Discard and reload', () => void call('read'))}
-              </>
+            <ScrollView
+              ref={scroll}
+              keyboardShouldPersistTaps="handled"
+              style={READABLE_COLUMN}
+              contentContainerStyle={[styles.list, { paddingTop: 0 }]}
+            >
+              {busy ? label('Working…') : null}
+              {error ? (
+                <>
+                  {label(error)}
+                  {button('Discard and reload', () => void call('read'))}
+                </>
+              ) : null}
+              {page && draft ? content(draft, page) : null}
+            </ScrollView>
+            {page && draft && (review || edited) ? (
+              <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}>
+                {review ? (
+                  <>
+                    {button('Back', () => {
+                      setReview(false);
+                      setEdit(null);
+                      setTry(null);
+                      setPicker('');
+                      setError('');
+                    })}
+                    {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
+                  </>
+                ) : (
+                  <>
+                    {button('Discard draft', () => {
+                      setDraft(page.draft);
+                      setProposal(false);
+                      setEdit(null);
+                      setPicker('');
+                      setTry(null);
+                      setError('');
+                    })}
+                    {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
+                  </>
+                )}
+              </View>
             ) : null}
-            {page && draft ? content(draft, page) : null}
-          </ScrollView>
-          {page && draft && (review || edited) ? (
-            <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, paddingBottom: 28, gap: 8 }]}>
-              {review ? (
-                <>
-                  {button('Back', () => {
-                    setReview(false);
-                    setEdit(null);
-                    setTry(null);
-                    setPicker('');
-                    setError('');
-                  })}
-                  {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
-                </>
-              ) : (
-                <>
-                  {button('Discard draft', () => {
-                    setDraft(page.draft);
-                    setProposal(false);
-                    setEdit(null);
-                    setPicker('');
-                    setTry(null);
-                    setError('');
-                  })}
-                  {!page.pending.id || proposal ? button('Review changes', () => setReview(true), true) : null}
-                </>
-              )}
-            </View>
-          ) : null}
-        </KeyboardAvoidingView>
+          </ControlPanelPage>
+        </SafeAreaProvider>
       </Modal>
     </>
   );

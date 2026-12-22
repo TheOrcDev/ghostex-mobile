@@ -11,9 +11,9 @@
  */
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../components/common/modalSafeArea';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
@@ -47,7 +47,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const { machineId } = route.params;
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId) ?? null);
   const appearance = useAppearance();
-  const insets = useSafeAreaInsets();
+  const safe = useModalSafeArea();
   const [state, setState] = useState<State>({ kind: 'starting' });
   const [attempt, setAttempt] = useState(0);
   /** The start is held by the computer's ask-once prompt. */
@@ -233,7 +233,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
         </View>
       )}
       {state.kind === 'ready' && state.problem !== null && !problemHidden && !locked ? (
-        <View style={[styles.problemLayer, { bottom: insets.bottom + 16 }]} pointerEvents="box-none">
+        <View style={[styles.problemLayer, { bottom: safe.bottom + 16 }]} pointerEvents="box-none">
           <View style={cardStyle}>
             <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{state.problem.title}</Text>
             {state.problem.steps !== '' ? (
@@ -276,7 +276,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
           </View>
         </View>
       ) : null}
-      <View style={[styles.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
+      <View style={[styles.topBar, { top: safe.frame.paddingTop + 8, paddingLeft: safe.frame.paddingLeft, paddingRight: safe.frame.paddingRight }]} pointerEvents="box-none">
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={RemoteScreenCopy.close}
@@ -299,19 +299,19 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
         ) : null}
       </View>
       {switchFailed ? (
-        <View style={[styles.toast, { bottom: insets.bottom + 16 }]} pointerEvents="none">
+        <View style={[styles.toast, { bottom: safe.bottom + 16 }]} pointerEvents="none">
           <Text style={styles.pillText}>{RemoteScreenCopy.displaySwitchFailed}</Text>
         </View>
       ) : null}
       <Modal visible={picking} transparent animationType="fade" onRequestClose={() => setPicking(false)}>
-        <Pressable style={styles.sheetBackdrop} onPress={() => setPicking(false)}>
-          <View
+        <Pressable style={[styles.sheetBackdrop, safe.frame]} onPress={() => setPicking(false)}>
+          <ScrollView
+            contentContainerStyle={{ paddingBottom: safe.bottom + 12, paddingHorizontal: 12, paddingTop: 14, gap: 2 }}
             style={[
               styles.sheet,
               {
                 backgroundColor: appearance.card,
                 borderColor: appearance.border,
-                paddingBottom: insets.bottom + 12,
               },
             ]}
           >
@@ -336,7 +336,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </Pressable>
       </Modal>
     </View>
@@ -424,9 +424,7 @@ const styles = StyleSheet.create({
   },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
   sheet: {
-    gap: 2,
-    paddingHorizontal: 12,
-    paddingTop: 14,
+    flexGrow: 0,
     borderTopLeftRadius: 14,
     borderTopRightRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,

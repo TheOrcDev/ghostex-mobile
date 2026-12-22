@@ -15,6 +15,7 @@ import type { UserAction } from '../../rust/actions';
 import type { ChatImageState } from '../../rust/host';
 import { openChatImageViewer, type ChatImage } from '../cards';
 import { Glyph } from './icons';
+import { SecretAttachment } from './SecretAttachment';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useImageDisplay, type ChatImageSource } from '../transcript/context';
 import type { ComposerReference } from './references';
@@ -65,7 +66,8 @@ export function AttachmentPreviews({
       dispatch({ type: 'loadImage', path: tile.path });
     }
   }, [tiles, images, dispatch]);
-  if (tiles.length === 0 && pending === 0 && failed.length === 0) return null;
+  const secrets = references.filter((reference) => reference.kind === 'secret');
+  if (secrets.length === 0 && tiles.length === 0 && pending === 0 && failed.length === 0) return null;
   const viewerImages: ChatImage[] = tiles.map((tile) => ({
     transport: 'read',
     path: tile.path,
@@ -77,6 +79,14 @@ export function AttachmentPreviews({
   const seen = new Map<string, number>();
   return (
     <View style={styles.row}>
+      {secrets.map((row, index) => (
+        <SecretAttachment
+          key={`secret-${index}-${row.path}`}
+          name={row.label}
+          path={row.path}
+          onRemove={() => dispatch({ type: 'removeAttachment', text: draft, start: row.start, end: row.end })}
+        />
+      ))}
       {tiles.map((tile, index) => {
         const image = images[tile.path];
         const occurrence = seen.get(tile.path) ?? 0;

@@ -12,7 +12,7 @@
  */
 
 import { useSettingsStore } from '../settings/store';
-import { editSyncedEntry } from './settingsSync';
+import { editSyncedEntry, useSettingsSyncStore } from './settingsSync';
 import { useSyncedEntriesStore } from './syncedEntries';
 
 export const PRIMARY_KEY = 'group/primary';
@@ -116,13 +116,41 @@ export function usePrimaryComputer(): PrimaryComputer | null {
   return carrying ? primaryOf(values) : null;
 }
 
-/** "From Atlas" for the settings of `category` while they follow the primary computer Atlas. */
+/** How long since the last exchange with the main computer still counts as in touch (rounds run every 30s). */
+const IN_TOUCH_MS = 10 * 60_000;
+
+function agoText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+  return `${Math.floor(minutes / 1440)} d ago`;
+}
+
+/**
+ * "From Atlas" for the settings of `category` while they follow the primary computer Atlas, and "From Atlas ·
+ * offline (last seen 2 h ago)" while this phone, which is paired with Atlas, hasn't synced with it lately.
+ *
+ * CDXC:SettingsSync 2026-12-19 DECISION:
+ * User (Live page Q1980): the phone keeps its one line per page and adds "· offline" when it can tell cheaply. It can
+ * only for a main computer this phone is paired with (its own last exchange with it); a main computer it reaches only
+ * through another computer shows no offline state.
+ */
 export function usePrimaryLine(category: PhoneSyncCategory): string | null {
   const values = useSyncedEntriesStore((state) => state.values);
   const hlcs = useSyncedEntriesStore((state) => state.hlcs);
+  const serverIdByMachine = useSyncedEntriesStore((state) => state.serverIdByMachine);
+  const lastSyncAt = useSettingsSyncStore((state) => state.lastSyncAt);
   const primary = usePrimaryComputer();
   if (primary === null || !categoryFollowsPrimary(values, hlcs, category)) return null;
-  return `From ${primary.name}`;
+  const machineId = Object.keys(serverIdByMachine).find((id) => serverIdByMachine[id] === primary.serverId);
+  if (machineId === undefined) return `From ${primary.name}`;
+  const last = lastSyncAt[machineId];
+  const now = Date.now();
+  if (last !== undefined && now - last < IN_TOUCH_MS) return `From ${primary.name}`;
+  return last === undefined
+    ? `From ${primary.name} · offline`
+    : `From ${primary.name} · offline (last seen ${agoText(now - last)})`;
 }
 
 /** The phone's categories that follow the primary, by their Settings › Sync names. */

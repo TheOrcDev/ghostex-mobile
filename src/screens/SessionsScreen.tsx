@@ -83,7 +83,7 @@ import {
 import { EditGlyph } from '../components/sessions/unified/glyphs';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
-import { useVoiceStore, voiceActive } from '../voice/conversation';
+import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
 import MachineTabs, {
   MACHINE_TAB_ADD,
   type MachineTabItem,
@@ -128,7 +128,6 @@ import { expandedGroupBackground, inkWash, sidebarInk } from '../components/sess
 import SessionSearchSheet, { type ProjectHistoryScope } from '../components/sessions/SessionSearchSheet';
 import DrawerBlockView, { type DrawerBlockActions } from './sessions-screen/DrawerBlockView';
 import { useGbots } from './sessions-screen/use-gbots';
-import { recentProjectsWithoutGbots } from '../contract/gbotsFilter';
 import { gbotsOnIn, gbotsSpace, openedByChief, type GbotChatItem } from '../contract/gbots';
 import GbotsList from '../components/sessions/GbotsList';
 import { GbotsMainCard, GbotsMainPill, useGbotsMain } from '../components/sessions/GbotsMainCard';
@@ -288,9 +287,15 @@ export default function SessionsScreen({ navigation }: Props) {
   const primaryAgentId = useLauncherStore((state) => state.primaryAgentId);
   const agentByProject = useLauncherStore((state) => state.agentByProject);
   const agentBySpace = useLauncherStore((state) => state.agentBySpace);
+  const agentPickedOver = useLauncherStore((state) => state.agentPickedOver);
   const agentChoices = useMemo(
-    () => ({ last: primaryAgentId, byProject: agentByProject, bySpace: agentBySpace }),
-    [primaryAgentId, agentByProject, agentBySpace],
+    () => ({
+      last: primaryAgentId,
+      byProject: agentByProject,
+      bySpace: agentBySpace,
+      pickedOver: agentPickedOver,
+    }),
+    [primaryAgentId, agentByProject, agentBySpace, agentPickedOver],
   );
   const lastActionByProject = useLauncherStore((state) => state.lastActionByProject);
   const selectedSessionKey = useTerminalStore((state) => state.selectedSessionKey);
@@ -575,6 +580,7 @@ export default function SessionsScreen({ navigation }: Props) {
       return {
         scope: parseAgentChoiceScope(whole?.newSessionAgentScope),
         place: agentChoicePlace(machineId, projectId, worktreeParent, spaceId),
+        defaultAgentId: whole?.defaultAgentId ?? '',
       };
     },
     [machine?.id, inventoriesByMachineId, selectedSpaceId, selectedSpaceIdByMachine, selectedWorkspaceIdByMachine],
@@ -816,8 +822,6 @@ export default function SessionsScreen({ navigation }: Props) {
     },
     [machineTabs],
   );
-
-  const recentProjects = recentProjectsWithoutGbots(selectedInventory?.summary);
 
   // -------------------------------------------------------------------------
   // Actions.
@@ -2097,6 +2101,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <SessionsBottomBar>
         <VoiceButton
           machine={machine}
+          alwaysShow={VOICE_SUPPORTED && machine !== null && !isDemoMachine(machine)}
           style={styles.bottomItem}
           color={sidebarAppearance.foreground}
           size={20}
@@ -2239,7 +2244,6 @@ export default function SessionsScreen({ navigation }: Props) {
         phoneBoxStart={phoneBoxStart}
         setPhoneBoxStart={setPhoneBoxStart}
         afterProjectSheet={afterProjectSheet}
-        recentProjects={recentProjects}
         sortedConnectionEntries={sortedConnectionEntries}
       />
 

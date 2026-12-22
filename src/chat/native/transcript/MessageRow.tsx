@@ -67,6 +67,7 @@ import { SideQuestionRow } from './SideQuestionRow';
 import { BoxedToolCards, InWorkingLine } from './ToolCard';
 import { BoxedCardToolRows, hasVisibleTools, ShellCommandCard, ToolRows } from './ToolRows';
 import { fileNames, QuietEditLine } from './quietWork';
+import { SecretAttachment } from '../composer/SecretAttachment';
 import { LeftUserMessage, userStyleProse } from './userMessageLook';
 import { AgentReplyBubble, agentBubble } from './agentReplyBubble';
 import { ReplySenderLine, YouSenderLine } from './senderLine';
@@ -152,6 +153,49 @@ function ApiErrorRow({ message }: { message: ProjectedMessage }) {
   const { apiErrorCard } = useTranscriptFlags();
   if (obj(apiErrorCard)?.messageId === message.id) return <ApiErrorCard card={apiErrorCard} dispatch={dispatch} />;
   return <ApiErrorNote error={message.apiError} time={message.time} />;
+}
+
+/**
+ * Quiet page chip inside a user bubble sent via Live page "Ask for changes…"
+ * (`pageChange`, gx-chat-core `transcript/page_change.rs`; desktop `transcript.rs` `page_change_chip`).
+ */
+function PageChangeChip({ change }: { change: Record<string, unknown> }) {
+  const { dispatch, theme } = useTranscriptEnv();
+  const label = str(change, 'label') || str(change, 'title');
+  if (label.length === 0) return null;
+  const pageId = str(change, 'pageId');
+  const page = obj(change.page);
+  const pageUrl = str(page, 'url');
+  const clickable = pageUrl.length > 0 || pageId.length > 0;
+  const fill = theme.ink(theme.light ? 0.05 : 0.08);
+  const pressedFill = theme.ink(theme.light ? 0.1 : 0.15);
+  const inner = (
+    <>
+      <Glyph name="file-text" size={12} color={theme.muted} />
+      <Text numberOfLines={1} style={[styles.pageChangeText, { color: theme.muted }]}>
+        {label}
+      </Text>
+    </>
+  );
+  if (!clickable) {
+    return <View style={[styles.pageChangeChip, { backgroundColor: fill }]}>{inner}</View>;
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => {
+        if (pageUrl.length > 0) {
+          dispatch({ type: 'openMarkdownLink', href: pageUrl, external: false });
+        } else if (pageId.length > 0) {
+          dispatch({ type: 'openResource', id: pageId });
+        }
+      }}
+      style={({ pressed }) => [styles.pageChangeChip, { backgroundColor: pressed ? pressedFill : fill }]}
+    >
+      {inner}
+    </Pressable>
+  );
 }
 
 /**
@@ -250,8 +294,24 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     );
   // Pictures still being saved show as loading tiles where they will land (core `composer/attaching.rs`).
   const loading = attaching.get(message.id)?.pictures ?? 0;
-  const content = <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>;
-  const hasBody = body.length > 0 || loading > 0;
+  const secrets = message.secretAttachments ?? [];
+  const pageChange = obj(message.pageChange);
+  const pageChangeChip = pageChange !== null ? <PageChangeChip change={pageChange} /> : null;
+  const content = (
+    <>
+      {pageChangeChip}
+      {body.length > 0 || loading > 0 ? (
+        <WithLoadingPictures count={loading}>{body.length > 0 ? bubble : null}</WithLoadingPictures>
+      ) : null}
+      {secrets.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: body.length > 0 ? 6 : 0,
+          justifyContent: chatLook.messageLayout === 'left' ? 'flex-start' : 'flex-end' }}>
+          {secrets.map((row, index) => <SecretAttachment key={index} name={row.name} path={row.path} />)}
+        </View>
+      ) : null}
+    </>
+  );
+  const hasBody = body.length > 0 || loading > 0 || secrets.length > 0 || pageChangeChip !== null;
   // Show who sent each message: "You" above your message, on its side (`senderLine.tsx`).
   const you = chatLook.senderNames === true;
   // Message layout Left aligned, or any Your messages style (`userMessageLook.tsx`).
@@ -327,13 +387,15 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const find = useRowFind();
   let lead = null;
   let toolsRendered = false;
+  let railThought = false;
   if (body.length > 0) {
     // The running turn's thought is one closed line, and so is every thought in Simple mode that
     // owns no calls; a running thought folds the calls it made behind its line, as a reply's
     // sentence does (`thinkingCard.calls`), and any other leaves them to the run below (desktop
     // `thinking_card.rs`, gx-chat-core `thinking_card.rs`).
     if (reasoning && (message.thinkingCard !== undefined || (simple && !hasTools))) {
-      lead = <ThinkingLine id={id} body={body} message={message} />;
+      railThought = boxedTools && !inWorkFold && quietSteps !== true;
+      lead = <ThinkingLine id={id} body={body} message={message} onRail={railThought} />;
       toolsRendered = message.thinkingCard?.calls !== undefined;
     } else if (reasoning && hasTools) {
       // A reasoning headline owns the tools that followed it (React's ReasoningRow).
@@ -492,10 +554,16 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
         </>
       ) : (
         <>
-          {filesCard ? <MessageFiles message={message} /> : null}
+          {filesCard && railThought ? (
+            <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
+              <MessageFiles message={message} />
+            </View>
+          ) : filesCard ? (
+            <MessageFiles message={message} />
+          ) : null}
           {/* On an opened Quiet View line the files card and the calls' card sit the rail's gap
               apart, as every other card there (desktop `transcript.rs`, `RAIL_ROW_GAP`). */}
-          {toolsRendered ? null : filesCard && boxedRows ? (
+          {toolsRendered ? null : (filesCard || railThought) && boxedRows ? (
             <View style={{ marginTop: RAIL_ROW_GAP - MESSAGE_PART_GAP }}>
               <ToolRows message={message} />
             </View>
@@ -649,13 +717,14 @@ const THOUGHT_FADE_CURVE = Easing.bezier(0.4, 0, 0.2, 1);
  * "Thought" after, and its line (the newest finished one while it streams). Inside an opened Quiet
  * View Working line it renders as `BoxedThinkingCard` matching plain tool-call cards.
  */
-function ThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+type ThoughtProps = { id: string; body: string; message: ProjectedMessage; onRail: boolean };
+
+function ThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const inWorkingLine = useContext(InWorkingLine);
-  const { inWorkFold, quietSteps } = useFoldPlace();
-  if (message.thinkingCard !== undefined && inWorkingLine && !inWorkFold && quietSteps !== true) {
+  if (message.thinkingCard !== undefined && inWorkingLine && onRail) {
     return <BoxedThinkingCard id={id} body={body} message={message} />;
   }
-  return <SlimThinkingLine id={id} body={body} message={message} />;
+  return <SlimThinkingLine id={id} body={body} message={message} onRail={onRail} />;
 }
 
 /**
@@ -748,7 +817,7 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
   );
 }
 
-function SlimThinkingLine({ id, body, message }: { id: string; body: string; message: ProjectedMessage }) {
+function SlimThinkingLine({ id, body, message, onRail }: ThoughtProps) {
   const { theme, mutedThinking, workOpen } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, `thinking-card:${id}`);
@@ -768,7 +837,7 @@ function SlimThinkingLine({ id, body, message }: { id: string; body: string; mes
   const expandable = live || message.thinkingRow?.expandable !== false;
   const title = live ? 'Thinking\u2026' : 'Thought';
   return (
-    <View style={styles.thinkingLine}>
+    <View style={[styles.thinkingLine, !onRail && styles.thinkingSpace]}>
       <Pressable
         disabled={!expandable}
         onPress={toggle}
@@ -871,7 +940,8 @@ const styles = chatTextSheet({
   thinkingColumn: { flex: 1, minWidth: 0, gap: 4 },
   capped: { maxHeight: THINKING_CAP, overflow: 'hidden' },
   // The tool row's shape (`ToolRows.tsx`: ROW_PAD_X 8, TILE 22).
-  thinkingLine: { gap: 4, minWidth: 0, marginBottom: 6 },
+  thinkingLine: { gap: 4, minWidth: 0 },
+  thinkingSpace: { marginBottom: 6 },
   thinkingTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -917,6 +987,18 @@ const styles = chatTextSheet({
   boxedThoughtProse: { paddingHorizontal: SINGLE_LINE_CARD.paddingX, paddingTop: 10, paddingBottom: 11, minWidth: 0 },
   boxedThoughtPictures: { paddingHorizontal: SINGLE_LINE_CARD.paddingX, paddingBottom: 8 },
   promptColumn: { gap: 8 },
+  pageChangeChip: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    marginBottom: 5,
+  },
+  pageChangeText: { fontSize: PROSE_SIZE - 2.5, lineHeight: 16, flexShrink: 1 },
   slashCommand: { fontFamily: MONO_FONT, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   showMore: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   showMoreText: { fontSize: PROSE_SIZE },

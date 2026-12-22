@@ -23,7 +23,7 @@ import { Masked } from '../../broadcast/Masked';
 import { plural } from '../../plural';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../../components/common/modalSafeArea';
 
 import { collabCall } from '../../chat/native/cards/collabCall';
 import {
@@ -465,7 +465,7 @@ function LogSheet({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
-  const insets = useSafeAreaInsets();
+  const safe = useModalSafeArea();
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable
@@ -474,9 +474,10 @@ function LogSheet({
         style={{
           flex: 1,
           backgroundColor: 'rgba(0,0,0,0.55)',
-          paddingTop: insets.top + 24,
-          paddingBottom: insets.bottom + 24,
-          paddingHorizontal: 16,
+          paddingTop: safe.frame.paddingTop + 24,
+          paddingBottom: safe.bottom + 24,
+          paddingLeft: safe.frame.paddingLeft + 16,
+          paddingRight: safe.frame.paddingRight + 16,
           justifyContent: 'center',
         }}
       >

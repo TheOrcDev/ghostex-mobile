@@ -117,7 +117,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "autopilotSupervisor": {
     "title": "Supervisor model",
-    "subtitle": "The agent that wakes for judgment calls: any agent, model and effort from the new session's model picker (Claude Opus 5.5 at medium by default). It runs commands without asking and starts on an account with room.",
+    "subtitle": "The agent that wakes for judgment calls: any agent, model and effort from the new session's model picker (Claude Opus 5.6 at medium by default). It runs commands without asking and starts on an account with room.",
     "options": [],
     "keywords": []
   },
@@ -135,7 +135,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "backgroundModelCommitMessages": {
     "title": "Git commit messages",
-    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses your Default Prompt Agent instead.",
+    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses the agent for Ghostex's own prompts instead.",
     "options": [],
     "keywords": []
   },
@@ -184,6 +184,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "hardware keyboard"
     ]
   },
+  "chatQueueWhileWorking": {
+    "title": "Queue while working",
+    "subtitle": "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.",
+    "options": [],
+    "keywords": [
+      "busy",
+      "enter",
+      "follow-up",
+      "wait for idle",
+      "steer",
+      "next turn"
+    ]
+  },
   "chatQuietViewCalm": {
     "title": "Calm Quiet View",
     "subtitle": "Keep the turn that is running as one line that counts its time (Working · 1m 12s), and have each line name only its reports; open a line to see the tool calls and messages sent inside it. Experience's Chill turns it on.",
@@ -192,7 +205,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "chatToolCallLines": {
     "title": "Tool call lines",
-    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Normal keeps them shut. Off keeps the tool rows. Experimental, off by default.",
+    "subtitle": "Draw each run of an agent's tool calls as one quiet line that says what it is doing or did, with the calls as rows under it. Detailed view opens the lines, Normal keeps them shut. Off keeps the tool rows. Beta, off by default.",
     "options": [],
     "keywords": []
   },
@@ -760,16 +773,16 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "projectSessionOrder": {
     "title": "Session order (Project sidebar)",
-    "subtitle": "Order the Project sidebar's Working and Sessions sections by recent activity (a session moves up when it needs you, starts working or you send it a message), alphabetically by title, or by when each was created, newest first. Alphabetical and Created never move a session when it works, finishes or you open it. Manual never moves one on its own either: drag sessions to arrange them, and a new session appears at the top. With Group working sessions on, a session still moves between Working and Sessions when it starts or stops working; the order within each section stays fixed. Pinned, Drafts, Parked and Snoozed sessions keep their own order. Applies to the phone too. Also in the sidebar's Sort & Filter menu. Shown while the Project sidebar is selected.",
+    "subtitle": "Manual, the default, keeps the Project sidebar's Working and Sessions sections in the order you drag sessions into: a new session goes to the top when you send its first message, and after that only dragging moves it. Or order them by recent activity (a session moves up when it needs you, starts working or you send it a message), alphabetically by title, or by when each was created, newest first. Alphabetical and Created never move a session when it works, finishes or you open it. Switching to Manual starts from the order the list shows at that moment. With Group working sessions on, a session still moves between Working and Sessions when it starts or stops working; the order within each section stays fixed. Pinned, Drafts, Parked and Snoozed sessions keep their own order. Applies to the phone too. Also in the sidebar's Sort & Filter menu. Shown while the Project sidebar is selected.",
     "options": [
+      "Manual (drag to rearrange)",
+      "manual",
       "Recent activity",
       "recent",
       "Alphabetical",
       "alphabetical",
       "Created (newest first)",
-      "created",
-      "Manual (drag to rearrange)",
-      "manual"
+      "created"
     ],
     "keywords": []
   },

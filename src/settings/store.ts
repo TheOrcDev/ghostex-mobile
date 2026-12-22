@@ -324,6 +324,8 @@ export type GhostexSettings = ThemeColourSettings & {
   sessionsListLayout: SessionsListLayout | null;
   /** Settings › Notifications › Alert me for (`attentionAlerts` in src/notifications/attentionAlerts.ts). */
   attentionAlertsFor: AttentionAlertsFor;
+  /** Android ongoing notification rows, independent of which events trigger alerts. */
+  ongoingNeedsYouOnly: boolean;
   /** Unified only: one group per project, kept from before Sidebar organization sync (see `sessionsListLayout`). */
   sessionsListGroupByProject: boolean;
   /** Unified only: the Moving section, kept from before Sidebar organization sync (see `sessionsListLayout`). */
@@ -513,6 +515,7 @@ export function defaultSettings(): GhostexSettings {
     readAloudRate: 1,
     sessionsListLayout: null,
     attentionAlertsFor: 'all',
+    ongoingNeedsYouOnly: false,
     sessionsListGroupByProject: false,
     sessionsListWorkingSection: true,
     sessionsListHideProjectsWithoutSessions: null,
@@ -946,6 +949,7 @@ function sanitizeSettings(value: unknown): GhostexSettings {
       record.sessionsListLayout === 'unified' || record.sessionsListLayout === 'project'
         ? record.sessionsListLayout
         : defaults.sessionsListLayout,
+    ongoingNeedsYouOnly: bool('ongoingNeedsYouOnly', defaults.ongoingNeedsYouOnly),
     attentionAlertsFor: record.attentionAlertsFor === 'needsYou' ? 'needsYou' : defaults.attentionAlertsFor,
     sessionsListGroupByProject: bool('sessionsListGroupByProject', defaults.sessionsListGroupByProject),
     sessionsListWorkingSection: bool('sessionsListWorkingSection', defaults.sessionsListWorkingSection),

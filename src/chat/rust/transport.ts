@@ -95,6 +95,7 @@ const METHOD_ALIASES: Readonly<Record<string, string>> = {
 
 /** The `session-chat-rpc` command line for one request. Base64 so no shell re-quotes the JSON. */
 export function sessionChatRpcCommand(method: string, params: unknown): string {
+  if (linkOnlyButton(method, params) !== null) throw new Error('This request needs a private chat link.');
   if (!METHOD_PATTERN.test(method)) throw new Error(`Invalid chat request method: ${method}`);
   return `ghostex session-chat-rpc ${method} --params-base64 ${btoa(utf8Binary(JSON.stringify(params ?? {})))}`;
 }
@@ -233,7 +234,14 @@ async function sessionChatRpcOverSsh(
     await ensureConnected(machine);
     const exec = await execRemoteCommand(machine.id, sessionChatRpcCommand(method, params), timeoutMs);
     const outcome = lastJsonLine(exec.stdout);
-    if (outcome?.ok === true) return { result: outcome.result ?? null, error: null };
+    if (outcome?.ok === true) {
+      // The SSH command route puts params on argv. Hide the attachment option
+      // even when the daemon itself supports saving a private file.
+      if (method === 'readSessionChat' && outcome.result && typeof outcome.result === 'object') {
+        return { result: { ...outcome.result, canAttachSecret: false }, error: null };
+      }
+      return { result: outcome.result ?? null, error: null };
+    }
     if (outcome?.ok === false) {
       return {
         error: {

@@ -64,6 +64,7 @@ import { startVoice, useVoiceStore, voiceActive } from '../../voice/conversation
 import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
+import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
@@ -78,6 +79,7 @@ import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
+import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
 import { ConnectionLostNotice, SpinnerNotice, useConnectionLostNoticeShown } from './cards/ConnectionLostNotice';
 import type { BoardFocus } from './cards/CoordinatorBoard';
 import { num, obj, str } from './cards/json';
@@ -96,6 +98,7 @@ import {
   chatCardsShown,
   chatErrorCardsShown,
 } from './cards/NativeChatCards';
+import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
 import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
 import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
@@ -122,7 +125,8 @@ import {
 } from './transcript';
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
-import { ChatToast, type Toast } from './ChatToast';
+import type { ToastKind } from '../../components/common/toastLook';
+import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
 import { TabSwipeView, type TabSwipe } from './TabSwipe';
@@ -619,6 +623,10 @@ export default function NativeChatScreen({
         // The Autopilot pill's "Autopilot settings…": Settings › Autopilot, on this chat's computer.
         useMachinesStore.getState().selectMachine(machine.id);
         voiceNavigation.navigate('SettingsPage', { page: 'autopilot' });
+      } else if (action === 'openAgentsHub') {
+        // The Skills menu's Manage skills: Settings › Agents Hub on this chat's computer and project.
+        openAgentsHubAt(machine.id, agentsHubProjectPath(machine.id, projectId));
+        voiceNavigation.navigate('SettingsPage', { page: 'agentsHub' });
       } else if (action === 'voiceSettings') {
         // The Dictate menu's Voice settings: Settings › Voice, already on this chat's computer.
         chooseVoiceComputer(machine.id);
@@ -920,6 +928,7 @@ export default function NativeChatScreen({
       <ForkFromMessageProvider value={forkFromMessage}>
         <OpenAutopilotSettingsProvider value={openAutopilotSettings}>
           <DictatedFormBoxes chat={chat} />
+          <PrivatePasteProvider key={JSON.stringify([machine?.id,projectId,sessionId])}>
           <ChatPlacementProvider value={placement}>
             {/* An Expo view takes no `pointerEvents`, so the preloading chat's stays on the view inside. */}
             <GhostexImageIntakeView
@@ -946,10 +955,12 @@ export default function NativeChatScreen({
                 <TranscriptSearchBar chat={chat} />
                 <View ref={transcript} style={styles.transcript} onLayout={measureColumn}>
                   <TabSwipeView swipe={tabSwipe} shown={!parked}>
-                    <NativeTranscript chat={chat} active={visible} />
+                    <NativeTranscript chat={chat} active={visible} sessionKey={attachSessionKey(machine.id, sessionId)} />
                     {/* Scroll-to-bottom, floating over the transcript's bottom edge. */}
                     {document === null ? null : <LoneScrollBottom />}
                   </TabSwipeView>
+                  {/* The chat's toast, just above its controls (ChatToast.tsx). */}
+                  <ChatToast toast={toast} />
                 </View>
                 {/* Error and connection banners sit above the Inbox dock and collapse it to its header
                   row while shown (`NativeChatErrorCards`, `ConnectionLostNotice`). The offline computer
@@ -1178,7 +1189,6 @@ export default function NativeChatScreen({
                     onSaved={(name) => show('Chats opened from now on start with the changes.', false, `${name} saved`)}
                   />
                 ) : null}
-                <ChatToast toast={toast} />
                 {dropActive ? (
                   <View
                     pointerEvents="none"
@@ -1194,6 +1204,7 @@ export default function NativeChatScreen({
               </View>
             </GhostexImageIntakeView>
           </ChatPlacementProvider>
+          </PrivatePasteProvider>
         </OpenAutopilotSettingsProvider>
       </ForkFromMessageProvider>
     </NativeChatUiProvider>
@@ -1293,9 +1304,15 @@ function useChatViewRequests(
   // to open one, not a dependency of the listener below).
   const workerRows = useRef<unknown>(null);
   workerRows.current = obj(chat.state?.document?.coordinatorThreadsPanel)?.rows ?? null;
-  const show = useCallback((message: string, error: boolean, title?: string) => {
+  const show = useCallback((message: string, error: boolean, title?: string, kind?: ToastKind) => {
     counter.current += 1;
-    setToast({ id: counter.current, message, error, ...(title !== undefined ? { title } : {}) });
+    setToast({
+      id: counter.current,
+      message,
+      error,
+      ...(title !== undefined ? { title } : {}),
+      ...(kind !== undefined ? { kind } : {}),
+    });
   }, []);
   // The Inbox's Undo toast (WorkCards.tsx `onUndoToast`): what was marked, with Undo.
   const showUndo = useCallback((message: string, durationMs: number, undo: () => void) => {
@@ -1317,13 +1334,14 @@ function useChatViewRequests(
                 id: counter.current,
                 message: request.message,
                 error: request.level === 'error',
+                ...(toastKindOfLevel(request.level) !== undefined ? { kind: toastKindOfLevel(request.level) } : {}),
                 ...(request.title !== undefined ? { title: request.title } : {}),
                 action: request.action,
                 ...(request.durationMs !== undefined ? { durationMs: request.durationMs } : {}),
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title);
+            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
             return;
           case 'open':
             if (request.target.kind === 'url') {
@@ -1352,6 +1370,13 @@ function useChatViewRequests(
             show('Saved to Markdown', false);
             return;
           case 'hostAction': {
+            if (request.action === 'workReplyFailed') {
+              const failedText = (request.params as { text?: unknown } | null)?.text;
+              if (typeof failedText === 'string' && failedText.length > 0) {
+                keepReplyDraft({ machine, projectId, sessionId }, SESSION_REPLY_ROW, failedText);
+              }
+              return;
+            }
             if (request.action === 'terminalView') onSwitchToTerminal();
             else if (request.action === 'switchToTerminal') onCoreSwitchToTerminal();
             // A page's Export (gx-chat-core `questions/page_export.rs`): shared on the iPhone, saved on Android.
@@ -1424,13 +1449,17 @@ function useChatViewRequests(
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
             } else if (request.action === 'openAgentsHubSkill') {
-              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any
-              // other document of the computer; the phone has no Agents Hub.
-              const path = (request.params as { path?: unknown } | null)?.path;
+              // A skill in the Session details sheet opens at its SKILL.md, as the phone opens any other document
+              // of the computer (an older computer has no Agents Hub to show it in); one without a file opens its
+              // page in Settings › Agents Hub.
+              const params = request.params as { path?: unknown; name?: unknown } | null;
+              const path = params?.path;
               if (typeof path === 'string' && path.length > 0) {
                 openComputerFile(navigation, machineId, path, { projectId, notify: show, openPage: onOpenPage });
               } else {
-                show('Open it in Agents Hub in Ghostex on your computer.', false, 'Skill');
+                const name = typeof params?.name === 'string' ? params.name : '';
+                openAgentsHubAt(machineId, agentsHubProjectPath(machineId, projectId), name);
+                navigation.navigate('SettingsPage', { page: 'agentsHub' });
               }
             } else if (request.action === 'reviewChanges') {
               // The Session details sheet's Changes: the phone's Changes view of this project, which

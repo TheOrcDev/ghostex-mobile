@@ -355,11 +355,12 @@ function MachineActions({
           {reachable ? (
             <>
               <Text style={styles.linkDescription}>
-                1 On {entry.name}, open Settings → Devices → Remote screen. Turn on Allow remote screen. Leave agent
-                screen access off.
+                1 On {entry.name}, open Ghostex Settings, search for “Allow remote screen” and turn it on. You can
+                leave “Allow agents to use this screen” off.
               </Text>
               <Text style={styles.linkDescription}>
-                2 On this phone, reopen Devices and tap Open screen. Approve this phone on {entry.name} when prompted.
+                2 On this phone, reopen Settings → Connection. Under Devices, tap Open screen for {entry.name},
+                then approve the request on the computer if prompted.
               </Text>
             </>
           ) : (

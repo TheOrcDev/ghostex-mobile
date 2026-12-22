@@ -56,7 +56,8 @@ import { useOpenUnifiedDraftsOnArrival } from '../../components/sessions/useDraf
 import { groupUnifiedList, moveUnifiedProject, unifiedGroupCount, type UnifiedGroup } from '../../contract/unified/grouping';
 import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import { unifiedSwipeActions } from '../../contract/unified/strip';
-import { SNOOZE_PRESETS, snoozeWakeAt } from '../../contract/unified/snooze';
+import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
+import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, snoozeEnd } from '../../contract/unified/snooze';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import { ds, inkStyleSheets, inkWash, SessionListToggleRow, sidebarInk, useSidebarInk } from '../../components/sessions/rows';
@@ -1125,18 +1126,32 @@ export function useUnifiedList(deps: UnifiedListDeps) {
           visible
           title={snoozeFor.session.displayTitle}
           subtitle="Snooze"
-          items={SNOOZE_PRESETS.map(({ preset, label }) => ({
-            kind: 'item' as const,
-            key: preset,
-            label,
-            // The menu's surface is dark in both appearances (ContextMenu `MENU_BG`).
-            icon: <AlarmGlyph size={14} color={sidebarInk(false).text} />,
-            onPress: () => {
-              const { machine, session } = snoozeFor;
-              setSnoozeFor(null);
-              void snoozeSession(machine, session, snoozeWakeAt(preset, new Date()));
+          items={[
+            ...SNOOZE_CHOICES.map(({ length, label }) => ({
+              kind: 'item' as const,
+              key: label,
+              label,
+              // The menu's surface is dark in both appearances (ContextMenu `MENU_BG`).
+              icon: <AlarmGlyph size={14} color={sidebarInk(false).text} />,
+              onPress: () => {
+                const { machine, session } = snoozeFor;
+                setSnoozeFor(null);
+                void snoozeSession(machine, session, new Date(snoozeEnd(length, Date.now())));
+              },
+            })),
+            { kind: 'separator' as const, key: 'sep-custom' },
+            {
+              kind: 'item' as const,
+              key: 'custom',
+              label: CUSTOM_SNOOZE_LABEL,
+              icon: <AlarmGlyph size={14} color={sidebarInk(false).text} />,
+              onPress: () => {
+                const { machine, session } = snoozeFor;
+                setSnoozeFor(null);
+                pickSnoozeEnd((untilMs) => void snoozeSession(machine, session, new Date(untilMs)));
+              },
             },
-          }))}
+          ]}
           onClose={() => setSnoozeFor(null)}
         />
       ) : null}

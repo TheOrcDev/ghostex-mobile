@@ -14,7 +14,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Platform } from 'react-native';
 
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
-
+import DateTimeWheelSheet from './DateTimeWheelSheet';
 import DialogSheet, { type DialogSheetProps } from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogRow, DialogRows, DialogTitle } from './DialogParts';
 import {
@@ -142,6 +142,23 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
   const message = useWasmMaskedText(request.message ?? '');
   // Three or more choices are drawn as rows, which callers fill with names (computers' projects, sessions).
   const buttonText = useWasmMaskedTexts(request.buttons.map((button) => button.text ?? ''));
+  if (request.dateTime !== undefined) {
+    const { onSet, ...picker } = request.dateTime;
+    return (
+      <DateTimeWheelSheet
+        key={attempt}
+        {...picker}
+        visible={!leaving}
+        inline={inline}
+        onShow={() => {
+          presented.current = true;
+        }}
+        onSet={(picked) => answerAlert(request.id, { onPress: () => onSet(picked) })}
+        onCancel={() => dismissAlert(request.id)}
+        onClosed={() => alertClosed(request.id)}
+      />
+    );
+  }
   return (
     <DialogSheet
       key={attempt}

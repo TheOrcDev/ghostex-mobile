@@ -42,7 +42,8 @@ export class ChannelBusyError extends Error {
   }
 }
 
-type Waiter = { grant: () => void; refuse: (error: Error) => void };
+export type CommandPriority = 'normal' | 'handshake';
+type Waiter = { priority: CommandPriority; grant: () => void; refuse: (error: Error) => void };
 type Budget = {
   inUse: number;
   generation: number;
@@ -263,7 +264,12 @@ export function withProbeChannel<T>(machineId: string, run: () => Promise<T>): P
  * (capped at `MAX_ADMISSION_WAIT_MS`); the command's own deadline starts when it runs. A command whose channel the
  * computer refused never ran, so it waits again (after a short pause) while its wait allows.
  */
-export function withCommandChannel<T>(machineId: string, admissionMs: number, run: () => Promise<T>): Promise<T> {
+export function withCommandChannel<T>(
+  machineId: string,
+  admissionMs: number,
+  run: () => Promise<T>,
+  priority: CommandPriority = 'normal',
+): Promise<T> {
   if (!budgeted()) {
     // Android: its native connection keeps the slots; with the lane, the stall watch still times each command.
     if (!nativeProbeLane()) return watchRefusal(machineId, tracked(machineId, run));
@@ -327,6 +333,7 @@ export function withCommandChannel<T>(machineId: string, admissionMs: number, ru
     };
     const enqueue = (): void => {
       const waiter: Waiter = {
+        priority,
         grant: () => {
           clearTimeout(timer);
           budget.inUse += 1;
@@ -345,7 +352,10 @@ export function withCommandChannel<T>(machineId: string, admissionMs: number, ru
         },
         Math.max(0, deadline - Date.now()),
       );
-      budget.queue.push(waiter);
+      // #1924: let endpoint discovery use the next free slot, preserving FIFO within each group.
+      const before = priority === 'handshake' ? budget.queue.findIndex((item) => item.priority === 'normal') : -1;
+      if (before < 0) budget.queue.push(waiter);
+      else budget.queue.splice(before, 0, waiter);
       grantNext(budget);
     };
     enqueue();

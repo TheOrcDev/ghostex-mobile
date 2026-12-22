@@ -10,7 +10,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 
 import { Masked } from '../../broadcast/Masked';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
-import { useVerticalBarSpace } from './verticalBar/VerticalBarArea';
+import { useModalSafeArea } from './modalSafeArea';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 
@@ -30,13 +30,13 @@ export type DetailsSheetProps = {
 export default function DetailsSheet({ visible, title, subtitle, entries, onClose }: DetailsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const foldMaxHeight = useFoldSheetMaxHeight({ avoidsKeyboard: false });
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, bar.padding]} onPress={onClose}>
+      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
         <Pressable
-          style={[styles.sheet, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
+          style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
           onPress={(event) => event.stopPropagation()}
         >
           <Text style={styles.title} numberOfLines={1}>
@@ -76,7 +76,6 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
     paddingTop: 14,
-    paddingBottom: 24,
     paddingHorizontal: 12,
     maxHeight: '80%',
   },

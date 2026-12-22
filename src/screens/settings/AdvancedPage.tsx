@@ -19,6 +19,9 @@ import {
   useSettingsStore,
   type BellBehavior,
 } from '../../settings/store';
+import { overallPreset } from '../../settings/experience';
+import { editSyncedEntry } from '../../settingsSync/settingsSync';
+import { QUEUE_WHILE_WORKING_KEY, queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { MAX_WARM_SESSIONS } from '../../terminal/sessions';
 import { warmTerminalsFor } from '../../terminal/warmBudget';
 import { foldDivisionsSummary } from '../../components/common/verticalBar/layout';
@@ -34,6 +37,7 @@ import {
   SettingsSlider,
   SettingBoolChoice,
   SettingToggle,
+  ToggleRow,
   StepperRow,
   ValueRow,
   type BooleanSettingKey,
@@ -109,6 +113,7 @@ export default function AdvancedPage() {
   const settings = useSettingsStore((state) => state.settings);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
+  const queues = useSyncedEntriesStore(queueWhileWorking);
   const stepKeepAliveInterval = (delta: number): void => {
     const next = Math.min(
       KEEP_ALIVE_INTERVAL_MAX_SEC,
@@ -165,6 +170,20 @@ export default function AdvancedPage() {
           onChange={(value) => setSetting('bellBehavior', value)}
         />
       </SettingsSection>
+      {overallPreset(settings) === 'advanced' ? (
+        <SettingsSection name="settings:advanced:chat">
+          <SectionHeader title="Chat" />
+          <ToggleRow
+            label="Queue while working"
+            value={queues}
+            onValueChange={(on) => void editSyncedEntry(QUEUE_WHILE_WORKING_KEY, on)}
+          />
+          <Caption>
+            While the agent works, Send and your keyboard shortcut save your message for its next turn. Hold the clock
+            and choose Send now to send it right away. Syncs with your computers.
+          </Caption>
+        </SettingsSection>
+      ) : null}
       <SettingsSection name="settings:advanced:chat-transcript">
         <SectionHeader title="Chat transcript" />
         {/* CDXC:Settings 2026-11-02 SEE-ALSO: the user's words (an Advanced row) are in the desktop's packages/settings-catalog/src/general/chat.rs. */}

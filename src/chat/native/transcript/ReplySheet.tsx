@@ -118,6 +118,7 @@ export function ReplySheet({
   quote,
   quoteSource,
   question,
+  placeholder,
   chat,
   onClose,
   onReply,
@@ -135,6 +136,8 @@ export function ReplySheet({
    * opener has no name for it.
    */
   question?: string;
+  /** Custom placeholder when overriding the default "Your answer…" / "Reply…". */
+  placeholder?: string;
   /** The chat core, for `*` Boosts, `+` agents and `/` or `$` skills mention menus. */
   chat?: RustChat;
   onClose: () => void;
@@ -466,7 +469,7 @@ export function ReplySheet({
       selection={placed ?? undefined}
       multiline
       autoFocus
-      placeholder={question !== undefined ? 'Your answer…' : 'Reply…'}
+      placeholder={placeholder ?? (question !== undefined ? 'Your answer…' : 'Reply…')}
       placeholderTextColor={P.placeholder}
       accessibilityLabel={
         shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? `Your answer about ${shownQuestion}` : 'Your answer'

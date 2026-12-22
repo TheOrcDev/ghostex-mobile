@@ -34,6 +34,7 @@ import { MenuSheet } from '../composer/MenuSheet';
 import { Sheet } from '../composer/Sheet';
 import { TranscriptEnvProvider, useForkFromMessage, type TranscriptEnv } from '../transcript/context';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { animateNextFold } from '../transcript/foldMotion';
 import { Markdown } from '../transcript/markdown/Markdown';
 import { strengthenedText } from '../transcript/textStrength';
@@ -60,7 +61,7 @@ export function dockBeingBuilt(document: ChatDocument | null): JsonRecord | null
 }
 
 /** A row's icon and the gap after it: where a page's lines start, under its title. */
-const LEAD = 13 + 10;
+const LEAD = inboxRow.icon.width + inboxRow.line.gap;
 
 function stateGlyph(icon: string): GlyphName {
   if (icon === 'half') return 'circle-half';
@@ -183,17 +184,16 @@ function Entry({ entry, send }: { entry: JsonRecord; send: (command: JsonRecord 
         send(open);
       }}
     >
-      <View style={styles.entryTop}>
-        {dot !== null ? (
-          <View style={styles.dotSlot}>
+      <View style={inboxRow.line}>
+        <InboxRowIcon>
+          {dot !== null ? (
             <View style={[styles.dot, { backgroundColor: dotColor }]} />
-          </View>
-        ) : (
-          <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
-        )}
+          ) : (
+            <Glyph name={str(entry, 'kind') === 'work' ? 'tool' : 'file'} size={13} color={P.cardMuted} />
+          )}
+        </InboxRowIcon>
         <View style={styles.titleWrap}>
-          {/* One line each, as on the computer, so every row keeps one height; a tap opens the whole message. */}
-          <Text style={styles.entryTitle} numberOfLines={1}>
+          <Text style={styles.entryTitle} numberOfLines={2}>
             {str(entry, 'title')}
           </Text>
           {/* A coming Live page's "Page" tag (core `tag`; a core from before it sends none). */}
@@ -285,6 +285,10 @@ function ReadingSheet({
   const value = reading ?? shown;
   const message = obj(value?.message);
   const body = str(message, 'text');
+  const pageChange = obj(message?.pageChange);
+  const pageChangeLabel = str(pageChange, 'label') || str(pageChange, 'title');
+  const pageChangeUrl = str(obj(pageChange?.page), 'url');
+  const pageChangeId = str(pageChange, 'pageId');
   const close = obj(value?.close);
   const mention = obj(value?.mention);
   // `mention` is a key the chat core keeps real (contract: link addresses), so its label is masked here.
@@ -324,6 +328,29 @@ function ReadingSheet({
       {value !== null ? (
         <TranscriptEnvProvider value={env}>
           <ScrollView style={styles.readingScroll} contentContainerStyle={styles.readingBody}>
+            {pageChangeLabel.length > 0 ? (
+              <Pressable
+                accessibilityRole={pageChangeUrl.length > 0 || pageChangeId.length > 0 ? 'button' : undefined}
+                accessibilityLabel={pageChangeLabel}
+                disabled={pageChangeUrl.length === 0 && pageChangeId.length === 0}
+                onPress={() => {
+                  if (pageChangeUrl.length > 0) {
+                    closeThen(() => dispatch({ type: 'openMarkdownLink', href: pageChangeUrl, external: false }));
+                  } else if (pageChangeId.length > 0) {
+                    closeThen(() => dispatch({ type: 'openResource', id: pageChangeId }));
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.pageChangeChip,
+                  { backgroundColor: theme.ink(pressed ? 0.12 : theme.light ? 0.05 : 0.08) },
+                ]}
+              >
+                <Glyph name="file" size={12} color={theme.muted} />
+                <Text numberOfLines={1} style={[styles.pageChangeText, { color: theme.muted }]}>
+                  {pageChangeLabel}
+                </Text>
+              </Pressable>
+            ) : null}
             {message !== null && body.length > 0 ? (
               <View accessibilityLabel={`your message: ${body.slice(0, 2000)}`}>
                 <Markdown
@@ -406,8 +433,7 @@ const useStyles = themedStyles((P) => ({
   rowMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   rowLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   entry: { paddingVertical: 6, paddingHorizontal: 8, gap: 2, borderRadius: 8 },
-  entryTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  titleWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  titleWrap: { ...inboxRow.title, flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   entryTitle: {
     flexShrink: 1,
     minWidth: 0,
@@ -416,12 +442,11 @@ const useStyles = themedStyles((P) => ({
     color: P.foreground,
   },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stateLabel: { fontSize: 13, color: P.cardMuted },
-  tag: { paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
+  stateLabel: { fontSize: 13, lineHeight: PROSE_LINE, color: P.cardMuted },
+  tag: { marginTop: 2, paddingHorizontal: 6, borderRadius: 999, borderWidth: 1, borderColor: P.ink(0.14) },
   tagText: { fontSize: 11, lineHeight: 16, color: P.cardMuted },
   age: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  ageText: { fontSize: 12, color: P.cardMuted },
-  dotSlot: { width: 13, height: 13, alignItems: 'center', justifyContent: 'center' },
+  ageText: { fontSize: 12, lineHeight: PROSE_LINE, color: P.cardMuted },
   dot: { width: 7, height: 7, borderRadius: 3.5 },
   // User: the progress line under an In progress row "more dimmed" (as on the computer).
   progress: { paddingLeft: LEAD, fontSize: 13, lineHeight: 19, color: P.cardMuted, opacity: 0.7 },
@@ -430,7 +455,18 @@ const useStyles = themedStyles((P) => ({
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },
   buttons: { paddingLeft: LEAD, flexDirection: 'row', gap: 6, paddingTop: 4 },
   readingScroll: { flexGrow: 0 },
-  readingBody: { paddingHorizontal: 16, paddingBottom: 12 },
+  readingBody: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
+  pageChangeChip: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  pageChangeText: { fontSize: 12, lineHeight: 16, flexShrink: 1 },
   readingFoot: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

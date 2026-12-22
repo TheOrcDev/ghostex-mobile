@@ -34,17 +34,11 @@ import {
   SingleLineTileBox,
   TITLE_ROW_GAP,
   singleLinePressed,
-  singleLineBoxedShell,
+  singleLineShell,
+  singleLineOpenBody,
 } from '../transcript/singleLineCard';
 
 type Dispatch = RustChat['dispatch'];
-
-/** "2:15 PM" for an ISO time, empty when it does not parse. */
-function clock(at: string): string {
-  const time = Date.parse(at);
-  if (Number.isNaN(time)) return '';
-  return new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
 
 /** One relayed card: open with the thread's own buttons, or one line saying how it ended. */
 export function RelayedApprovalCard({
@@ -274,17 +268,18 @@ function RelayedSettledRow({ card }: { card: JsonRecord }) {
   const P = useTranscriptTheme();
   const [open, setOpen] = useState(false);
   const badge = SETTLED_BADGE[str(card, 'settledTone')];
-  const time = clock(str(card, 'settledAt'));
+  const time = str(card, 'settledTime');
+  const detail = str(card, 'settledDetail');
   const lead = str(card, 'settledLead');
   const sentence = str(card, 'settledText');
   const code = str(card, 'code');
   return (
-    <View style={singleLineBoxedShell(P)}>
+    <View style={singleLineShell(P)}>
       <Pressable
         onPress={() => setOpen((was) => !was)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
-        accessibilityLabel={`${lead} ${sentence}`}
+        accessibilityLabel={`${lead} ${detail} ${sentence}`}
         style={({ pressed }) => [styles.settledHeader, pressed && singleLinePressed(P)]}
       >
         <SingleLineTileBox>
@@ -301,11 +296,12 @@ function RelayedSettledRow({ card }: { card: JsonRecord }) {
         </SingleLineTileBox>
         <Text numberOfLines={1} style={[SINGLE_LINE_TITLE, styles.settledTitle]}>
           {lead.replace(/\.$/u, '')}
+          {detail ? <Text style={styles.settledDetail}>{`\u2002${detail}`}</Text> : null}
         </Text>
         {time.length > 0 ? <Text style={styles.settledTime}>{time}</Text> : null}
       </Pressable>
       {open ? (
-        <View style={styles.settledBody}>
+        <View style={[singleLineOpenBody(P), styles.settledBody]}>
           {sentence.length > 0 ? <Text style={styles.settledSentence}>{sentence}</Text> : null}
           {code.length > 0 ? (
             <ApprovalCommandBox
@@ -473,10 +469,9 @@ const useStyles = themedStyles((P) => ({
     gap: TITLE_ROW_GAP,
   },
   settledTitle: { flex: 1, minWidth: 0, color: P.foreground },
+  settledDetail: { color: P.muted, fontWeight: '400' },
   settledTime: { flexShrink: 0, fontSize: GhostexUiScale.textTime, lineHeight: 16, color: P.muted },
   settledBody: {
-    borderTopWidth: 1,
-    borderTopColor: P.ink(0.06),
     paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 10,

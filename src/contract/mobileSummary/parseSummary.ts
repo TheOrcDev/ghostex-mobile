@@ -169,7 +169,7 @@ function normalizedHexColor(value: string): string {
   return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value) ? value : '';
 }
 
-function parseRecentProjects(value: unknown): GhostexRecentProject[] {
+export function parseRecentProjects(value: unknown): GhostexRecentProject[] {
   if (!Array.isArray(value)) return [];
   const projects: GhostexRecentProject[] = [];
   for (const entry of value) {
@@ -194,7 +194,21 @@ function parseAgents(value: unknown): GhostexAgentLauncher[] {
     if (!isObject(entry)) continue;
     const agentId = trimmedValue(entry, 'agentId');
     if (agentId.length === 0) continue;
-    agents.push({ agentId, icon: trimmedValue(entry, 'icon'), name: trimmedValue(entry, 'name') });
+    const defaultModel = trimmedValue(entry, 'defaultModel');
+    const defaultModelLabel = trimmedValue(entry, 'defaultModelLabel');
+    const defaultEffort = trimmedValue(entry, 'defaultEffort');
+    const defaultEffortLabel = trimmedValue(entry, 'defaultEffortLabel');
+    const nonCliMode = entry.nonCliMode === true;
+    agents.push({
+      agentId,
+      icon: trimmedValue(entry, 'icon'),
+      name: trimmedValue(entry, 'name'),
+      ...(defaultModel.length > 0 ? { defaultModel } : {}),
+      ...(defaultModelLabel.length > 0 ? { defaultModelLabel } : {}),
+      ...(defaultEffort.length > 0 ? { defaultEffort } : {}),
+      ...(defaultEffortLabel.length > 0 ? { defaultEffortLabel } : {}),
+      ...(nonCliMode ? { nonCliMode: true } : {}),
+    });
   }
   return agents;
 }
@@ -548,9 +562,21 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     if (session !== null && session.provider === 'zmx') {
       const stripNote = !sessionNotesOn && session.sessionNote.length > 0;
       const stripTag = !sessionTagsOn && session.sessionTag.length > 0 && session.sessionTag !== 'favorite';
-      if (stripNote || stripTag) {
+      // Apply the computer's flag after the raw-session cache so changing it takes effect
+      // even when a delta reuses every session. Chat (including split panes) reads links here.
+      const hideLinks = session.isCoordinator && root.showCoordinatorLinks !== true;
+      if (stripNote || stripTag || hideLinks) {
         sessions.push({
           ...session,
+          // Copy and cleanup read work independently of links. Keep the checkout branch.
+          ...(hideLinks
+            ? {
+                gitBranch: session.work?.branch || session.gitBranch,
+                work: undefined,
+                links: undefined,
+                linksHidden: true,
+              }
+            : {}),
           ...(stripNote ? { sessionNote: '' } : {}),
           ...(stripTag ? { sessionTag: '' } : {}),
         });
@@ -565,6 +591,7 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     sessions,
     projects: parseProjects(root.projects),
     recentProjects: parseRecentProjects(root.recentProjects),
+    ...(root.moreRecentProjects === true ? { moreRecentProjects: true } : {}),
     agents: parseAgents(root.agents),
     quickActionsByProject: parseQuickActionsByProject(root.quickActionsByProject),
     globalQuickActions: globalQuickActionsSupported ? parseQuickActions(root.globalQuickActions) : [],
@@ -590,6 +617,10 @@ function normalizeRoot(root: JsonObject): GhostexMobileSummary {
     newSessionAgentScope:
       root.newSessionAgentScope === 'space' || root.newSessionAgentScope === 'everywhere'
         ? root.newSessionAgentScope
+        : undefined,
+    defaultAgentId:
+      typeof root.defaultAgentId === 'string' && root.defaultAgentId.trim().length > 0
+        ? root.defaultAgentId.trim()
         : undefined,
     sidebarView: root.sidebarView === 'unified' ? 'unified' : 'project',
     unifiedWorkingSection: root.unifiedWorkingSection !== false,

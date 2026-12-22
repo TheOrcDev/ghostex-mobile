@@ -46,6 +46,7 @@ import { sessionChatRpc } from '../chat/rust/transport';
 import { ChangesUnsupportedError, readChanges, readChangesRefs } from '../changes/client';
 import {
   buildRows,
+  expandFile,
   fileName,
   folderOf,
   lineSegments,
@@ -87,8 +88,16 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Changes'>;
 
-/** The last answer per project and scope, so reopening Changes shows it at once while it refreshes. */
+/** Up to four small answers by project and scope, so reopening Changes shows it at once while it refreshes. */
 const answerCache = new Map<string, ChangesAnswer>();
+
+function cacheAnswer(key: string, answer: ChangesAnswer) {
+  answerCache.delete(key);
+  if (answer.kind === 'repo' && answer.data.paged) return;
+  const oldest = answerCache.keys().next();
+  if (answerCache.size >= 4 && !oldest.done) answerCache.delete(oldest.value);
+  answerCache.set(key, answer);
+}
 
 const COPIED_NOTICE_MS = 1_400;
 /**
@@ -774,10 +783,12 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
   const [loading, setLoading] = useState(false);
   const [listOpen, setListOpen] = useState(true);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [selected, setSelected] = useState<{ path: string; page: number; columns: number } | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generation = useRef(0);
+  const inFlight = useRef<string | null>(null);
   const listRef = useRef<FlatList<ChangesRow>>(null);
   const [listWidth, setListWidth] = useState(0);
   /** The code font's advance, measured once from a run of zeros (Menlo and Android's monospace). */
@@ -789,6 +800,8 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       setError(ChangesCopy.machineMissing);
       return;
     }
+    if (inFlight.current === cacheKey) return;
+    inFlight.current = cacheKey;
     generation.current += 1;
     const current = generation.current;
     setLoading(true);
@@ -796,7 +809,8 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
     readChanges(target, projectId, scope, compare)
       .then((next) => {
         if (current !== generation.current) return;
-        answerCache.set(cacheKey, next);
+        cacheAnswer(cacheKey, next);
+        setSelected(null);
         setAnswer(next);
       })
       .catch((failure: unknown) => {
@@ -810,7 +824,9 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
         );
       })
       .finally(() => {
-        if (current === generation.current) setLoading(false);
+        if (current !== generation.current) return;
+        inFlight.current = null;
+        setLoading(false);
       });
   }, [cacheKey, projectId, scope, compare]);
 
@@ -818,6 +834,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
     refresh();
     return () => {
       generation.current += 1;
+      inFlight.current = null;
     };
   }, [refresh]);
 
@@ -831,6 +848,8 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
   const changeScope = useCallback(
     (next: ChangesScope, nextCompare: ChangesCompare = compare) => {
       if (next === scope && compareKey(next, nextCompare) === compareKey(scope, compare)) return;
+      setSelected(null);
+      setPendingJump(null);
       setAnswer(answerCache.get(`${machineId}\u0000${projectId}\u0000${compareKey(next, nextCompare)}`) ?? null);
       setError(null);
       setCompare(nextCompare);
@@ -857,14 +876,19 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
   }, [projectId, refs]);
 
   const allData: ChangesData | null = answer?.kind === 'repo' ? answer.data : null;
-  const data = useMemo(
+  const visible = useMemo(
     () => (allData === null || !hideTests ? allData : withoutTestFiles(allData)),
     [allData, hideTests],
   );
+  const selectedPath = listOpen ? selected?.path : undefined;
+  const data = useMemo(
+    () => (visible && selectedPath !== undefined ? expandFile(visible, selectedPath) : visible),
+    [visible, selectedPath],
+  );
   const columns = listWidth > 0 ? Math.floor((listWidth - CODE_INSET) / charWidth) : 0;
   const rows = useMemo(
-    () => (data === null || columns === 0 ? [] : buildRows(data, listOpen, folded, columns)),
-    [columns, data, listOpen, folded],
+    () => (data === null || columns === 0 ? [] : buildRows(data, listOpen, folded, columns, selected)),
+    [columns, data, listOpen, folded, selected],
   );
   const offsets = useMemo(() => rowOffsets(rows), [rows]);
   const getItemLayout = useCallback(
@@ -875,11 +899,19 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
     }),
     [offsets, rows],
   );
-  const stickyIndices = useMemo(() => rows.flatMap((row, index) => (row.kind === 'file' ? [index] : [])), [rows]);
+  const stickyIndices = useMemo(
+    () => rows.flatMap((row, index) => (row.kind === 'file' && !row.folded ? [index] : [])),
+    [rows],
+  );
 
   /** Folding a file whose lines were on screen brings its header back to the top, where it was pinned. */
   const toggleFold = useCallback(
     (path: string) => {
+      if (data?.paged) {
+        setSelected(selected?.path === path ? null : { path, page: 0, columns });
+        setPendingJump(path);
+        return;
+      }
       const folding = !folded.has(path);
       setFolded((current) => {
         const next = new Set(current);
@@ -889,7 +921,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       });
       if (folding) setPendingJump(path);
     },
-    [folded],
+    [columns, data, folded, selected],
   );
 
   /** Opens a folded file first, then scrolls to it once the rows have been rebuilt. */
@@ -908,9 +940,9 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
     setPendingJump(null);
     const index = rows.findIndex((row) => row.kind === 'file' && data.files[row.fileIndex]?.path === pendingJump);
     if (index >= 0) {
-      requestAnimationFrame(() => listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 }));
+      listRef.current?.scrollToOffset({ offset: offsets[index], animated: !data.paged });
     }
-  }, [data, pendingJump, rows]);
+  }, [data, offsets, pendingJump, rows]);
 
   /** One commit per repo with changes (`runGitShipWorkflow`), then a fresh read of the diff. */
   const commitRepos = useCallback(
@@ -1034,6 +1066,21 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
             </Pressable>
           );
         }
+        case 'page':
+          return (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                const path = data.files[item.fileIndex].path;
+                setSelected({ path, page: item.page, columns });
+                setPendingJump(path);
+              }}
+              style={({ pressed }) => [styles.page, pressed && { backgroundColor: theme.pressed }]}
+            >
+              <Glyph name={item.forward ? 'chevron-down' : 'chevron-up'} size={15} color={theme.foreground} />
+              <Text style={styles.fileName}>{item.forward ? ChangesCopy.nextPage : ChangesCopy.previousPage}</Text>
+            </Pressable>
+          );
         case 'gap':
           return (
             <View style={[styles.gap, { backgroundColor: colors.gapRow }]}>
@@ -1066,7 +1113,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
           );
       }
     },
-    [colors, copyLine, data, jumpToFile, styles, theme, toggleFold],
+    [colors, columns, copyLine, data, jumpToFile, styles, theme, toggleFold],
   );
 
   const noticeInset =
@@ -1189,6 +1236,10 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       ) : null}
       <FlatList
         ref={listRef}
+        // CDXC:Changes 2026-12-21 WHY: On Android, ScrollView turns clipping off as
+        // soon as the first sticky header mounts. Switching mid-batch leaves Fabric
+        // inserting at index 79 with only 40 children (#1972). Keep it off from mount.
+        removeClippedSubviews={false}
         data={empty === null ? rows : []}
         keyExtractor={(row) => row.key}
         renderItem={renderRow}
@@ -1200,9 +1251,9 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
         refreshControl={
           <RefreshControl refreshing={loading && answer !== null} onRefresh={refresh} tintColor={theme.muted} />
         }
-        initialNumToRender={40}
-        maxToRenderPerBatch={40}
-        windowSize={15}
+        initialNumToRender={20}
+        maxToRenderPerBatch={10}
+        windowSize={5}
       />
       {allData !== null && allData.repos.length > 0 && error === null && scope !== 'commit' ? (
         <RepoCommitBar data={allData} commit={commitRepos} bottomInset={bottomInset} />
@@ -1412,6 +1463,7 @@ const useStyles = themedStyles((t) => ({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  page: { height: ROW_HEIGHTS.page, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   fileTitle: { flex: 1, minWidth: 0 },
   fileName: { color: t.foreground, fontSize: FILE_LIST_NAME_SIZE, fontWeight: '600' },
   fileFolder: { color: t.muted, fontSize: FILE_LIST_DETAIL_SIZE, marginTop: 1 },

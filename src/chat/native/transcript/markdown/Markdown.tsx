@@ -64,6 +64,7 @@ type InlineContext = {
   longPressLink: ((href: string, mention?: MentionTarget) => void) | undefined;
   /** Whether prose and code take the platform's own text selection (see `TranscriptMenu.tsx`). */
   selectable: boolean;
+  wrapCode: boolean;
   /** Transcript search's word highlight for the row this text is in (`searchHighlight.tsx`). */
   find: RowFind | null;
   /** False in a prompt somebody sent: its pictures stay small thumbnails (`pictureRuns`). */
@@ -785,6 +786,7 @@ function CodeBlock({
   realText,
   realHref,
   blockKey,
+  wrapCode,
   selectable,
 }: {
   block: Extract<Block, { t: 'code' }>;
@@ -794,10 +796,11 @@ function CodeBlock({
   realHref?: string;
   blockKey: string;
   selectable: boolean;
+  wrapCode: boolean;
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const [find, findDone] = useOwnFind(useRowFind());
-  const [wrapped, setWrapped] = useState(false);
+  const [wrapped, setWrapped] = useState(wrapCode);
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const long = useMemo(() => block.text.split('\n').length > CODE_COLLAPSE_AFTER_LINES, [block.text]);
@@ -1337,6 +1340,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                   realText={context.realPieces?.get(block)}
                   realHref={context.realCodeHrefs?.get(block)}
                   blockKey={key}
+                  wrapCode={context.wrapCode}
                   selectable={context.selectable}
                 />
               </View>
@@ -1568,6 +1572,7 @@ export type MarkdownProps = {
   breaks?: boolean;
   /** False on iOS for a message with a menu, whose native view selects its words (`messageSelection.tsx`). */
   selectable?: boolean;
+  wrapCode?: boolean;
   /** False in a sent prompt, whose pictures keep their small thumbnails instead of a filmstrip. */
   strips?: boolean;
 };
@@ -1581,6 +1586,7 @@ export const Markdown = memo(function Markdown({
   codeColor,
   breaks = false,
   selectable = true,
+  wrapCode = false,
   strips = true,
 }: MarkdownProps) {
   const { theme, dispatch } = useTranscriptEnv();
@@ -1639,6 +1645,7 @@ export const Markdown = memo(function Markdown({
       longPressLink: (href: string, mention?: MentionTarget) =>
         openTranscriptMenu(mention !== undefined ? { href, mention } : { href }),
       selectable,
+      wrapCode,
       find,
       strips,
       heading: headingColor ?? theme.foreground,
@@ -1650,7 +1657,7 @@ export const Markdown = memo(function Markdown({
       realCodeHrefs: realPairs?.codeHrefs ?? null,
       realLinks: realPairs?.links ?? null,
     }),
-    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPairs, referencesMap, selectable, strips, theme],
+    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPairs, referencesMap, selectable, strips, theme, wrapCode],
   );
   return (
     <View style={styles.root}>
