@@ -28,6 +28,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -85,12 +86,15 @@ import {
   WorkAnswerLine,
   WorkButton,
   WorkDescription,
+  SnoozeLine,
   WorkMenuList,
+  snoozeChoiceSpoken,
   isClearLabel,
   openWorkReply,
   rowMarkdown,
   workMenuRows,
 } from './workItemParts';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
@@ -1076,21 +1080,27 @@ export function WorkDock({
           title={swipeSnoozeRow ? `Snooze "${str(swipeSnoozeRow, 'title')}"` : 'Snooze'}
         >
           <View style={styles.snoozeSheetList}>
-            {swipeSnoozeChoices.map((choice, index) => (
-              <Pressable
-                key={`swipe-snooze:${index}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  const cmd = obj(choice.command);
-                  setSwipeSnoozeRow(null);
-                  if (cmd !== null) dispatch(cmd as never);
-                }}
-                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
-              >
-                <Glyph name="moon" size={15} color={P.cardMuted} />
-                <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
-              </Pressable>
-            ))}
+            {swipeSnoozeChoices.map((choice, index) =>
+              choice.separator === true ? (
+                <SnoozeLine key="line" />
+              ) : (
+                <Pressable
+                  key={`swipe-snooze:${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={snoozeChoiceSpoken(choice)}
+                  onPress={() =>
+                    runSnoozeChoice<JsonRecord>(choice, (command) => {
+                      setSwipeSnoozeRow(null);
+                      dispatch(command as never);
+                    })
+                  }
+                  style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
+                >
+                  <Glyph name="moon" size={15} color={P.cardMuted} />
+                  <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
+                </Pressable>
+              ),
+            )}
           </View>
         </Sheet>
         {/* The Inbox header menu (desktop `work_dock_header_menu`): Clear Inbox with the line saying
@@ -1729,6 +1739,13 @@ function DockRow({
    * buttons and count "Leave it" before them, so they fold into Choose an answer when the two do not fit the row.
    */
   const statusAction = opened && obj(row.suggestion) === null ? obj(row.statusAction) : null;
+  /*
+   * CDXC:Snooze 2026-12-22 DECISION: User, of the Snoozed rows: "swap the placement of the "back in xyz" text on the right
+   * with the buttons so the buttons are most right on the item so they're always aligned with each other". A snoozed row
+   * (`unsnooze`) says when it is back just left of its buttons, which end the line; other rows keep their age on the title's
+   * line. SEE-ALSO: apps/desktop/src/app/native_chat/work_cards.rs (the desktop's rows).
+   */
+  const snoozedAge = obj(row.unsnooze) !== null && !opened ? str(row, 'age') : '';
   const answerButtonsFor = (autopilot?: AutopilotLeave | null) =>
     relayed !== null ? (
       <BoardRelayButtons key="relayed" card={relayed} dispatch={dispatch} />
@@ -1736,11 +1753,14 @@ function DockRow({
       <WorkAnswerLine
         key="answers"
         fit={autopilot !== undefined}
+        leadingBeside={autopilot == null && statusAction === null && snoozedAge.length > 0}
         leading={
           autopilot != null ? (
             <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} />
           ) : statusAction !== null ? (
             <StatusActionButton action={statusAction} dispatch={dispatch} />
+          ) : snoozedAge.length > 0 ? (
+            <Text style={styles.dockAge}>{snoozedAge}</Text>
           ) : undefined
         }
         answers={answers}
@@ -1793,7 +1813,8 @@ function DockRow({
   const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
   // The opened sheet keeps its full-width title. In the list, chips go below
   // the title so neither a source count nor an answer can displace it.
-  const age = str(row, 'age');
+  // A snoozed row with buttons says when it is back beside them instead (`snoozedAge`).
+  const age = snoozedAge.length > 0 && answerButtons !== null && !autopilotButtons ? '' : str(row, 'age');
   const titleLine = (
     <Pressable
       accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
@@ -2584,7 +2605,7 @@ function ItemLine({ row, chips, dispatch }: { row: JsonRecord; chips: JsonRecord
 }
 
 /**
- * Snooze (1 hour, 6 hours, 24 hours or 1 week, opened from a quiet "Snooze") and Cancel, on a docked ask,
+ * Snooze (the app's lengths, opened from a quiet "Snooze") and Cancel, on a docked ask,
  * form or page (gx-chat-core `snooze_choices`; desktop `snooze_cancel_row`). Null when neither.
  */
 function SnoozeCancelRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) {
@@ -2603,20 +2624,26 @@ function SnoozeCancelRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispa
         </Pressable>
       ) : null}
       {open
-        ? choices.map((choice, index) => (
-            <Pressable
-              key={`snooze:${index}`}
-              accessibilityRole="button"
-              accessibilityLabel={`Snooze for ${str(choice, 'label')}`}
-              onPress={() => {
-                setOpen(false);
-                dispatch(choice.command as never);
-              }}
-              style={styles.snoozeChoice}
-            >
-              <Text style={styles.chipText}>{str(choice, 'label')}</Text>
-            </Pressable>
-          ))
+        ? choices.map((choice, index) =>
+            choice.separator === true ? (
+              <View key="line" style={styles.snoozeChoiceLine} />
+            ) : (
+              <Pressable
+                key={`snooze:${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={snoozeChoiceSpoken(choice)}
+                onPress={() =>
+                  runSnoozeChoice<JsonRecord>(choice, (command) => {
+                    setOpen(false);
+                    dispatch(command as never);
+                  })
+                }
+                style={styles.snoozeChoice}
+              >
+                <Text style={styles.chipText}>{str(choice, 'label')}</Text>
+              </Pressable>
+            ),
+          )
         : null}
       {cancel !== null ? (
         <Pressable
@@ -3037,6 +3064,7 @@ const useStyles = themedStyles((P) => ({
   questionsCard: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   snoozeIndent: { paddingLeft: 22 },
   snoozeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, paddingTop: 2 },
+  snoozeChoiceLine: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: 'rgba(127,127,127,0.45)' },
   snoozeChoice: { paddingHorizontal: 8, borderRadius: 6, backgroundColor: 'rgba(127,127,127,0.12)' },
   quiet: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   whoLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },

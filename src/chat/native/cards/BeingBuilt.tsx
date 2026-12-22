@@ -284,6 +284,10 @@ function ReadingSheet({
   const value = reading ?? shown;
   const message = obj(value?.message);
   const body = str(message, 'text');
+  const pageChange = obj(message?.pageChange);
+  const pageChangeLabel = str(pageChange, 'label') || str(pageChange, 'title');
+  const pageChangeUrl = str(obj(pageChange?.page), 'url');
+  const pageChangeId = str(pageChange, 'pageId');
   const close = obj(value?.close);
   const mention = obj(value?.mention);
   const jump = obj(value?.jump);
@@ -321,6 +325,29 @@ function ReadingSheet({
       {value !== null ? (
         <TranscriptEnvProvider value={env}>
           <ScrollView style={styles.readingScroll} contentContainerStyle={styles.readingBody}>
+            {pageChangeLabel.length > 0 ? (
+              <Pressable
+                accessibilityRole={pageChangeUrl.length > 0 || pageChangeId.length > 0 ? 'button' : undefined}
+                accessibilityLabel={pageChangeLabel}
+                disabled={pageChangeUrl.length === 0 && pageChangeId.length === 0}
+                onPress={() => {
+                  if (pageChangeUrl.length > 0) {
+                    closeThen(() => dispatch({ type: 'openMarkdownLink', href: pageChangeUrl, external: false }));
+                  } else if (pageChangeId.length > 0) {
+                    closeThen(() => dispatch({ type: 'openResource', id: pageChangeId }));
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.pageChangeChip,
+                  { backgroundColor: theme.ink(pressed ? 0.12 : theme.light ? 0.05 : 0.08) },
+                ]}
+              >
+                <Glyph name="file" size={12} color={theme.muted} />
+                <Text numberOfLines={1} style={[styles.pageChangeText, { color: theme.muted }]}>
+                  {pageChangeLabel}
+                </Text>
+              </Pressable>
+            ) : null}
             {message !== null && body.length > 0 ? (
               <View accessibilityLabel={`your message: ${body.slice(0, 2000)}`}>
                 <Markdown
@@ -424,7 +451,18 @@ const useStyles = themedStyles((P) => ({
   metaText: { fontSize: 12.5, lineHeight: 19, color: P.cardMuted, flexShrink: 1 },
   buttons: { paddingLeft: LEAD, flexDirection: 'row', gap: 6, paddingTop: 4 },
   readingScroll: { flexGrow: 0 },
-  readingBody: { paddingHorizontal: 16, paddingBottom: 12 },
+  readingBody: { paddingHorizontal: 16, paddingBottom: 12, gap: 6 },
+  pageChangeChip: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  pageChangeText: { fontSize: 12, lineHeight: 16, flexShrink: 1 },
   readingFoot: {
     flexDirection: 'row',
     justifyContent: 'flex-end',

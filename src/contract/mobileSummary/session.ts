@@ -98,6 +98,11 @@ export type GhostexSession = {
   sortOrder: number | null;
   /** gxserver's `sidebarOrder` (see the raw field); `null` when the session has none. */
   sidebarOrder: number | null;
+  /**
+   * When gxserver lifted the session to the top of the Manual order on its first message (ISO). Rows at the same
+   * `sidebarOrder` sort by it, newest first, else by `createdAt`. Absent from older computers.
+   */
+  sidebarOrderAt?: string | null;
   isFocused: boolean;
   isFavorite: boolean;
   isPinned: boolean;

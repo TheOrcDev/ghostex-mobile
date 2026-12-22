@@ -13,6 +13,7 @@
 
 import { layOutTree, staysUnderCoordinator, TREE_ROOT, type CoordinatorBadge, type FoldedStatus, type RowNesting, type TreeChildren, type TreeSpot } from '../coordinatorTree';
 import type { UnifiedFilter, UnifiedRow, UnifiedSessionInput, UnifiedSettings } from './build';
+import { isIndefinite } from './snooze';
 
 /** How long after its last activity a thread that neither works nor waits is still listed. */
 const RECENT_THREAD_MS = 2 * 60 * 60 * 1000;
@@ -491,7 +492,7 @@ export function treeDeadlineMs<S>(tops: readonly UnifiedRow<S>[], nowMs: number)
     const session = row.session;
     if (nested && !isBusy(session) && session.lastInteractionMs !== null) keep(session.lastInteractionMs + RECENT_THREAD_MS);
     if ((session.coordinatorSessionId ?? '') !== '' || (session.leadSessionId ?? '') !== '') {
-      keep(session.snoozedUntilMs);
+      keep(session.snoozedUntilMs !== null && isIndefinite(session.snoozedUntilMs) ? null : session.snoozedUntilMs);
     }
     for (const child of row.threads) visit(child, true);
   };

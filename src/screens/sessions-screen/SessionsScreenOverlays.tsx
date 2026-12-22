@@ -97,7 +97,8 @@ const SESSION_ORDERS = [
   ['alphabetical', 'Alphabetical'],
   ['created', 'Created'],
 ] as const;
-const PROJECT_ORDERS = [...SESSION_ORDERS, ['manual', 'Manual']] as const;
+// Manual first, as the desktop's Sort & Filter lists it: the default since 2026-12-22 (gx-core sidebar_view/inputs.rs).
+const PROJECT_ORDERS = [['manual', 'Manual'], ...SESSION_ORDERS] as const;
 const PINNED_ORDERS = [
   ['manual', 'Manual'],
   ['recent', 'Last updated'],

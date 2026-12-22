@@ -46,10 +46,12 @@ import { askColor, tint } from './askCard';
 import {
   CHOOSE_ANSWER,
   OPENED_ROW_GAP,
+  SnoozeLine,
   TextArea,
   WorkAnswerLine,
   WorkDescription,
   openWorkReply,
+  snoozeChoiceSpoken,
   workMenuRows,
   type WorkMenuRow,
 } from './workItemParts';
@@ -62,6 +64,7 @@ import { openRelayedCardForThread } from './relayedApprovals';
 import { LandedLine, WorkDetails } from './WorkDetails';
 import { HoldHint, workActions } from './workActions';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 
 /** Each group's colour: the sidebar's question pink, approval red and working amber. */
 const GROUP_COLOR: Record<string, string | null> = {
@@ -268,22 +271,27 @@ function CardMenu({
           <Glyph name="chevron-left" size={15} color={P.cardMuted} />
           <Text style={[styles.cardMenuText, { color: P.cardMuted }]}>Snooze for</Text>
         </Pressable>
-        {snoozing.map((choice, index) => (
-          <Pressable
-            key={`snooze:${index}`}
-            accessibilityRole="button"
-            accessibilityLabel={`Snooze for ${str(choice, 'label')}`}
-            onPress={() => {
-              const command = obj(choice.command);
-              setSnoozing(null);
-              if (command !== null) onPick(command);
-            }}
-            style={styles.cardMenuRow}
-          >
-            <Glyph name="moon" size={15} color={P.cardMuted} />
-            <Text style={styles.cardMenuText}>{str(choice, 'label')}</Text>
-          </Pressable>
-        ))}
+        {snoozing.map((choice, index) =>
+          choice.separator === true ? (
+            <SnoozeLine key="line" />
+          ) : (
+            <Pressable
+              key={`snooze:${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={snoozeChoiceSpoken(choice)}
+              onPress={() =>
+                runSnoozeChoice<Record<string, unknown>>(choice, (command) => {
+                  setSnoozing(null);
+                  onPick(command);
+                })
+              }
+              style={styles.cardMenuRow}
+            >
+              <Glyph name="moon" size={15} color={P.cardMuted} />
+              <Text style={styles.cardMenuText}>{str(choice, 'label')}</Text>
+            </Pressable>
+          ),
+        )}
       </View>
     );
   }

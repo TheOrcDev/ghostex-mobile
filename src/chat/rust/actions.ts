@@ -166,8 +166,8 @@ export type ActionFields = {
   pageStar: { id: string; starred: boolean };
   /** The dock's Mark all read: removes every page that waits only to be looked at, as `questionRemove` does; their cards read Seen (gx-chat-core `questions/later.rs` `mark_seen`). */
   markPagesSeen: { ids: string[] };
-  /** Snooze on a form or page: For later for `hours` (1, 6, 24 or 168), brought back by gxserver (gx-chat-core `questions/later.rs`). */
-  snoozeQuestion: { id: string; hours: number };
+  /** Snooze on a form or page: For later for `hours`, until `snoozeUntil` (epoch milliseconds), when gxserver brings it back, or with no end (gx-protocol `snooze.rs`). */
+  snoozeQuestion: { id: string; hours?: number; snoozeUntil?: number; snoozeIndefinite?: boolean };
   /** Withdraw a Live page right away (reversible for 10 s via `undoWithdrawPage`). */
   withdrawPage: { id: string; title?: string };
   /** Reverse a Live page withdrawal within the 10-second Undo window. */
