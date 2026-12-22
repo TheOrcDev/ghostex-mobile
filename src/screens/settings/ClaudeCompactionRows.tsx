@@ -2,7 +2,7 @@
  * Settings › Chat › Claude Code: Claude Code's idle compaction, compact-before-sending, worker
  * compaction, and prompt cache length on one computer, matching desktop's
  * Settings › Agents › Claude Code › Context (`claudeIdleCompaction`, `claudeIdleCompactAbove`,
- * `offerCompactBeforeSending`, `compactWorkersBeforeReturn`, `claudeOneHourPromptCache`). They live
+ * `compactBeforeSendingAbove`, `compactWorkersBeforeReturn`, `claudeOneHourPromptCache`). They live
  * in that computer's settings, which its gxserver hands to each Claude launch: read through
  * `/api/readClaudeCompaction` and saved with `updateSettingsPatch`, like any settings write.
  *
@@ -32,6 +32,14 @@
  * own size under its switch, Inherit first with the shared size beside it. An agent's size is hidden
  * while its Compact idle chats is off, and not shown for a computer whose Ghostex does not return
  * it. Supersedes the shared size sitting under the Claude Code header (Q3239).
+ *
+ * CDXC:SessionChat 2026-12-22 DECISION:
+ * User (Q2249 "one row", "Automatic should be default for everyone"): when the card before sending
+ * asks is one row under Every agent: Automatic, 200K to 500K, or Never, which is
+ * `offerCompactBeforeSending` off. It replaces the switch under Claude Code; a computer whose
+ * Ghostex has no Automatic yet keeps that switch.
+ * SEE-ALSO: packages/gx-chat-core/src/composer/compact_prompt.rs (the rule),
+ * packages/settings-catalog/src/pages/agents.rs (the desktop's row).
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
@@ -75,6 +83,18 @@ const ONLY_ABOVE_OPTIONS = [
   { value: '500000', label: '500K' },
 ] as const;
 
+/** The desktop's "Offer to compact before sending" choices, with Never (`offerCompactBeforeSending` off). */
+const SEND_ABOVE_OPTIONS = [
+  { value: 'auto', label: 'Automatic' },
+  { value: '200000', label: '200K' },
+  { value: '300000', label: '300K' },
+  { value: '400000', label: '400K' },
+  { value: '500000', label: '500K' },
+  { value: 'never', label: 'Never' },
+] as const;
+
+type SendAbove = Exclude<(typeof SEND_ABOVE_OPTIONS)[number]['value'], 'never'>;
+
 type OnlyAbove = (typeof ONLY_ABOVE_OPTIONS)[number]['value'];
 
 /** An agent's own size: the shared one, or one of the sizes. */
@@ -85,6 +105,8 @@ type Values = {
   claudeIdleCompactAbove: OnlyAbove;
   /** Null: the computer's Ghostex predates the switch, so the row is not shown. */
   offerCompactBeforeSending: boolean | null;
+  /** When the card before sending asks. Null: the computer's Ghostex has no Automatic, so its switch shows instead. */
+  compactBeforeSendingAbove: SendAbove | null;
   claudeOneHourPromptCache: boolean;
   /** Null: the computer's Ghostex predates the switch, so the row is not shown. */
   compactWorkersBeforeReturn: boolean | null;
@@ -139,6 +161,13 @@ function ownAbove(value: unknown): OwnAbove | null {
   return ONLY_ABOVE_OPTIONS.find((option) => option.value === String(value))?.value ?? 'inherit';
 }
 
+/** When the card before sending asks, as the computer returns it; null when it returns none. */
+function sendAbove(value: unknown): SendAbove | null {
+  if (typeof value !== 'string') return null;
+  const option = SEND_ABOVE_OPTIONS.find((entry) => entry.value === value)?.value ?? 'auto';
+  return option === 'never' ? 'auto' : option;
+}
+
 async function readValues(machine: MachineRecord): Promise<Loaded> {
   const answer = await chatMachineLink(machine).rpc('readClaudeCompaction', {}, CALL_TIMEOUT_MS);
   if (answer.error !== null) {
@@ -154,6 +183,7 @@ async function readValues(machine: MachineRecord): Promise<Loaded> {
       claudeIdleCompactAbove: onlyAbove(result.idleCompactAbove),
       offerCompactBeforeSending:
         typeof result.offerCompactBeforeSending === 'boolean' ? result.offerCompactBeforeSending : null,
+      compactBeforeSendingAbove: sendAbove(result.compactBeforeSendingAbove),
       claudeOneHourPromptCache: result.oneHourPromptCache === true,
       compactWorkersBeforeReturn:
         typeof result.compactWorkersBeforeReturn === 'boolean' ? result.compactWorkersBeforeReturn : null,
@@ -179,6 +209,7 @@ function shownRows(values: Values): Set<keyof Values> {
   for (const key of ['offerCompactBeforeSending', 'compactWorkersBeforeReturn', 'claudePromptSuggestions'] as const) {
     if (values[key] !== null) shown.add(key);
   }
+  if (values.compactBeforeSendingAbove !== null) shown.add('compactBeforeSendingAbove');
   for (const row of OTHER_AGENT_SWITCHES) {
     const value = values[row.key];
     if (value === null) continue;
@@ -292,8 +323,7 @@ export function ClaudeCompactionRows() {
           {/* The caption comes first: the sizes have no label of their own on screen. */}
           <Caption>
             Compact chats above: the size at which a chat counts as long, for every agent. An idle chat is compacted,
-            and Ghostex offers to compact before sending or compacts a session before carrying it on after a restart
-            or a usage-limit reset.
+            and Ghostex compacts a session before carrying it on after a restart or a usage-limit reset.
             {loaded.values.claudeCodeIdleCompactAbove !== null
               ? ' An agent below can have its own size for its idle compaction; Inherit follows this one.'
               : ''}
@@ -305,6 +335,29 @@ export function ClaudeCompactionRows() {
             onChange={(next) => change({ claudeIdleCompactAbove: next })}
             card={cardFor('claudeIdleCompactAbove')}
           />
+          {loaded.values.compactBeforeSendingAbove !== null ? (
+            <>
+              <SizeRow
+                label="Offer to compact before sending"
+                options={SEND_ABOVE_OPTIONS}
+                value={
+                  loaded.values.offerCompactBeforeSending === false ? 'never' : loaded.values.compactBeforeSendingAbove
+                }
+                onChange={(next) =>
+                  change(
+                    next === 'never'
+                      ? { offerCompactBeforeSending: false }
+                      : { compactBeforeSendingAbove: next, offerCompactBeforeSending: true },
+                  )
+                }
+                card={cardFor('compactBeforeSendingAbove') ?? cardFor('offerCompactBeforeSending')}
+              />
+              <Caption>
+                After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it
+                first. Automatic uses the size each agent compacts at by itself: all of it for Claude, 80% of it for the others.
+              </Caption>
+            </>
+          ) : null}
           <SectionHeader title="Claude Code" />
           <ToggleRow
             label="Compact idle chats before the prompt cache expires"
@@ -322,7 +375,7 @@ export function ClaudeCompactionRows() {
             />
           ) : null}
           {/* CDXC:SessionChat 2026-11-22 DECISION in packages/gx-chat-core/src/composer/compact_prompt.rs: on by default (Q4396). */}
-          {loaded.values.offerCompactBeforeSending !== null ? (
+          {loaded.values.offerCompactBeforeSending !== null && loaded.values.compactBeforeSendingAbove === null ? (
             <ToggleRow
               label="Offer to compact long chats before sending"
               value={loaded.values.offerCompactBeforeSending}
@@ -350,9 +403,8 @@ export function ClaudeCompactionRows() {
             cache expires, so your next message doesn't re-read the whole chat uncached. It runs only on a 1-hour cache,
             which a Claude subscription gets; an API key, Bedrock, Vertex or Foundry gets 5 minutes unless Use a 1-hour
             prompt cache is on, and 1-hour cache writes cost more. Auto Sleep waits for it before sleeping a qualifying
-            Claude chat. When Offer to compact long chats before sending is on, sending on any long chat whose prompt
-            cache has expired offers to compact it first to save usage. Saved on {machineDisplayLabel(machine)};
-            applies to Claude sessions started or resumed after you change it.
+            Claude chat. Saved on {machineDisplayLabel(machine)}; applies to Claude sessions started or resumed after
+            you change it.
           </Caption>
           {/* CDXC:SessionChat 2026-12-03 DECISION in server/src/agents/claude_prompt_suggestions.rs (Q5936): on by default,
               and Ghostex's value wins over Claude Code's own setting. The pill's Disable suggested prompts saves the same key
@@ -424,25 +476,37 @@ type OwnSizeRowProps = {
   card: RowCards;
 };
 
-/** An agent's own Compact chats above: its value on the row, and a sheet with Inherit and the sizes. */
-function OwnSizeRow({ card, ...props }: OwnSizeRowProps) {
+/** An agent's own size, under its switch: Inherit, then the sizes. */
+function OwnSizeRow({ sharedLabel, ...props }: OwnSizeRowProps) {
+  return (
+    <SizeRow {...props} options={[{ value: 'inherit', label: `Inherit (${sharedLabel})` }, ...ONLY_ABOVE_OPTIONS]} />
+  );
+}
+
+type SizeRowProps<T extends string> = {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  /** A failed save's card, inside the row. */
+  card: RowCards;
+};
+
+/** A size picked from a sheet, for more choices than segments can show. */
+function SizeRow<T extends string>({ card, ...props }: SizeRowProps<T>) {
   return (
     <RowWithCard card={card}>
-      <OwnSizeRowBody {...props} />
+      <SizeRowBody {...props} />
     </RowWithCard>
   );
 }
 
-function OwnSizeRowBody({ label, value, sharedLabel, onChange }: Omit<OwnSizeRowProps, 'card'>) {
+function SizeRowBody<T extends string>({ label, value, options, onChange }: Omit<SizeRowProps<T>, 'card'>) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const row = useRowStyle();
   const { info } = useRowFrame();
   const [open, setOpen] = useState(false);
-  const options: readonly { value: OwnAbove; label: string }[] = [
-    { value: 'inherit', label: `Inherit (${sharedLabel})` },
-    ...ONLY_ABOVE_OPTIONS,
-  ];
   const current = options.find((option) => option.value === value)?.label ?? options[0].label;
   return (
     <SettingsSearchAnchor label={label}>

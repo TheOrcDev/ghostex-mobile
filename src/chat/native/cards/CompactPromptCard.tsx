@@ -8,14 +8,16 @@
  * - Primary: "Compact, then send"
  * - Secondary: "Send now" (or tapping Send again)
  * - Two "Don't ask again" options: "This chat" (this chat only) and "Always" (saves
- *   `offerCompactBeforeSending: false` on the connected computer via `disableOfferCompactBeforeSending`).
+ *   `offerCompactBeforeSending: false` on the connected computer via `disableOfferCompactBeforeSending`),
+ *   and Settings, which opens the row that says when it asks.
  *
  * Eligibility and card state live in `packages/gx-chat-core/src/composer/compact_prompt.rs` so
  * desktop, web and phone share the exact rule. Port of desktop `native_chat/compact_prompt.rs`.
  *
- * CDXC:SessionChat 2026-12-07 SEE-ALSO: the card counts down 10 seconds and then runs the user's
- * last pick, shown as "Compacting in 7s" or "Sending in 7s" on the button that will run; a touch
- * anywhere on the card stops it (the rule and the user's words are in the core's compact_prompt.rs).
+ * CDXC:SessionChat 2026-12-22 SEE-ALSO: the card counts down 5 seconds and then runs the user's
+ * last pick, shown as "Compacting in 4s" or "Sending in 4s" on the button that will run; a touch
+ * anywhere on the card stops it, as the desktop's pointer over the card pauses it (the rule and the
+ * user's words are in the core's compact_prompt.rs).
  */
 
 import { useEffect, useRef } from 'react';
@@ -27,16 +29,8 @@ import type { RustChatHost } from '../../rust/host';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { ToneButton, ToneCard, ToneDismiss } from './ToneCard';
 
-const DEFAULT_TITLE = 'Compact this chat first?';
-const DEFAULT_DETAIL =
-  'This chat is long and its prompt cache has expired. Compacting first shrinks it before sending, which saves usage.';
-
-function formatSubtitle(tokensLabel: string, idleLabel: string): string {
-  if (tokensLabel.length > 0 && idleLabel.length > 0) return `${tokensLabel} tokens · idle ${idleLabel}`;
-  if (tokensLabel.length > 0) return `${tokensLabel} tokens · cache expired`;
-  if (idleLabel.length > 0) return `Idle ${idleLabel} · cache expired`;
-  return 'Prompt cache expired';
-}
+/** The Settings row that says when the card asks, as Settings search names it. */
+export const COMPACT_SETTING_TITLE = 'Offer to compact before sending';
 
 export function CompactPromptCard({
   offer,
@@ -50,7 +44,7 @@ export function CompactPromptCard({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const open = offer !== null && offer !== undefined && offer.open === true;
-  const choice = offer?.choice === 'send' ? 'send' : 'compact';
+  const choice = offer?.choice === 'compact' ? 'compact' : 'send';
   const autoRun = open ? (offer?.autoRun ?? null) : null;
   const countdownLabel = open ? (offer?.countdownLabel ?? null) : null;
   const autoRan = useRef<number | null>(null);
@@ -80,9 +74,9 @@ export function CompactPromptCard({
 
   if (!open || offer === null || offer === undefined) return null;
 
-  const title = offer.title.trim().length > 0 ? offer.title : DEFAULT_TITLE;
-  const detail = offer.detail.trim().length > 0 ? offer.detail : DEFAULT_DETAIL;
-  const subtitle = formatSubtitle(offer.tokensLabel?.trim() ?? '', offer.idleLabel?.trim() ?? '');
+  const size = offer.sizeLabel ?? `${offer.tokensLabel} tokens`;
+  const idle = offer.idleLabel ?? '';
+  const subtitle = idle.length > 0 ? `${size} · idle ${idle}` : size;
 
   const onClose = () => {
     composer.dismissCompactPrompt();
@@ -111,14 +105,19 @@ export function CompactPromptCard({
     composer.submit('compact');
   };
 
-  const dismissOption = (label: string, scope: 'session' | 'always', hint: string) => (
+  const onSettings = () => {
+    composer.dismissCompactPrompt();
+    dispatch({ type: 'openAgentSettings', search: COMPACT_SETTING_TITLE });
+  };
+
+  const footerLink = (label: string, spoken: string, hint: string, onPress: () => void) => (
     <Pressable
-      key={scope}
+      key={label}
       accessibilityRole="button"
-      accessibilityLabel={`Don't ask again: ${label}`}
+      accessibilityLabel={spoken}
       accessibilityHint={hint}
       hitSlop={6}
-      onPress={() => onDismiss(scope)}
+      onPress={onPress}
       style={({ pressed }) => [styles.dismissOption, pressed && { backgroundColor: P.neutralFill }]}
     >
       {({ pressed }) => <Text style={[styles.dismissOptionText, pressed && { color: P.foreground }]}>{label}</Text>}
@@ -128,9 +127,16 @@ export function CompactPromptCard({
   const dontAskControls = (
     <View key="dont-ask" style={styles.dontAskRow}>
       <Text style={styles.dontAskLabel}>Don't ask again:</Text>
-      {dismissOption('This chat', 'session', 'Stop asking in this chat')}
+      {footerLink('This chat', "Don't ask again: This chat", 'Stop asking in this chat', () => onDismiss('session'))}
       <Text style={styles.dontAskDot}>·</Text>
-      {dismissOption('Always', 'always', 'Never ask again. Re-enable in Settings > Chat > Claude Code.')}
+      {footerLink(
+        'Always',
+        "Don't ask again: Always",
+        'Never ask in any chat. Settings, Chat, Every agent turns it back on.',
+        () => onDismiss('always'),
+      )}
+      <Text style={styles.dontAskDot}>·</Text>
+      {footerLink('Settings', 'Settings for this card', 'Choose when this card asks', onSettings)}
     </View>
   );
 
@@ -148,12 +154,12 @@ export function CompactPromptCard({
       <ToneCard
         tone="info"
         icon="arrows-diagonal-minimize"
-        title={title}
+        title={offer.title}
         detail={subtitle}
         trailing={<ToneDismiss onPress={onClose} />}
         body={[
           <Text key="body" style={styles.bodyText}>
-            {detail}
+            {offer.detail}
           </Text>,
         ]}
         footerStart={[dontAskControls]}

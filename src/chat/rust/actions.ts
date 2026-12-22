@@ -377,8 +377,9 @@ export type ActionFields = {
   };
   /** Settings › Cloud Boxes (or `projects` for snapshots); the phone points at the computer. */
   openCloudBoxSettings: { page?: string };
-  /** The model picker's "+": Settings › Agents on desktop, this computer's Agent CLIs on the phone. */
-  openAgentSettings: {};
+  /** The model picker's "+": Settings › Agents on desktop, this computer's Agent CLIs on the phone.
+   * With `search`, the settings row the compact card's Settings opens. */
+  openAgentSettings: { search?: string };
   selectForkBranch: { [field: string]: unknown };
   bringBackFork: {};
 

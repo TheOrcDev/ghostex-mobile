@@ -77,6 +77,7 @@ import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedP
 import { useChatColumn } from './chatColumn';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
+import { COMPACT_SETTING_TITLE } from './cards/CompactPromptCard';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
 import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
@@ -1434,6 +1435,16 @@ function useChatViewRequests(
                 if (!done)
                   show('The chat now runs on its cloud box. Open it from your chat list.', false, 'Cloud box ready');
               });
+            } else if (request.action === 'openSettingsPage' && searchOf(request.params) === COMPACT_SETTING_TITLE) {
+              // The compact card's Settings: the row that says when it asks.
+              navigation.navigate('SettingsPage', {
+                page: 'chat',
+                focus: {
+                  section: 'settings:chat:claude-code',
+                  target: { kind: 'row', label: COMPACT_SETTING_TITLE },
+                  at: Date.now(),
+                },
+              });
             } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'agents') {
               // The model picker's "+": this computer's Agent CLIs, where agents are installed.
               navigation.navigate('MachineSection', { machineId, section: 'tools' });
@@ -1612,6 +1623,12 @@ function gbotNameOn(machineId: string, botId: string): string {
 function pageOf(params: unknown): string {
   const page = (params as { page?: unknown } | null)?.page;
   return typeof page === 'string' ? page : '';
+}
+
+/** The settings row a host action names (`openSettingsPage`), or ''. */
+function searchOf(params: unknown): string {
+  const search = (params as { search?: unknown } | null)?.search;
+  return typeof search === 'string' ? search : '';
 }
 
 function projectPathFor(machineId: string, projectId: string): string {
