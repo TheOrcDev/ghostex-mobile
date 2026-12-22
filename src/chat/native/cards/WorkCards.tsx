@@ -1739,6 +1739,13 @@ function DockRow({
    * buttons and count "Leave it" before them, so they fold into Choose an answer when the two do not fit the row.
    */
   const statusAction = opened && obj(row.suggestion) === null ? obj(row.statusAction) : null;
+  /*
+   * CDXC:Snooze 2026-12-22 DECISION: User, of the Snoozed rows: "swap the placement of the "back in xyz" text on the right
+   * with the buttons so the buttons are most right on the item so they're always aligned with each other". A snoozed row
+   * (`unsnooze`) says when it is back just left of its buttons, which end the line; other rows keep their age on the title's
+   * line. SEE-ALSO: apps/desktop/src/app/native_chat/work_cards.rs (the desktop's rows).
+   */
+  const snoozedAge = obj(row.unsnooze) !== null && !opened ? str(row, 'age') : '';
   const answerButtonsFor = (autopilot?: AutopilotLeave | null) =>
     relayed !== null ? (
       <BoardRelayButtons key="relayed" card={relayed} dispatch={dispatch} />
@@ -1746,11 +1753,14 @@ function DockRow({
       <WorkAnswerLine
         key="answers"
         fit={autopilot !== undefined}
+        leadingBeside={autopilot == null && statusAction === null && snoozedAge.length > 0}
         leading={
           autopilot != null ? (
             <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} />
           ) : statusAction !== null ? (
             <StatusActionButton action={statusAction} dispatch={dispatch} />
+          ) : snoozedAge.length > 0 ? (
+            <Text style={styles.dockAge}>{snoozedAge}</Text>
           ) : undefined
         }
         answers={answers}
@@ -1803,7 +1813,8 @@ function DockRow({
   const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
   // The opened sheet keeps its full-width title. In the list, chips go below
   // the title so neither a source count nor an answer can displace it.
-  const age = str(row, 'age');
+  // A snoozed row with buttons says when it is back beside them instead (`snoozedAge`).
+  const age = snoozedAge.length > 0 && answerButtons !== null && !autopilotButtons ? '' : str(row, 'age');
   const titleLine = (
     <Pressable
       accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
