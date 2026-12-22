@@ -43,11 +43,13 @@
  */
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import ActionSheet from '../../components/common/ActionSheet';
 import { chatMachineLink } from '../../chat/rust/machine-link';
+import { Glyph } from '../../chat/native/cards/icons';
 import { isDemoMachine } from '../../demo/identity';
+import { t } from '../../i18n';
 import {
   isMachineEnabled,
   machineDisplayLabel,
@@ -70,6 +72,7 @@ import {
   type RowCardSpec,
 } from './SettingsControls';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
+import { CompactSizesSheet } from './CompactSizesSheet';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 
 const CALL_TIMEOUT_MS = 15_000;
@@ -249,6 +252,8 @@ export function ClaudeCompactionRows() {
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   // The setting whose save failed, and why: its error card sits in that setting's row.
   const [saveError, setSaveError] = useState<{ key: keyof Values; message: string } | null>(null);
+  // What the i beside Offer to compact before sending opens.
+  const [sizesOpen, setSizesOpen] = useState(false);
   const machineId = machine?.id ?? null;
 
   const load = useCallback(() => {
@@ -351,10 +356,14 @@ export function ClaudeCompactionRows() {
                   )
                 }
                 card={cardFor('compactBeforeSendingAbove') ?? cardFor('offerCompactBeforeSending')}
+                onHelp={() => setSizesOpen(true)}
               />
+              <CompactSizesSheet visible={sizesOpen} onClose={() => setSizesOpen(false)} />
               <Caption>
                 After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it
-                first. Automatic uses the size each agent compacts at by itself: all of it for Claude, 80% of it for the others.
+                first. Automatic goes by the size each agent compacts at by itself. For Claude that is 367K in a 1M
+                chat: Claude Code's own number, its 400K automatic size minus the 33K it keeps free. For the other
+                agents it is 80% of theirs. Or pick a size, or Never.
               </Caption>
             </>
           ) : null}
@@ -490,6 +499,8 @@ type SizeRowProps<T extends string> = {
   onChange: (value: T) => void;
   /** A failed save's card, inside the row. */
   card: RowCards;
+  /** An i beside the pick that explains the choices. */
+  onHelp?: () => void;
 };
 
 /** A size picked from a sheet, for more choices than segments can show. */
@@ -501,30 +512,49 @@ function SizeRow<T extends string>({ card, ...props }: SizeRowProps<T>) {
   );
 }
 
-function SizeRowBody<T extends string>({ label, value, options, onChange }: Omit<SizeRowProps<T>, 'card'>) {
+function SizeRowBody<T extends string>({ label, value, options, onChange, onHelp }: Omit<SizeRowProps<T>, 'card'>) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const row = useRowStyle();
   const { info } = useRowFrame();
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value)?.label ?? options[0].label;
+  const pick = (look: StyleProp<ViewStyle>, pressedLook: StyleProp<ViewStyle>) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${current}`}
+      accessibilityHint="Picks another size"
+      onPress={() => setOpen(true)}
+      style={({ pressed }) => [look, pressed && pressedLook]}
+    >
+      {/* The weight of a switch row with a second line, so it reads as part of the switch above it. */}
+      <View style={styles.rowText}>
+        <Text style={styles.cardLabel}>{label}</Text>
+        <Text style={styles.linkDescription}>{current}</Text>
+      </View>
+      {info}
+      <Text style={[styles.chevron, { color: appearance.muted }]}>⌄</Text>
+    </Pressable>
+  );
   return (
     <SettingsSearchAnchor label={label}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${label}, ${current}`}
-        accessibilityHint="Picks another size"
-        onPress={() => setOpen(true)}
-        style={({ pressed }) => [row, local.computer, pressed && styles.rowPressed]}
-      >
-        {/* The weight of a switch row with a second line, so it reads as part of the switch above it. */}
-        <View style={styles.rowText}>
-          <Text style={styles.cardLabel}>{label}</Text>
-          <Text style={styles.linkDescription}>{current}</Text>
+      {onHelp === undefined ? (
+        pick([row, local.computer], styles.rowPressed)
+      ) : (
+        // The i is beside the pick, not inside it, so a screen reader reaches it too.
+        <View style={[row, local.computer]}>
+          {pick(local.pick, local.pickPressed)}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('What the choices mean')}
+            hitSlop={10}
+            onPress={onHelp}
+            style={({ pressed }) => [local.help, pressed && local.pickPressed]}
+          >
+            <Glyph name="info-circle" size={18} color={appearance.muted} />
+          </Pressable>
         </View>
-        {info}
-        <Text style={[styles.chevron, { color: appearance.muted }]}>⌄</Text>
-      </Pressable>
+      )}
       <ActionSheet
         visible={open}
         title={label}
@@ -593,4 +623,7 @@ function ComputerRow({
 
 const local = StyleSheet.create({
   computer: { minHeight: 56 },
+  pick: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pickPressed: { opacity: 0.6 },
+  help: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
 });
