@@ -176,12 +176,9 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
   // What a place shows once its session waits no longer: the session and the request it was last drawn with.
   if (
     held !== null &&
-    drawn.some(
-      ({ request, session }, index) =>
-        request !== null && (request !== held[index].request || session !== held[index].session),
-    )
+    drawn.some(({ request, session }, index) => request !== held[index].request || session !== held[index].session)
   ) {
-    setHeld(drawn.map((card, index) => (card.request === null ? held[index] : card)));
+    setHeld(drawn);
   }
 
   const tails = useTriageTails(
