@@ -4,7 +4,8 @@
  * - `useTriageChats`: the chat of each session whose approval or question the triage answers. It holds the session's
  *   chat host (`acquireRustChatHost`), the same chat core and warm link the session's Chat View uses (a Chat View
  *   opened meanwhile shares it), publishes only the card fields (`prompt`, `questionCard`, `terminalNotice`,
- *   `noticeVisible`) and hands taps to that core. Sessions no longer needing it, and the triage on leaving, release it.
+ *   `noticeVisible`) and hands taps to that core, each only while the chat still asks what the card it came from read.
+ *   Sessions no longer needing it, and the triage on leaving, release it.
  * - `useTriageTails`: the last lines of a waiting session's screen for its short replies, read once per wait
  *   (`waitSignature`: a finished turn after a wait for the user is a new one) through the session wall's
  *   `readSessionTerminalTail` read; a refused read shows none.
@@ -16,7 +17,7 @@ import type { UserAction } from '../../chat/rust/actions';
 import { acquireRustChatHost } from '../../chat/rust/host';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { readSessionTail } from '../wall/tailClient';
-import type { TriageDocument } from './model';
+import { chatEntry, type TriageDocument } from './model';
 
 export type TriageTarget = {
   /** `machineId:sessionId`, the terminal store's session key. */
@@ -26,7 +27,15 @@ export type TriageTarget = {
   sessionId: string;
 };
 
-export type TriageChat = { document: TriageDocument | null; dispatch: (action: UserAction) => void };
+export type TriageChat = {
+  document: TriageDocument | null;
+  /** Counts the requests the chat has put up: the same words asked again are another request. */
+  asked: number;
+  /** Counts how often the chat gave a request back to answer after it was busy with it (a refused answer). */
+  returned: number;
+  /** Hands an answer to the chat; false, and nothing is sent, once the chat has moved on from this `document`'s request. */
+  dispatch: (action: UserAction) => boolean;
+};
 
 /** The lines a short-reply card shows of its session's screen (the design). */
 const TAIL_LINES = 2;
@@ -40,6 +49,8 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
   const [chats, setChats] = useState<Readonly<Record<string, TriageChat>>>({});
   /** By attach key: the host identity held for it and how to let it go. */
   const held = useRef(new Map<string, { identity: string; drop: () => void }>());
+  /** The requests seen so far, over all chats, so a chat let go and taken up again does not repeat a number. */
+  const requests = useRef(0);
   const latest = useRef(targets);
   latest.current = targets;
   // The machine object changes identity on every store update; only the chats' identities matter.
@@ -66,10 +77,26 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
         projectId: target.projectId,
         sessionId: target.sessionId,
       });
-      const dispatch = (action: UserAction): void => host.dispatch(action);
+      // Followed here and not where the card is drawn: several of the chat's states can reach one draw together.
+      let request: string | null = null;
+      let busy = false;
+      let asked = 0;
+      let returned = 0;
       // Transcript frames need no redraw here; prompt, card and notice changes do.
       const publish = (): void => {
         const document = host.getState().document;
+        const entry = chatEntry(document);
+        const asks = entry?.kind === 'approval' || entry?.kind === 'question' ? entry : null;
+        if (asks !== null && asks.request !== request) asked = ++requests.current;
+        else if (asks !== null && busy && !asks.busy) returned += 1;
+        request = asks?.request ?? null;
+        busy = asks?.busy ?? false;
+        const of = { asked, returned };
+        const dispatch = (action: UserAction): boolean => {
+          if (request === null || busy || asked !== of.asked) return false;
+          host.dispatch(action);
+          return true;
+        };
         setChats((current) => {
           const shown = current[key];
           if (
@@ -90,7 +117,7 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
                   terminalNotice: document.terminalNotice,
                   noticeVisible: document.noticeVisible,
                 };
-          return { ...current, [key]: { document: card, dispatch } };
+          return { ...current, [key]: { document: card, ...of, dispatch } };
         });
       };
       const unsubscribe = host.subscribe(publish);

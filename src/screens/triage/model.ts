@@ -45,6 +45,8 @@ export type TriageDocument = Pick<ChatDocument, 'prompt' | 'questionCard' | 'ter
 export type TriageEntry =
   | {
       kind: 'approval';
+      /** The request the answers are for, with its answers: it differs once the card asks something else. */
+      request: string;
       title: string;
       detail: string;
       /** The command the approval runs; empty when the chat shows the question `ask` instead. */
@@ -64,7 +66,16 @@ export type TriageEntry =
       deny: { label: string; action: UserAction };
     }
   | { kind: 'approvalInSession' }
-  | { kind: 'question'; header: string; text: string; options: string[]; busy: boolean; reconnecting: boolean }
+  | {
+      kind: 'question';
+      /** As the approval's. */
+      request: string;
+      header: string;
+      text: string;
+      options: string[];
+      busy: boolean;
+      reconnecting: boolean;
+    }
   | {
       kind: 'openQuestion';
       /** Why buttons cannot answer it; null when the chat shows no card for it. */
@@ -137,11 +148,8 @@ export function unifiedTriageWaits<M extends { id: string }>(
   return longestWaitFirst(candidates);
 }
 
-export function triageEntry(
-  session: GhostexSession,
-  capabilities: GhostexSummaryCapabilities,
-  document: TriageDocument | null,
-): TriageEntry {
+/** What the session's chat asks on its card or permission notice; null when it shows neither. */
+export function chatEntry(document: TriageDocument | null): TriageEntry | null {
   const card = document?.questionCard;
   const prompt = obj(document?.prompt);
   // While the card restores an answer it draws no question (`QuestionCard`'s loading state).
@@ -151,6 +159,7 @@ export function triageEntry(
       const command = str(prompt, 'summary');
       return {
         kind: 'approval',
+        request: JSON.stringify([str(prompt, 'toolUseId'), str(prompt, 'tool'), command]),
         title: card.approvalTitle || APPROVAL_TITLE_FALLBACK,
         // Drawn as plain text, so it takes the core's text with its markers written out, as the notice path does.
         detail: card.approvalDisplay?.detail?.fullText || (card.approvalDetail ?? ''),
@@ -181,7 +190,15 @@ export function triageEntry(
               ? 'text'
               : null;
       if (reason !== null) return { kind: 'openQuestion', reason, header, text, steps: questions.length };
-      return { kind: 'question', header, text, options, busy: card.busy, reconnecting: card.reconnecting === true };
+      return {
+        kind: 'question',
+        request: JSON.stringify([str(prompt, 'toolUseId'), header, text, options]),
+        header,
+        text,
+        options,
+        busy: card.busy,
+        reconnecting: card.reconnecting === true,
+      };
     }
   }
   const notice = obj(document?.terminalNotice);
@@ -197,6 +214,7 @@ export function triageEntry(
       const visible = (display: unknown, fallback: string) => str(obj(display), 'fullText') || fallback;
       return {
         kind: 'approval',
+        request: JSON.stringify([str(notice, 'detectedAt'), str(notice, 'title'), command, approve, deny]),
         title:
           approval !== null
             ? visible(approval.titleDisplay, str(approval, 'title'))
@@ -214,6 +232,16 @@ export function triageEntry(
       };
     }
   }
+  return null;
+}
+
+export function triageEntry(
+  session: GhostexSession,
+  capabilities: GhostexSummaryCapabilities,
+  document: TriageDocument | null,
+): TriageEntry {
+  const asked = chatEntry(document);
+  if (asked !== null) return asked;
   if (session.awaitingApproval) return { kind: 'approvalInSession' };
   if (hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer)) {
     return { kind: 'openQuestion', reason: null, header: '', text: '', steps: 1 };
