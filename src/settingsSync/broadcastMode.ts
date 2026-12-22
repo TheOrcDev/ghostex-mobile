@@ -252,4 +252,14 @@ export function initBroadcastScreenCapture(): void {
       void pollNativeScreenCapture();
     }
   });
+
+  /*
+   * CDXC:ScreenshotMode 2026-12-23 WHY: stopping a recording from Android's notification shade kept Broadcast mode on.
+   * The stop arrives while the shade has the focus, so native cannot tell it from Ghostex leaving the screen, and the
+   * app never left `active`. Asked again when the focus comes back (Android only event), and only while this capture
+   * turned it on, so opening the shade never turns on again what the user turned off by hand.
+   */
+  AppState.addEventListener('focus', () => {
+    if (broadcastModeAutoSource().startsWith(PHONE_CAPTURE_PREFIX)) void pollNativeScreenCapture();
+  });
 }

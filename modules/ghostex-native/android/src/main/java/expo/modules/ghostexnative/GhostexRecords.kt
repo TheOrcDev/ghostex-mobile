@@ -39,6 +39,14 @@ class OpenTerminalOptionsRecord : Record {
   @Field var scrollbackRows: Int? = null
 }
 
+/** Mirrors `TerminalColors` in GhostexNative.types.ts: `#rrggbb` values (Termux draws no cursor text or selection colour). */
+class TerminalColorsRecord : Record {
+  @Field var background: String = ""
+  @Field var foreground: String? = null
+  @Field var cursor: String? = null
+  @Field var palette: List<String> = emptyList()
+}
+
 /**
  * Mirrors `TerminalRuntimeSettings` in GhostexNative.types.ts. Defaults match the
  * pre-settings behavior so terminals opened before the first setTerminalSettings
@@ -50,6 +58,8 @@ class TerminalRuntimeSettingsRecord : Record {
   @Field var cursorBlink: Boolean = false
   @Field var softKeyboardEnabled: Boolean = true
   @Field var openUrlsOnTap: Boolean = false
+  /** Null keeps the engine's built-in colours. */
+  @Field var colors: TerminalColorsRecord? = null
   @Field var broadcastMode: Boolean = false
   @Field var broadcastKnownHosts: List<String> = emptyList()
   @Field var broadcastKnownUsernames: List<String> = emptyList()
