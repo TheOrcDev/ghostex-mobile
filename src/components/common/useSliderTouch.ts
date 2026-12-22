@@ -53,7 +53,7 @@ type SliderTouchOptions = {
   valueAt: (ratio: number) => number;
   /** The finger set another value. */
   onChange: (value: number) => void;
-  /** Told true as a finger takes the slider, and false as that finger is lifted or loses its touch. */
+  /** Told true as a finger takes the slider, false as that finger is lifted or loses its touch; each can come twice. */
   onHold?: (held: boolean) => void;
 };
 
@@ -179,6 +179,12 @@ export function useSliderTouch({ value, progress, disabled = false, valueAt, onC
     onHold?.(false);
   };
 
+  const handleRelease = (): void => {
+    takeLift();
+    // No finger is down any more, whichever the slider followed.
+    onHold?.(false);
+  };
+
   const handleTerminate = (event: GestureResponderEvent): void => {
     const held = holder.current !== null;
     holder.current = null;
@@ -186,6 +192,15 @@ export function useSliderTouch({ value, progress, disabled = false, valueAt, onC
     if (lift.current?.event === event.nativeEvent) lift.current = null;
     else takeLift();
     if (held) onHold?.(false);
+  };
+
+  /**
+   * React Native counts one start for fingers put down on the slider in one frame but an end for each, and once it has
+   * counted one too many, the responder is not told of the last. The touch itself still arrives here.
+   */
+  const handleTouch = ({ nativeEvent: { changedTouches, touches: down } }: GestureResponderEvent): void => {
+    const isHolder = ({ identifier }: { identifier: number }) => identifier === holder.current?.identifier;
+    if (changedTouches.some(isHolder)) onHold?.(down.some(isHolder));
   };
 
   return {
@@ -197,8 +212,11 @@ export function useSliderTouch({ value, progress, disabled = false, valueAt, onC
       onResponderGrant: handleGrant,
       onResponderMove: handleMove,
       onResponderEnd: handleEnd,
-      onResponderRelease: takeLift,
+      onResponderRelease: handleRelease,
       onResponderTerminate: handleTerminate,
+      onTouchStart: handleTouch,
+      onTouchEnd: handleTouch,
+      onTouchCancel: handleTouch,
     },
   };
 }
