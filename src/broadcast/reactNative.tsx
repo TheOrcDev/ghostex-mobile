@@ -52,6 +52,13 @@ import type { CodeRange } from './shellWords';
 
 export * from 'react-native';
 
+/**
+ * CDXC:ScreenshotMode 2026-12-22 WHY: in a development build React Refresh reads every export of this module as it
+ * loads, and React Native's own `PushNotificationIOS` throws there on an iPhone, since the app does not link that
+ * native module: the app would crash at launch. Nothing uses it (notifications go through expo-notifications).
+ */
+export const PushNotificationIOS = undefined;
+
 type AnyProps = Record<string, unknown>;
 
 const LABEL_PROPS = ['accessibilityLabel', 'accessibilityHint', 'aria-label', 'placeholder'] as const;
