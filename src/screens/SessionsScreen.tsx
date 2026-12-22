@@ -65,6 +65,7 @@ import {
   type DrawerBlock,
   everyComputerList,
   listMachine,
+  withTagFilter,
 } from '../components/sessions/drawerModel';
 import { useTagFilterStore } from '../components/sessions/tagFilterStore';
 import { enabledVisibleTagFilters, UNTAGGED_TAG_FILTER } from '../contract/sessionTagList';
@@ -934,11 +935,11 @@ export default function SessionsScreen({ navigation }: Props) {
 
   /*
    * The triage: on every phone and in every pose of the iPhone Duo the list starts with the sessions that wait for
-   * the user, from the list's own scope: the classic list's computer, workspace and Space, or every computer of the
-   * Unified list as its filter and search leave them (`triage/model.ts`). Half folded as a laptop it stands at the top
-   * of the list, above the fold, where the list ends (`components/common/foldGap.tsx`); as a book its row splits at
-   * the fold (`triage/layout.ts`). Only while the screen is in front: it holds the waiting sessions' chats open
-   * (`triage/useTriageData.ts`).
+   * the user, from the list's own scope: the selected computer's workspace and Space as the classic list's tag filter
+   * leaves them (the Autopilot list has no tag filter), or every computer of the Unified list as its filter and search
+   * leave them (`triage/model.ts`). Half folded as a laptop it stands at the top of the list, above the fold, where the
+   * list ends (`components/common/foldGap.tsx`); as a book its row splits at the fold (`triage/layout.ts`). Only while
+   * the screen is in front: it holds the waiting sessions' chats open (`triage/useTriageData.ts`).
    */
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
     if (machine === null || selectedSummary === null) return null;
@@ -949,9 +950,22 @@ export default function SessionsScreen({ navigation }: Props) {
         (machineId) => inventoriesByMachineId[machineId]?.summary ?? null,
       );
     }
-    const scoped = filterSummaryForSpace(selectedSummary, selectedSpaceId);
+    const scoped = withTagFilter(
+      filterSummaryForSpace(selectedSummary, selectedSpaceId),
+      autopilotOn ? undefined : tagFilters,
+    );
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
-  }, [machine, selectedSummary, selectedSpaceId, unified.on, unified.view, machines, inventoriesByMachineId]);
+  }, [
+    machine,
+    selectedSummary,
+    selectedSpaceId,
+    autopilotOn,
+    tagFilters,
+    unified.on,
+    unified.view,
+    machines,
+    inventoriesByMachineId,
+  ]);
 
   const showNotice = useCallback((next: Omit<Notice, 'id'>): void => {
     noticeCounter.current += 1;

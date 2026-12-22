@@ -9,9 +9,10 @@
  *   from a computer that announces `awaitingAnswer`, or a counted question, the "has a question" rule of
  *   notifications and the Live Activity). A finished turn that still holds an approval or a question waits. The one
  *   waiting longest comes first.
- * - Which sessions: the list's own. The classic list shows one computer (its workspace and Space); the Unified list
- *   shows every computer the phone holds, narrowed by its filter and search, so there the triage spans them too, each
- *   session read by its own computer's rules and answered on it.
+ * - Which sessions: the list's own. With the classic list the selected computer's (its workspace and Space, narrowed by
+ *   the list's tag filter); the Unified list shows every computer the phone holds, narrowed by its filter and search, so
+ *   there the triage spans them too, each session read by its own computer's rules and answered on it. A coordinator's
+ *   worker or a lead's linked session counts by the same rule as any other, in the list or folded under its supervisor.
  * - What an entry offers comes from the session's chat: a stored approval card gets Allow and Deny; a permission
  *   notice gets its folded rows, labels and answers from the core. A question with options a single choice can answer
  *   gets its options. Questions buttons cannot answer completely (several choices, several questions, a written
@@ -36,6 +37,7 @@ import {
   type GhostexSummaryCapabilities,
 } from '../../contract/mobileSummary';
 import type { UnifiedView } from '../../contract/unified/build';
+import { rowsInTree } from '../../contract/unified/tree';
 
 /** The blocking prompt and the stored card or notice the session's chat draws. */
 export type TriageDocument = Pick<ChatDocument, 'prompt' | 'questionCard' | 'terminalNotice' | 'noticeVisible'>;
@@ -114,8 +116,9 @@ export function triageSessions(summary: GhostexMobileSummary): GhostexSession[] 
 }
 
 /**
- * The Unified list's waiting sessions: every row its `view` holds (on any shelf, open or folded, as its filter and
- * search leave them), each by its own computer's capabilities, the one waiting longest first across computers.
+ * The Unified list's waiting sessions: every row its `view` holds that its filter and search match (on any shelf, a card
+ * or a thread nested under one, open or folded), each by its own computer's capabilities, the one waiting longest first
+ * across computers. A supervisor kept only because a thread under it matches is no match itself.
  */
 export function unifiedTriageWaits<M extends { id: string }>(
   view: UnifiedView<GhostexSession>,
@@ -123,14 +126,16 @@ export function unifiedTriageWaits<M extends { id: string }>(
   summaryOf: (machineId: string) => GhostexMobileSummary | null,
 ): TriageWait<M>[] {
   const candidates: TriageWait<M>[] = [];
-  for (const row of [
+  const cards = [
     ...view.drafts,
     ...view.pinned,
     ...view.active,
     ...view.working,
     ...view.snoozed,
     ...view.parked,
-  ]) {
+  ];
+  for (const row of cards.flatMap(rowsInTree)) {
+    if (!row.matched) continue;
     const machine = machines.find((entry) => entry.id === row.machine);
     const summary = summaryOf(row.machine);
     if (machine === undefined || summary === null || row.session.source === undefined) continue;
