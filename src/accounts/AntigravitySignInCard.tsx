@@ -15,9 +15,13 @@
  */
 
 import { useMemo, useState } from 'react';
+import * as Clipboard from 'expo-clipboard';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { MASK_DOTS } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { AccountsCopy } from '../copy';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
@@ -57,9 +61,14 @@ export function AntigravitySignInCard({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [code, setCode] = useState('');
   const amber = appearance.light ? NEEDS_SIGN_IN_AMBER.light : NEEDS_SIGN_IN_AMBER.dark;
+  const shownSignInError = useWasmMaskedText(
+    card.kind !== 'connected' && card.signIn.state === 'failed' ? card.signIn.error : '',
+  );
+  const shownFormError = useWasmMaskedText(error ?? '');
 
   if (card.kind === 'connected') {
     return (
@@ -80,7 +89,9 @@ export function AntigravitySignInCard({
         <Text style={styles.strong}>
           {signIn.codeFailure === 'refused' ? AccountsCopy.codeDidntWork : AccountsCopy.didntFinish}
         </Text>
-        <Text style={styles.body}>{signIn.error.length > 0 ? signIn.error : AccountsCopy.failed}</Text>
+        <Text style={styles.body}>
+          {signIn.error.length > 0 ? shownSignInError : AccountsCopy.failed}
+        </Text>
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
@@ -136,19 +147,40 @@ export function AntigravitySignInCard({
                 <Text style={styles.neutralLabel}>{AccountsCopy.openPage}</Text>
               </Pressable>
               <View style={styles.codeLine}>
-                <TextInput
-                  value={code}
-                  onChangeText={setCode}
-                  onSubmitEditing={finish}
-                  placeholder={AccountsCopy.pasteCode}
-                  placeholderTextColor={appearance.muted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  returnKeyType="done"
-                  style={[styles.input, styles.mono]}
-                />
+                {broadcastMode ? (
+                  <>
+                    <View style={[styles.input, { justifyContent: 'center' }]}>
+                      <Text style={[styles.mono, { color: appearance.muted, fontSize: 14 }]}>
+                        {code.trim().length > 0 ? MASK_DOTS : 'Hidden in Broadcast mode'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        void Clipboard.getStringAsync().then((clip) => {
+                          if (typeof clip === 'string' && clip.trim().length > 0) setCode(clip);
+                        });
+                      }}
+                      style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                    >
+                      <Text style={styles.neutralLabel}>Paste</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <TextInput
+                    value={code}
+                    onChangeText={setCode}
+                    onSubmitEditing={finish}
+                    placeholder={AccountsCopy.pasteCode}
+                    placeholderTextColor={appearance.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="off"
+                    importantForAutofill="no"
+                    returnKeyType="done"
+                    style={[styles.input, styles.mono]}
+                  />
+                )}
                 <Pressable
                   accessibilityRole="button"
                   disabled={!canFinish}
@@ -170,7 +202,7 @@ export function AntigravitySignInCard({
         </>
       )}
       {error !== null ? (
-        <Text style={reconnect ? [styles.paragraph, { color: amber }] : styles.body}>{error}</Text>
+        <Text style={reconnect ? [styles.paragraph, { color: amber }] : styles.body}>{shownFormError}</Text>
       ) : null}
       <Pressable accessibilityRole="button" hitSlop={6} onPress={onCancel} style={styles.quietButton}>
         <Text style={styles.quietLabel}>{AccountsCopy.cancel}</Text>

@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
+import { commandText } from '../../../broadcast/drawnRegistry';
 import { arr, obj, str } from './json';
 import { toneLook } from './ToneCard';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -66,10 +67,13 @@ export function ApprovalSpansText({
   numberOfLines,
   selectable,
   compact = false,
+  command = false,
 }: {
   display: unknown;
   fallback: string;
   expanded?: boolean;
+  /** A shell command: masked as text a shell runs (src/broadcast/shellWords.ts). */
+  command?: boolean;
   /** Draw the core's compact view while folded (`compact`), for the quick approval card. */
   compact?: boolean;
   prefix?: string;
@@ -93,7 +97,7 @@ export function ApprovalSpansText({
   };
 
   return (
-    <Text style={style} numberOfLines={numberOfLines} selectable={selectable}>
+    <Text {...commandText(command)} style={style} numberOfLines={numberOfLines} selectable={selectable}>
       {prefix ? <Text style={prefixStyle}>{prefix}</Text> : null}
       {spans.length === 0
         ? fallback
@@ -164,6 +168,7 @@ export function ApprovalCommandBox({
       fallback={command}
       expanded={expanded}
       compact={compact}
+      command
       prefix={shell ? '$ ' : undefined}
       prefixStyle={styles.promptSign}
       style={styles.commandText}

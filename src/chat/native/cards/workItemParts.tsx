@@ -201,16 +201,26 @@ function replyLabel(replied: string): string {
 
 /** Opens a work item's Reply sheet in `owner`'s chat, which keeps its draft for the chat (`replyDrafts.ts`). */
 export function openWorkReply(reply: JsonRecord, owner: ReplyOwner | null, scope: ReplyDraftScope | null): void {
+  const name = str(reply, 'name');
+  const realName = str(reply, 'realName') || name;
+  const to = str(reply, 'realTo') || str(reply, 'to');
+  const pill =
+    typeof reply.realPill === 'string'
+      ? reply.realPill
+      : typeof reply.pill === 'string'
+        ? reply.pill
+        : undefined;
   openQuestionReply(
     {
       form: typeof reply.form === 'string' ? reply.form : null,
       tag: str(reply, 'tag'),
-      name: str(reply, 'name'),
+      name,
+      ...(realName.length > 0 ? { realName } : {}),
       ...(typeof reply.item === 'string' ? { item: reply.item, key: str(reply, 'key') } : {}),
-      ...(typeof reply.questions === 'string' ? { questions: reply.questions, to: str(reply, 'to') } : {}),
+      ...(typeof reply.questions === 'string' ? { questions: reply.questions, to } : {}),
       ...(typeof reply.page === 'string' && reply.page.length > 0 ? { page: reply.page } : {}),
       ...(obj(reply.send) !== null ? { send: obj(reply.send) ?? undefined, key: str(reply, 'key') } : {}),
-      ...(typeof reply.pill === 'string' ? { pill: reply.pill } : {}),
+      ...(pill !== undefined ? { pill } : {}),
       scope,
       arrow: true,
     },
@@ -268,11 +278,14 @@ function plainWords(markdown: string): string {
  */
 export function WorkDescription({
   text,
+  realText,
   color,
   title,
   dispatch,
 }: {
   text: string;
+  /** Real-text twin (e.g. `realBody` / `realDetailsBody`) while Broadcast mode masks `text`; never drawn. */
+  realText?: string;
   color: string;
   title: string;
   dispatch: (action: never) => void;
@@ -281,11 +294,14 @@ export function WorkDescription({
   const P = useTranscriptTheme();
   const [open, setOpen] = useState(false);
   const commands = messageCommands(text);
+  const copySource = realText !== undefined && realText.length > 0 ? realText : text;
   const items: { label: string; icon: GlyphName; run: () => void }[] = [
-    { label: 'Copy text', icon: 'copy', run: () => void Clipboard.setStringAsync(plainWords(text)) },
+    { label: 'Copy text', icon: 'copy', run: () => void Clipboard.setStringAsync(plainWords(copySource)) },
   ];
-  for (const { command, inline } of commands) {
-    const named = commands.length > 1 ? ` ${command.length > 32 ? `${command.slice(0, 31)}\u2026` : command}` : '';
+  commands.forEach(({ command, label, inline }, index) => {
+    // Show the drawn (masked) label in the menu (or its number when empty), never the real decoded command.
+    const suffix = label.length > 0 ? (label.length > 32 ? `${label.slice(0, 31)}\u2026` : label) : `${index + 1}`;
+    const named = commands.length > 1 ? ` ${suffix}` : '';
     if (inline) {
       items.push({ label: `Copy command${named}`, icon: 'copy', run: () => void Clipboard.setStringAsync(command) });
       items.push({
@@ -300,17 +316,17 @@ export function WorkDescription({
         run: () => dispatch({ type: 'runInTerminal', command } as never),
       });
     }
-  }
+  });
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>
-        <Markdown text={text} color={color} breaks wrapCode selectable={false} />
+        <Markdown text={text} realText={realText} color={color} breaks wrapCode selectable={false} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
         <View>
-          {items.map((item) => (
+          {items.map((item, index) => (
             <Pressable
-              key={item.label}
+              key={`${item.label}:${index}`}
               accessibilityRole="button"
               onPress={() => {
                 setOpen(false);
@@ -1108,9 +1124,10 @@ export type WorkMenuRow = {
 
 /** "Answers: A, B (recommended: A)" for a question's choices, "" for none. */
 function answersLine(choices: JsonRecord[]): string {
-  const labels = choices.map((choice) => str(choice, 'label')).filter((label) => label.length > 0);
+  const labelOf = (choice: JsonRecord) => str(choice, 'realLabel') || str(choice, 'label');
+  const labels = choices.map(labelOf).filter((label) => label.length > 0);
   if (labels.length === 0) return '';
-  const recommended = choices.filter((choice) => isTrue(choice, 'recommended')).map((choice) => str(choice, 'label'));
+  const recommended = choices.filter((choice) => isTrue(choice, 'recommended')).map(labelOf);
   return `Answers: ${labels.join(', ')}${recommended.length > 0 ? ` (recommended: ${recommended.join(', ')})` : ''}`;
 }
 
@@ -1135,18 +1152,18 @@ export function rowMarkdown(row: JsonRecord, forms: { [id: string]: unknown } | 
     arr(value)
       .map(obj)
       .filter((entry): entry is JsonRecord => entry !== null);
-  const title = str(row, 'title').trim();
+  const title = (str(row, 'realTitle') || str(row, 'title')).trim();
   const reply = obj(row.reply);
   const tags = reply !== null ? str(reply, 'tag') : '';
   const kind = str(row, 'kind');
   if (kind === 'ask' || kind === 'question') {
-    return join([`## ${title}`, str(row, 'body'), answersLine(records(row.buttons))]);
+    return join([`## ${title}`, str(row, 'realBody') || str(row, 'body'), answersLine(records(row.buttons))]);
   }
   if (kind !== 'form') return '';
   if (isTrue(row, 'page')) {
     // Its `titleLink` is `[Name](url) (Q12 to Q14)` (gx-chat-core `questions_mention`), or the name in
     // quotes when the page has no address: the heading is the link, else the title.
-    const mention = str(row, 'titleLink');
+    const mention = str(row, 'realTitleLink') || str(row, 'titleLink');
     const link = (tags.length > 0 ? mention.replace(/ \([^()]*\)$/u, '') : mention).trimEnd();
     const heading = link.startsWith('[') && link.endsWith(')') ? link : title;
     return join([`## ${heading}`, tags.length > 0 ? `Open questions: ${tags}` : '']);
@@ -1157,11 +1174,11 @@ export function rowMarkdown(row: JsonRecord, forms: { [id: string]: unknown } | 
   for (const question of records(form?.questions)) {
     const tag = str(question, 'tag');
     if (waiting.length > 0 && !waiting.includes(tag)) continue;
-    const name = str(question, 'title').trim();
+    const name = (str(question, 'realTitle') || str(question, 'title')).trim();
     parts.push(
       join([
         `### ${tag.length > 0 ? `${tag} ${name}` : name}`,
-        str(question, 'detail'),
+        str(question, 'realDetail') || str(question, 'detail'),
         answersLine(records(question.choices)),
       ]),
     );
@@ -1190,7 +1207,8 @@ export function workMenuRows(
   const unsnooze = obj(actions.unsnooze);
   if (unsnooze !== null) rows.push({ label: 'Unsnooze', icon: 'alarm-off', command: unsnooze });
   // A Needs you to-do's command (gx-chat-core `extras::needs_you`), as its chip copies it.
-  const command = str(actions, 'command').trim();
+  // While Broadcast mode masks `command`, the real text rides beside it in `copyCommand`.
+  const command = (str(actions, 'copyCommand') || str(actions, 'command')).trim();
   if (command.length > 0) rows.push({ label: 'Copy command', icon: 'copy', copy: command });
   // CDXC:SessionChat 2026-11-27 DECISION: User, of a to-do's command chip that offered only Copy:
   // "when i hover on this i dont see the button i can click to put it in terminal pls fix". The

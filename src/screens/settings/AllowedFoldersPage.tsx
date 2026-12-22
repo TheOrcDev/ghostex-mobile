@@ -7,9 +7,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { maskHomePath } from '../../broadcast/mask';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { PlusGlyph, XGlyph } from '../../components/sessions/icons';
 import { PermissionsCopy } from '../../copy/permissions';
 import { machineName } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { readAllowedFolders, saveAllowedFolders, type AllowedFoldersReading } from '../../settings/allowedFolders';
 import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
@@ -52,6 +55,17 @@ export default function AllowedFoldersPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machineId]);
+
+  // Folder paths name the computer's user, and errors carry paths: in Broadcast mode the home folder is drawn as `~`
+  // and the rest is masked like any drawn text. Saving and removing keep the real paths.
+  const broadcastMode = useBroadcastMode();
+  const pathShown = (path: string): string => (broadcastMode ? maskHomePath(path) : path);
+  const listedFolders = reading?.kind === 'values' ? reading.folders : [];
+  const masked = useWasmMaskedTexts([
+    ...listedFolders.map(pathShown),
+    error?.message ?? '',
+    reading?.kind === 'failed' ? reading.message : '',
+  ]);
 
   if (machine === null)
     return (
@@ -103,7 +117,7 @@ export default function AllowedFoldersPage() {
   };
 
   const errorCard: RowCardSpec | null =
-    error === null ? null : { tone: 'error', title: copy.failed, detail: error.message };
+    error === null ? null : { tone: 'error', title: copy.failed, detail: masked(error.message) };
   // A folder whose removal failed and that is still listed holds the card; anything else goes to Add folder.
   const errorFolder = error?.removed != null && folders.includes(error.removed) ? error.removed : null;
 
@@ -111,13 +125,13 @@ export default function AllowedFoldersPage() {
     <SettingsScreenLayout intro={copy.intro(computer)}>
       {/* The list is hidden after a read that failed: a failed change then says so here. */}
       {error !== null && reading?.kind !== 'values' ? (
-        <NoticeCard tone="error" title={copy.failed} detail={error.message} />
+        <NoticeCard tone="error" title={copy.failed} detail={masked(error.message)} />
       ) : null}
       {reading?.kind === 'failed' ? (
         <NoticeCard
           tone="error"
           title="Couldn't read the folders"
-          detail={reading.message}
+          detail={masked(reading.message)}
           action={{ label: 'Try again', onPress: () => void readAllowedFolders(machine).then(setReading) }}
         />
       ) : null}
@@ -134,11 +148,11 @@ export default function AllowedFoldersPage() {
             <RowWithCard key={folder} card={folder === errorFolder ? errorCard : null}>
               <FramedRow>
                 <Text style={[styles.rowLabel, local.path]} numberOfLines={1} ellipsizeMode="middle">
-                  {folder}
+                  {masked(pathShown(folder))}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={copy.remove(folder)}
+                  accessibilityLabel={copy.remove(masked(pathShown(folder)))}
                   disabled={busy}
                   hitSlop={8}
                   style={local.remove}

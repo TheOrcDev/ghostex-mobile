@@ -384,7 +384,12 @@ function AdvisorCard({ id, card }: { id: string; card: JsonRecord }) {
                   </Text>
                 </View>
                 <View style={styles.advisorNoteText}>
-                  <Markdown text={str(note, 'markdown')} references={note.references} color={theme.cardMuted} />
+                  <Markdown
+                    text={str(note, 'markdown')}
+                    realText={str(note, 'realMarkdown') || undefined}
+                    references={note.references}
+                    color={theme.cardMuted}
+                  />
                 </View>
               </View>
             );
@@ -531,6 +536,9 @@ function subjectGlyph(subject: string): GlyphName {
   if (subject === 'command') return 'terminal-2';
   // A message a watched PR sent the agent (gx-chat-core `transcript/pr_watch.rs`).
   if (subject === 'prWatch') return 'eye';
+  // A finished secret request (gx-chat-core `transcript/secret_lines.rs`).
+  if (subject === 'secret') return 'lock';
+  if (subject === 'secretClosed') return 'lock-off';
   return 'adjustments-horizontal';
 }
 

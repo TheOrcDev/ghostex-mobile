@@ -32,6 +32,7 @@ import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { TerminalTab, TerminalTabState } from '../../terminal/sessions';
 import { colorWithOpacity, GhostexPalette } from '../../theme/palette';
 import { terminalChrome, type TerminalChrome } from '../../theme/terminalColours';
@@ -108,6 +109,7 @@ function TabButton({
   slotRef,
 }: TabButtonProps) {
   const dotColor = statusDotColor(tab.state);
+  const shownTitle = useWasmMaskedText(tab.title);
   const draggable = drag !== null && dragBar !== undefined;
   const held = drag?.held?.key === tab.sessionKey;
   const shifts = dragBar === undefined ? null : (drag?.shiftsFor(dragBar) ?? null);
@@ -126,7 +128,7 @@ function TabButton({
     runOnJS: true,
     onActivate: (event) => {
       if (drag === null || dragBar === undefined) return;
-      drag.begin({ key: tab.sessionKey, from: dragBar, title: tab.title }, event.absoluteX, event.absoluteY);
+      drag.begin({ key: tab.sessionKey, from: dragBar, title: shownTitle }, event.absoluteX, event.absoluteY);
     },
     onUpdate: (event) => {
       drag?.move(event.absoluteX, event.absoluteY);
@@ -154,13 +156,13 @@ function TabButton({
       >
         {dotColor !== null && <View style={[styles.statusDot, { backgroundColor: dotColor }]} />}
         <Text style={[styles.tabTitle, { color: chrome.foreground }]} numberOfLines={1}>
-          {tab.title}
+          {shownTitle}
         </Text>
       </Pressable>
       {/* Every tab's close button, the active one's or not: a tap closes that tab where it is, without switching to it. */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Close ${tab.title}`}
+        accessibilityLabel={`Close ${shownTitle}`}
         hitSlop={6}
         style={[
           styles.closeButton,

@@ -22,7 +22,9 @@ import { Accordion, type AccordionItem } from '../components/common/Collapsible'
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { SetupButton, StatusDot, useSetupText } from '../components/onboarding/SetupPrimitives';
 import SshAccessHelpSheet, { SshOsButtons, type SshOs } from '../components/onboarding/SshAccessHelpSheet';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { CantReachCopy } from '../copy/machines';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { FailureCopy } from '../copy';
 import { isDemoMachine } from '../demo/identity';
 import { computerLabel, labelComputers, scrubLogText, scrubbedLogLines } from '../feedback/logExport';
@@ -229,12 +231,16 @@ export default function CantReachScreen({ navigation, route }: Props) {
     [],
   );
 
+  const broadcastMode = useBroadcastMode();
+  const rawLastError = inventory?.lastError ?? null;
+  const maskedLastError = useWasmMaskedText(rawLastError ?? '');
+  const shownTailscaleReason = useWasmMaskedText(tailscalePhone.kind === 'error' ? tailscalePhone.reason : '');
   if (machine === null) {
     return <SafeAreaView style={formStyles.page} edges={['bottom']} />;
   }
 
-  const name = machine.name.length > 0 ? machine.name : machine.username;
-  const lastError = inventory?.lastError ?? null;
+  const name = machine.name.length > 0 ? machine.name : broadcastMode ? 'Computer' : machine.username;
+  const lastError = rawLastError !== null ? maskedLastError : null;
   const reasonCode = inventory?.lastErrorCode ?? 'unknown';
   const easyConnect = machine.transport === 'tailcat';
   const steps = checklistFor(machine);
@@ -379,7 +385,7 @@ export default function CantReachScreen({ navigation, route }: Props) {
             : tailscalePhone.kind === 'connected'
               ? copy.detailOn
               : tailscalePhone.kind === 'error'
-                ? copy.detailError(tailscalePhone.reason)
+                ? copy.detailError(shownTailscaleReason)
                 : copy.detailOff,
       };
     }

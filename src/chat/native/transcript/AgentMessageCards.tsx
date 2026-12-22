@@ -113,12 +113,14 @@ const AgentCard = memo(function AgentCard({
   disclosureKey,
   card,
   body,
+  realBody,
   references,
   openByDefault = false,
 }: {
   disclosureKey: string;
   card: JsonRecord;
   body: string;
+  realBody?: string;
   references: unknown;
   /** A thread report in a coordinator's worker thread starts opened (`agentMessageBubbles`). */
   openByDefault?: boolean;
@@ -240,7 +242,7 @@ const AgentCard = memo(function AgentCard({
               })}
             </View>
           ) : null}
-          <Markdown text={body} references={references} color={theme.cardMuted} />
+          <Markdown text={body} realText={realBody} references={references} color={theme.cardMuted} />
         </SingleLineOpenBody>
       ) : null}
       <DeliveryFooter card={card} style={[styles.failure, singleLineOpenBody(theme)]} />
@@ -303,11 +305,13 @@ function AgentMessageBubble({
   disclosureKey,
   card,
   body,
+  realBody,
   references,
 }: {
   disclosureKey: string;
   card: JsonRecord;
   body: string;
+  realBody?: string;
   references: unknown;
 }) {
   const { theme } = useTranscriptEnv();
@@ -317,6 +321,7 @@ function AgentMessageBubble({
   const sent = str(card, 'direction') === 'sent';
   // A long message shows the core's first lines until Show more (`long_prompt::collapsed_agent_message`).
   const preview = str(card, 'preview');
+  const realPreview = str(card, 'realPreview') || undefined;
   const long = preview.length > 0;
   const shortened = long && !open;
   const textColor = strengthenedText(theme.primary, chatTextStrength, theme.light);
@@ -326,6 +331,7 @@ function AgentMessageBubble({
     <>
       <Markdown
         text={shortened ? preview : body}
+        realText={shortened ? realPreview : realBody}
         references={shortened ? undefined : references}
         color={textColor}
         codeColor={textColor}
@@ -438,7 +444,13 @@ function BubbleName({ card, prefix }: { card: JsonRecord; prefix: string }) {
  * A message card, or in a coordinator's worker thread a bubble (gx-chat-core `extras::agent_message_bubbles`): there a
  * thread report keeps its one-line card and starts opened.
  */
-function AgentMessage(props: { disclosureKey: string; card: JsonRecord; body: string; references: unknown }) {
+function AgentMessage(props: {
+  disclosureKey: string;
+  card: JsonRecord;
+  body: string;
+  realBody?: string;
+  references: unknown;
+}) {
   const bubbles = useTranscriptFlags().agentMessageBubbles;
   const report = props.card.report === true;
   const direction = str(props.card, 'direction');
@@ -460,6 +472,7 @@ export const InterAgentCard = memo(function InterAgentCard({ message }: { messag
       disclosureKey={`inter-agent:${message.id}`}
       card={card}
       body={str(inter, 'body')}
+      realBody={str(inter, 'realBody') || undefined}
       references={message.markdownReferences}
     />
   );
@@ -500,6 +513,7 @@ export function SubagentMessageCard({ id, card, references }: { id: string; card
       disclosureKey={`agent-message:${id}`}
       card={shown}
       body={marked.length > 0 ? marked : str(card, 'body')}
+      realBody={(marked.length > 0 ? str(card, 'realMarkdown') : str(card, 'realBody')) || undefined}
       references={references}
     />
   );
@@ -537,6 +551,7 @@ export function SentAgentMessageCards({
             disclosureKey={`sent-message:${str(sent, 'key')}`}
             card={obj(sent.card) ?? {}}
             body={marked.length > 0 ? marked : str(sent, 'body')}
+            realBody={(marked.length > 0 ? str(sent, 'realMarkdown') : str(sent, 'realBody')) || undefined}
             references={sent.markdownReferences}
           />
         );

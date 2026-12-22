@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { navigationRef } from '../app/deepLinks';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { LockGlyph } from '../components/onboarding/SetupIcons';
 import { GitForkGlyph } from '../components/sessions/icons';
@@ -337,6 +338,12 @@ function GithubSignInCard({ list, machineLabel }: { list: GithubRepositoryList; 
           {signIn.code === null ? null : (
             <>
               <Text style={styles.codeHint}>{AddProjectCopy.githubSignInCodeHint}</Text>
+              {/*
+               * CDXC:ScreenshotMode 2026-12-20 WHY: the GitHub sign-in code stays readable in Broadcast mode, as the
+               * desktop's Add Project decided (apps/desktop/src/app/window/add_project_modal/repo_picker.rs, and
+               * "The code stays readable: the user types it on the service's page" in settings_modal/tabs/connectors/
+               * signin_panel.rs). Repository names, owners and errors here are masked.
+               */}
               <Text selectable style={styles.code} testID="add-project-github-sign-in-code">
                 {signIn.code}
               </Text>
@@ -385,6 +392,7 @@ function GithubSignInCard({ list, machineLabel }: { list: GithubRepositoryList; 
 export function RepositoryGroupHeader({ group }: { group: RepositoryGroup }): ReactElement {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const shownOwner = useWasmMaskedText(group.kind === 'shared' ? '' : group.owner);
   if (group.kind === 'shared') {
     return (
       <View style={styles.groupHeader}>
@@ -395,7 +403,7 @@ export function RepositoryGroupHeader({ group }: { group: RepositoryGroup }): Re
   return (
     <View style={styles.groupHeader}>
       <Text numberOfLines={1} style={styles.groupOwner}>
-        {group.owner}
+        {shownOwner}
       </Text>
       <Text style={styles.groupKind}>
         {group.kind === 'personal' ? AddProjectCopy.repositoryGroupPersonal : AddProjectCopy.repositoryGroupOrganisation}
@@ -426,8 +434,9 @@ export function RepositoryRow({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const fullName = repositoryFullName(repository);
   const age = formatSincePush(repository.pushedAt, now);
+  const masked = useWasmMaskedTexts([fullName, repository.name]);
   const label = [
-    fullName,
+    masked(fullName),
     repository.private ? AddProjectCopy.repositoryPrivate : null,
     repository.fork ? AddProjectCopy.repositoryFork : null,
     age.length > 0 ? AddProjectCopy.repositoryPushedAgo(age) : null,
@@ -451,7 +460,7 @@ export function RepositoryRow({
       ]}
     >
       <Text numberOfLines={1} style={styles.rowName}>
-        {showOwner ? fullName : repository.name}
+        {masked(showOwner ? fullName : repository.name)}
       </Text>
       {repository.private ? <LockGlyph size={13} strokeWidth={2} color={appearance.muted} /> : null}
       {repository.fork ? <GitForkGlyph size={13} color={appearance.muted} /> : null}

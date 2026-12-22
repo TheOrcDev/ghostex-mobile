@@ -27,7 +27,10 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, Text, View } from 'react-native';
 
+import { MASK_SHARE_CODE, maskShareLink } from '../../../broadcast/mask';
+import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { machineNameById } from '../../../machines/store';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ChatDocument } from '../../rust/document';
 import { collabCall, revealedShares, spacedCode } from './collabCall';
 import type { RustChat } from '../../rust/useRustChat';
@@ -305,6 +308,21 @@ export function CollabShareMenu({
   const newMode = mode ?? view?.config?.mode ?? 'approve';
   const lifetime = view?.config?.expiry ?? 'hour';
   const connected = view?.relayConnected === true;
+  /*
+   * CDXC:ScreenshotMode 2026-12-20 WHY: a new share showed its link and access code in full (Astra review). As the
+   * desktop's share popover (`broadcast_link`, `broadcast_code`), Broadcast mode draws only the link's site and dots for
+   * the code; Copy and Share link… still give the real ones. Guests' names, errors and waits are masked like any text.
+   */
+  const broadcastMode = useBroadcastMode();
+  const viewers = stage.kind === 'live' || stage.kind === 'confirmStop' ? stage.share.viewers : [];
+  const masked = useWasmMaskedTexts([
+    error ?? '',
+    view?.guestPage?.message ?? '',
+    stage.kind === 'notRunning' ? (stage.reason ?? '') : '',
+    waiting ?? '',
+    names(viewers) ?? '',
+    ...viewers.map((viewer) => viewer.name),
+  ]);
 
   const facts = (faded: boolean) => (
     <View style={[styles.facts, faded && styles.faded]}>
@@ -318,13 +336,13 @@ export function CollabShareMenu({
 
   const notes = (
     <>
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
-      {view?.guestPage?.message ? <Text style={styles.error}>{view.guestPage.message}</Text> : null}
+      {error !== null ? <Text style={styles.error}>{masked(error)}</Text> : null}
+      {view?.guestPage?.message ? <Text style={styles.error}>{masked(view.guestPage.message)}</Text> : null}
     </>
   );
 
   if (stage.kind === 'loading') {
-    return <Text style={styles.note}>{error ?? 'Reading Ghostex Collab…'}</Text>;
+    return <Text style={styles.note}>{error !== null ? masked(error) : 'Reading Ghostex Collab…'}</Text>;
   }
 
   if (stage.kind === 'notInstalled') {
@@ -379,7 +397,7 @@ export function CollabShareMenu({
         />
         <View style={styles.body}>
           {facts(true)}
-          <WaitCard what={waiting ?? 'Install Collab'} />
+          <WaitCard what={waiting !== null ? masked(waiting) : 'Install Collab'} />
           {notes}
         </View>
       </View>
@@ -413,7 +431,7 @@ export function CollabShareMenu({
     return (
       <View style={styles.menu}>
         <Band icon="puzzle" spinning title="Collab is starting…" subtitle="It restarts on its own" />
-        {stage.reason ? <Text style={styles.note}>{stage.reason}</Text> : null}
+        {stage.reason ? <Text style={styles.note}>{masked(stage.reason)}</Text> : null}
       </View>
     );
   }
@@ -485,7 +503,7 @@ export function CollabShareMenu({
             ) : null}
           </View>
           {creating ? (
-            <WaitCard what={waiting ?? 'Create the link'} />
+            <WaitCard what={waiting !== null ? masked(waiting) : 'Create the link'} />
           ) : (
             <Button
               label="Create link"
@@ -533,7 +551,8 @@ export function CollabShareMenu({
 
   const share = stage.share;
   if (stage.kind === 'confirmStop') {
-    const who = names(share.viewers);
+    const realWho = names(share.viewers);
+    const who = realWho === null ? null : masked(realWho);
     return (
       <View style={styles.menu}>
         <Band icon="player-stop" title="Stop sharing?" subtitle="The link and code stop working" />
@@ -564,7 +583,9 @@ export function CollabShareMenu({
   const revealed = revealedShares.get(share.shareId);
   const waitingIds = share.waitingViewerIds ?? [];
   const fresh = revealed !== undefined && share.viewers.length === 0;
-  const shownLink = revealed?.link.replace(/^https?:\/\//, '') ?? '';
+  const shownLink = (
+    broadcastMode && revealed !== undefined ? maskShareLink(revealed.link) : (revealed?.link ?? '')
+  ).replace(/^https?:\/\//, '');
   return (
     <View style={styles.menu}>
       <Band icon="users" title="Live" live={connected} subtitle={liveSubtitle(share, connected)} />
@@ -602,7 +623,7 @@ export function CollabShareMenu({
               <View style={[styles.inviteLine, styles.inviteTop, { borderColor: ink(P.foreground, 0.07) }]}>
                 <Text style={styles.inviteLabel}>Code</Text>
                 <Text selectable style={[styles.flex, styles.code]}>
-                  {spacedCode(revealed.code)}
+                  {broadcastMode ? MASK_SHARE_CODE : spacedCode(revealed.code)}
                 </Text>
                 <Button
                   label={copied === 'code' ? 'Copied' : 'Copy'}
@@ -646,7 +667,7 @@ export function CollabShareMenu({
                   </View>
                   <View style={styles.flex}>
                     <Text style={styles.guestName} numberOfLines={1}>
-                      {viewer.name}
+                      {masked(viewer.name)}
                     </Text>
                     <Text style={styles.small}>{isWaiting ? 'Message waiting' : joined(viewer.joinedAtMs)}</Text>
                   </View>
@@ -656,7 +677,7 @@ export function CollabShareMenu({
                   ) : (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`Remove ${viewer.name}`}
+                      accessibilityLabel={`Remove ${masked(viewer.name)}`}
                       hitSlop={8}
                       onPress={() =>
                         void change({ op: 'removeViewer', shareId: share.shareId, viewerId: viewer.id }, null)
@@ -676,7 +697,7 @@ export function CollabShareMenu({
           selected={share.mode}
           onPick={(value) => void change({ op: 'setMode', shareId: share.shareId, mode: value }, 'other')}
         />
-        {waiting !== null && waitingKind === 'other' ? <WaitCard what={waiting} /> : null}
+        {waiting !== null && waitingKind === 'other' ? <WaitCard what={masked(waiting)} /> : null}
         {notes}
       </View>
       <View style={[styles.footer, styles.rowBetween, { borderColor: ink(P.foreground, 0.08) }]}>

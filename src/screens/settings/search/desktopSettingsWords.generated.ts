@@ -236,7 +236,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "claudeIdleCompactAbove": {
     "title": "Compact chats above",
-    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex offers to compact before sending or compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for its idle compaction; Inherit there follows this one.",
+    "subtitle": "The size at and above which a chat counts as long, for every agent: an idle chat is compacted, and Ghostex compacts before carrying a session on after a restart or a usage-limit reset. An agent's row can set its own size for its idle compaction; Inherit there follows this one.",
     "options": [
       "100K",
       "100000",
@@ -297,6 +297,23 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "title": "Shared chats",
     "subtitle": "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.",
     "options": [],
+    "keywords": []
+  },
+  "compactBeforeSendingAbove": {
+    "title": "Offer to compact before sending",
+    "subtitle": "After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it first. Automatic goes by the size each agent compacts at by itself. For Claude that is 367K in a 1M chat: Claude Code's own number, its 400K automatic size minus the 33K it keeps free. For the other agents it is 80% of theirs. Or pick a size, or Never.",
+    "options": [
+      "Automatic",
+      "auto",
+      "200K",
+      "200000",
+      "300K",
+      "300000",
+      "400K",
+      "400000",
+      "500K",
+      "500000"
+    ],
     "keywords": []
   },
   "compactWorkersBeforeReturn": {
@@ -516,7 +533,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "experienceChatBox": {
     "title": "Chat box",
-    "subtitle": "Chill: the field, the model, the effort, •••, attach, the mic and Send. Regular adds the mode and Maximize chat box; the terminal is in •••. Advanced adds the terminal button and the context ring.",
+    "subtitle": "Chill: the field, the model, the effort, •••, the mic and Send. Regular adds the mode and Maximize chat box; the terminal is in •••. Advanced adds the terminal button and the context ring.",
     "options": [
       "Chill",
       "chill",
@@ -709,12 +726,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   "memoryGuardNotify": {
     "title": "Notify me when it steps in",
     "subtitle": "A notification on this computer and your phone whenever Ghostex stops or restarts something to free memory. Needs Stop sessions that run the computer out of memory.",
-    "options": [],
-    "keywords": []
-  },
-  "offerCompactBeforeSending": {
-    "title": "Offer to compact long chats before sending",
-    "subtitle": "When a chat is at or above Compact chats above and its prompt cache has expired, pressing Enter offers to compact it first to save usage (Option + Enter). For every agent with a compact command.",
     "options": [],
     "keywords": []
   },

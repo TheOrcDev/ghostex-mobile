@@ -19,6 +19,7 @@ import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { Masked } from '../broadcast/Masked';
 import { SwitchRow } from '../components/common/SwitchRow';
 import { AgentReadsCopy } from '../copy';
 import { pairingDeviceName } from '../machines/pairing';
@@ -211,7 +212,11 @@ export function AgentReadsSection({
           ios_backgroundColor={appearance.control}
         />
       </SwitchRow>
-      {saveError !== null ? <Text style={styles.paragraph}>{saveError}</Text> : null}
+      {saveError !== null ? (
+        <Text style={styles.paragraph}>
+          <Masked text={saveError} />
+        </Text>
+      ) : null}
     </View>
   );
 }

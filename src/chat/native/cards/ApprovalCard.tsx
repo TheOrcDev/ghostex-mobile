@@ -37,6 +37,7 @@ export function ApprovalCard({ chat, document }: { chat: RustChat; document: Cha
   const pending = document.approvalPending?.card === 'prompt';
   const busy = card.busy || pending;
   const summary = str(prompt, 'summary');
+  const copySummary = str(prompt, 'realSummary') || summary;
   const tool = str(prompt, 'tool');
   const reason = (card.approvalReason ?? '').trim() || str(prompt, 'reason');
   const display = card.approvalDisplay;
@@ -88,7 +89,7 @@ export function ApprovalCard({ chat, document }: { chat: RustChat; document: Cha
         kind="secondary"
         icon="copy"
         label="Copy"
-        onPress={() => void Clipboard.setStringAsync(summary)}
+        onPress={() => void Clipboard.setStringAsync(copySummary)}
       />
     ) : null;
   const answers = [

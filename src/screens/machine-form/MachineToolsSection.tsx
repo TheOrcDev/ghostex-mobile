@@ -11,9 +11,12 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
+import { Masked } from '../../broadcast/Masked';
+import AgentUpdatePasswordSheet from '../../components/machines/AgentUpdatePasswordSheet';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { DownloadGlyph, RefreshGlyph } from '../../components/sessions/icons';
 import { EditMachineCopy } from '../../copy/machines';
+import { passwordUpdateAgentIds } from '../../machines/agentUpdatePassword';
 import { openShownCommandTerminal } from '../../machines/appUpdate';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
@@ -73,6 +76,20 @@ function Row({
   const [opening, setOpening] = useState(false);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const runInTerminal = row.busy ? null : (row.runInTerminal ?? null);
+  const passwordUpdate = runInTerminal === null ? null : passwordUpdateAgentIds(runInTerminal);
+  const [askingPassword, setAskingPassword] = useState<string[] | null>(null);
+  const openTerminal = (commandId: string): void => {
+    setOpening(true);
+    void openShownCommandTerminal(machine, commandId)
+      .then(({ sessionKey, title }) => navigation.navigate('Terminal', { sessionKey, machineId: machine.id, title }))
+      .catch((error: unknown) =>
+        showAlert(
+          EditMachineCopy.machineTools.runInTerminalFailed,
+          error instanceof Error ? error.message : String(error),
+        ),
+      )
+      .finally(() => setOpening(false));
+  };
   const starting = tools.starting[row.key] === true;
   const failed = tools.failed[row.key];
   const done = failed === undefined ? tools.done[row.key] : undefined;
@@ -99,7 +116,8 @@ function Row({
               },
             ]}
           >
-            {failed ?? done ?? row.detail}
+            {/* Paths, failures and the computer's words: masked like any drawn text in Broadcast mode. */}
+            <Masked text={failed ?? done ?? row.detail} />
           </Text>
         </View>
         {row.busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
@@ -118,31 +136,41 @@ function Row({
             onPress={() => void runRowAction(machine, row.key, action)}
           />
         ) : null}
+        {action === null && passwordUpdate !== null ? (
+          <SetupButton
+            small
+            label={EditMachineCopy.passwordUpdate.button}
+            busy={opening}
+            icon={<RefreshGlyph size={14} color={appearance.foreground} />}
+            onPress={() => setAskingPassword(passwordUpdate)}
+          />
+        ) : null}
       </View>
-      {runInTerminal !== null ? (
+      {runInTerminal !== null && passwordUpdate === null ? (
         <View style={[formStyles.row, { paddingTop: 2, borderTopWidth: 0 }]}>
           <SetupButton
             small
             variant="primary"
             label={EditMachineCopy.machineTools.runInTerminal}
             busy={opening}
-            onPress={() => {
-              setOpening(true);
-              void openShownCommandTerminal(machine, runInTerminal)
-                .then(({ sessionKey, title }) =>
-                  navigation.navigate('Terminal', { sessionKey, machineId: machine.id, title }),
-                )
-                .catch((error: unknown) =>
-                  showAlert(
-                    EditMachineCopy.machineTools.runInTerminalFailed,
-                    error instanceof Error ? error.message : String(error),
-                  ),
-                )
-                .finally(() => setOpening(false));
-            }}
+            onPress={() => openTerminal(runInTerminal)}
           />
         </View>
       ) : null}
+      <AgentUpdatePasswordSheet
+        machine={machine}
+        agentIds={askingPassword}
+        onClose={() => setAskingPassword(null)}
+        onOpenTerminal={() => {
+          const ids = askingPassword ?? [];
+          setAskingPassword(null);
+          openTerminal(`agentSystemUpdate:${ids.join(',')}`);
+        }}
+        onOpenSwitch={(agentId) => {
+          setAskingPassword(null);
+          openTerminal(`agentSwitchInstall:${agentId}`);
+        }}
+      />
       {nativeFamily !== null && currentMode !== null && onChangeSessionMode !== undefined ? (
         <View style={modeStyles.modeBlock}>
           <View style={modeStyles.modeRow}>
@@ -271,7 +299,9 @@ function Notice({ text, busy, onRetry }: { text: string; busy: boolean; onRetry?
       <View style={[formStyles.row, formStyles.rowFirst]}>
         {busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
         <View style={formStyles.rowMain}>
-          <Text style={formStyles.rowDetail}>{text}</Text>
+          <Text style={formStyles.rowDetail}>
+            <Masked text={text} />
+          </Text>
         </View>
         {onRetry !== undefined ? (
           <SetupButton small label={EditMachineCopy.machineTools.retry} disabled={busy} onPress={onRetry} />
@@ -390,7 +420,11 @@ export default function MachineToolsSection({
             sessionModes={sessionModes}
             onChangeSessionMode={handleChangeSessionMode}
           />
-          {modeSaveError !== null ? <Text style={formStyles.fieldError}>{modeSaveError}</Text> : null}
+          {modeSaveError !== null ? (
+            <Text style={formStyles.fieldError}>
+              <Masked text={modeSaveError} />
+            </Text>
+          ) : null}
         </>
       )}
       <Text style={formStyles.sectionLabel}>{copy.toolsLabel}</Text>

@@ -9,6 +9,7 @@ import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangleGlyph, CheckGlyph } from '../../components/onboarding/SetupIcons';
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import type { ScanToast } from './useScanController';
+import { Masked } from '../../broadcast/Masked';
 
 const FRAME_SIZE = 190;
 const CORNER = 30;
@@ -71,8 +72,14 @@ export default function ScannerOverlay({ frame, toast }: ScannerOverlayProps) {
             <CheckGlyph size={20} color={SetupPalette.OK} />
           )}
           <View style={styles.toastText}>
-            <Text style={styles.toastTitle}>{toast.title}</Text>
-            {toast.detail !== undefined ? <Text style={styles.toastDetail}>{toast.detail}</Text> : null}
+            <Text style={styles.toastTitle}>
+              <Masked text={toast.title} />
+            </Text>
+            {toast.detail !== undefined ? (
+              <Text style={styles.toastDetail}>
+                <Masked text={toast.detail} />
+              </Text>
+            ) : null}
           </View>
         </View>
       ) : null}

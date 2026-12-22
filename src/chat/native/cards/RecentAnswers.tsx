@@ -6,6 +6,7 @@
  * (packages/gx-chat-core/src/extras/recent_answers.rs, with the user's decision). JavaScript only,
  * so it ships in an over-the-air update.
  */
+import { Masked } from '../../../broadcast/Masked';
 import { workActions } from './workActions';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -314,12 +315,19 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
       </View>
       {asked.length > 0 ? <Text style={styles.answerText}>{asked}</Text> : null}
       {body.length > 0 ? (
-        <WorkDescription text={body} color={P.cardMuted} title={str(row, 'title')} dispatch={chat.dispatch as never} />
+        <WorkDescription
+          text={body}
+          realText={str(row, 'realBody') || undefined}
+          color={P.cardMuted}
+          title={str(row, 'title')}
+          dispatch={chat.dispatch as never}
+        />
       ) : null}
       <StatusAvailabilityPill text={availability} />
       <StatusDetailsFold
         rowKey={str(row, 'key')}
         details={detailsBody}
+        realDetails={str(row, 'realDetailsBody') || undefined}
         title={str(row, 'title')}
         dispatch={chat.dispatch as never}
       />
@@ -346,7 +354,8 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
         <View style={styles.said}>
           <Text style={styles.saidLabel}>{label}</Text>
           <Text style={styles.saidWords} selectable>
-            {words}
+            {/* A terminal row's `answer` is a key the chat core keeps real: masked where drawn. */}
+            <Masked text={words} />
           </Text>
         </View>
       ) : null}

@@ -8,6 +8,7 @@
  * (`apps/desktop/src/app/native_chat/coordinator_board.rs`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useWorkItemTopics } from '../../../settingsSync/workItemTopics';
 import { plural } from '../../../plural';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -815,23 +816,38 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
   const owner = useQuestionReplyOwner();
   // The Topic being rewritten in place, and its words so far.
   const [topicDraft, setTopicDraft] = useState<string | null>(null);
+  // The stored topic when the editor opened: what a save compares with while the sheet has no board (masks held).
+  const topicOpenedOn = useRef('');
   // CDXC:Coordinators 2026-12-09 SEE-ALSO: hidden unless the computer's Work item topics flag is on (the user's words are in apps/desktop/src/app/native_chat/work_topic.rs).
   const topicsShown = useWorkItemTopics();
   const board = obj(document.coordinatorBoard);
+  const topicObj = obj(board?.topic);
+  const topic = str(topicObj, 'text');
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: while Broadcast mode masks part of the Work topic (`topic.realText` exists),
+   * the closed topic is drawn masked and not offered for editing, since an edit would save dots or draw the real text.
+   * An editor already open stays open and editable whatever happens meanwhile (tenth review, as the desktop's
+   * `work_topic.rs`): it used to close itself when `realText` appeared and drop what the user had typed. Saving it
+   * stores the typed words; the topic is then masked again. While the chat's masks are held (Broadcast mode turned on,
+   * new private values) the sheet stays up on an empty document and only the open editor is drawn, in the same place,
+   * so it neither closes nor loses its words (Astra ninth check: it used to unmount with the held document).
+   */
+  const topicMasked = typeof topicObj?.realText === 'string' && topicObj.realText.length > 0;
+  const realTopic = topicMasked ? str(topicObj, 'realText') : topic;
   // The Needs you pages' answered/total counts follow their drafts while the sheet is open.
   usePageCountRefresh(
     chat.dispatch,
     arr(board?.groups).flatMap((group) => arr(obj(group)?.rows).map((row) => str(obj(obj(row)?.dock), 'pageId'))),
   );
-  if (board === null) return null;
-  const topic = str(obj(board.topic), 'text');
+  // While the chat's masks are held (`masksStale`) the sheet has no board: an open Topic editor stays, alone, in place.
+  if (board === null && topicDraft === null) return null;
   // Saved when the field loses the keyboard (Return blurs it); unchanged words send nothing. One
   // line: a line break reads as a space.
   const saveTopic = () => {
     if (topicDraft === null) return;
     const words = topicDraft.replace(/\s+/g, ' ').trim();
     setTopicDraft(null);
-    if (words !== topic) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
+    if (words !== (board === null ? topicOpenedOn.current : realTopic)) chat.dispatch({ type: 'setWorkTopic', text: words } as unknown as UserAction);
   };
   // Puts a card's reference in the chat box so the user can comment on it, and closes the sheet.
   const mention = (reference: string) => {
@@ -883,11 +899,16 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
           CDXC:Coordinators 2026-12-07 DECISION: User: "make the add a topic thingy a button left
           aligned there when he clicks on it turns into a "Topic" heading and below it there's text
           area to type the topic in". */}
-      {isTrue(board, 'topicEditable') &&
-        topicsShown &&
+      {((board === null && topicDraft !== null) || (isTrue(board, 'topicEditable') && topicsShown)) &&
         (topicDraft === null && topic.length === 0 ? (
           <View style={styles.topicAdd}>
-            <ChatButton label="Add a topic" onPress={() => setTopicDraft('')} />
+            <ChatButton
+              label="Add a topic"
+              onPress={() => {
+                topicOpenedOn.current = realTopic;
+                setTopicDraft('');
+              }}
+            />
           </View>
         ) : (
           <View style={styles.topicBlock}>
@@ -909,11 +930,18 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                 placeholderTextColor={P.cardMuted}
                 style={[styles.topic, styles.topicField]}
               />
+            ) : topicMasked ? (
+              <Text style={styles.topic} numberOfLines={2}>
+                {topic}
+              </Text>
             ) : (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Topic: ${topic}. Tap to rewrite it`}
-                onPress={() => setTopicDraft(topic)}
+                onPress={() => {
+                  topicOpenedOn.current = realTopic;
+                  setTopicDraft(topic);
+                }}
               >
                 <Text style={styles.topic} numberOfLines={2}>
                   {topic}
@@ -925,501 +953,509 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
       {/* The list reaches GROUP_BLINK_ROOM past the menu's padding on each side, and pads its
           content back by as much, so a jumped-to group's outline has room to draw unclipped while
           every row stays where it was. */}
-      <ScrollView ref={list} style={styles.rows} contentContainerStyle={styles.rowsContent} nestedScrollEnabled>
-        {!isTrue(board, 'empty') ? <HoldHint>Touch and hold a title for actions</HoldHint> : null}
-        {arr(board.groups).map((group) => {
-          const id = str(group, 'id');
-          const coreOpen = isTrue(group, 'open');
-          const open = groupOpenOverrides[id]?.target ?? coreOpen;
-          const coreExpanded = str(group, 'moreLabel') === 'Show fewer';
-          const expanded = groupExpandedOverrides[id]?.target ?? coreExpanded;
-          const GROUP_ROWS = 5;
-          let groupRows: unknown[];
-          let more: string;
-          if (!open) {
-            groupRows = [];
-            more = '';
-          } else if (open === coreOpen && expanded === coreExpanded) {
-            groupRows = arr(obj(group)?.rows);
-            more = str(group, 'moreLabel');
-          } else {
-            const allRows = arr(obj(group)?.columnRows);
-            groupRows = expanded ? allRows : allRows.slice(0, GROUP_ROWS);
-            more = allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
-          }
-          const isGroupHighlighted = highlightedGroup === id;
-          return (
-            <View
-              key={id}
-              onLayout={(event) => {
-                groupTops.current[id] = event.nativeEvent.layout.y;
-                scrollToFocus();
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ expanded: open }}
-                accessibilityLabel={`${str(group, 'title')}, ${num(group, 'count') ?? 0}`}
-                onPress={() => {
-                  const nextOpen = !open;
-                  animateNextFold();
-                  setGroupOpenOverrides((prev) => ({
-                    ...prev,
-                    [id]: nextOptimisticToggle(prev[id], nextOpen, coreOpen),
-                  }));
-                  chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id });
+      {board === null ? null : (
+        <ScrollView ref={list} style={styles.rows} contentContainerStyle={styles.rowsContent} nestedScrollEnabled>
+          {!isTrue(board, 'empty') ? <HoldHint>Touch and hold a title for actions</HoldHint> : null}
+          {arr(board.groups).map((group) => {
+            const id = str(group, 'id');
+            const coreOpen = isTrue(group, 'open');
+            const open = groupOpenOverrides[id]?.target ?? coreOpen;
+            const coreExpanded = str(group, 'moreLabel') === 'Show fewer';
+            const expanded = groupExpandedOverrides[id]?.target ?? coreExpanded;
+            const GROUP_ROWS = 5;
+            let groupRows: unknown[];
+            let more: string;
+            if (!open) {
+              groupRows = [];
+              more = '';
+            } else if (open === coreOpen && expanded === coreExpanded) {
+              groupRows = arr(obj(group)?.rows);
+              more = str(group, 'moreLabel');
+            } else {
+              const allRows = arr(obj(group)?.columnRows);
+              groupRows = expanded ? allRows : allRows.slice(0, GROUP_ROWS);
+              more = allRows.length <= GROUP_ROWS ? '' : expanded ? 'Show fewer' : `${allRows.length - GROUP_ROWS} more`;
+            }
+            const isGroupHighlighted = highlightedGroup === id;
+            return (
+              <View
+                key={id}
+                onLayout={(event) => {
+                  groupTops.current[id] = event.nativeEvent.layout.y;
+                  scrollToFocus();
                 }}
-                style={styles.groupLine}
               >
-                <Glyph name={open ? 'chevron-down' : 'chevron-right'} size={12} color={P.cardMuted} />
-                <GroupMarker group={id} />
-                <Text style={styles.groupTitle}>{str(group, 'title')}</Text>
-                {/* No number for a group holding only opened pages (gx-chat-core `coordinator_board`: shown, counted 0). */}
-                <Text style={styles.groupCount}>{num(group, 'count') || ''}</Text>
-              </Pressable>
-              {groupRows.map((row, index) => {
-                const command = obj(obj(row)?.command);
-                const toggle = obj(obj(row)?.toggle);
-                const openThread = obj(obj(row)?.openThread);
-                const dock = obj(obj(row)?.dock);
-                const key = str(row, 'key') || String(index);
-                const restore = obj(obj(row)?.restore);
-                const tags = arr(obj(row)?.tags);
-                const answers = arr(obj(row)?.answers);
-                // The dock's actions for it (gx-chat-core `panel_actions`): Reply among its answers,
-                // Show in chat, Dismiss and Snooze at the top of its menu, which also holds the
-                // board's own rows (Open, Copy reference, Reference in chat, Tags, Mark done, Drop).
-                const actions = obj(obj(row)?.actions);
-                const reply = obj(actions?.reply);
-                const workRows = workMenuRows(actions, '', '');
-                const toggleMenu =
-                  workRows.length || arr(obj(row)?.menu).length
-                    ? () => {
-                        setMenuTags(false);
-                        setMenuFor(menuFor === key ? null : key);
-                      }
-                    : undefined;
-                const isThreadWait = str(dock, 'kind') === 'threadWait' || isTrue(row, 'threadWait');
-                const waitKind =
-                  str(dock, 'waitKind') ||
-                  str(row, 'waitKind') ||
-                  (isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval') ? 'approval' : '');
-                const threadWaitOpen = obj(dock?.open) ?? obj(obj(row)?.open) ?? obj(obj(row)?.go);
-                const threadWaitPreview = str(dock, 'preview') || str(row, 'detail') || str(row, 'note');
-                const threadWaitButton =
-                  arr(dock?.buttons)
-                    .map(obj)
-                    .find(
-                      (button): button is Record<string, unknown> => button !== null && str(button, 'label') !== 'Done',
-                    ) ?? null;
-                const threadWaitAction = obj(threadWaitButton?.command) ?? threadWaitOpen;
-                const threadWaitLabel =
-                  str(threadWaitButton, 'label') ||
-                  str(dock, 'openLabel') ||
-                  str(row, 'openLabel') ||
-                  (waitKind === 'secret'
-                    ? 'Open secret card'
-                    : waitKind === 'approval' || isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')
-                      ? 'Open approval'
-                      : 'Open thread');
-                const expanded = !isThreadWait && isTrue(row, 'expanded');
-                const description = str(row, 'body');
-                const answerRecords = answers
-                  .map(obj)
-                  .filter((answer): answer is Record<string, unknown> => answer !== null);
-                // A thread waiting on a relayed approval shows that card's buttons in place of its
-                // chips (desktop `board_relay_buttons`; the user's Q1297). Also match a thread-wait
-                // dock row's target thread (`dock.open.sessionId`) and `row.sessionId`.
-                const relayedSession =
-                  str(openThread, 'sessionId') || str(obj(dock?.open), 'sessionId') || str(row, 'sessionId');
-                const relayed = openRelayedCardForThread(document, relayedSession);
-                const reference = str(row, 'reference');
-                const note = str(row, 'note');
-                // A tap opens the card in place (one at a time: gx-chat-core `toggle`); a thread-wait
-                // Needs you row opens its thread directly (Q4477), and a question's card jumps to its
-                // form instead.
-                const tapCard =
-                  isThreadWait && threadWaitOpen !== null
-                    ? () => run(threadWaitOpen)
-                    : toggle !== null
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: open }}
+                  accessibilityLabel={`${str(group, 'title')}, ${num(group, 'count') ?? 0}`}
+                  onPress={() => {
+                    const nextOpen = !open;
+                    animateNextFold();
+                    setGroupOpenOverrides((prev) => ({
+                      ...prev,
+                      [id]: nextOptimisticToggle(prev[id], nextOpen, coreOpen),
+                    }));
+                    chat.dispatch({ type: 'toggleCoordinatorBoardGroup', group: id });
+                  }}
+                  style={styles.groupLine}
+                >
+                  <Glyph name={open ? 'chevron-down' : 'chevron-right'} size={12} color={P.cardMuted} />
+                  <GroupMarker group={id} />
+                  <Text style={styles.groupTitle}>{str(group, 'title')}</Text>
+                  {/* No number for a group holding only opened pages (gx-chat-core `coordinator_board`: shown, counted 0). */}
+                  <Text style={styles.groupCount}>{num(group, 'count') || ''}</Text>
+                </Pressable>
+                {groupRows.map((row, index) => {
+                  const command = obj(obj(row)?.command);
+                  const toggle = obj(obj(row)?.toggle);
+                  const openThread = obj(obj(row)?.openThread);
+                  const dock = obj(obj(row)?.dock);
+                  const key = str(row, 'key') || String(index);
+                  const restore = obj(obj(row)?.restore);
+                  const tags = arr(obj(row)?.tags);
+                  const answers = arr(obj(row)?.answers);
+                  // The dock's actions for it (gx-chat-core `panel_actions`): Reply among its answers,
+                  // Show in chat, Dismiss and Snooze at the top of its menu, which also holds the
+                  // board's own rows (Open, Copy reference, Reference in chat, Tags, Mark done, Drop).
+                  const actions = obj(obj(row)?.actions);
+                  const reply = obj(actions?.reply);
+                  const workRows = workMenuRows(actions, '', '');
+                  const toggleMenu =
+                    workRows.length || arr(obj(row)?.menu).length
                       ? () => {
-                          setMenuFor(null);
-                          setChooseFor(null);
-                          chat.dispatch(asJson(toggle) as unknown as UserAction);
+                          setMenuTags(false);
+                          setMenuFor(menuFor === key ? null : key);
                         }
-                      : command !== null
-                        ? () => run(command)
-                        : undefined;
-                // At most two chips fit beside the age; the rest are counted in "+N" (desktop
-                // `fit_chips`), so a closed card keeps its two lines. An open card shows them all.
-                const shownTags = expanded ? tags : tags.slice(0, 2);
-                const hiddenTags = tags.length - shownTags.length;
-                // An ask's item pills lead its opened answers; its line then keeps only what they don't say.
-                const pills = arr(obj(row)?.itemPills)
-                  .map(obj)
-                  .filter((pill): pill is NonNullable<ReturnType<typeof obj>> => pill !== null);
-                const line = pills.length > 0 ? str(row, 'openLine') : str(row, 'detail') || note;
-                // Opened, the chip line takes its own taps (`TextArea`); closed, a tap on it opens the card.
-                const ChipArea = expanded ? TextArea : View;
-                const rowAge = str(row, 'age');
-                // Folded Ping cards with choices align their action buttons to the right and anchor
-                // their age on the left so the row stays balanced without crowding the title.
-                const inlineAnswerLine =
-                  !expanded &&
-                  relayed === null &&
-                  !isThreadWait &&
-                  answers.length > 0 &&
-                  description.length > 0 &&
-                  // A short description keeps the answers on the card (gx-chat-core
-                  // `details_fields`); a computer too old to say so keeps Details.
-                  (obj(obj(row)?.dock)?.details === undefined || isTrue(obj(obj(row)?.dock), 'details')) &&
-                  toggle !== null;
-                const closedAnswerLine =
-                  !expanded && relayed === null && !isThreadWait && answers.length > 0 && !inlineAnswerLine;
-                return (
-                  <Pressable
-                    key={key}
-                    accessible={false}
-                    onPress={tapCard}
-                    onLongPress={toggleMenu}
-                    onPressIn={() => setPressedKey(key)}
-                    onPressOut={() => setPressedKey(null)}
-                    onLayout={(event) => {
-                      cardTops.current[key] = { group: id, y: event.nativeEvent.layout.y };
-                      if (focus?.key === key) scrollToFocus();
-                    }}
-                    style={[
-                      styles.card,
-                      expanded && styles.cardOpen,
-                      ringed === key ? { borderColor: P.accent, backgroundColor: `${P.accent}14` } : null,
-                    ]}
-                  >
-                    <View
+                      : undefined;
+                  const isThreadWait = str(dock, 'kind') === 'threadWait' || isTrue(row, 'threadWait');
+                  const waitKind =
+                    str(dock, 'waitKind') ||
+                    str(row, 'waitKind') ||
+                    (isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval') ? 'approval' : '');
+                  const threadWaitOpen = obj(dock?.open) ?? obj(obj(row)?.open) ?? obj(obj(row)?.go);
+                  const threadWaitPreview = str(dock, 'preview') || str(row, 'detail') || str(row, 'note');
+                  const threadWaitButton =
+                    arr(dock?.buttons)
+                      .map(obj)
+                      .find(
+                        (button): button is Record<string, unknown> => button !== null && str(button, 'label') !== 'Done',
+                      ) ?? null;
+                  const threadWaitAction = obj(threadWaitButton?.command) ?? threadWaitOpen;
+                  const threadWaitLabel =
+                    str(threadWaitButton, 'label') ||
+                    str(dock, 'openLabel') ||
+                    str(row, 'openLabel') ||
+                    (waitKind === 'secret'
+                      ? 'Open secret card'
+                      : waitKind === 'approval' || isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')
+                        ? 'Open approval'
+                        : 'Open thread');
+                  const expanded = !isThreadWait && isTrue(row, 'expanded');
+                  const description = str(row, 'body');
+                  const answerRecords = answers
+                    .map(obj)
+                    .filter((answer): answer is Record<string, unknown> => answer !== null);
+                  // A thread waiting on a relayed approval shows that card's buttons in place of its
+                  // chips (desktop `board_relay_buttons`; the user's Q1297). Also match a thread-wait
+                  // dock row's target thread (`dock.open.sessionId`) and `row.sessionId`.
+                  const relayedSession =
+                    str(openThread, 'sessionId') || str(obj(dock?.open), 'sessionId') || str(row, 'sessionId');
+                  const relayed = openRelayedCardForThread(document, relayedSession);
+                  const reference = str(row, 'reference');
+                  const note = str(row, 'note');
+                  // A tap opens the card in place (one at a time: gx-chat-core `toggle`); a thread-wait
+                  // Needs you row opens its thread directly (Q4477), and a question's card jumps to its
+                  // form instead.
+                  const tapCard =
+                    isThreadWait && threadWaitOpen !== null
+                      ? () => run(threadWaitOpen)
+                      : toggle !== null
+                        ? () => {
+                            setMenuFor(null);
+                            setChooseFor(null);
+                            chat.dispatch(asJson(toggle) as unknown as UserAction);
+                          }
+                        : command !== null
+                          ? () => run(command)
+                          : undefined;
+                  // At most two chips fit beside the age; the rest are counted in "+N" (desktop
+                  // `fit_chips`), so a closed card keeps its two lines. An open card shows them all.
+                  const shownTags = expanded ? tags : tags.slice(0, 2);
+                  const hiddenTags = tags.length - shownTags.length;
+                  // An ask's item pills lead its opened answers; its line then keeps only what they don't say.
+                  const pills = arr(obj(row)?.itemPills)
+                    .map(obj)
+                    .filter((pill): pill is NonNullable<ReturnType<typeof obj>> => pill !== null);
+                  const line = pills.length > 0 ? str(row, 'openLine') : str(row, 'detail') || note;
+                  // Opened, the chip line takes its own taps (`TextArea`); closed, a tap on it opens the card.
+                  const ChipArea = expanded ? TextArea : View;
+                  const rowAge = str(row, 'age');
+                  // Folded Ping cards with choices align their action buttons to the right and anchor
+                  // their age on the left so the row stays balanced without crowding the title.
+                  const inlineAnswerLine =
+                    !expanded &&
+                    relayed === null &&
+                    !isThreadWait &&
+                    answers.length > 0 &&
+                    description.length > 0 &&
+                    // A short description keeps the answers on the card (gx-chat-core
+                    // `details_fields`); a computer too old to say so keeps Details.
+                    (obj(obj(row)?.dock)?.details === undefined || isTrue(obj(obj(row)?.dock), 'details')) &&
+                    toggle !== null;
+                  const closedAnswerLine =
+                    !expanded && relayed === null && !isThreadWait && answers.length > 0 && !inlineAnswerLine;
+                  return (
+                    <Pressable
+                      key={key}
+                      accessible={false}
+                      onPress={tapCard}
+                      onLongPress={toggleMenu}
+                      onPressIn={() => setPressedKey(key)}
+                      onPressOut={() => setPressedKey(null)}
+                      onLayout={(event) => {
+                        cardTops.current[key] = { group: id, y: event.nativeEvent.layout.y };
+                        if (focus?.key === key) scrollToFocus();
+                      }}
                       style={[
-                        styles.cardTitleLine,
-                        expanded && styles.cardTitleLineOpen,
-                        expanded && pressedKey === key && { backgroundColor: P.ink(0.06) },
+                        styles.card,
+                        expanded && styles.cardOpen,
+                        ringed === key ? { borderColor: P.accent, backgroundColor: `${P.accent}14` } : null,
                       ]}
                     >
-                      <Pressable
-                        style={styles.cardHeading}
-                        accessibilityRole={tapCard || toggleMenu ? 'button' : 'text'}
-                        accessibilityLabel={[str(row, 'title'), cardCount(row)].filter(Boolean).join(', ')}
-                        accessibilityState={{ expanded }}
-                        onPress={tapCard ?? toggleMenu}
-                        {...workActions(toggleMenu)}
+                      <View
+                        style={[
+                          styles.cardTitleLine,
+                          expanded && styles.cardTitleLineOpen,
+                          expanded && pressedKey === key && { backgroundColor: P.ink(0.06) },
+                        ]}
                       >
-                        {isThreadWait ? (
-                          <View style={styles.threadWaitMark}>
-                            <ThreadWaitMark
-                              waitKind={waitKind}
-                              needsApproval={isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')}
+                        <Pressable
+                          style={styles.cardHeading}
+                          accessibilityRole={tapCard || toggleMenu ? 'button' : 'text'}
+                          accessibilityLabel={[str(row, 'title'), cardCount(row)].filter(Boolean).join(', ')}
+                          accessibilityState={{ expanded }}
+                          onPress={tapCard ?? toggleMenu}
+                          {...workActions(toggleMenu)}
+                        >
+                          {isThreadWait ? (
+                            <View style={styles.threadWaitMark}>
+                              <ThreadWaitMark
+                                waitKind={waitKind}
+                                needsApproval={isTrue(dock, 'needsApproval') || isTrue(row, 'needsApproval')}
+                              />
+                            </View>
+                          ) : null}
+                          {expanded ? (
+                            <LinkWords
+                              text={str(row, 'title')}
+                              runs={obj(row)?.titleRuns}
+                              color={P.foreground}
+                              style={styles.rowTitleOpen}
                             />
-                          </View>
-                        ) : null}
-                        {expanded ? (
-                          <LinkWords
-                            text={str(row, 'title')}
-                            runs={obj(row)?.titleRuns}
-                            color={P.foreground}
-                            style={styles.rowTitleOpen}
-                          />
-                        ) : isThreadWait ? (
-                          <Text style={styles.rowTitle} numberOfLines={2}>
-                            {str(row, 'title')}
-                          </Text>
-                        ) : cardCount(row) !== '' ? (
-                          // A page or form says how much is answered at the line's right end, quietly
-                          // (gx-chat-core `page_count`: "0/1", "2/7"; desktop `dock_row_look`).
-                          <>
+                          ) : isThreadWait ? (
+                            <Text style={styles.rowTitle} numberOfLines={2}>
+                              {str(row, 'title')}
+                            </Text>
+                          ) : cardCount(row) !== '' ? (
+                            // A page or form says how much is answered at the line's right end, quietly
+                            // (gx-chat-core `page_count`: "0/1", "2/7"; desktop `dock_row_look`).
+                            <>
+                              <Text style={styles.rowTitle} numberOfLines={1}>
+                                {str(row, 'title')}
+                              </Text>
+                              <Text style={[styles.rowCount, { color: P.cardMuted }]}>{cardCount(row)}</Text>
+                            </>
+                          ) : (
                             <Text style={styles.rowTitle} numberOfLines={1}>
                               {str(row, 'title')}
                             </Text>
-                            <Text style={[styles.rowCount, { color: P.cardMuted }]}>{cardCount(row)}</Text>
-                          </>
-                        ) : (
-                          <Text style={styles.rowTitle} numberOfLines={1}>
-                            {str(row, 'title')}
-                          </Text>
-                        )}
-                      </Pressable>
-                      {!isThreadWait && openThread !== null ? (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Open the thread ${str(row, 'title')}`}
-                          hitSlop={6}
-                          onPress={() => run(openThread)}
-                          style={styles.agentButton}
-                        >
-                          <AgentMark icon={str(row, 'agentIcon') || null} size={14} />
+                          )}
                         </Pressable>
+                        {!isThreadWait && openThread !== null ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open the thread ${str(row, 'title')}`}
+                            hitSlop={6}
+                            onPress={() => run(openThread)}
+                            style={styles.agentButton}
+                          >
+                            <AgentMark icon={str(row, 'agentIcon') || null} size={14} />
+                          </Pressable>
+                        ) : null}
+                        {restore !== null ? (
+                          <Text
+                            accessibilityRole="button"
+                            accessibilityLabel="Restore to the board"
+                            style={styles.restore}
+                            onPress={() => chat.dispatch(asJson(restore) as unknown as UserAction)}
+                          >
+                            Restore
+                          </Text>
+                        ) : null}
+                      </View>
+                      <LandedLine row={row} expanded={expanded} />
+                      {menuFor === key ? (
+                        <CardMenu
+                          row={row}
+                          workRows={workRows}
+                          tagOptions={arr(board.tagOptions)}
+                          tagsPage={menuTags}
+                          onTags={setMenuTags}
+                          onCopied={() => {
+                            setMenuFor(null);
+                            setMenuTags(false);
+                          }}
+                          onPick={(picked) => {
+                            setMenuFor(null);
+                            setMenuTags(false);
+                            if (str(picked, 'type') === 'insertBoardReference') {
+                              mention(str(picked, 'reference'));
+                            } else if (
+                              str(picked, 'type') === 'coordinatorBoardChange' ||
+                              // Dismiss and Snooze settle the item here; the sheet stays open.
+                              str(picked, 'type') === 'coordinatorBoardAnswer'
+                            ) {
+                              chat.dispatch(asJson(picked) as unknown as UserAction);
+                            } else {
+                              run(picked);
+                            }
+                          }}
+                        />
                       ) : null}
-                      {restore !== null ? (
-                        <Text
-                          accessibilityRole="button"
-                          accessibilityLabel="Restore to the board"
-                          style={styles.restore}
-                          onPress={() => chat.dispatch(asJson(restore) as unknown as UserAction)}
-                        >
-                          Restore
+                      {isThreadWait && relayed === null && threadWaitPreview.length > 0 ? (
+                        <Text style={[styles.cardLine, styles.threadWaitIndent]} numberOfLines={2}>
+                          <Masked text={threadWaitPreview} />
                         </Text>
                       ) : null}
-                    </View>
-                    <LandedLine row={row} expanded={expanded} />
-                    {menuFor === key ? (
-                      <CardMenu
-                        row={row}
-                        workRows={workRows}
-                        tagOptions={arr(board.tagOptions)}
-                        tagsPage={menuTags}
-                        onTags={setMenuTags}
-                        onCopied={() => {
-                          setMenuFor(null);
-                          setMenuTags(false);
-                        }}
-                        onPick={(picked) => {
-                          setMenuFor(null);
-                          setMenuTags(false);
-                          if (str(picked, 'type') === 'insertBoardReference') {
-                            mention(str(picked, 'reference'));
-                          } else if (
-                            str(picked, 'type') === 'coordinatorBoardChange' ||
-                            // Dismiss and Snooze settle the item here; the sheet stays open.
-                            str(picked, 'type') === 'coordinatorBoardAnswer'
-                          ) {
-                            chat.dispatch(asJson(picked) as unknown as UserAction);
-                          } else {
-                            run(picked);
-                          }
-                        }}
-                      />
-                    ) : null}
-                    {isThreadWait && relayed === null && threadWaitPreview.length > 0 ? (
-                      <Text style={[styles.cardLine, styles.threadWaitIndent]} numberOfLines={2}>
-                        {threadWaitPreview}
-                      </Text>
-                    ) : null}
-                    {/* Folded card preview: first description line under the title when answers are
-                        shown on the closed card (CDXC:Coordinators 2026-11-24, Layout C). */}
-                    {!expanded && answers.length > 0 && str(obj(row)?.dock, 'preview').length > 0 ? (
-                      <Text style={styles.cardLine} numberOfLines={1}>
-                        {str(obj(row)?.dock, 'preview')}
-                      </Text>
-                    ) : null}
-                    {/* A work ask's longer explanation under its short title, whole (desktop `ask_markdown`).
-                        Opened, only the title line shuts the card: what is under it takes a tap
-                        itself (`TextArea`), and a long press on the description offers Copy. */}
-                    {expanded && (description.length > 0 || line.length > 0) ? (
-                      <TextArea style={styles.cardText}>
-                        {description.length > 0 ? (
-                          <WorkDescription
-                            text={description}
-                            color={P.cardMuted}
-                            title={str(row, 'title')}
-                            dispatch={chat.dispatch as never}
-                          />
-                        ) : null}
-                        {line.length > 0 ? <Text style={styles.cardLine}>{line}</Text> : null}
-                      </TextArea>
-                    ) : null}
-                    {expanded ? <WorkDetails row={row} /> : null}
-                    {/* An opened ask draws its answers below, so its chip line would be empty. */}
-                    {expanded && answers.length > 0 && relayed === null ? null : (
-                      <ChipArea
-                        style={[
-                          styles.chipLine,
-                          isThreadWait && styles.threadWaitIndent,
-                          expanded && styles.chipLineOpen,
-                        ]}
-                      >
-                        {closedAnswerLine && rowAge.length > 0 ? <Text style={styles.age}>{rowAge}</Text> : null}
-                        <View style={[styles.chips, expanded && styles.chipsOpen]}>
-                          {relayed !== null ? (
-                            <BoardRelayButtons card={relayed} dispatch={chat.dispatch} />
-                          ) : isThreadWait ? (
-                            threadWaitAction !== null ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={threadWaitLabel}
-                                hitSlop={6}
-                                onPress={() => run(threadWaitAction)}
-                                style={({ pressed }) => [
-                                  styles.threadWaitButton,
-                                  pressed && { backgroundColor: P.neutralFillPressed },
-                                ]}
-                              >
-                                <Text style={styles.threadWaitButtonText} numberOfLines={1}>
-                                  {threadWaitLabel}
-                                </Text>
-                              </Pressable>
-                            ) : null
-                          ) : inlineAnswerLine ? (
-                            <View style={styles.flex}>
-                              <WorkAnswerLine
-                                answers={answerRecords}
-                                reply={reply}
-                                replied={str(row, 'replied')}
-                                busy={false}
-                                divider={false}
-                                room={-80}
-                                chooser="inline"
-                                scope={scope}
-                                dispatch={chat.dispatch as never}
-                                iconOnly
-                                leading={rowAge.length > 0 ? <Text style={styles.age}>{rowAge}</Text> : undefined}
-                                details={() => {
-                                  setMenuFor(null);
-                                  chat.dispatch(asJson(toggle) as unknown as UserAction);
-                                }}
-                                context={obj(actions?.context)}
-                                afterSheet={afterSheet}
-                                before={(kind) => (kind === 'reply' ? onDone() : undefined)}
-                              />
-                            </View>
-                          ) : closedAnswerLine ? (
-                            <>
-                              {/* A Work panel ask names the work it belongs to before its answers (gx-chat-core work_panel.rs). */}
-                              <ClosedAnswers
-                                lead={str(row, 'lead')}
-                                answers={answerRecords}
-                                reply={reply}
-                                replied={str(row, 'replied')}
-                                scope={scope}
-                                dispatch={chat.dispatch}
-                                // The sheet's and card's sides, the age, and the lead at its least.
-                                room={screenWidth - 58 - (6 + 30 * fontScale)}
-                                onChoose={() => {
-                                  if (toggle === null) return;
-                                  setMenuFor(null);
-                                  setChooseFor(key);
-                                  chat.dispatch(asJson(toggle) as unknown as UserAction);
-                                }}
-                                onReply={(target) => {
-                                  onDone();
-                                  const open = () => openWorkReply(target, owner, scope);
-                                  if (afterSheet !== undefined) afterSheet(open);
-                                  else open();
-                                }}
-                              />
-                            </>
-                          ) : tags.length === 0 && !expanded ? (
-                            <Text style={note.length > 0 ? styles.note : styles.noLinks} numberOfLines={1}>
-                              {note.length > 0 ? note : 'No links yet'}
+                      {/* Folded card preview: first description line under the title when answers are
+                          shown on the closed card (CDXC:Coordinators 2026-11-24, Layout C). */}
+                      {!expanded && answers.length > 0 && str(obj(row)?.dock, 'preview').length > 0 ? (
+                        <Text style={styles.cardLine} numberOfLines={1}>
+                          {str(obj(row)?.dock, 'preview')}
+                        </Text>
+                      ) : null}
+                      {/* A work ask's longer explanation under its short title, whole (desktop `ask_markdown`).
+                          Opened, only the title line shuts the card: what is under it takes a tap
+                          itself (`TextArea`), and a long press on the description offers Copy. */}
+                      {expanded && (description.length > 0 || line.length > 0) ? (
+                        <TextArea style={styles.cardText}>
+                          {description.length > 0 ? (
+                            <WorkDescription
+                              text={description}
+                              realText={str(row, 'realBody') || undefined}
+                              color={P.cardMuted}
+                              title={str(row, 'title')}
+                              dispatch={chat.dispatch as never}
+                            />
+                          ) : null}
+                          {line.length > 0 ? (
+                            // A row's `note` is a key the chat core keeps real: masked where drawn.
+                            <Text style={styles.cardLine}>
+                              <Masked text={line} />
                             </Text>
                           ) : null}
-                          {(isThreadWait || answers.length > 0 || relayed !== null ? [] : shownTags).map(
-                            (tag, tagIndex) => {
-                              const tagKind = str(tag, 'kind');
-                              if (tagKind === 'userTag') {
-                                return <UserTagChip key={`userTag:${tagIndex}`} tag={tag} />;
-                              }
-                              const tint = toneColor(str(tag, 'tone'));
-                              const open = obj(obj(tag)?.command);
-                              const usageLimit = tagKind === 'usageLimit';
-                              const coloured = tagKind === 'release' || tagKind === 'question' || usageLimit;
-                              return (
+                        </TextArea>
+                      ) : null}
+                      {expanded ? <WorkDetails row={row} /> : null}
+                      {/* An opened ask draws its answers below, so its chip line would be empty. */}
+                      {expanded && answers.length > 0 && relayed === null ? null : (
+                        <ChipArea
+                          style={[
+                            styles.chipLine,
+                            isThreadWait && styles.threadWaitIndent,
+                            expanded && styles.chipLineOpen,
+                          ]}
+                        >
+                          {closedAnswerLine && rowAge.length > 0 ? <Text style={styles.age}>{rowAge}</Text> : null}
+                          <View style={[styles.chips, expanded && styles.chipsOpen]}>
+                            {relayed !== null ? (
+                              <BoardRelayButtons card={relayed} dispatch={chat.dispatch} />
+                            ) : isThreadWait ? (
+                              threadWaitAction !== null ? (
                                 <Pressable
-                                  key={`${tagKind}:${tagIndex}`}
-                                  accessibilityRole={open !== null ? 'link' : 'text'}
-                                  accessibilityLabel={str(tag, 'title') || str(tag, 'label')}
-                                  onPress={open !== null ? () => run(open) : undefined}
-                                  style={[
-                                    styles.tag,
-                                    usageLimit && styles.usageLimitTag,
-                                    expanded && styles.tagOpen,
-                                    coloured && tint !== null && { borderColor: usageLimit ? `${tint}73` : tint },
+                                  accessibilityRole="button"
+                                  accessibilityLabel={threadWaitLabel}
+                                  hitSlop={6}
+                                  onPress={() => run(threadWaitAction)}
+                                  style={({ pressed }) => [
+                                    styles.threadWaitButton,
+                                    pressed && { backgroundColor: P.neutralFillPressed },
                                   ]}
                                 >
-                                  {usageLimit ? (
-                                    <Glyph name="clock" size={12} color={tint ?? P.cardMuted} />
-                                  ) : !coloured ? (
-                                    <View style={[styles.tagDot, { backgroundColor: tint ?? P.cardMuted }]} />
-                                  ) : null}
-                                  <Text
-                                    style={[styles.tagText, coloured && tint !== null && { color: tint }]}
-                                    numberOfLines={expanded ? undefined : 1}
-                                    ellipsizeMode="tail"
-                                  >
-                                    {chipLabel(tagKind, str(tag, 'label'), str(tag, 'provider'), str(open, 'url'))}
+                                  <Text style={styles.threadWaitButtonText} numberOfLines={1}>
+                                    {threadWaitLabel}
                                   </Text>
                                 </Pressable>
-                              );
-                            },
+                              ) : null
+                            ) : inlineAnswerLine ? (
+                              <View style={styles.flex}>
+                                <WorkAnswerLine
+                                  answers={answerRecords}
+                                  reply={reply}
+                                  replied={str(row, 'replied')}
+                                  busy={false}
+                                  divider={false}
+                                  room={-80}
+                                  chooser="inline"
+                                  scope={scope}
+                                  dispatch={chat.dispatch as never}
+                                  iconOnly
+                                  leading={rowAge.length > 0 ? <Text style={styles.age}>{rowAge}</Text> : undefined}
+                                  details={() => {
+                                    setMenuFor(null);
+                                    chat.dispatch(asJson(toggle) as unknown as UserAction);
+                                  }}
+                                  context={obj(actions?.context)}
+                                  afterSheet={afterSheet}
+                                  before={(kind) => (kind === 'reply' ? onDone() : undefined)}
+                                />
+                              </View>
+                            ) : closedAnswerLine ? (
+                              <>
+                                {/* A Work panel ask names the work it belongs to before its answers (gx-chat-core work_panel.rs). */}
+                                <ClosedAnswers
+                                  lead={str(row, 'lead')}
+                                  answers={answerRecords}
+                                  reply={reply}
+                                  replied={str(row, 'replied')}
+                                  scope={scope}
+                                  dispatch={chat.dispatch}
+                                  // The sheet's and card's sides, the age, and the lead at its least.
+                                  room={screenWidth - 58 - (6 + 30 * fontScale)}
+                                  onChoose={() => {
+                                    if (toggle === null) return;
+                                    setMenuFor(null);
+                                    setChooseFor(key);
+                                    chat.dispatch(asJson(toggle) as unknown as UserAction);
+                                  }}
+                                  onReply={(target) => {
+                                    onDone();
+                                    const open = () => openWorkReply(target, owner, scope);
+                                    if (afterSheet !== undefined) afterSheet(open);
+                                    else open();
+                                  }}
+                                />
+                              </>
+                            ) : tags.length === 0 && !expanded ? (
+                              <Text style={note.length > 0 ? styles.note : styles.noLinks} numberOfLines={1}>
+                                {note.length > 0 ? <Masked text={note} /> : 'No links yet'}
+                              </Text>
+                            ) : null}
+                            {(isThreadWait || answers.length > 0 || relayed !== null ? [] : shownTags).map(
+                              (tag, tagIndex) => {
+                                const tagKind = str(tag, 'kind');
+                                if (tagKind === 'userTag') {
+                                  return <UserTagChip key={`userTag:${tagIndex}`} tag={tag} />;
+                                }
+                                const tint = toneColor(str(tag, 'tone'));
+                                const open = obj(obj(tag)?.command);
+                                const usageLimit = tagKind === 'usageLimit';
+                                const coloured = tagKind === 'release' || tagKind === 'question' || usageLimit;
+                                return (
+                                  <Pressable
+                                    key={`${tagKind}:${tagIndex}`}
+                                    accessibilityRole={open !== null ? 'link' : 'text'}
+                                    accessibilityLabel={str(tag, 'title') || str(tag, 'label')}
+                                    onPress={open !== null ? () => run(open) : undefined}
+                                    style={[
+                                      styles.tag,
+                                      usageLimit && styles.usageLimitTag,
+                                      expanded && styles.tagOpen,
+                                      coloured && tint !== null && { borderColor: usageLimit ? `${tint}73` : tint },
+                                    ]}
+                                  >
+                                    {usageLimit ? (
+                                      <Glyph name="clock" size={12} color={tint ?? P.cardMuted} />
+                                    ) : !coloured ? (
+                                      <View style={[styles.tagDot, { backgroundColor: tint ?? P.cardMuted }]} />
+                                    ) : null}
+                                    <Text
+                                      style={[styles.tagText, coloured && tint !== null && { color: tint }]}
+                                      numberOfLines={expanded ? undefined : 1}
+                                      ellipsizeMode="tail"
+                                    >
+                                      {chipLabel(tagKind, str(tag, 'label'), str(tag, 'provider'), str(open, 'url'))}
+                                    </Text>
+                                  </Pressable>
+                                );
+                              },
+                            )}
+                            {!isThreadWait && answers.length === 0 && relayed === null && hiddenTags > 0 ? (
+                              <View style={styles.tag}>
+                                <Text style={styles.tagText}>{`+${hiddenTags}`}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          {expanded || inlineAnswerLine || closedAnswerLine ? null : (
+                            <Text style={styles.age}>{rowAge}</Text>
                           )}
-                          {!isThreadWait && answers.length === 0 && relayed === null && hiddenTags > 0 ? (
-                            <View style={styles.tag}>
-                              <Text style={styles.tagText}>{`+${hiddenTags}`}</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                        {expanded || inlineAnswerLine || closedAnswerLine ? null : (
-                          <Text style={styles.age}>{rowAge}</Text>
-                        )}
-                      </ChipArea>
-                    )}
-                    {relayed !== null ? (
-                      <Text style={styles.note} numberOfLines={2}>
-                        {[str(relayed, 'title'), str(relayed, 'codePreview') || str(relayed, 'code')]
-                          .filter((part) => part.length > 0)
-                          .join('\n')}
-                      </Text>
-                    ) : null}
-                    {expanded ? (
-                      <TextArea style={styles.cardOpenFoot}>
-                        {/* Its answers with Reply after a divider, or Reply or Open alone, drawn by
-                            the dock's own code (desktop `board_card_buttons`). */}
-                        <WorkAnswerLine
-                          answers={answerRecords}
-                          reply={reply}
-                          replied={str(row, 'replied')}
-                          open={obj(actions?.open) ?? obj(obj(row)?.open)}
-                          openLabel={str(row, 'openLabel') || 'Open'}
-                          isPage={isTrue(obj(row), 'page') || isTrue(obj(obj(row)?.dock), 'page')}
-                          busy={false}
-                          divider
-                          room={-80}
-                          chooser="inline"
-                          initialChoosing={chooseFor === key}
-                          pills={pills}
-                          scope={scope}
-                          dispatch={dispatchFromLine as never}
-                          afterSheet={afterSheet}
-                          before={(kind) => (kind === 'reply' ? onDone() : undefined)}
-                          context={obj(actions?.context)}
-                        />
-                        <View style={styles.cardButtons}>
-                          <View style={styles.flex} />
-                          <Text style={styles.age}>{str(row, 'age')}</Text>
-                        </View>
-                      </TextArea>
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-              {more.length > 0 ? (
-                <Text
-                  accessibilityRole="button"
-                  style={styles.more}
-                  onPress={() => {
-                    const nextExpanded = !expanded;
-                    animateNextFold();
-                    setGroupExpandedOverrides((prev) => ({
-                      ...prev,
-                      [id]: nextOptimisticToggle(prev[id], nextExpanded, coreExpanded),
-                    }));
-                    chat.dispatch({ type: 'coordinatorBoardMore', group: id });
-                  }}
-                >
-                  {more}
-                </Text>
-              ) : null}
-              {isGroupHighlighted && focus !== null ? (
-                <GroupBlinkOutline key={`blink:${focus.seq}`} light={P.light} />
-              ) : null}
-            </View>
-          );
-        })}
-      </ScrollView>
+                        </ChipArea>
+                      )}
+                      {relayed !== null ? (
+                        <Text style={styles.note} numberOfLines={2}>
+                          {[str(relayed, 'title'), str(relayed, 'codePreview') || str(relayed, 'code')]
+                            .filter((part) => part.length > 0)
+                            .join('\n')}
+                        </Text>
+                      ) : null}
+                      {expanded ? (
+                        <TextArea style={styles.cardOpenFoot}>
+                          {/* Its answers with Reply after a divider, or Reply or Open alone, drawn by
+                              the dock's own code (desktop `board_card_buttons`). */}
+                          <WorkAnswerLine
+                            answers={answerRecords}
+                            reply={reply}
+                            replied={str(row, 'replied')}
+                            open={obj(actions?.open) ?? obj(obj(row)?.open)}
+                            openLabel={str(row, 'openLabel') || 'Open'}
+                            isPage={isTrue(obj(row), 'page') || isTrue(obj(obj(row)?.dock), 'page')}
+                            busy={false}
+                            divider
+                            room={-80}
+                            chooser="inline"
+                            initialChoosing={chooseFor === key}
+                            pills={pills}
+                            scope={scope}
+                            dispatch={dispatchFromLine as never}
+                            afterSheet={afterSheet}
+                            before={(kind) => (kind === 'reply' ? onDone() : undefined)}
+                            context={obj(actions?.context)}
+                          />
+                          <View style={styles.cardButtons}>
+                            <View style={styles.flex} />
+                            <Text style={styles.age}>{str(row, 'age')}</Text>
+                          </View>
+                        </TextArea>
+                      ) : null}
+                    </Pressable>
+                  );
+                })}
+                {more.length > 0 ? (
+                  <Text
+                    accessibilityRole="button"
+                    style={styles.more}
+                    onPress={() => {
+                      const nextExpanded = !expanded;
+                      animateNextFold();
+                      setGroupExpandedOverrides((prev) => ({
+                        ...prev,
+                        [id]: nextOptimisticToggle(prev[id], nextExpanded, coreExpanded),
+                      }));
+                      chat.dispatch({ type: 'coordinatorBoardMore', group: id });
+                    }}
+                  >
+                    {more}
+                  </Text>
+                ) : null}
+                {isGroupHighlighted && focus !== null ? (
+                  <GroupBlinkOutline key={`blink:${focus.seq}`} light={P.light} />
+                ) : null}
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
     </View>
   );
 }

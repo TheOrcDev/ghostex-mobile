@@ -11,6 +11,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { CheckGlyph } from '../../components/onboarding/SetupIcons';
 import { StepNumber } from '../../components/onboarding/SetupPrimitives';
 import { SshOsButtons, type SshOs } from '../../components/onboarding/SshAccessHelpSheet';
@@ -103,13 +104,15 @@ export default function PrecheckList({
         : tailscale.kind === 'error'
           ? copy.tailscaleOnPhoneError(tailscale.reason)
           : copy.tailscaleOnPhoneOff;
+  // The error's reason comes from Tailscale: masked like any drawn text in Broadcast mode.
+  const shownTailscaleDetail = useWasmMaskedText(tailscaleDetail);
   return (
     <View style={styles.list}>
       <PrecheckStep
         number={1}
         done={tailscale.kind === 'connected'}
         title={copy.tailscaleOnPhone}
-        detail={tailscaleDetail}
+        detail={shownTailscaleDetail}
       />
       <PrecheckStep number={2} done={false} title={copy.sshAccess} detail={copy.sshAccessDetail}>
         <View style={styles.osButtons}>

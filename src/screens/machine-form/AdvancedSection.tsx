@@ -15,7 +15,9 @@ import Collapsible from '../../components/common/Collapsible';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
+import { MASK_DOTS } from '../../broadcast/mask';
 import { TailscaleFormCopy } from '../../copy/machines';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import type { MachineTransport } from '../../machines/store';
 
 import { useFormStyles } from './styles';
@@ -324,6 +326,7 @@ function TailscaleRows(props: AdvancedSectionProps) {
 
 function EasyConnectRows(props: AdvancedSectionProps) {
   const formStyles = useFormStyles();
+  const broadcastMode = useBroadcastMode();
   const copy = TailscaleFormCopy.advanced;
   const [addressCopied, copyAddress] = useCopied();
   const [keyCopied, copyKey] = useCopied();
@@ -335,7 +338,7 @@ function EasyConnectRows(props: AdvancedSectionProps) {
         <Row
           first
           label={copy.pairingAddress}
-          detail={address.length > 0 ? abbreviateAddress(address) : undefined}
+          detail={address.length > 0 ? (broadcastMode ? MASK_DOTS : abbreviateAddress(address)) : undefined}
           mono
           trailing={
             address.length > 0 ? (

@@ -8,6 +8,7 @@
  * all opens the Code view, which the phone does not have, so the phone leaves it out.
  */
 
+import { MaskedPath } from '../../../broadcast/Masked';
 import { memo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -128,7 +129,8 @@ export function FileChangeStack({ stackId, files, card }: { stackId: string; fil
           </Text>
           {folder !== '' ? (
             <Text numberOfLines={1} ellipsizeMode="head" style={[styles.folder, { color: theme.muted }]}>
-              {folder}
+              {/* `folder` is a key the chat core keeps real: masked where drawn. */}
+              <MaskedPath path={folder} />
             </Text>
           ) : null}
         </View>

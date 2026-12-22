@@ -127,7 +127,14 @@ function QueuedMessageSheet({ prompt, onClose }: { prompt: QueuedPrompt | undefi
       {prompt !== undefined ? (
         <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetContent}>
           {marked.length > 0 ? (
-            <Markdown text={marked} references={prompt.detailReferences} color={P.foreground} breaks strips={false} />
+            <Markdown
+              text={marked}
+              realText={typeof prompt.realDetailMarkdown === 'string' ? prompt.realDetailMarkdown : undefined}
+              references={prompt.detailReferences}
+              color={P.foreground}
+              breaks
+              strips={false}
+            />
           ) : words.trim().length > 0 ? (
             <Text style={styles.sheetText} selectable>
               {words}

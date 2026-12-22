@@ -46,6 +46,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 
 import GhostexSelectionMenuView from '../../modules/ghostex-native/src/GhostexSelectionMenuView';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { IconPill } from '../chat/native/cards/ChatPills';
 import { MESSAGE_TEXT_SELECTABLE } from '../chat/native/transcript/messageSelection';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
@@ -379,11 +380,13 @@ function FocusBanner() {
   const requested = useVoiceStore((state) => state.requestedFocus);
   const phase = useVoiceStore((state) => state.phase);
   const gbotCall = useGbotCallOpen();
+  const realTitle = focus?.title ?? requested?.title ?? null;
+  const masked = useWasmMaskedTexts([realTitle ?? '', focus !== null ? focusBannerDetail(focus) : '']);
   if (!voiceActive(phase)) return null;
   if (gbotCall) return <GbotCallBanner />;
-  const title = focus?.title ?? requested?.title ?? null;
-  if (title === null) return null;
-  const detail = focus !== null ? focusBannerDetail(focus) : '';
+  if (realTitle === null) return null;
+  const title = masked(realTitle);
+  const detail = focus !== null ? masked(focusBannerDetail(focus)) : '';
   return (
     <View style={styles.focusBanner}>
       <Text style={styles.focusText} numberOfLines={2}>
@@ -489,6 +492,9 @@ function VoiceSessionsSheet({ visible, onClose }: { visible: boolean; onClose: (
   const list = useVoiceStore((state) => state.callSessions);
   const live = useVoiceStore((state) => state.phase === 'live');
   const shown = useSessionsListShown();
+  const masked = useWasmMaskedTexts(
+    (list?.sessions ?? []).flatMap((session) => [session.title, callSessionDetail(session)]),
+  );
   return (
     <BottomSheet visible={visible && shown} onClose={onClose}>
       <Text style={styles.sheetTitle}>Sessions in this call</Text>
@@ -501,8 +507,8 @@ function VoiceSessionsSheet({ visible, onClose }: { visible: boolean; onClose: (
             accessibilityRole="button"
             accessibilityLabel={
               target !== null
-                ? `${session.title}, ${callSessionDetail(session)}. Talk about this session`
-                : `${session.title}, ${callSessionDetail(session)}`
+                ? `${masked(session.title)}, ${masked(callSessionDetail(session))}. Talk about this session`
+                : `${masked(session.title)}, ${masked(callSessionDetail(session))}`
             }
             accessibilityState={{ disabled: target === null || !live }}
             disabled={target === null || !live}
@@ -518,10 +524,10 @@ function VoiceSessionsSheet({ visible, onClose }: { visible: boolean; onClose: (
             </View>
             <View style={styles.sheetRowText}>
               <Text style={styles.sheetChoiceLabel} numberOfLines={1}>
-                {session.title}
+                {masked(session.title)}
               </Text>
               <Text style={styles.sheetRowDetail} numberOfLines={1}>
-                {callSessionDetail(session)}
+                {masked(callSessionDetail(session))}
               </Text>
             </View>
           </Pressable>
@@ -564,6 +570,11 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
     line.cut && at === parts.length - 1 ? (part.trim().length > 0 ? `${part} …` : '…') : part,
   );
   const whole = line.paragraphs.length > 1 ? line.paragraphs.join('\n\n') : line.text;
+  /*
+   * CDXC:ScreenshotMode 2026-12-20 WHY: voice captions drew what was said verbatim, an email included (Astra review).
+   * Each paragraph is masked like chat text in Broadcast mode; a hold still copies the real message.
+   */
+  const masked = useWasmMaskedTexts(shown);
   const copy = (text: string, haptic: boolean) => {
     if (text.length === 0) return;
     void Clipboard.setStringAsync(text);
@@ -588,7 +599,7 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
         {shown.map((part, at) => (
           <View key={at} onStartShouldSetResponder={claimTouch}>
             <TextInput
-              value={part}
+              value={masked(part)}
               editable={false}
               multiline
               scrollEnabled={false}
@@ -621,7 +632,7 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
               selectable={MESSAGE_TEXT_SELECTABLE}
               style={[styles.captionText, at > 0 && styles.captionParagraph, !line.final && styles.captionDraft]}
             >
-              {part}
+              {masked(part)}
             </Text>
           ))}
         </GhostexSelectionMenuView>
@@ -633,6 +644,7 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
 function Line({ line }: { line: VoiceLine }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const shownText = useWasmMaskedText(line.kind === 'tool' ? line.label : line.kind === 'caption' ? '' : line.text);
   switch (line.kind) {
     case 'caption':
       return <Caption line={line} />;
@@ -654,14 +666,14 @@ function Line({ line }: { line: VoiceLine }) {
             ●
           </Text>
           <Text style={styles.toolText} numberOfLines={2}>
-            {line.label}
+            {shownText}
           </Text>
         </View>
       );
     case 'announcement':
-      return <Text style={styles.announcement}>{line.text}</Text>;
+      return <Text style={styles.announcement}>{shownText}</Text>;
     case 'notice':
-      return <Text style={styles.notice}>{line.text}</Text>;
+      return <Text style={styles.notice}>{shownText}</Text>;
   }
 }
 
@@ -714,6 +726,15 @@ export default function VoiceScreen({ navigation }: Props) {
     });
     navigation.navigate('Terminal', { sessionKey, machineId: machine.id, title: shown.title });
   };
+
+  const masked = useWasmMaskedTexts([
+    voice.problem?.message ?? '',
+    voice.endedMessage ?? '',
+    voice.focus?.gbot?.name ?? '',
+    voice.focus?.title ?? '',
+    shown?.title ?? '',
+    centre.title,
+  ]);
 
   const close = () => {
     if (!active) dismissVoice();
@@ -798,7 +819,7 @@ export default function VoiceScreen({ navigation }: Props) {
 
           {voice.problem !== null ? (
             <View style={styles.problem}>
-              <Text style={styles.problemText}>{voice.problem.message}</Text>
+              <Text style={styles.problemText}>{masked(voice.problem.message)}</Text>
             </View>
           ) : null}
 
@@ -816,13 +837,13 @@ export default function VoiceScreen({ navigation }: Props) {
               {voice.lines.length === 0 ? (
                 <View style={styles.centre}>
                   <VoiceCallWaveform color={stateInk} motion={centre.motion} />
-                  <Text style={styles.centreTitle}>{centre.title}</Text>
+                  <Text style={styles.centreTitle}>{masked(centre.title)}</Text>
                   {active ? (
                     <Text style={styles.hint}>
                       {voice.focus?.gbot !== undefined
-                        ? `Talk with ${voice.focus.gbot.name} as you would in its chat.`
+                        ? `Talk with ${masked(voice.focus.gbot.name)} as you would in its chat.`
                         : voice.focus !== null && !voice.focus.closed
-                        ? `Ask what ${voice.focus.title} is doing, or tell it what to do next.`
+                        ? `Ask what ${masked(voice.focus.title)} is doing, or tell it what to do next.`
                         : 'Ask what your agents are doing, or tell one what to do next.'}
                     </Text>
                   ) : null}
@@ -832,7 +853,7 @@ export default function VoiceScreen({ navigation }: Props) {
                 <Line key={line.key} line={line} />
               ))}
               {voice.phase === 'ended' && voice.endedMessage !== null && voice.problem?.message !== voice.endedMessage ? (
-                <Text style={styles.notice}>{voice.endedMessage}</Text>
+                <Text style={styles.notice}>{masked(voice.endedMessage)}</Text>
               ) : null}
             </ScrollView>
             {away ? (
@@ -850,11 +871,11 @@ export default function VoiceScreen({ navigation }: Props) {
           {shown !== null ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Open ${shown.title}`}
+              accessibilityLabel={`Open ${masked(shown.title)}`}
               style={({ pressed }) => [styles.openSession, pressed && styles.controlPressed]}
               onPress={openShown}
             >
-              <Text style={styles.openSessionText} numberOfLines={1}>{`Open ${shown.title}`}</Text>
+              <Text style={styles.openSessionText} numberOfLines={1}>{`Open ${masked(shown.title)}`}</Text>
               <Svg width={14} height={14} viewBox="0 0 24 24" fill="none">
                 <Path
                   d="M 9 6 l 6 6 -6 6"

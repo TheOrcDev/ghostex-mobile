@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { formatChiefEarlierChatDate, HOME_LABEL, type ChiefEarlierChat } from '../../contract/chief';
 import { sessionMenuIcon } from '../../session-menu/glyphs';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
@@ -71,6 +72,8 @@ export default function ChiefEarlierChatsSheet({
   }, [visible, initialChats]);
 
   const nowMs = Date.now();
+  // Chat titles and load errors are masked like the session list in Broadcast mode.
+  const masked = useWasmMaskedTexts([subtitle ?? '', error ?? '', ...(chats ?? []).map((chat) => chat.title)]);
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
@@ -79,7 +82,7 @@ export default function ChiefEarlierChatsSheet({
       </Text>
       {subtitle !== undefined && subtitle.length > 0 ? (
         <Text style={styles.subtitle} numberOfLines={1}>
-          {subtitle}
+          {masked(subtitle)}
         </Text>
       ) : null}
 
@@ -91,7 +94,7 @@ export default function ChiefEarlierChatsSheet({
         ) : null}
 
         {error !== null ? (
-          <Text style={styles.error}>Earlier chats didn&apos;t load. {error}</Text>
+          <Text style={styles.error}>Earlier chats didn&apos;t load. {masked(error)}</Text>
         ) : null}
 
         {chats !== null && chats.length === 0 ? (
@@ -105,7 +108,7 @@ export default function ChiefEarlierChatsSheet({
                 <Pressable
                   key={`${chat.projectId}:${chat.sessionId}`}
                   accessibilityRole="button"
-                  accessibilityLabel={date.length > 0 ? `${chat.title}, ${date}` : chat.title}
+                  accessibilityLabel={date.length > 0 ? `${masked(chat.title)}, ${date}` : masked(chat.title)}
                   style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
                   onPress={() => onOpenChat(chat)}
                 >
@@ -114,7 +117,7 @@ export default function ChiefEarlierChatsSheet({
                   </View>
                   <View style={styles.rowText}>
                     <Text style={styles.rowTitle} numberOfLines={2}>
-                      {chat.title}
+                      {masked(chat.title)}
                     </Text>
                     {date.length > 0 ? (
                       <Text style={styles.rowDate} numberOfLines={1}>

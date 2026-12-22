@@ -21,6 +21,8 @@ export type MessageMenuAction = { label: string; icon: string; run: () => void }
 export type MenuRequest = {
   href: string | null;
   selection: string;
+  /** The drawn (masked) text matching `selection`/`selectedWords`, for the Reply sheet preview while Broadcast mode is on. */
+  drawnSelection: string | null;
   actions: MessageMenuAction[];
   selectedWords: string | null;
   /** A session pill was held: its card tops the menu (`MentionCard.tsx`). */
@@ -48,6 +50,7 @@ export const useTranscriptMenuStore = create<{
 export function openTranscriptMenu(request: {
   href?: string;
   selection?: string;
+  drawnSelection?: string;
   actions?: MessageMenuAction[];
   selectedWords?: string;
   mention?: MentionTarget;
@@ -59,10 +62,12 @@ export function openTranscriptMenu(request: {
   const mention = request.mention ?? null;
   if (href === null && selection.length === 0 && mention === null) return;
   const words = (request.selectedWords ?? '').trim();
+  const drawn = (request.drawnSelection ?? '').trim();
   useTranscriptMenuStore.setState({
     request: {
       href,
       selection,
+      drawnSelection: drawn.length > 0 ? drawn : null,
       actions: request.actions ?? [],
       selectedWords: words.length > 0 ? words : null,
       mention,

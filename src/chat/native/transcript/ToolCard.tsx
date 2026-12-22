@@ -213,13 +213,14 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
             {/* The header's words settle into their next value while the card is live; the running
                 call's words take the row's shimmer. */}
             <View style={styles.titleBox}>
+              {/* Reanimated's Text is React Native's own: the words go through the masked `Text` (src/broadcast/reactNative.tsx). */}
               <Animated.Text
                 key={animate ? title : 'title'}
                 entering={animate ? FadeIn.duration(ENTER_MS) : undefined}
                 numberOfLines={1}
                 style={[styles.title, { color: theme.muted }]}
               >
-                {title}
+                <Text>{title}</Text>
               </Animated.Text>
               {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
             </View>
@@ -251,7 +252,7 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
                 numberOfLines={1}
                 style={[SINGLE_LINE_TITLE, styles.sharedTitle, { color: theme.foreground }]}
               >
-                {title}
+                <Text>{title}</Text>
               </Animated.Text>
               {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
             </View>
@@ -536,6 +537,7 @@ function CardToolDetail({
       <ToolBody
         key="input"
         label={command ? 'Command' : output.length > 0 ? 'Input' : null}
+        command={command || detail.inputIsCommand === true}
         content={input}
         failed={false}
         copyText={copyText}

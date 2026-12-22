@@ -41,6 +41,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { useDiscoveredIconUri } from '../../inventory/projectIcons';
 import { ACTIVE_SPACE_COLOR, ACTIVE_SPACE_ICON, ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
@@ -147,6 +148,8 @@ export default function SpaceTabs({
   style?: StyleProp<ViewStyle>;
 }) {
   const items = spacesShown ? spaceRowOrder(spaces, activeProjects) : [];
+  // Space and workspace names are the user's own: masked in Broadcast mode (they are read out only).
+  const maskName = useWasmMaskedTexts(items.flatMap((item) => [item.name, item.joinedWorkspaceName ?? '']));
   const ink = useSidebarInk();
   const styles = spaceStyles(ink);
   // When the row scrolls, a Space picked off screen (a swipe on the list) is scrolled into view.
@@ -192,10 +195,10 @@ export default function SpaceTabs({
         const counts = sessionCounts === undefined || selected ? undefined : sessionCounts;
         const hasStatus = counts !== undefined && tileStatusColor(counts) !== null;
         const name = star
-          ? item.name
+          ? maskName(item.name)
           : item.joinedWorkspaceName === undefined
-            ? `Space ${item.name}`
-            : `Space ${item.name}, ${item.joinedWorkspaceName} workspace`;
+            ? `Space ${maskName(item.name)}`
+            : `Space ${maskName(item.name)}, ${maskName(item.joinedWorkspaceName)} workspace`;
         const tile = (
           <Pressable
             accessibilityRole="tab"

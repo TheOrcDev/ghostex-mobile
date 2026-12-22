@@ -32,7 +32,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type ScrollViewInstance,
@@ -46,6 +45,7 @@ import { CloudGlyph, LoaderGlyph, PlusGlyph } from './icons';
 import { machineTabLayout, machineTabRevealOffset, machineTabsOutOfView } from './machineTabLayout';
 import { TileCornerDot, TileStatusDot, tileStatusColor } from './StatusDotStack';
 import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 export type MachineTabConnectionState = 'busy' | 'connected' | 'disconnected' | 'failed';
 
@@ -219,9 +219,14 @@ function MachineTab({
       ]}
     >
       <ConnectionGlyph item={item} />
-      <Text ellipsizeMode="tail" numberOfLines={1} style={[styles.label, selected ? styles.labelSelected : null]}>
+      <ComputerNameText
+        machineId={item.id}
+        ellipsizeMode="tail"
+        numberOfLines={1}
+        style={[styles.label, selected ? styles.labelSelected : null]}
+      >
         {item.label}
-      </Text>
+      </ComputerNameText>
       {selected ? null : <StatusDots item={item} />}
     </Pressable>
   );

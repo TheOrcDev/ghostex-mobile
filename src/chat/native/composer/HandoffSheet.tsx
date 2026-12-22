@@ -30,6 +30,8 @@ import {
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
+import { Masked, MaskedPath } from '../../../broadcast/Masked';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { SwitchRow } from '../../../components/common/SwitchRow';
 import type { GhostexAgentLauncher } from '../../../contract/mobileSummary';
@@ -431,7 +433,7 @@ export function HandoffSheet({
           <View style={styles.agentRow}>
             <Text style={styles.section}>{DESTINATION}</Text>
             <Text style={styles.destination} numberOfLines={2}>
-              {handoffDestinationSummary(destinationOpen, computer, project)}
+              <Masked text={handoffDestinationSummary(destinationOpen, computer, project)} />
             </Text>
             <Pressable
               disabled={disabled}
@@ -505,12 +507,16 @@ export function HandoffSheet({
             ) : null}
             {computers.length === 0 ? <Text style={styles.hint}>{NO_COMPUTER_HINT}</Text> : null}
             {computer !== null && missingProjectHint(computer) !== null ? (
-              <Text style={styles.hint}>{missingProjectHint(computer)}</Text>
+              <Text style={styles.hint}>
+                <Masked text={missingProjectHint(computer)} />
+              </Text>
             ) : null}
             {branchNotice !== null && branchNotice.key === noticeKey ? (
               <View style={styles.result}>
                 <Text style={styles.resultTitleText}>{BRANCH_NOTICE_TITLE}</Text>
-                <Text style={styles.path}>{branchNotice.line}</Text>
+                <Text style={styles.path}>
+                  <Masked text={branchNotice.line} />
+                </Text>
                 <Text style={styles.path}>{BRANCH_NOTICE_SUBTITLE}</Text>
               </View>
             ) : null}
@@ -616,7 +622,7 @@ export function HandoffSheet({
               <Text style={styles.resultTitleText}>{SAVED_AS_MARKDOWN}</Text>
             </View>
             <Text selectable style={styles.path}>
-              {stage.path}
+              <MaskedPath path={stage.path} />
             </Text>
           </View>
         ) : null}
@@ -655,7 +661,7 @@ export function HandoffSheet({
           >
             {busy ? <ActivityIndicator size="small" color={P.send.ink} /> : null}
             <Text style={styles.primaryText} numberOfLines={1}>
-              {primaryLabel}
+              <Masked text={primaryLabel} />
             </Text>
           </Pressable>
         )}
@@ -697,6 +703,8 @@ function SelectRow({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  // Project names and paths are masked in Broadcast mode, like every drawn name.
+  const shownValue = useWasmMaskedText(value ?? '');
   return (
     <View style={styles.agentRow}>
       <Text style={styles.section}>{label}</Text>
@@ -704,12 +712,12 @@ function SelectRow({
         disabled={disabled}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`${label} ${value ?? placeholder}`}
+        accessibilityLabel={`${label} ${value !== null ? shownValue : placeholder}`}
         style={[styles.select, disabled ? styles.dim : null]}
       >
         {leading}
         <Text style={[styles.selectText, value === null ? styles.placeholder : null]} numberOfLines={1}>
-          {value ?? placeholder}
+          {value !== null ? shownValue : placeholder}
         </Text>
         <Glyph name={open ? 'chevron-up' : 'chevron-down'} size={16} color={P.muted} />
       </Pressable>
@@ -805,7 +813,7 @@ function OptionRow({
     >
       {leading}
       <Text style={styles.agentOptionText} numberOfLines={2}>
-        {label}
+        <Masked text={label} />
       </Text>
       {checked ? <Glyph name="check" size={16} color={P.foreground} /> : null}
     </Pressable>

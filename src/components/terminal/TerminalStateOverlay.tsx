@@ -17,6 +17,7 @@
 
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { TabSwipeView, type TabSwipe } from '../../chat/native/TabSwipe';
 import { ConnectionsCopy, FailureCopy } from '../../copy';
 import type { TerminalTab } from '../../terminal/sessions';
@@ -51,6 +52,7 @@ export default function TerminalStateOverlay({
   catchingUp = false,
 }: TerminalStateOverlayProps) {
   const { chrome } = useTerminalColours();
+  const shownErrorCaption = useWasmMaskedText(errorCaption ?? '');
   if (tab.state === 'open' && !catchingUp) return null;
   const fills = neutralButtonFills(chrome.light);
   const muted = { color: chrome.muted };
@@ -73,8 +75,8 @@ export default function TerminalStateOverlay({
             <View style={styles.stack}>
               <WarningTriangleIcon size={40} color={GhostexPalette.DANGER} />
               <Text style={[styles.headline, ink]}>{busy ? 'Computer is busy' : 'Connection Failed'}</Text>
-              {errorCaption !== null && errorCaption.length > 0 && (
-                <Text style={[styles.caption, muted]}>{errorCaption}</Text>
+              {shownErrorCaption.length > 0 && (
+                <Text style={[styles.caption, muted]}>{shownErrorCaption}</Text>
               )}
               <Pressable
                 accessibilityRole="button"

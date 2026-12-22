@@ -15,6 +15,7 @@ import { machineCardTitle } from './machines-screen/machineCardModel';
 import LinkComputersSection from './machine-form/LinkComputersSection';
 import { FormSection } from './machine-form/SectionBoundary';
 import { useFormStyles } from './machine-form/styles';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'LinkComputers'>;
 
@@ -23,6 +24,8 @@ export default function LinkComputersScreen({ navigation, route }: Props) {
   const edges = useScrollToBarEdges(formStyles.scroll);
   const { machineId } = route.params;
   const machine = useMachinesStore((state) => state.machines.find((entry) => entry.id === machineId) ?? null);
+  // A computer without a name is titled `user@host`: masked in Broadcast mode.
+  const shownName = useWasmMaskedText(machine !== null ? machineCardTitle(machine) : '');
 
   // The computer was removed (from another page or another device): nothing is left to connect it to.
   useEffect(() => {
@@ -35,7 +38,7 @@ export default function LinkComputersScreen({ navigation, route }: Props) {
       {machine === null ? null : (
         <ScrollView style={edges.scroll} contentContainerStyle={[formStyles.scroll, edges.content]}>
           <FormSection name="machine-form:link-computers">
-            <LinkComputersSection machine={machine} name={machineCardTitle(machine)} />
+            <LinkComputersSection machine={machine} name={shownName} />
           </FormSection>
         </ScrollView>
       )}

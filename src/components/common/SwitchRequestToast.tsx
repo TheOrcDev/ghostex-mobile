@@ -23,6 +23,8 @@ import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
+import { Masked } from '../../broadcast/Masked';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import {
@@ -61,15 +63,19 @@ export default function SwitchRequestToast() {
     setExternalBrowser(activeExternalBrowser);
   }, [activeRequestId, activeExternalBrowser]);
 
+  const shownTitle = useWasmMaskedText(active?.request.title ?? '');
+  const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
   if (active === null) return null;
 
   const { machineId, request } = active;
   const record = machines.find((machine) => machine.id === machineId);
   const computer = record !== undefined ? machineDisplayLabel(record) : undefined;
-  const subtitle =
-    request.subtitle !== undefined && computer !== undefined && !request.subtitle.includes(computer)
-      ? `${request.subtitle} · ${computer}`
-      : (request.subtitle ?? computer);
+  const shownSubtitle =
+    request.subtitle !== undefined
+      ? computer !== undefined && !request.subtitle.includes(computer)
+        ? `${maskedRequestSubtitle} · ${computer}`
+        : maskedRequestSubtitle
+      : computer;
 
   const accept = () => {
     dismissSwitchRequest(request.id);
@@ -156,11 +162,11 @@ export default function SwitchRequestToast() {
         <View style={styles.row}>
           <View style={styles.textColumn}>
             <Text style={styles.title} numberOfLines={2}>
-              {request.title}
+              {shownTitle}
             </Text>
-            {subtitle !== undefined ? (
+            {shownSubtitle !== undefined ? (
               <Text style={styles.subtitle} numberOfLines={1}>
-                {subtitle}
+                {shownSubtitle}
               </Text>
             ) : null}
           </View>
@@ -199,7 +205,9 @@ export default function SwitchRequestToast() {
             style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed]}
             testID="switch-request-accept"
           >
-            <Text style={styles.primaryLabel}>{request.primaryLabel}</Text>
+            <Text style={styles.primaryLabel}>
+              <Masked text={request.primaryLabel} />
+            </Text>
           </Pressable>
           {pageOpen && record !== undefined ? (
             <Pressable

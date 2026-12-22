@@ -25,6 +25,7 @@ import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { sheetPrompts } from './savedPromptsScope';
 import { Sheet } from './Sheet';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { CONFIRM_ARMED_LABEL, useConfirmInPlace } from '../../../components/common/confirmInPlace';
 
 const DELETE_TIMEOUT_MS = 30_000;
@@ -89,6 +90,8 @@ export function SavedPromptsSheet({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [stage, setStage] = useState<Stage>({ kind: 'loading' });
+  // Broadcast mode: the computer's error can name a path with its user in it.
+  const failure = useWasmMaskedText(stage.kind === 'failed' ? stage.message : '');
   const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -143,6 +146,9 @@ export function SavedPromptsSheet({
   );
 
   const shown = stage.kind === 'ready' ? sheetPrompts(stage.prompts, projectId, sessionId) : [];
+  // Saved prompts and their chats' titles are the reader's own text: masked like the chat box in Broadcast mode; the
+  // row still puts the real prompt in the chat box.
+  const masked = useWasmMaskedTexts(shown.flatMap((prompt) => [prompt.content.trim(), prompt.sessionTitle]));
   let body;
   if (stage.kind === 'loading') {
     body = (
@@ -153,7 +159,7 @@ export function SavedPromptsSheet({
   } else if (stage.kind === 'failed') {
     body = (
       <View style={styles.centered}>
-        <Text style={styles.error}>{stage.message}</Text>
+        <Text style={styles.error}>{failure}</Text>
         <Pressable
           onPress={load}
           accessibilityRole="button"
@@ -175,7 +181,9 @@ export function SavedPromptsSheet({
     body = (
       <ScrollView style={styles.list} contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
         {shown.map((prompt) => {
-          const meta = [prompt.sessionTitle, age(prompt.updatedAt)].filter((part) => part.length > 0).join(' · ');
+          const meta = [masked(prompt.sessionTitle), age(prompt.updatedAt)]
+            .filter((part) => part.length > 0)
+            .join(' · ');
           return (
             <View key={prompt.promptId} style={styles.row}>
               <Pressable
@@ -189,7 +197,7 @@ export function SavedPromptsSheet({
                 style={({ pressed }) => [styles.rowBody, pressed && { backgroundColor: P.controlPressed }]}
               >
                 <Text style={styles.content} numberOfLines={4}>
-                  {prompt.content.trim()}
+                  {masked(prompt.content.trim())}
                 </Text>
                 {meta.length > 0 ? (
                   <Text style={styles.meta} numberOfLines={1}>

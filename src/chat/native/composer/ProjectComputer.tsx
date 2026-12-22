@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { ComputerNameText } from '../../../broadcast/ComputerName';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
 import { agoText } from '../../../components/sessions/machineNotice';
 import { MachineNoticeCopy } from '../../../copy';
@@ -94,7 +95,9 @@ export function ProjectComputer({
     >
       <ComputerIconGlyph drawing={item.drawing} size={19} color={P.muted} />
       <View style={styles.name}>
-        <Text style={styles.label}>{item.short}</Text>
+        <ComputerNameText machineId={item.machineId} style={styles.label}>
+          {item.short}
+        </ComputerNameText>
         {detail ? <Text style={styles.detail}>{detail}</Text> : null}
       </View>
       <View style={[styles.dot, item.connected ? styles.online : styles.offline]} />

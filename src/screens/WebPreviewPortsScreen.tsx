@@ -36,6 +36,7 @@ import { webPreviewTargetForUrl } from '../webPreview/routing';
 import { refreshMachineShares, useMachineShares, useShareLinksSupported } from '../sharing/api';
 import { ShareLinkSheet, type ShareSheetTarget } from '../sharing/ShareLinkSheet';
 import { useWebPreviewStyles } from './web-preview/styles';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WebPreviewPorts'>;
 
@@ -232,7 +233,9 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
           />
         }
       >
-        <Text style={styles.intro}>{WebPreviewCopy.pickerIntro(machineDisplayLabel(machine))}</Text>
+        <Text style={styles.intro}>
+          <Masked text={WebPreviewCopy.pickerIntro(machineDisplayLabel(machine))} />
+        </Text>
 
         <Text style={styles.sectionTitle}>{WebPreviewCopy.manualSection}</Text>
         <View style={styles.portEntryRow}>
@@ -271,7 +274,9 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
           <Text style={styles.hint}>{WebPreviewCopy.manualHint}</Text>
         ) : (
           <View accessibilityRole="alert" style={styles.errorBanner}>
-            <Text style={styles.errorBannerBody}>{addressError}</Text>
+            <Text style={styles.errorBannerBody}>
+              <Masked text={addressError} />
+            </Text>
           </View>
         )}
 
@@ -321,7 +326,11 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
             <Text style={styles.pendingLabel}>Reading page titles and icons…</Text>
           </View>
         ) : null}
-        {detailsError ? <Text style={styles.hint}>{detailsError}</Text> : null}
+        {detailsError ? (
+          <Text style={styles.hint}>
+            <Masked text={detailsError} />
+          </Text>
+        ) : null}
         {listedPorts.length > 0 ? (
           <PortSections
             ports={listedPorts}

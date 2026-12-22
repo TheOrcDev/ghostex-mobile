@@ -81,6 +81,8 @@ import { GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/pal
 import { type Appearance } from '../theme/useAppearance';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 import { machineTargetFor } from './terminal-screen/session-lookups';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { ComputerNameText } from '../broadcast/ComputerName';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Automations'>;
 
@@ -513,10 +515,19 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     return run === undefined ? null : { kind: 'run', run, fromAutomationId: detailSheet.fromAutomationId };
   }, [currentState.automations, currentState.runs, detailSheet]);
 
-  const scopeLabel =
+  const realScopeLabel =
     scope.kind === 'all'
       ? AutomationsCopy.allProjects
       : (projectNameById.get(scope.projectId) ?? scope.projectName);
+  // Automation and project names, run summaries and errors are masked in Broadcast mode; actions keep the real ones.
+  const masked = useWasmMaskedTexts([
+    ...automationNameById.values(),
+    ...projectNameById.values(),
+    ...currentState.runs.flatMap((run) => [run.automationId, runSummary(run)]),
+    realScopeLabel,
+    notice ?? '',
+  ]);
+  const scopeLabel = masked(realScopeLabel);
 
   const renderAutomationRow = useCallback(
     ({ item }: { item: AutomationDefinition }) => {
@@ -524,7 +535,9 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       const unread = unreadCountForAutomation(currentState.runs, item.id);
       const lastRun = latestRunForAutomation(currentState.runs, item.id);
       const agent = currentState.agents.find((entry) => entry.agentId === item.agentId);
-      const projectLabel = scope.kind === 'all' ? projectNameById.get(automationProjectId(item)) : undefined;
+      const realProjectLabel = scope.kind === 'all' ? projectNameById.get(automationProjectId(item)) : undefined;
+      const projectLabel = realProjectLabel !== undefined ? masked(realProjectLabel) : undefined;
+      const name = masked(item.name);
       const scheduleParts = [projectLabel, describeSchedule(item.schedule)].filter(
         (part): part is string => part !== undefined && part.length > 0,
       );
@@ -541,7 +554,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       return (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={item.name}
+          accessibilityLabel={name}
           onPress={() => setDetailSheet({ kind: 'automation', id: item.id })}
           style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
         >
@@ -558,13 +571,13 @@ export default function AutomationsScreen({ navigation, route }: Props) {
             />
             <AutomationAgentGlyph agent={agent} fallbackId={item.agentId} size={14} />
             <Text style={[styles.rowTitle, !item.enabled && styles.rowTitlePaused]} numberOfLines={1}>
-              {item.name}
+              {name}
             </Text>
             {!item.enabled ? <Text style={styles.pausedBadge}>{AutomationsCopy.paused}</Text> : null}
             {unread > 0 ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={AutomationsCopy.viewUnreadFor(unread, item.name)}
+                accessibilityLabel={AutomationsCopy.viewUnreadFor(unread, name)}
                 hitSlop={8}
                 onPress={(event) => {
                   event.stopPropagation();
@@ -589,7 +602,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
                   value={item.enabled}
                   disabled={busy}
                   accessibilityLabel={
-                    item.enabled ? AutomationsCopy.pauseLabel(item.name) : AutomationsCopy.resumeLabel(item.name)
+                    item.enabled ? AutomationsCopy.pauseLabel(name) : AutomationsCopy.resumeLabel(name)
                   }
                   onValueChange={(nextEnabled) => void handleToggleEnabled(item, nextEnabled)}
                 />
@@ -625,6 +638,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       currentState.runs,
       handleOpenUnreadForAutomation,
       handleToggleEnabled,
+      masked,
       nowMs,
       projectNameById,
       scope.kind,
@@ -634,8 +648,10 @@ export default function AutomationsScreen({ navigation, route }: Props) {
 
   const renderRunRow = useCallback(
     ({ item }: { item: AutomationRun }) => {
-      const name = automationNameById.get(item.automationId) ?? item.automationId;
-      const projectLabel = scope.kind === 'all' ? projectNameById.get(item.projectId) : undefined;
+      const realName = automationNameById.get(item.automationId) ?? item.automationId;
+      const name = masked(realName);
+      const realProjectLabel = scope.kind === 'all' ? projectNameById.get(item.projectId) : undefined;
+      const projectLabel = realProjectLabel !== undefined ? masked(realProjectLabel) : undefined;
       const statusColor = statusColorFor(runStatusTone(item.status), appearance);
       const when = formatRelativeOrDate(item.completedAt ?? item.createdAt, nowMs);
 
@@ -662,7 +678,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           </View>
 
           <Text style={styles.runSummaryText} numberOfLines={2}>
-            {runSummary(item)}
+            {masked(runSummary(item))}
           </Text>
 
           <View style={styles.runFooter}>
@@ -676,7 +692,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
                 hitSlop={8}
                 onPress={(event) => {
                   event.stopPropagation();
-                  handleOpenRunSession(item, name);
+                  handleOpenRunSession(item, realName);
                 }}
                 style={({ pressed }) => [styles.sessionChip, pressed && styles.pressed]}
               >
@@ -688,7 +704,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         </Pressable>
       );
     },
-    [appearance, automationNameById, handleOpenRunSession, nowMs, projectNameById, scope.kind, styles],
+    [appearance, automationNameById, handleOpenRunSession, masked, nowMs, projectNameById, scope.kind, styles],
   );
 
   const controlsHeader = (
@@ -706,9 +722,9 @@ export default function AutomationsScreen({ navigation, route }: Props) {
           ]}
         >
           <Glyph name="device-desktop" size={14} color={appearance.muted} />
-          <Text style={styles.pickerText} numberOfLines={1}>
+          <ComputerNameText machineId={machineRecord?.id} style={styles.pickerText} numberOfLines={1}>
             {computerName}
-          </Text>
+          </ComputerNameText>
           {machines.length > 1 ? <ChevronDownGlyph size={14} color={appearance.mutedGlyph} /> : null}
         </Pressable>
 
@@ -741,7 +757,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       {notice !== null ? (
         <View style={styles.noticeCard} accessibilityRole="alert">
           <Text style={styles.noticeText} numberOfLines={3}>
-            {notice}
+            {masked(notice)}
           </Text>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setNotice(null)}>
             <Glyph name="x" size={15} color={appearance.danger} />
@@ -824,7 +840,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     const runs = tab === 'triage' ? triageList : filteredRuns;
     const filteredName =
       activeFilter !== null
-        ? (automationNameById.get(activeFilter.automationId) ?? activeFilter.automationId)
+        ? masked(automationNameById.get(activeFilter.automationId) ?? activeFilter.automationId)
         : '';
     const filterBusy = activeFilter !== null && busyId === activeFilter.automationId;
     const filterHasUnread = activeFilter !== null && runs.some((run) => run.isUnread);
@@ -926,6 +942,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         items={machines.map((machine) => ({
           key: machine.id,
           label: machineDisplayLabel(machine),
+          machineId: machine.id,
           selected: machine.id === machineId,
           onPress: () => {
             setPicking(null);

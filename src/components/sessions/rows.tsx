@@ -19,6 +19,7 @@ import { SvgXml } from 'react-native-svg';
 import { useShallow } from 'zustand/react/shallow';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { computerIconDrawing, useComputerIconsStore } from '../../machines/computerIcons';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
@@ -923,12 +924,13 @@ export function CollectionHeaderRow({
 }) {
   const rowRef = useRef<ViewInstance | null>(null);
   const collectionStyles = collectionInkStyles(useSidebarInk());
+  const shownTitle = useWasmMaskedText(title);
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
-      accessibilityLabel={title}
+      accessibilityLabel={shownTitle}
       style={({ pressed }) => [
         collectionStyles.header,
         containsActive ? collectionStyles.headerActive : null,
@@ -939,7 +941,7 @@ export function CollectionHeaderRow({
     >
       {containsActive ? <SelectedCardOutline /> : null}
       <Text style={collectionStyles.title} numberOfLines={1}>
-        {title}
+        {shownTitle}
       </Text>
       {collapsed ? (
         <CollectionStatusCounts
@@ -1014,12 +1016,13 @@ function SidebarHeaderBox({
   const rowRef = useRef<ViewInstance | null>(null);
   const ink = useSidebarInk();
   const headerBoxStyles = headerBoxInkStyles(ink);
+  const shownTitle = useWasmMaskedText(title);
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
       accessibilityState={{ expanded: !collapsed }}
-      accessibilityLabel={title}
+      accessibilityLabel={shownTitle}
       style={({ pressed }) => [
         headerBoxStyles.row,
         containsActive ? headerBoxStyles.rowActive : null,
@@ -1034,7 +1037,7 @@ function SidebarHeaderBox({
       </View>
       <View style={headerBoxStyles.icon}>{leading}</View>
       <Text style={headerBoxStyles.title} numberOfLines={1}>
-        {title}
+        {shownTitle}
       </Text>
       {children}
     </Pressable>
@@ -1165,6 +1168,7 @@ export function ProjectHeaderRow({
 }) {
   const ink = useSidebarInk();
   const lightTheme = useAppearance().light;
+  const shownTitle = useWasmMaskedText(home !== undefined ? HOME_LABEL : title);
   // Settings › Experience's Sessions list (src/settings/experience.ts): Chill draws no project icons.
   const showProjectIcons = useSettingsStore((state) => state.settings.sessionsShowProjectIcons);
   return (
@@ -1176,7 +1180,7 @@ export function ProjectHeaderRow({
         ) : noProject ? (
           <MessageGlyph size={ds(16)} color={ink.muted} />
         ) : showProjectIcons ? (
-          <ProjectIcon icon={icon} title={title} />
+          <ProjectIcon icon={icon} title={shownTitle} />
         ) : null
       }
       collapsed={collapsed}
@@ -1188,7 +1192,7 @@ export function ProjectHeaderRow({
       {folderProblem !== undefined && home === undefined ? (
         <HeaderButton
           accessibilityLabel={
-            folderProblem.quiet ? `${title}: drive not connected` : `${title}: folder missing, fix it`
+            folderProblem.quiet ? `${shownTitle}: drive not connected` : `${shownTitle}: folder missing, fix it`
           }
           onPress={onFolderMark}
         >
@@ -1208,13 +1212,13 @@ export function ProjectHeaderRow({
       ) : (
         <View style={buttonStyles.actions}>
           <HeaderButton
-            accessibilityLabel={`${home !== undefined ? HOME_LABEL : title} options`}
+            accessibilityLabel={`${shownTitle} options`}
             onAnchorPress={home !== undefined ? () => home.onMenu() : onMenu}
           >
             <MoreGlyph size={ds(14)} color={ink.muted} />
           </HeaderButton>
           {noProject || home !== undefined ? null : (
-            <HeaderButton accessibilityLabel={`New terminal in ${title}`} onPress={onCreateTerminal}>
+            <HeaderButton accessibilityLabel={`New terminal in ${shownTitle}`} onPress={onCreateTerminal}>
               <TerminalGlyph size={ds(14)} color={ink.muted} />
             </HeaderButton>
           )}
@@ -1331,6 +1335,7 @@ export function GroupHeaderRow({
   onCreateTerminal?: () => void;
 }) {
   const ink = useSidebarInk();
+  const shownTitle = useWasmMaskedText(title);
   return (
     <SidebarHeaderBox
       title={title}
@@ -1352,11 +1357,11 @@ export function GroupHeaderRow({
         />
       ) : (
         <View style={buttonStyles.actions}>
-          <HeaderButton accessibilityLabel={`${title} options`} onAnchorPress={onMenu}>
+          <HeaderButton accessibilityLabel={`${shownTitle} options`} onAnchorPress={onMenu}>
             <MoreGlyph size={ds(14)} color={ink.muted} />
           </HeaderButton>
           {onCreateTerminal !== undefined ? (
-            <HeaderButton accessibilityLabel={`New terminal in ${title}`} onPress={onCreateTerminal}>
+            <HeaderButton accessibilityLabel={`New terminal in ${shownTitle}`} onPress={onCreateTerminal}>
               <PlusGlyph size={ds(14)} color={ink.muted} />
             </HeaderButton>
           ) : null}

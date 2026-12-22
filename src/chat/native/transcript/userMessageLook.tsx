@@ -14,6 +14,9 @@
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { spokenMessageText } from '../../../broadcast/markup';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+
 import { GhostexUiScale, mixHexColors } from '../../../theme/palette';
 import { stepTowardHex } from '../../../theme/sidebarAppearance';
 import type { ChatLook, ProjectedMessage } from '../../rust/document';
@@ -57,11 +60,12 @@ export function LeftUserMessage({
   message: ProjectedMessage;
   look: ChatLook;
   hasBody: boolean;
-  openMenu: ((selectedWords?: string) => void) | undefined;
+  openMenu: ((selectedWords?: string, drawnWords?: string) => void) | undefined;
   children: ReactNode;
 }) {
   const { theme } = useTranscriptEnv();
   const fills = useChatGlassFills(theme);
+  const broadcastMode = useBroadcastMode();
   const band = look.userStyle === 'band';
   const frameStyle = band
     ? [styles.line, styles.band, { backgroundColor: userBandFill(theme) }]
@@ -86,7 +90,7 @@ export function LeftUserMessage({
   ) : openMenu === undefined ? (
     <View style={frameStyle}>{content}</View>
   ) : (
-    <MessageSelection openMenu={openMenu} style={frameStyle}>
+    <MessageSelection openMenu={openMenu} scope={message} style={frameStyle}>
       <MessageLongPressContext.Provider value={openMenu}>{content}</MessageLongPressContext.Provider>
     </MessageSelection>
   );
@@ -107,7 +111,7 @@ export function LeftUserMessage({
       <UserActions message={message} start />
     </View>
   );
-  const spoken = `user message: ${(typeof message.text === 'string' ? message.text : '').slice(0, 2000)}`;
+  const spoken = `user message: ${spokenMessageText(typeof message.text === 'string' ? message.text : '', broadcastMode)}`;
   return (
     <View style={styles.message} accessibilityLabel={spoken}>
       <ImageRow images={message.images} user end={false} />

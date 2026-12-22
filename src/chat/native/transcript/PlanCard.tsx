@@ -51,9 +51,10 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
   const [open, toggle] = useDisclosure(disclosures, `plan-card:${id}`);
   const label = str(plan, 'label');
   const text = str(plan, 'text');
+  const realText = str(plan, 'realText') || text;
   const save = () => {
-    rememberSaveMarkdown(text);
-    dispatch({ type: 'markdownSaveOpen', markdown: text });
+    rememberSaveMarkdown(realText);
+    dispatch({ type: 'markdownSaveOpen', markdown: realText });
   };
   return (
     <View style={singleLineShell(theme)}>
@@ -62,7 +63,9 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
         onPress={toggle}
-        onLongPress={text.length > 0 ? () => openTranscriptMenu({ selection: text }) : undefined}
+        onLongPress={
+          realText.length > 0 ? () => openTranscriptMenu({ selection: realText, drawnSelection: text }) : undefined
+        }
         style={({ pressed }) => [styles.header, pressed && singleLinePressed(theme)]}
       >
         <SingleLineTileBox>
@@ -79,7 +82,7 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
           accessibilityRole="button"
           accessibilityLabel="Copy"
           hitSlop={6}
-          onPress={() => void Clipboard.setStringAsync(text)}
+          onPress={() => void Clipboard.setStringAsync(realText)}
           style={({ pressed }) => [styles.action, pressed && { backgroundColor: theme.pressed }]}
         >
           <Glyph name="copy" size={14} color={theme.muted} />
@@ -97,7 +100,12 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
       </Pressable>
       {open ? (
         <SingleLineOpenBody foldKey={`plan-card:${id}`} onClose={toggle} style={styles.body}>
-          <Markdown text={str(plan, 'markdown')} references={plan.references} color={theme.prose} />
+          <Markdown
+            text={str(plan, 'markdown')}
+            realText={str(plan, 'realMarkdown') || undefined}
+            references={plan.references}
+            color={theme.prose}
+          />
         </SingleLineOpenBody>
       ) : null}
     </View>

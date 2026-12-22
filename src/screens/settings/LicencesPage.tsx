@@ -31,6 +31,7 @@ import {
   useSettingsStyles,
 } from './SettingsControls';
 import { useAppearanceHeader } from './useAppearanceHeader';
+import { Masked } from '../../broadcast/Masked';
 
 const NO_ENTRIES: readonly NoticeEntry[] = [];
 
@@ -56,7 +57,7 @@ export function NoticesStatus({
     <View style={settingsStyles.card} accessibilityRole="alert">
       <Text style={settingsStyles.linkTitle}>{LicencesCopy.loadFailed}</Text>
       <Text style={settingsStyles.linkDescription} selectable>
-        {state.message}
+        <Masked text={state.message} />
       </Text>
       <Pressable
         accessibilityRole="button"

@@ -46,6 +46,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
   const card = obj(message.sideQuestion);
   const [open, toggle] = useDisclosure(disclosures, `side-question:${message.id}`);
   const answer = str(card, 'answer');
+  const copyAnswer = str(card, 'realAnswer') || answer;
   const question = str(card, 'question');
   const time = typeof message.time === 'string' ? message.time : '';
   // Message spacing Compact shrinks the gap under it like the row gap (`messageSpacing.ts`).
@@ -59,10 +60,11 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
           accessibilityState={{ expanded: open }}
           onPress={toggle}
           onLongPress={
-            answer.length > 0
+            copyAnswer.length > 0
               ? () =>
                   openTranscriptMenu({
-                    selection: answer,
+                    selection: copyAnswer,
+                    drawnSelection: answer,
                     actions: [{ label: NOT_ADDED, icon: 'message-circle', run: () => {} }],
                   })
               : undefined
@@ -87,6 +89,7 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
               <SideAnswer
                 dispatch={dispatch}
                 markdown={str(card, 'answerMarkdown')}
+                realMarkdown={str(card, 'realAnswerMarkdown') || undefined}
                 references={card?.answerReferences as Json}
               />
             ) : (

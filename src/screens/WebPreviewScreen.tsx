@@ -62,6 +62,10 @@ import {
   type RailButtons,
   type RailEntry,
 } from '../components/common/verticalBar/VerticalBarArea';
+import { useBroadcastAllowStore } from '../broadcast/allowList';
+import { maskUrlForDisplay, maskUrlSecrets } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
+import BroadcastCover from '../components/common/BroadcastCover';
 import ContextMenu, { type MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   ArrowIcon,
@@ -79,6 +83,7 @@ import { hasPassword } from '../machines/credentials';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { describeForwardFailure, startWebPreviewForward, type WebPreviewFailure } from '../webPreview/forwards';
 import { holdComputerForward, releaseComputerForward } from '../webPreview/machineLinks';
@@ -96,6 +101,7 @@ import { BAND_ROW_HEIGHT, BAND_ROW_PADDING, TOOLBAR_BUTTON_SIZE, TOOLBAR_PADDING
 import { showAlert } from '../components/common/dialog/alert';
 import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../webPreview/linkLongPress';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WebPreview'>;
 
@@ -328,6 +334,20 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   const [address, setAddress] = useState<PreviewAddress>(() =>
     page.url ? { kind: 'external', url: page.url } : { kind: 'remote', ...intendedRef.current },
   );
+  const broadcastMode = useBroadcastMode();
+  const allowedWebKeys = useBroadcastAllowStore((state) => state.allowedWebKeys);
+  const allowWebKey = useBroadcastAllowStore((state) => state.allowWebKey);
+  // CDXC:ScreenshotMode 2026-12-19 WHY: an Allow holds for the preview it was given in (Q30, "that tab"): keyed by
+  // site alone, a site allowed in one preview opened uncovered in the next (CodeRabbit review).
+  const [previewGrantId] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+  const [editingAddress, setEditingAddress] = useState(false);
+  const [broadcastAddressInput, setBroadcastAddressInput] = useState('');
+  // Keeps an already-allowed tab uncovered across redirects (e.g. www.x.com -> x.com -> app.x.com)
+  // until Broadcast mode turns off or the user navigates to a new address manually.
+  const [tabAllowedInBroadcast, setTabAllowedInBroadcast] = useState(false);
+  useEffect(() => {
+    if (!broadcastMode) setTabAllowedInBroadcast(false);
+  }, [broadcastMode]);
   const [addressDraft, setAddressDraft] = useState(() => addressText(address));
   const editingAddressRef = useRef(false);
   const addressInputRef = useRef<TextInputInstance>(null);
@@ -532,17 +552,27 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
   );
 
   const submitAddress = useCallback((): void => {
-    const url = parseAddressInput(addressDraft);
+    const rawInput = broadcastMode && !isLocalPreviewRef.current ? broadcastAddressInput : addressDraft;
+    if (broadcastMode && !isLocalPreviewRef.current && rawInput.trim().length === 0) {
+      editingAddressRef.current = false;
+      setEditingAddress(false);
+      addressInputRef.current?.blur();
+      return;
+    }
+    const url = parseAddressInput(rawInput);
     if (url === null) {
       setAddressError(WebPreviewCopy.invalidAddress);
       return;
     }
     editingAddressRef.current = false;
+    setEditingAddress(false);
+    setBroadcastAddressInput('');
     addressInputRef.current?.blur();
     setAddressError(null);
+    setTabAllowedInBroadcast(false);
     setAddressDraft(url);
     openAddress(url);
-  }, [addressDraft, openAddress]);
+  }, [addressDraft, broadcastAddressInput, broadcastMode, openAddress]);
 
   /*
    * Retry re-establishes only the port that failed. The forward it is replacing
@@ -934,26 +964,57 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
     [address, controlInset, failure, retry],
   );
 
+  // CDXC:ScreenshotMode SEE-ALSO: src/broadcast/allowList.ts (Q30: covered until allowed; localhost shown).
+  // An external address is judged by what is being opened (`address`, set when it is submitted and on every
+  // navigation), not by the page still shown: a local page's `currentUrl` left a submitted website uncovered until it
+  // had loaded (CodeRabbit review).
+  const parsedAddressUrl =
+    address.kind === 'external' ? parseHttpUrl(address.url) : currentUrl !== null ? parseHttpUrl(currentUrl) : null;
+  const isLocalPreview =
+    address.kind === 'remote' || (parsedAddressUrl !== null && isLoopbackHost(parsedAddressUrl.host));
+  const isLocalPreviewRef = useRef(isLocalPreview);
+  isLocalPreviewRef.current = isLocalPreview;
+  const normalizedHost = parsedAddressUrl !== null ? parsedAddressUrl.host.replace(/^www\./, '') : null;
+  const webAllowKey = `${previewGrantId}:${siteKey ?? normalizedHost ?? (address.kind === 'external' ? address.url : 'web')}`;
+  const webCovered = broadcastMode && !isLocalPreview && !tabAllowedInBroadcast && !allowedWebKeys[webAllowKey];
+  const maskAddressField = broadcastMode && !isLocalPreview;
+  // A local preview's bar is the real address while it is edited; otherwise Broadcast mode shows its values as dots.
+  const shownAddressValue = maskAddressField
+    ? editingAddress
+      ? broadcastAddressInput
+      : maskUrlForDisplay(addressDraft, { siteOnly: true })
+    : broadcastMode && !editingAddress
+      ? maskUrlSecrets(addressDraft)
+      : addressDraft;
+
   const addressBar = (
     <View style={[styles.addressBar, inPane && styles.paneAddressBar]}>
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}
         ref={addressInputRef}
         style={styles.addressText}
-        value={addressDraft}
+        value={shownAddressValue}
         onFocus={() => {
           editingAddressRef.current = true;
+          setEditingAddress(true);
+          if (maskAddressField) setBroadcastAddressInput('');
         }}
         onBlur={() => {
           editingAddressRef.current = false;
+          setEditingAddress(false);
+          setBroadcastAddressInput('');
         }}
         onChangeText={(value) => {
-          setAddressDraft(value);
+          if (maskAddressField) {
+            setBroadcastAddressInput(value);
+          } else {
+            setAddressDraft(value);
+          }
           setAddressError(null);
         }}
         onSubmitEditing={submitAddress}
         accessibilityLabel={WebPreviewCopy.manualSection}
-        placeholder={WebPreviewCopy.manualPlaceholder}
+        placeholder={maskAddressField ? 'Enter a new URL or port' : WebPreviewCopy.manualPlaceholder}
         placeholderTextColor={appearance.muted}
         keyboardType="url"
         returnKeyType="go"
@@ -961,7 +1022,7 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
-        selectTextOnFocus
+        selectTextOnFocus={!maskAddressField}
       />
       <ToolbarButton
         label={WebPreviewCopy.openButton}
@@ -970,10 +1031,11 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
       />
     </View>
   );
+  const shownAddressError = useWasmMaskedText(addressError ?? '');
   const addressAlert =
     addressError !== null ? (
       <Text accessibilityRole="alert" style={styles.errorBannerBody}>
-        {addressError}
+        {shownAddressError}
       </Text>
     ) : null;
 
@@ -1111,41 +1173,53 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
         onLayout={(event) => setContentBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
       >
         <View testID="preview-content" style={[styles.contentArea, contentInset > 0 && { marginBottom: contentInset }]}>
+          {/*
+            CDXC:ScreenshotMode 2026-12-19 WHY: the cover used to unmount the page, and allowing it then loaded the
+            first address again, losing where the user had gone (CodeRabbit review). The page stays under the opaque
+            cover, out of reach of touches and the screen reader.
+          */}
           {source !== null ? (
-            <WebView<object>
-              ref={webviewRef}
-              key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
-              source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
-              originWhitelist={['http://*', 'https://*', 'about:blank']}
+            <View
               style={styles.webview}
-              onNavigationStateChange={handleNavigationStateChange}
-              onShouldStartLoadWithRequest={handleShouldStartLoad}
-              onMessage={handleMessage}
-              onError={handleLoadError}
-              renderError={renderLoadFailure}
-              // Android runs the before-content script at navigation start, ahead of the new document,
-              // so the viewport is also set once the page has loaded; WebKit runs it at document start.
-              injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
-              // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
-              // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
-              // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
-              userAgent={desktopMode ? desktopUserAgent() : undefined}
-              contentMode={desktopMode ? 'desktop' : 'recommended'}
-              injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
-              onLoadStart={() => {
-                setPageLoading(true);
-                setLoadProgress(0);
-              }}
-              onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
-              onLoadEnd={() => setPageLoading(false)}
-              // Every `target=_blank` link has to reach the handler above instead of
-              // asking for a window this screen has nowhere to put.
-              setSupportMultipleWindows={false}
-              allowsLinkPreview={false}
-              webviewDebuggingEnabled={__DEV__}
-              contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustContentInsets={false}
-            />
+              pointerEvents={webCovered ? 'none' : 'auto'}
+              accessibilityElementsHidden={webCovered}
+              importantForAccessibility={webCovered ? 'no-hide-descendants' : 'auto'}
+            >
+              <WebView<object>
+                ref={webviewRef}
+                key={`${source.nonce}:${desktopMode ? 'desktop' : 'phone'}`}
+                source={'html' in source ? { html: source.html, baseUrl: 'about:blank' } : { uri: source.uri }}
+                originWhitelist={['http://*', 'https://*', 'about:blank']}
+                style={styles.webview}
+                onNavigationStateChange={handleNavigationStateChange}
+                onShouldStartLoadWithRequest={handleShouldStartLoad}
+                onMessage={handleMessage}
+                onError={handleLoadError}
+                renderError={renderLoadFailure}
+                // Android runs the before-content script at navigation start, ahead of the new document,
+                // so the viewport is also set once the page has loaded; WebKit runs it at document start.
+                injectedJavaScript={desktopMode ? `${linkRewriteScript}\n${DESKTOP_VIEWPORT_SCRIPT}` : linkRewriteScript}
+                // CDXC:Browser 2026-10-17 WHY: the Desktop site switch is the phone side of the desktop
+                // Browser's size and user-agent menu. WebKit takes a desktop content mode plus the Mac
+                // Safari agent; Android takes the Chrome agent and a desktop-width viewport tag.
+                userAgent={desktopMode ? desktopUserAgent() : undefined}
+                contentMode={desktopMode ? 'desktop' : 'recommended'}
+                injectedJavaScriptBeforeContentLoaded={desktopMode ? DESKTOP_VIEWPORT_SCRIPT : undefined}
+                onLoadStart={() => {
+                  setPageLoading(true);
+                  setLoadProgress(0);
+                }}
+                onLoadProgress={(event) => setLoadProgress(event.nativeEvent.progress)}
+                onLoadEnd={() => setPageLoading(false)}
+                // Every `target=_blank` link has to reach the handler above instead of
+                // asking for a window this screen has nowhere to put.
+                setSupportMultipleWindows={false}
+                allowsLinkPreview={false}
+                webviewDebuggingEnabled={__DEV__}
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+              />
+            </View>
           ) : null}
           {/*
             A forward that never opened has no failed page load behind it, so
@@ -1156,6 +1230,20 @@ export function WebPreviewView({ page, placement, onClose, onPage, controlInset 
           ) : null}
           {source === null && failure === null ? <ConnectingSurface address={address} /> : null}
 
+          {webCovered ? (
+            <BroadcastCover
+              kind="web"
+              siteLabel={
+                parsedAddressUrl !== null
+                  ? maskUrlForDisplay(`${parsedAddressUrl.scheme}://${parsedAddressUrl.host}/`, { siteOnly: true })
+                  : null
+              }
+              onAllow={() => {
+                setTabAllowedInBroadcast(true);
+                allowWebKey(webAllowKey);
+              }}
+            />
+          ) : null}
           {/* Progress for work happening behind a page that is already on screen:
               opening the next port's forward, or loading the next page. */}
           {(connecting || pageLoading) && source !== null && failure === null ? (
@@ -1214,7 +1302,7 @@ function ConnectingSurface({ address }: { address: PreviewAddress }) {
       <Text style={styles.stateBody}>
         {address.kind === 'remote'
           ? WebPreviewCopy.connecting(address.remotePort)
-          : WebPreviewCopy.loadingAddress(address.url)}
+          : <Masked text={WebPreviewCopy.loadingAddress(address.url)} />}
       </Text>
     </View>
   );
@@ -1243,8 +1331,14 @@ function PreviewFailure({
       ]}
     >
       <Text style={styles.stateTitle}>{WebPreviewCopy.errorTitle}</Text>
-      <Text style={styles.stateBody}>{failure.message}</Text>
-      {failure.hint.length > 0 ? <Text style={styles.stateBody}>{failure.hint}</Text> : null}
+      <Text style={styles.stateBody}>
+        <Masked text={failure.message} />
+      </Text>
+      {failure.hint.length > 0 ? (
+        <Text style={styles.stateBody}>
+          <Masked text={failure.hint} />
+        </Text>
+      ) : null}
       <View style={styles.stateActions}>
         <Pressable
           accessibilityRole="button"

@@ -23,6 +23,8 @@ import {
   useMachinesStore,
   type MachineRecord,
 } from '../../machines/store';
+import { Masked } from '../../broadcast/Masked';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import ActionSheet from '../../components/common/ActionSheet';
 import { useAppearance } from '../../theme/useAppearance';
 import { AutopilotSupervisorRows, type SupervisorLabels } from './AutopilotSupervisorRows';
@@ -598,6 +600,11 @@ function AutopilotBody({
   // Only the limits this computer knows: an older one has no switch for a newer limit.
   const knownLimits = HARD_LIMITS.filter((limit) => limit.key in config.limits);
   const allowedLimits = knownLimits.filter((limit) => config.limits[limit.key] === true).length;
+  // Project and session names, and their paths, are masked like the session list in Broadcast mode.
+  const masked = useWasmMaskedTexts([
+    ...projectRows.flatMap((project) => [project.name, project.path ?? '']),
+    ...view.sessions.flatMap((session) => [session.title, session.project]),
+  ]);
   const supervisorValue =
     view.supervisorLabels?.supervisor.label ??
     (config.supervisor === 'solHigh' ? 'GPT 6.1 Sol · High' : config.supervisor === 'opusMedium' ? 'Opus 5.5 · Medium' : 'Custom');
@@ -672,10 +679,12 @@ function AutopilotBody({
                 {projectRows.map((project) => (
                   <ToggleRow
                     key={project.projectId}
-                    label={project.name}
+                    label={masked(project.name)}
                     detail={
                       nameCount(project.name) > 1
-                        ? project.path
+                        ? project.path === undefined
+                          ? undefined
+                          : masked(project.path)
                         : config.scope === 'all'
                           ? 'Left out, with its worktrees. Switch on to put it back.'
                           : undefined
@@ -687,11 +696,11 @@ function AutopilotBody({
                 {view.sessions.map((session) => (
                   <ToggleRow
                     key={`${session.projectId}:${session.sessionId}`}
-                    label={session.title}
+                    label={masked(session.title)}
                     detail={
                       config.scope === 'all' && !session.on
-                        ? `${session.project}. Left out from its chat's Autopilot pill.`
-                        : session.project
+                        ? `${masked(session.project)}. Left out from its chat's Autopilot pill.`
+                        : masked(session.project)
                     }
                     value={session.on}
                     onValueChange={(on) =>
@@ -1013,12 +1022,17 @@ function Log({
                   backgroundColor: entry.outcome === 'done' ? '#22c55e' : '#f59e0b',
                 }}
               />
-              <Text style={styles.linkTitle}>{entry.title.length > 0 ? entry.title : 'A session'}</Text>
+              <Text style={styles.linkTitle}>{entry.title.length > 0 ? <Masked text={entry.title} /> : 'A session'}</Text>
             </View>
-            <Text style={[styles.linkDescription, { color: appearance.muted }]}>{entry.saw}</Text>
-            <Text style={styles.linkDescription}>{entry.did}</Text>
+            {/* What Autopilot saw and did quotes the chats: masked like chat text in Broadcast mode. */}
             <Text style={[styles.linkDescription, { color: appearance.muted }]}>
-              {entry.project} · {when(entry.at)}
+              <Masked text={entry.saw} chat />
+            </Text>
+            <Text style={styles.linkDescription}>
+              <Masked text={entry.did} chat />
+            </Text>
+            <Text style={[styles.linkDescription, { color: appearance.muted }]}>
+              <Masked text={entry.project} /> · {when(entry.at)}
             </Text>
           </View>
         </View>

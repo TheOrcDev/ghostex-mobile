@@ -40,6 +40,8 @@ export type UnifiedChoiceWorktree = {
   /** Its own project, or "" for a worktree only the chat's worktree list knows (`key`). */
   projectId: string;
   label: string;
+  /** Real unmasked name used for deduplicating against sidebar entries while Broadcast mode masks `label`; never drawn. */
+  matchLabel?: string;
   branch: string | null;
   /** The computer's key for a worktree that is no project yet (`draftWorktree`'s `worktreeKey`). */
   key: string | null;
@@ -297,7 +299,9 @@ export function addListedWorktrees(
       machines: choice.machines.map((machine) => {
         if (machine.machineId !== machineId) return machine;
         const known = machine.worktrees ?? [];
-        const added = listed.filter((worktree) => !known.some((entry) => entry.label === worktree.label));
+        const added = listed.filter(
+          (worktree) => !known.some((entry) => (entry.matchLabel ?? entry.label) === (worktree.matchLabel ?? worktree.label)),
+        );
         return { ...machine, worktrees: sortedWorktrees([...known, ...added]) };
       }),
     };

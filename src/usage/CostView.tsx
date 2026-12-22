@@ -30,6 +30,7 @@ import { UsageCopy } from '../copy';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { useComputerUpdateAction } from '../machines/UpdateComputerCard';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
@@ -85,6 +86,7 @@ export default function CostView({
   barEdges: boolean;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const padding = useMemo(
     () => ({ paddingLeft: PADDING + horizontalInset.left, paddingRight: PADDING + horizontalInset.right }),
@@ -238,6 +240,19 @@ export default function CostView({
   const anyReading = chosenComputers.some((computer) => computerPhase(computer) === 'reading');
   const unpriced = view.total.unpriced;
   const middle = view.buckets[Math.floor((view.buckets.length - 1) / 2)];
+
+  if (broadcastMode) {
+    return (
+      <ScrollView style={[styles.scroll, edges.scroll]} contentContainerStyle={[styles.content, padding, edges.content]}>
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Hidden in Broadcast mode</Text>
+          <Text style={[styles.note, styles.flush]}>
+            Spend and token totals are hidden while Broadcast mode is on. Turn Broadcast mode off to view usage details.
+          </Text>
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <>

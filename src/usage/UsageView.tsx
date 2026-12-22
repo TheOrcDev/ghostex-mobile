@@ -30,7 +30,11 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type 
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { Masked } from '../broadcast/Masked';
+import { maskAccountSlot, maskEmail } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 import { randomUuid } from '../chat/rust/host-records';
 import { unreachableMessage } from '../chat/rust/machine-link';
@@ -287,7 +291,9 @@ export default function UsageView({
         </View>
         {error !== null ? (
           <View accessibilityRole="alert" style={styles.alert}>
-            <Text style={styles.paragraph}>{error}</Text>
+            <Text style={styles.paragraph}>
+              <Masked text={error} />
+            </Text>
           </View>
         ) : null}
         {accounts === null && error === null ? (
@@ -301,7 +307,7 @@ export default function UsageView({
         {/* The cards' frame is the cards and nothing else, which a drop's place (limitsDrag.ts) relies on. */}
         {accounts !== null && accounts.length > 0 ? (
         <View ref={listRef} collapsable={false} style={styles.cards}>
-        {accounts.map((account) => (
+        {accounts.map((account, index) => (
           <MovableCard
             key={`${account.provider}:${account.id}`}
             movable={movable && account.limitsKey.length > 0}
@@ -314,6 +320,7 @@ export default function UsageView({
           >
           <AccountSection
             account={account}
+            slotIndex={index}
             refreshing={refreshing === account.id || (account.usageOnly && busy)}
             onRefresh={
               known && refreshing === null && (!account.usageOnly || !busy)
@@ -358,10 +365,11 @@ export default function UsageView({
         ))}
         </View>
         ) : null}
-        {others.map((account) => (
+        {others.map((account, index) => (
           <AccountSection
             key={account.id}
             account={account}
+            slotIndex={(accounts?.length ?? 0) + index}
             computer={account.readingFrom ?? computer}
             refreshing={false}
             onRefresh={null}
@@ -455,6 +463,7 @@ const liftedStyles = StyleSheet.create({ lifted: { zIndex: 1, opacity: 0.92 } })
 
 function AccountSection({
   account,
+  slotIndex,
   refreshing,
   onRefresh,
   computer,
@@ -463,6 +472,7 @@ function AccountSection({
   onUseReset,
 }: {
   account: LimitsAccount;
+  slotIndex: number;
   refreshing: boolean;
   /** Null while another account is being read, or the computer is unknown. */
   onRefresh: (() => void) | null;
@@ -476,6 +486,7 @@ function AccountSection({
   onUseReset: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   // CDXC:AgentProviders 2026-11-21 DECISION: User: "change how we indicate that an account has issues: instead of the
   // text name of the account becoming yellow, add a small dot top right of the account's icon". A signed-out account
@@ -495,13 +506,22 @@ function AccountSection({
   const iconId = usageProviderIconId(account.provider);
   const Icon = AGENT_ICONS[iconId];
   const iconColor = usageProviderIconColor(iconId, appearance.light, appearance.foreground);
-  const displayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
-  const subtitle =
-    account.hub.length > 0
+  const rawDisplayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
+  const displayName = broadcastMode ? maskAccountSlot(slotIndex) : rawDisplayName;
+  const subtitle = broadcastMode
+    ? account.hub.length > 0
+      ? UsageCopy.onHub('••••')
+      : account.email.length > 0
+        ? maskEmail(account.email)
+        : ''
+    : account.hub.length > 0
       ? UsageCopy.onHub(account.hub)
       : [account.email, account.plan].filter((part) => part.length > 0).join(' · ');
   const detailLine =
-    account.details.length > 0 ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ') : '';
+    !broadcastMode && account.details.length > 0
+      ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
+      : '';
+  const shownUsageError = useWasmMaskedText(account.usageError);
   return (
     <View style={styles.account}>
       {/* CDXC:AgentProviders 2026-11-20 DECISION: User, of an amber account whose usage said nothing about it: "I see
@@ -595,8 +615,12 @@ function AccountSection({
           {account.readAt ? UsageCopy.readingAge(Math.max(0, Math.floor((Date.now() - account.readAt) / 60000))) : UsageCopy.readingUnknown}
         </Text>
       ) : null}
-      {account.usageError.length > 0 && !unread ? <Text style={styles.paragraph}>{account.usageError}</Text> : null}
-      {account.limits.length > 0 ? (
+      {account.usageError.length > 0 && !unread ? (
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
+      ) : null}
+      {broadcastMode ? (
+        <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
+      ) : account.limits.length > 0 ? (
         <LimitsList limits={account.limits} />
       ) : account.status === 'loading' ? (
         <Text style={styles.paragraph}>{UsageCopy.loadingAccount}</Text>
@@ -659,6 +683,7 @@ const LIMIT_FIXED_COLUMNS = 64 + 70 + 3 * 10;
  */
 function LimitsList({ limits }: { limits: readonly LimitBar[] }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [names, setNames] = useState<number | null>(null);
   const [width, setWidth] = useState<number | null>(null);
@@ -746,6 +771,7 @@ function ResetsFooter({
   onUse: ((reset: LimitReset, requestId: string) => Promise<{ outcome: string; message: string }>) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -778,6 +804,9 @@ function ResetsFooter({
       },
     );
   };
+  // Hidden in Broadcast mode but kept mounted: a claim still under way keeps its key, so a retry never spends a second
+  // reset.
+  if (broadcastMode) return null;
   return (
     <View style={[styles.foot, { borderTopColor: appearance.border }]}>
       <Pressable

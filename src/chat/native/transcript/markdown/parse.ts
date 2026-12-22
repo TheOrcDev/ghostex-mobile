@@ -31,6 +31,19 @@ const SECTION_CLOSE = `${MARK}/section`;
 /** One-click answers under an agent's question (gx-chat-core `transcript/inline_answers.rs` `ANSWERS_OPEN`). */
 const ANSWERS_OPEN = `${MARK}answers:`;
 
+/**
+ * Whether `line` (with any quote markers and indentation already stripped) is a block mark whose rest is the core's
+ * metadata (a section's label, an alert's kind, a question form's id, an answers row), not Markdown this parser draws.
+ */
+export function isMetadataLine(line: string): boolean {
+  return (
+    line.startsWith(SECTION_OPEN) ||
+    line.startsWith(ALERT_OPEN) ||
+    line.startsWith(QUESTIONS_OPEN) ||
+    line.trimStart().startsWith(ANSWERS_OPEN)
+  );
+}
+
 /** A marked section of an agent's reply, as the core described it (`marked_sections.rs`). */
 export type SectionMeta = {
   kind: string;
@@ -47,8 +60,8 @@ export type Inline =
   | { t: 'strong'; c: Inline[] }
   | { t: 'em'; c: Inline[] }
   | { t: 'del'; c: Inline[] }
-  /** `label` is the link's source text, which `markdownReferences` is keyed by (`sourceLabel`). */
-  | { t: 'link'; href: string; label: string; c: Inline[] }
+  /** `label` is the link's source text, which `markdownReferences` is keyed by (`sourceLabel`). `source` is the raw Markdown token for positional link mapping. */
+  | { t: 'link'; href: string; label: string; c: Inline[]; source?: string }
   /** A marked picture: the projected image source (`images.rs`). */
   | { t: 'image'; image: JsonRecord }
   /** A maths formula inside a sentence: its LaTeX without the dollar signs (`MathFormula.tsx`). */
@@ -878,6 +891,7 @@ export function parseInline(text: string, breaks: boolean): Inline[] {
             href: destination.href,
             label,
             c: image ? [{ t: 'text', v: label }] : parseInline(label, breaks),
+            source: text.slice(index, destination.end + 1),
           });
           index = destination.end + 1;
           continue;
@@ -888,7 +902,13 @@ export function parseInline(text: string, breaks: boolean): Inline[] {
       const match = /^<((?:https?|mailto):[^\s<>]+)>/.exec(rest);
       if (match !== null) {
         flush();
-        out.push({ t: 'link', href: match[1]!, label: match[1]!, c: [{ t: 'text', v: match[1]! }] });
+        out.push({
+          t: 'link',
+          href: match[1]!,
+          label: match[1]!,
+          c: [{ t: 'text', v: match[1]! }],
+          source: match[0],
+        });
         index += match[0].length;
         continue;
       }
@@ -902,7 +922,7 @@ export function parseInline(text: string, breaks: boolean): Inline[] {
         while (url.endsWith(')') && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0))
           url = url.slice(0, -1);
         flush();
-        out.push({ t: 'link', href: url, label: url, c: [{ t: 'text', v: url }] });
+        out.push({ t: 'link', href: url, label: url, c: [{ t: 'text', v: url }], source: url });
         index += url.length;
         continue;
       }

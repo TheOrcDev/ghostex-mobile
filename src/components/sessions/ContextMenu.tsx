@@ -32,6 +32,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { ContextMenuCopy } from '../../copy';
 
 import { useFoldCardPlacement } from '../common/foldAvoidance';
@@ -43,6 +44,7 @@ import {
   useVerticalBarSpace,
 } from '../common/verticalBar/VerticalBarArea';
 import { InfoGlyph } from './icons';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 /** Window-coordinate frame of the pressed button (measureInWindow). */
 export type MenuAnchor = { x: number; y: number; width: number; height: number };
@@ -51,6 +53,8 @@ type ContextMenuAction = {
   kind: 'item';
   key: string;
   label: string;
+  /** The saved computer a row names: its label is drawn by `ComputerNameText`, which keeps that computer's own name. */
+  machineId?: string;
   /** Trailing IconCheck on the currently-selected row. */
   selected?: boolean;
   /** Selected agent rows use brighter, bolder text instead of a check. */
@@ -251,6 +255,27 @@ export default function ContextMenu({
 }: ContextMenuProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const maskInputs = useMemo(() => {
+    if (!visible) return [] as string[];
+    const list: string[] = [title];
+    if (subtitle !== undefined && subtitle.length > 0) list.push(subtitle);
+    if (lifted !== undefined && lifted.accessibilityLabel.length > 0) list.push(lifted.accessibilityLabel);
+    for (const item of items) {
+      if (item.kind === 'label' || item.kind === 'note' || item.kind === 'heading') {
+        list.push(item.label);
+      } else if (item.kind === 'item') {
+        list.push(item.label);
+        if (item.currentValue !== undefined) list.push(item.currentValue);
+        if (item.suffix !== undefined) list.push(item.suffix);
+        if (item.info !== undefined) list.push(item.info);
+        if (item.hint !== undefined) list.push(item.hint);
+        if (item.trailingIconLabel !== undefined) list.push(item.trailingIconLabel);
+        if (item.secondary !== undefined) list.push(item.secondary.label);
+      }
+    }
+    return list;
+  }, [items, lifted, subtitle, title, visible]);
+  const maskText = useWasmMaskedTexts(maskInputs);
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const quickIconsOnly = fontScale >= QUICK_ICONS_ONLY_FONT_SCALE;
   const safeArea = useSafeAreaInsets();
@@ -372,7 +397,7 @@ export default function ContextMenu({
       {lift !== undefined && rowAnchor !== undefined && lifted !== undefined ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={lifted.accessibilityLabel}
+          accessibilityLabel={maskText(lifted.accessibilityLabel)}
           onPress={pressOf('lifted', false, lifted.onPress)}
           style={[styles.lifted, { left: lift.x, top: lift.y, width: lift.width, height: lift.height }]}
         >
@@ -388,11 +413,11 @@ export default function ContextMenu({
       >
         <View style={styles.header}>
           <Text style={styles.headerTitle} numberOfLines={2}>
-            {title}
+            {maskText(title)}
           </Text>
           {subtitle !== undefined && subtitle.length > 0 ? (
             <Text style={styles.headerSubtitle} numberOfLines={1}>
-              {subtitle}
+              {maskText(subtitle)}
             </Text>
           ) : headerAccessory !== undefined && headerAccessory !== null ? (
             <View style={{ flexDirection: 'row' }}>{headerAccessory}</View>
@@ -404,21 +429,21 @@ export default function ContextMenu({
             if (item.kind === 'label') {
               return (
                 <Text key={item.key} style={styles.sectionLabel} numberOfLines={1}>
-                  {item.label}
+                  {maskText(item.label)}
                 </Text>
               );
             }
             if (item.kind === 'note') {
               return (
                 <Text key={item.key} style={styles.note} numberOfLines={4} selectable>
-                  {item.label}
+                  {maskText(item.label)}
                 </Text>
               );
             }
             if (item.kind === 'heading') {
               return (
                 <Text key={item.key} style={styles.heading} numberOfLines={1}>
-                  {item.label}
+                  {maskText(item.label)}
                 </Text>
               );
             }
@@ -453,9 +478,12 @@ export default function ContextMenu({
               );
             }
             const infoOpen = item.info !== undefined && openInfo === item.key;
+            const shownLabel = maskText(item.label);
+            const shownHint = item.hint !== undefined ? maskText(item.hint) : undefined;
+            const shownTrailingHint = item.trailingIconLabel !== undefined ? maskText(item.trailingIconLabel) : undefined;
             const command = (
               <Pressable
-                accessibilityHint={item.hint ?? item.trailingIconLabel}
+                accessibilityHint={shownHint ?? shownTrailingHint}
                 accessibilityRole={COMMAND_ROLE}
                 accessibilityState={{
                   disabled: item.disabled === true,
@@ -480,23 +508,38 @@ export default function ContextMenu({
                 ) : item.icon !== undefined ? (
                   <View style={styles.itemIcon}>{item.icon}</View>
                 ) : null}
-                <Text
-                  style={[
-                    styles.itemLabel,
-                    item.selected === true && item.selectedPresentation === 'emphasis'
-                      ? styles.itemLabelSelected
-                      : null,
-                    item.destructive === true ? styles.itemLabelDanger : null,
-                  ]}
-                >
-                  {confirm.label(item.key, item.label)}
-                </Text>
+                {item.machineId !== undefined ? (
+                  <ComputerNameText
+                    machineId={item.machineId}
+                    style={[
+                      styles.itemLabel,
+                      item.selected === true && item.selectedPresentation === 'emphasis'
+                        ? styles.itemLabelSelected
+                        : null,
+                      item.destructive === true ? styles.itemLabelDanger : null,
+                    ]}
+                  >
+                    {confirm.label(item.key, item.label)}
+                  </ComputerNameText>
+                ) : (
+                  <Text
+                    style={[
+                      styles.itemLabel,
+                      item.selected === true && item.selectedPresentation === 'emphasis'
+                        ? styles.itemLabelSelected
+                        : null,
+                      item.destructive === true ? styles.itemLabelDanger : null,
+                    ]}
+                  >
+                    {confirm.label(item.key, shownLabel)}
+                  </Text>
+                )}
                 {item.currentValue !== undefined ? (
-                  <Text style={[styles.itemLabel, styles.itemValue]}>{item.currentValue}</Text>
+                  <Text style={[styles.itemLabel, styles.itemValue]}>{maskText(item.currentValue)}</Text>
                 ) : null}
                 {item.suffix !== undefined ? (
                   <Text style={styles.itemSuffix} numberOfLines={1}>
-                    {item.suffix}
+                    {maskText(item.suffix)}
                   </Text>
                 ) : null}
                 {item.trailingIcon !== undefined ? (
@@ -505,7 +548,7 @@ export default function ContextMenu({
                 {item.secondary !== undefined ? (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={item.secondary.label}
+                    accessibilityLabel={maskText(item.secondary.label)}
                     hitSlop={10}
                     style={({ pressed }) => [styles.itemSecondary, pressed ? styles.itemActive : null]}
                     onPress={pressOf(`${item.key}:secondary`, false, item.secondary.onPress)}
@@ -533,7 +576,7 @@ export default function ContextMenu({
                     {command}
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={`About ${item.label}`}
+                      accessibilityLabel={`About ${shownLabel}`}
                       accessibilityState={{ expanded: infoOpen }}
                       style={styles.itemInfo}
                       onPress={pressOf(`${item.key}:info`, false, () => setOpenInfo(infoOpen ? null : item.key))}
@@ -542,7 +585,9 @@ export default function ContextMenu({
                     </Pressable>
                   </View>
                 )}
-                {infoOpen ? <Text style={styles.itemInfoText}>{item.info}</Text> : null}
+                {infoOpen && item.info !== undefined ? (
+                  <Text style={styles.itemInfoText}>{maskText(item.info)}</Text>
+                ) : null}
               </Fragment>
             );
           })}

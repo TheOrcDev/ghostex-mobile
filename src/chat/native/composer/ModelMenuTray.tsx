@@ -260,7 +260,11 @@ export function ModelMenuTray({
   );
 }
 
-/** A footer button's choices (`flyout.rs`): each with its Default tag and the selected one checked. */
+/**
+ * A footer button's choices (`flyout.rs`): each with its Default tag and the selected one checked. The core's words
+ * for Claude's levels (`effort_guide.rs` in gx-chat-core) draw with them: a line on top (`intro`), "Recommended"
+ * (`badge`), a note behind an ⓘ (`info`), and Ultracode under a hairline (`setApart`) with its description.
+ */
 export function ModelMenuChoices({
   setting,
   sessionScope,
@@ -272,26 +276,58 @@ export function ModelMenuChoices({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const intro = str(setting, 'intro');
   return (
     <ScrollView contentContainerStyle={styles.choices}>
+      {intro.length > 0 ? <Text style={styles.choicesIntro}>{intro}</Text> : null}
       {arr(setting.choices).map((entry, index) => {
         const choice = obj(entry);
         if (choice === null) return null;
+        const label = str(choice, 'label');
+        const badge = str(choice, 'badge');
+        const info = str(choice, 'info');
+        const description = str(choice, 'description');
+        // Why this chat can't use the level (a coordinator's Max): dimmed, and a tap says so.
+        const unavailable = str(choice, 'unavailable');
+        const pick = (secondary: boolean) =>
+          unavailable.length > 0 ? showAlert(label, unavailable) : onChoose(choice, secondary);
         return (
-          <Pressable
-            key={`${index}:${String(choice.value)}`}
-            accessibilityRole="menuitem"
-            accessibilityState={{ checked: isTrue(choice, 'selected') }}
-            onPress={() => onChoose(choice, false)}
-            {...(sessionScope ? { onLongPress: () => onChoose(choice, true) } : {})}
-            style={({ pressed }) => [styles.choice, pressed ? styles.lit : null]}
-          >
-            <Text style={styles.choiceLabel} numberOfLines={1}>
-              {str(choice, 'label')}
-            </Text>
-            {isTrue(choice, 'isDefault') ? <Text style={styles.defaultTag}>Default</Text> : null}
-            {isTrue(choice, 'selected') ? <Glyph name="check" size={17} color={P.menuForeground} /> : null}
-          </Pressable>
+          <Fragment key={`${index}:${String(choice.value)}`}>
+            {isTrue(choice, 'setApart') ? <View style={styles.choiceDivider} /> : null}
+            <Pressable
+              accessibilityRole="menuitem"
+              accessibilityState={{ checked: isTrue(choice, 'selected') }}
+              accessibilityHint={unavailable}
+              onPress={() => pick(false)}
+              {...(sessionScope ? { onLongPress: () => pick(true) } : {})}
+              style={({ pressed }) => [
+                styles.choice,
+                unavailable.length > 0 ? styles.unavailable : pressed ? styles.lit : null,
+              ]}
+            >
+              <View style={styles.choiceBody}>
+                <View style={styles.choiceLine}>
+                  <Text style={styles.choiceLabel} numberOfLines={1}>
+                    {label}
+                  </Text>
+                  {badge.length > 0 ? <Text style={styles.choiceBadge}>{badge}</Text> : null}
+                  {info.length > 0 ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`About ${label}`}
+                      hitSlop={12}
+                      onPress={() => showAlert(label, info)}
+                    >
+                      <Glyph name="info-circle" size={16} color={P.ink(0.64)} />
+                    </Pressable>
+                  ) : null}
+                </View>
+                {description.length > 0 ? <Text style={styles.choiceDescription}>{description}</Text> : null}
+              </View>
+              {isTrue(choice, 'isDefault') ? <Text style={styles.defaultTag}>Default</Text> : null}
+              {isTrue(choice, 'selected') ? <Glyph name="check" size={17} color={P.menuForeground} /> : null}
+            </Pressable>
+          </Fragment>
         );
       })}
     </ScrollView>
@@ -363,8 +399,24 @@ const useStyles = themedStyles((P) => ({
     gap: 10,
     minHeight: 48,
     paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 8,
   },
-  choiceLabel: { flex: 1, minWidth: 0, color: P.menuForeground, fontSize: 15 },
+  unavailable: { opacity: 0.45 },
+  choicesIntro: { color: P.ink(0.64), fontSize: 13, lineHeight: 18, paddingHorizontal: 12, paddingBottom: 6 },
+  choiceDivider: { height: StyleSheet.hairlineWidth, backgroundColor: P.ink(0.14), marginHorizontal: 12, marginVertical: 4 },
+  choiceBody: { flex: 1, minWidth: 0, gap: 2 },
+  choiceLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  choiceLabel: { flexShrink: 1, minWidth: 0, color: P.menuForeground, fontSize: 15 },
+  choiceBadge: {
+    color: P.ink(0.64),
+    backgroundColor: P.ink(0.08),
+    fontSize: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  choiceDescription: { color: P.ink(0.64), fontSize: 12.5, lineHeight: 17 },
   defaultTag: { color: P.ink(0.64), fontSize: 12, fontWeight: '600' },
 }));

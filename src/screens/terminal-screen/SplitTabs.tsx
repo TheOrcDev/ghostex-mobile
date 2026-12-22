@@ -27,6 +27,7 @@ import type { SplitView, TabSide } from '../../terminal/tabSplit';
 import { colorWithOpacity } from '../../theme/palette';
 import { terminalChrome } from '../../theme/terminalColours';
 import { sessionProjectIdFor, sessionRecordFor, tabChatCapable, useMachineTarget } from './session-lookups';
+import { Masked } from '../../broadcast/Masked';
 
 /** The handle's width in the header: the gap between the two bars. */
 export const SPLIT_HANDLE_WIDTH = 28;
@@ -226,7 +227,7 @@ export function SplitPaneChat({
       <TabSwipeView swipe={tabSwipe} entranceKey={tab.sessionKey}>
         <Pressable accessibilityRole="button" style={styles.noChat} onPress={() => onSwitchToTerminal(tab.sessionKey)}>
           <Text style={[styles.noChatText, { color: textColor }]}>
-            {`${tab.title} has no chat view here. Tap to show its terminal on the whole screen.`}
+            <Masked text={`${tab.title} has no chat view here. Tap to show its terminal on the whole screen.`} />
           </Text>
         </Pressable>
       </TabSwipeView>
