@@ -18,6 +18,7 @@ import { ModelMenuSheet } from '../../chat/native/composer/ModelMenuSheet';
 import type { UserAction } from '../../chat/rust/actions';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import type { MachineRecord } from '../../machines/store';
+import { modelPickerOpened } from './modelPickerOpened';
 import { favorites, PickRow, toggleFavorite } from './AutopilotSupervisorRows';
 
 const CALL_TIMEOUT_MS = 15_000;
@@ -72,6 +73,8 @@ export function CoordinatorWorkPickRows({
   const view = useRef<MenuView>({ tab: null, query: '', legacyOpen: false });
   /** Only the latest menu read lands. */
   const reads = useRef(0);
+  /** The tab the computer was told is open (`modelPickerOpened`). */
+  const told = useRef<string | null>(null);
 
   const rpc = useCallback(
     async (params: Record<string, unknown>): Promise<unknown> => {
@@ -94,6 +97,8 @@ export function CoordinatorWorkPickRows({
     [],
   );
 
+  /** The latest `read`, for the read that runs once the computer has the agent's new list. */
+  const readRef = useRef<(which: WorkKind['kind']) => Promise<boolean>>(async () => false);
   const read = useCallback(
     async (which: WorkKind['kind']): Promise<boolean> => {
       const id = ++reads.current;
@@ -106,17 +111,20 @@ export function CoordinatorWorkPickRows({
           return false;
         }
         setMenu(next as JsonRecord);
+        modelPickerOpened(machine, next as JsonRecord, told, () => void readRef.current(which));
         return true;
       } catch (error) {
         if (id === reads.current) onError(error instanceof Error ? error.message : String(error));
         return false;
       }
     },
-    [rpc, params, onError],
+    [machine, rpc, params, onError],
   );
+  readRef.current = read;
 
   const open = async (which: WorkKind['kind']): Promise<void> => {
     view.current = { tab: null, query: '', legacyOpen: false };
+    told.current = null;
     // The sheet closes itself without a menu, so it opens once the first one is in.
     if (await read(which)) setKind(which);
   };
@@ -124,6 +132,7 @@ export function CoordinatorWorkPickRows({
   const close = useCallback(() => {
     setKind(null);
     setMenu(null);
+    told.current = null;
     reads.current += 1;
   }, []);
 
