@@ -364,7 +364,7 @@ export function WorkDock({
   onUndoToast?: (message: string, durationMs: number, undo: () => void) => void;
   projectId?: string;
   sessionId?: string;
-  /** The chat box has the caret with the keyboard up: the dock folds to its bar until a tap opens it. */
+  /** The chat box has the caret with the keyboard up, or a text past three lines: the dock folds to its bar until a tap opens it. */
   typing?: boolean;
   /** An error banner sits above the dock: fold to the header row until the error clears or the user expands it. */
   errorShown?: boolean;

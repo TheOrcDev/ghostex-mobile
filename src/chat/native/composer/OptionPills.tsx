@@ -94,9 +94,12 @@ export function OptionPills({
   document,
   onOpen,
   modelOnly = false,
+  iconOnly = false,
 }: {
   document: ChatDocument;
   onOpen: (kind: PillKind) => void;
+  /** The model as its logo alone, so the one-row box keeps room for text (`composerRows.ts`). */
+  iconOnly?: boolean;
   /** The compact composer of a chat in a pane: no options, mode or context pill. */
   modelOnly?: boolean;
 }) {
@@ -175,7 +178,7 @@ export function OptionPills({
           ) : null}
           {loadingModel ? (
             <View style={[styles.skeleton, { width: 52 }]} />
-          ) : (
+          ) : iconOnly && AgentIcon !== undefined ? null : (
             <Text style={styles.pillText} numberOfLines={1}>
               {modelLabel}
               {suffix.length > 0 ? <Text style={styles.suffix}>{`  ${suffix}`}</Text> : null}
