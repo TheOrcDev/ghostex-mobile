@@ -354,7 +354,7 @@ export function ClaudeCompactionRows() {
               />
               <Caption>
                 After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it
-                first. Automatic asks at 80% of the size each agent compacts at by itself.
+                first. Automatic uses the size each agent compacts at by itself: all of it for Claude, 80% of it for the others.
               </Caption>
             </>
           ) : null}

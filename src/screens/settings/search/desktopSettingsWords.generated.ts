@@ -301,7 +301,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "compactBeforeSendingAbove": {
     "title": "Offer to compact before sending",
-    "subtitle": "After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it first. Automatic asks at 80% of the size each agent compacts at by itself: about 294K tokens for Claude with a 1M window, 196K for Codex with 272K. Or pick a size, or Never.",
+    "subtitle": "After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it first. Automatic uses the size each agent compacts at by itself: all of it for Claude (367K tokens with a 1M window), 80% of it for the others (196K for Codex with 272K). Or pick a size, or Never.",
     "options": [
       "Automatic",
       "auto",
