@@ -531,6 +531,9 @@ function subjectGlyph(subject: string): GlyphName {
   if (subject === 'command') return 'terminal-2';
   // A message a watched PR sent the agent (gx-chat-core `transcript/pr_watch.rs`).
   if (subject === 'prWatch') return 'eye';
+  // A finished secret request (gx-chat-core `transcript/secret_lines.rs`).
+  if (subject === 'secret') return 'lock';
+  if (subject === 'secretClosed') return 'lock-off';
   return 'adjustments-horizontal';
 }
 
