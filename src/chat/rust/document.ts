@@ -1277,14 +1277,16 @@ export type CompactBeforeSendOffer = {
   open: boolean;
   tokens: number;
   tokensLabel: string;
+  /** How full the chat is, e.g. "330K of 1M tokens (33%)". */
+  sizeLabel?: string | null;
   idleLabel?: string | null;
   title: string;
   detail: string;
-  /** What the countdown runs when it ends: the user's last pick (`compact` before any). Absent from older cores. */
+  /** What the countdown runs when it ends: the user's last pick (`send` before any). */
   choice?: 'compact' | 'send';
   /** Whole seconds left while the countdown runs; absent once the user typed or pressed the card. */
   countdownSeconds?: number | null;
-  /** The label the button for `choice` shows while counting, e.g. "Compacting in 7s". */
+  /** The label the button for `choice` shows while counting, e.g. "Compacting in 4s". */
   countdownLabel?: string | null;
   /** The opening whose countdown ran out: run `choice` once per new value, as if its button was pressed. */
   autoRun?: number | null;
