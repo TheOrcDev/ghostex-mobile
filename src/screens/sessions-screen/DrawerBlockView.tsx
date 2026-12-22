@@ -110,6 +110,8 @@ export type DrawerBlockViewProps = {
   actions: DrawerBlockActions;
   /** The session wall: sessions as tiles, this many side by side; absent or null, the list's rows. */
   tileColumns?: number | null;
+  /** The open Space's tile shows its first project's icon, so no project header draws one (spaces/firstProjectIcon.ts). */
+  hideProjectIcons?: boolean;
 };
 
 const sessionKey = (machineId: string, sessionId: string): string => `${machineId}:${sessionId}`;
@@ -348,6 +350,7 @@ export default function DrawerBlockView(props: DrawerBlockViewProps): ReactEleme
           onOpenAgentMenu={() => actions.agentMenu(...acting(header))}
           home={header.isHome === true ? { onMenu: () => actions.homeMenu(machineId, header) } : undefined}
           noProject={header.isNoProject === true}
+          hideIcon={props.hideProjectIcons}
         />
         {/* Ghostex AI before Chief of Staff's first open: its row's place (ChiefRow.tsx). */}
         {header.isHome === true && !header.collapsed && header.chief === null ? (
