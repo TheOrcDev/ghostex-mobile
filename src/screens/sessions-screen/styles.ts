@@ -4,13 +4,26 @@
 
 import { StyleSheet } from 'react-native';
 
+import type { BandButtons } from '../../components/common/verticalBar/layout';
 import { SIDEBAR_BACKGROUND } from '../../components/sessions/rows';
 import { GhostexPalette, GhostexRadii } from '../../theme/palette';
 
 /** The header row's height: its title and buttons are 48 pt tall. */
 export const SESSIONS_HEADER_HEIGHT = 48;
 
-const BAND_ROW_PADDING = 12;
+export const BAND_ROW_PADDING = 12;
+
+/** Between two items of the header row. */
+export const HEADER_GAP = 8;
+const HEADER_BUTTON_WIDTH = 44;
+/** How far the next item moves over a header button's empty edge. */
+const HEADER_BUTTON_OVERLAP = 6;
+
+/** The header's buttons as `useBandOverflow` counts them. */
+export const HEADER_BAND_BUTTONS: BandButtons = { size: HEADER_BUTTON_WIDTH, gap: HEADER_GAP - HEADER_BUTTON_OVERLAP };
+
+/** The list/tiles switch (screens/wall/WallSwitch.tsx): two 44 pt halves, 2 pt between and around them. */
+export const WALL_SWITCH_WIDTH = 94;
 
 export const styles = StyleSheet.create({
   container: {
@@ -21,7 +34,7 @@ export const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: HEADER_GAP,
   },
   /**
    * In the iPhone Duo's status band the row floats there (VerticalBarArea), with the screen's side padding. Out of the
@@ -46,9 +59,9 @@ export const styles = StyleSheet.create({
   },
   /* Option E keeps only the menu up top, a ghost button with no fill (top-bar-buttons.html `.tb-ghost`). */
   headerButton: {
-    width: 44,
+    width: HEADER_BUTTON_WIDTH,
     height: 48,
-    marginRight: -6,
+    marginRight: -HEADER_BUTTON_OVERLAP,
     borderRadius: GhostexRadii.card,
     alignItems: 'center',
     justifyContent: 'center',

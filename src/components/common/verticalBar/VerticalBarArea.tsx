@@ -35,6 +35,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewInstance,
   type ViewStyle,
@@ -258,6 +259,25 @@ export function useBandOverflow(buttons: RailButtons, room: number, fit: BandBut
     const keys = new Set(row.map((entry) => entry.key));
     return { shows: (key: string) => keys.has(key), menu };
   }, [active, buttons, room, size, gap]);
+}
+
+/**
+ * For an item of a header row that shows itself (`shown`) and has no fixed width: tells `onWidth` the room it takes,
+ * `margins` included, for `useBandOverflow`'s room, and 0 once it has gone. Measured before paint when it appears, so
+ * the button it leaves no room for never stands cut off for a frame. Returns the item's `onLayout`, for later changes.
+ */
+export function useReportedWidth(
+  item: RefObject<ViewInstance | null>,
+  shown: boolean,
+  margins: number,
+  onWidth?: (width: number) => void,
+): ((event: LayoutChangeEvent) => void) | undefined {
+  useLayoutEffect(() => {
+    if (!shown || onWidth === undefined) return undefined;
+    measureInWindow(item, ({ width }) => onWidth(width + margins));
+    return () => onWidth(0);
+  }, [item, shown, margins, onWidth]);
+  return onWidth === undefined ? undefined : (event) => onWidth(event.nativeEvent.layout.width + margins);
 }
 
 /** An open menu: the key of the header button it opened from and that button's frame when pressed. */

@@ -16,6 +16,7 @@ import type { MachineRecord } from '../../machines/store';
 import { gbotsOp } from '../../screens/sessions-screen/gbotLook';
 import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { measureInWindow } from '../common/measureInWindow';
+import { useReportedWidth } from '../common/verticalBar/VerticalBarArea';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from './ContextMenu';
 import { ChevronRightGlyph } from './icons';
 import { inkStyleSheets, inkWash, useSidebarInk } from './rows';
@@ -180,17 +181,22 @@ export function GbotsMainPill({
   status,
   run,
   onShowMain,
+  onWidth,
 }: {
   status: GbotsMainStatus | null;
   run: (params: Record<string, unknown>) => Promise<void>;
   onShowMain: ((machineId: string) => void) | null;
+  /** Told the room the pill takes in its row, 0 while it does not show. */
+  onWidth?: (width: number) => void;
 }): ReactElement | null {
   const ink = useSidebarInk();
   const styles = mainInkStyles(ink);
   const [menu, setMenu] = useState<MenuAnchor | null>(null);
   const pillRef = useRef<ViewInstance>(null);
   const mainMachine = useMachineOfServer(status?.main?.serverId ?? null);
-  if (status === null || status.computers.length < 2) return null;
+  const shown = status !== null && status.computers.length >= 2;
+  const onLayout = useReportedWidth(pillRef, shown, PILL_MARGIN, onWidth);
+  if (!shown) return null;
   const close = (): void => setMenu(null);
   const items = computerItems(status, run, close);
   const mainIsElsewhere =
@@ -212,6 +218,7 @@ export function GbotsMainPill({
     <>
       <Pressable
         ref={pillRef}
+        onLayout={onLayout}
         accessibilityRole="button"
         accessibilityLabel="Main computer"
         accessibilityHint="Your GBots live and run on your main computer"
@@ -400,6 +407,8 @@ export function GbotsMainCard({
   );
 }
 
+const PILL_MARGIN = 8;
+
 const mainInkStyles = inkStyleSheets((ink) =>
   StyleSheet.create({
     pill: {
@@ -409,7 +418,7 @@ const mainInkStyles = inkStyleSheets((ink) =>
       maxWidth: 160,
       height: 26,
       paddingHorizontal: 9,
-      marginLeft: 8,
+      marginLeft: PILL_MARGIN,
       borderRadius: 13,
       backgroundColor: inkWash(ink, 0.08),
     },

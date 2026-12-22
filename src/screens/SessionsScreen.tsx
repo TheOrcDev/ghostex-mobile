@@ -6,7 +6,7 @@
  * Duo the list starts with the sessions that wait for the user (`triage/`).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CountBadge } from '../components/common/CountBadge';
 import { setNewSessionOpener } from './sessions-screen/newSessionOpener';
 import { SessionsScreenOverlays, tileCountsLine } from './sessions-screen/SessionsScreenOverlays';
@@ -43,6 +43,7 @@ import ProgressOverlay from '../components/common/ProgressOverlay';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { bandRowFrame } from '../components/common/verticalBar/layout';
 import {
+  useBandOverflow,
   useContentTop,
   useFoldDivisions,
   useHeaderPlacement,
@@ -81,6 +82,7 @@ import {
   WorldGlyph,
 } from '../components/sessions/icons';
 import { EditGlyph } from '../components/sessions/unified/glyphs';
+import { BellGlyph } from '../notifications/icons';
 import { bellLabel, BellWithCount, useNeedsYouCount } from '../notifications/NotificationsBell';
 import { VoiceButton } from '../voice/VoiceButton';
 import { useVoiceStore, voiceActive, VOICE_SUPPORTED } from '../voice/conversation';
@@ -210,7 +212,14 @@ import {
   SessionsBottomBar,
   useSessionsListEnd,
 } from './sessions-screen/BottomBar';
-import { SESSIONS_HEADER_HEIGHT, styles } from './sessions-screen/styles';
+import {
+  BAND_ROW_PADDING,
+  HEADER_BAND_BUTTONS,
+  HEADER_GAP,
+  SESSIONS_HEADER_HEIGHT,
+  WALL_SWITCH_WIDTH,
+  styles,
+} from './sessions-screen/styles';
 import { useSessionsScreenActions } from './sessions-screen/use-sessions-screen-actions';
 import { useSessionsScreenMenus } from './sessions-screen/use-sessions-screen-menus';
 import { makeSnoozeSession, useUnifiedList } from './sessions-screen/use-unified-list';
@@ -1545,6 +1554,9 @@ export default function SessionsScreen({ navigation }: Props) {
   );
 
   const moreButtonRef = useRef<ViewInstance | null>(null);
+  // The header buttons without room in the band now, and those the open app menu lists: it keeps its rows while open.
+  const overflowKeysRef = useRef<readonly string[]>([]);
+  const [appMenuKeys, setAppMenuKeys] = useState<readonly string[]>([]);
   const contentTop = useContentTop();
   // The session list reaches under the iPhone Duo's side bar, its rows keep clear of it.
   const listEdges = useScrollToBarEdges(styles.listContent);
@@ -1580,6 +1592,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <PlusGlyph size={22} color={sidebarAppearance.foreground} />
     </Pressable>
   );
+  const newButton = gbotsShown ? newGbotButton : newSessionButton;
   // A GBot's other chats: the ordinary session row (a tap opens it, a long press gives its usual menu).
   const renderGbotChat = (chat: GbotChatItem) => (
     <SessionRow
@@ -1618,11 +1631,11 @@ export default function SessionsScreen({ navigation }: Props) {
       accessibilityLabel={DuoChromeCopy.more}
       style={styles.headerButton}
       // In the iPhone Duo's status band the menu opens below this button.
-      onPress={() =>
-        headerPlacement.kind === 'top'
-          ? setOverlay({ kind: 'appMenu' })
-          : measureInWindow(moreButtonRef, (anchor) => setOverlay({ kind: 'appMenu', anchor }))
-      }
+      onPress={() => {
+        setAppMenuKeys(overflowKeysRef.current);
+        if (headerPlacement.kind === 'top') setOverlay({ kind: 'appMenu' });
+        else measureInWindow(moreButtonRef, (anchor) => setOverlay({ kind: 'appMenu', anchor }));
+      }}
     >
       <MenuGlyph size={20} color={sidebarAppearance.foreground} />
     </Pressable>
@@ -1700,6 +1713,36 @@ export default function SessionsScreen({ navigation }: Props) {
     machine,
   ]);
   useRailButtons(railButtons, sidebarAppearance.background, inRail && isFocused);
+  // The status band's row: the title gives way first, then the bell and New session move into the menu, so the menu
+  // stays whole beside the items that keep their place. The buttons may reach the band's end, past the row's padding.
+  const inBand = headerPlacement.kind === 'band';
+  const wallSwitchShown = wallOffered && !inRail && !gbotsShown;
+  const modeButtons = extensionPanels.modeButtons(styles.headerButton, sidebarAppearance.foreground);
+  const [updateWidth, setUpdateWidth] = useState(0);
+  const [mainPillWidth, setMainPillWidth] = useState(0);
+  const withGap = (width: number): number => (width > 0 ? width + HEADER_GAP : 0);
+  const keptWidth =
+    withGap(updateWidth) +
+    withGap(mainPillWidth) +
+    withGap(wallSwitchShown ? WALL_SWITCH_WIDTH : 0) +
+    Children.count(modeButtons) * (HEADER_BAND_BUTTONS.size + HEADER_BAND_BUTTONS.gap);
+  const buttonsRoom = inBand ? headerPlacement.frame.width - BAND_ROW_PADDING - HEADER_GAP - keptWidth : 0;
+  // Where not even the menu fits beside a title without width, the title's gap goes too.
+  const titleShown = !inBand || buttonsRoom >= HEADER_BAND_BUTTONS.size;
+  // The side bar's entries as the band has them: the list/tiles switch keeps its own place there, and in the menu the
+  // bell's row says its count in words, for the count bubble would cover an icon of that size.
+  const bandButtons = useMemo<RailButtons>(() => {
+    const bell = (size: number) => <BellGlyph size={size} color={sidebarAppearance.foreground} />;
+    const entries = railButtons.entries
+      .filter((entry) => entry.key !== 'wallList' && entry.key !== 'wallTiles')
+      .map((entry) => (entry.key === 'notifications' ? { ...entry, icon: bell } : entry));
+    return { ...railButtons, entries };
+  }, [railButtons, sidebarAppearance.foreground]);
+  const bandOverflow = useBandOverflow(bandButtons, buttonsRoom, HEADER_BAND_BUTTONS, inBand);
+  useLayoutEffect(() => {
+    overflowKeysRef.current = bandOverflow.menu.map((entry) => entry.key);
+  }, [bandOverflow]);
+  const appMenuOverflow = inBand ? bandButtons.entries.filter((entry) => appMenuKeys.includes(entry.key)) : [];
   const hasScreenArt = useHasScreenArtBackdrop(sidebarAppearance.light);
 
   return (
@@ -1730,39 +1773,42 @@ export default function SessionsScreen({ navigation }: Props) {
           the header row's leading space to itself. Long-pressing it opens the
           selected machine's menu, the same menu a long press on its tab opens.
         */}
-        <Pressable
-          accessibilityRole="header"
-          accessibilityHint="Touch and hold for the machine menu"
-          onLongPress={() => {
-            if (machine === null) return;
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            setOverlay({ kind: 'machineMenu', ctx: { machine } });
-          }}
-          style={styles.titlePressable}
-        >
-          {/* The status band can leave the title no room beside Live Activities: it is cut off there, never wrapped. */}
-          <Text
-            style={[styles.title, { color: sidebarAppearance.foreground }]}
-            numberOfLines={headerPlacement.kind === 'band' ? 1 : undefined}
+        {titleShown ? (
+          <Pressable
+            accessibilityRole="header"
+            accessibilityHint="Touch and hold for the machine menu"
+            onLongPress={() => {
+              if (machine === null) return;
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+              setOverlay({ kind: 'machineMenu', ctx: { machine } });
+            }}
+            style={styles.titlePressable}
           >
-            {gbotsShown ? 'GBots' : 'Ghostex'}
-          </Text>
-        </Pressable>
+            {/* Beside Live Activities the status band has little room for the title: cut off there, never wrapped. */}
+            <Text
+              style={[styles.title, { color: sidebarAppearance.foreground }]}
+              numberOfLines={headerPlacement.kind === 'band' ? 1 : undefined}
+            >
+              {gbotsShown ? 'GBots' : 'Ghostex'}
+            </Text>
+          </Pressable>
+        ) : null}
         {gbotsShown && !inRail ? (
           <GbotsMainPill
             status={gbotsMain.status}
             run={gbotsMain.run}
             onShowMain={(machineId) => selectMachine(machineId)}
+            onWidth={inBand ? setMainPillWidth : undefined}
           />
         ) : null}
-        {wallOffered && !inRail && !gbotsShown ? (
+        {wallSwitchShown ? (
           <WallSwitch view={sessionListView} appearance={sidebarAppearance} onChange={chooseListView} />
         ) : null}
         {/* Shown only while there is an update to take, in the side bar's poses too (CDXC:Updates 2026-11-12). */}
-        <UpdateButton />
-        {extensionPanels.modeButtons(styles.headerButton, sidebarAppearance.foreground)}
-        {inRail ? null : gbotsShown ? newGbotButton : newSessionButton}
-        {inRail ? null : bellButton}
+        <UpdateButton onWidth={inBand ? setUpdateWidth : undefined} />
+        {modeButtons}
+        {inRail || !bandOverflow.shows(gbotsShown ? 'newGbot' : 'newSession') ? null : newButton}
+        {inRail || !bandOverflow.shows('notifications') ? null : bellButton}
         {inRail ? null : moreButton}
       </View>
       {tabsShown ? (
@@ -2243,6 +2289,7 @@ export default function SessionsScreen({ navigation }: Props) {
         inventoriesByMachineId={inventoriesByMachineId}
         sidebarAppearance={sidebarAppearance}
         appMenuAnchor={appMenuAnchor}
+        appMenuOverflow={appMenuOverflow}
         setTransientStatus={setTransientStatus}
         setProgress={setProgress}
         phoneBoxStart={phoneBoxStart}

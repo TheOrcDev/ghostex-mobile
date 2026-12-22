@@ -28,7 +28,11 @@ import type { Notice } from '../../components/common/NoticeToast';
 import DetailsSheet from '../../components/common/DetailsSheet';
 import LogsSheet from '../../components/common/LogsSheet';
 import PromptDialog from '../../components/common/PromptDialog';
-import type { useLiveMenuAnchor } from '../../components/common/verticalBar/VerticalBarArea';
+import {
+  railMenuItems,
+  type RailEntry,
+  type useLiveMenuAnchor,
+} from '../../components/common/verticalBar/VerticalBarArea';
 import ConnectionsSheet from '../../components/sessions/ConnectionsSheet';
 import ContextMenu, { type ContextMenuItem } from '../../components/sessions/ContextMenu';
 import { ProjectMachineIcons } from '../../components/sessions/rows';
@@ -258,6 +262,8 @@ export type SessionsScreenOverlaysProps = {
   inventoriesByMachineId: Record<string, MachineInventory>;
   sidebarAppearance: Appearance;
   appMenuAnchor: ReturnType<typeof useLiveMenuAnchor>;
+  /** The header's buttons that had no room in the iPhone Duo's status band when the app menu opened, its first rows. */
+  appMenuOverflow: readonly RailEntry[];
   /** The screen's toast: a message, or `null` to clear it, with its title and error mark. */
   setTransientStatus: (message: string | null, options?: Partial<Pick<Notice, 'title' | 'error'>>) => void;
   setProgress: (message: string | null) => void;
@@ -287,6 +293,7 @@ export function SessionsScreenOverlays({
   inventoriesByMachineId,
   sidebarAppearance,
   appMenuAnchor,
+  appMenuOverflow,
   setTransientStatus,
   setProgress,
   phoneBoxStart,
@@ -555,6 +562,7 @@ export function SessionsScreenOverlays({
           visible
           title="Ghostex"
           items={[
+            ...railMenuItems(appMenuOverflow, () => setOverlay(NONE)),
             ...(unified.on
               ? [
                   {
