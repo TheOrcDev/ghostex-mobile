@@ -207,6 +207,8 @@ let noticeSeq = 0;
 let installed = false;
 /** The number of the latest call; 0 is one taken up after a JS reload (`initVoice`). */
 let callSeq = 0;
+/** The call that was hung up last; it can still run until the computer answers. */
+let hungUpCall: number | null = null;
 
 /**
  * Whether call `call` still runs. A start, a timer or an answer can come back after its call was hung up, when
@@ -412,6 +414,12 @@ function onFrame(json: string): void {
   const text = (key: string): string => (typeof frame[key] === 'string' ? (frame[key] as string) : '');
   switch (frame.type) {
     case 'ready': {
+      if (hungUpCall === callSeq) {
+        // Hung up before the link was open: the call never goes live. A native call has its `end` under way already;
+        // recorded turns can send it only now.
+        clipHangUp();
+        return;
+      }
       if (readyFromOlderServer(askedForFocus, frame)) {
         // An older gxserver ignored the focus and opened an all-sessions call: hang it up.
         askedForFocus = false;
@@ -693,7 +701,7 @@ async function switchToClipTalk(machine: MachineConnectionTarget): Promise<void>
   try {
     const status = await GhostexNative.voiceStatus().catch(() => null);
     const conversationId = status?.conversationId;
-    if (nativeSessionId === null || !callRuns(call)) return;
+    if (nativeSessionId === null || !callRuns(call) || hungUpCall === call) return;
     if (!conversationId) {
       // The call has no id until gxserver's `ready`: the switch happens then.
       switchOnReady = true;
@@ -704,8 +712,11 @@ async function switchToClipTalk(machine: MachineConnectionTarget): Promise<void>
     nativeSessionId = null;
     await GhostexNative.voiceCancel('conversation').catch(() => undefined);
     if (!callRuns(call)) return;
-    set({ clipTalk: true, talking: false });
-    notice(CLIP_TALK_NOTICE);
+    // Hung up meanwhile: the new link only carries the `end`, so nothing invites to talk on it.
+    if (hungUpCall !== call) {
+      set({ clipTalk: true, talking: false });
+      notice(CLIP_TALK_NOTICE);
+    }
     startClipTalk(machine, conversationId, useVoiceStore.getState().muted, {
       onFrame,
       onRejoining: () => {
@@ -1038,8 +1049,11 @@ export function focusVoiceOn(about: VoiceFocusTarget | null): void {
 export function hangUpVoice(): void {
   const phase = useVoiceStore.getState().phase;
   const call = callSeq;
+  hungUpCall = call;
   voiceLog('hung up');
-  if (clipTalkActive()) {
+  // While a call changes to recorded turns, its native link is gone and the new one is not there yet.
+  const betweenLinks = switchingCall === call && nativeSessionId === null;
+  if (clipTalkActive() || betweenLinks) {
     clipHangUp();
     // The computer answers `ended`; a link that is already gone ends it here.
     setTimeout(() => {
