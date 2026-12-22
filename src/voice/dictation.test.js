@@ -4,6 +4,9 @@ import { beforeEach, expect, mock, test } from 'bun:test';
 let file = Buffer.alloc(0);
 let sent = [];
 let answer = () => ({});
+/** The recorder's own events, and the recording and language the phone's recognizer was asked to hear. */
+let emit = () => undefined;
+let live = [];
 
 const local = (dismissed) => ({
   id: 'p1-abc',
@@ -22,7 +25,11 @@ mock.module('../../modules/ghostex-native/src', () => ({
       file.subarray(offset, offset + length).toString('base64'),
     dictationUnsent: async () => [],
     dictationForget: async () => undefined,
-    addListener: () => ({ remove: () => undefined }),
+    dictationLiveWords: async (id, language) => live.push([id, language]) > 0,
+    addListener: (_name, listener) => {
+      emit = (event) => listener({ sessionId: 'p1-abc', mode: 'dictation', ...event });
+      return { remove: () => undefined };
+    },
   },
 }));
 mock.module('../chat/rust/machine-link', () => ({
@@ -61,6 +68,7 @@ async function dictate(first, total, cancelled, onHeard) {
 
 beforeEach(() => {
   sent = [];
+  live = [];
 });
 
 test('the words so far are heard while it records, and the last piece starts the transcription', async () => {
@@ -90,4 +98,39 @@ test('a computer that gives no words shows none, and a cancelled recording is no
   expect(heard).toEqual([]);
   expect(result).toBeNull();
   expect(sent.some((params) => params.transcribe !== undefined || params.method === 'transcribeDictation')).toBe(false);
+});
+
+test("the phone's own words hide the computer's until its recognizer ends, and the computer writes the text", async () => {
+  answer = (method, params) => {
+    if (method === 'transcribeDictation') return { dictation: { id: 'p1-abc', status: 'transcribed', text: 'Final.' } };
+    if (params.done) return { received: file.length, dictation: { id: 'p1-abc', status: 'recorded' } };
+    return { received: Number(params.offset) + size(params), partialText: `computer ${sent.length}` };
+  };
+  const pieces = async (count) => {
+    file = Buffer.alloc(count * 10_000, 1);
+    while (sent.length < count) await Bun.sleep(20);
+    await Bun.sleep(5);
+  };
+  const heard = [];
+  file = Buffer.alloc(10_000, 1);
+  await startRecording(
+    () => undefined,
+    machine,
+    (words) => heard.push(words),
+  );
+  expect(live).toEqual([['p1-abc', Intl.DateTimeFormat().resolvedOptions().locale]]);
+  await pieces(1);
+  emit({ kind: 'words', text: 'phone', ended: false });
+  await pieces(2);
+  emit({ kind: 'words', text: null, ended: true });
+  await pieces(3);
+  expect(heard).toEqual(['computer 1', 'phone', 'computer 3']);
+  const recording = await stopRecording(false);
+  const result = await saveAndTranscribe(
+    machine,
+    { kind: 'local', recording },
+    () => false,
+    () => undefined,
+  );
+  expect(result).toEqual({ kind: 'text', id: 'p1-abc', text: 'Final.' });
 });

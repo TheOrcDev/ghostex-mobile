@@ -427,6 +427,11 @@ export type VoiceEvent =
    * file in JavaScript (`src/voice/dictationLevel.ts`).
    */
   | { sessionId: string; mode: VoiceMode; kind: 'level'; level: number }
+  /**
+   * What the phone's recognizer heard so far of the recording `sessionId` (`dictationLiveWords`), or `ended`: it gives
+   * no more words though the recording goes on.
+   */
+  | { sessionId: string; mode: VoiceMode; kind: 'words'; text: string | null; ended: boolean }
   | {
       sessionId: string;
       mode: VoiceMode;
