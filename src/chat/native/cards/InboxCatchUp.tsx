@@ -597,7 +597,7 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 26,
+    minHeight: 26,
     paddingHorizontal: 4,
     borderRadius: 6,
     flexShrink: 0,
