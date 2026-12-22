@@ -892,7 +892,7 @@ export function projectFolderCommand(action: 'remove' | 'main', projectId: strin
   );
 }
 
-/** Close project: `ghostex remove-project --project-id <id> --json`. */
+/** Remove Worktree: `ghostex remove-project --project-id <id> --json`, which deletes the project; never Close Project. */
 export function removeProjectCommand(projectId: string): string {
   return `ghostex remove-project --project-id ${shellQuote(requireId(projectId, 'project id'))} --json`;
 }

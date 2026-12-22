@@ -539,6 +539,7 @@ function withOrigins(items: DrawerItem[], merged: MergedComputers, listMachineId
       return {
         ...withMachines,
         actionTarget: copy,
+        closeTarget: merged.copies.get(item.projectId)?.[0],
         agents: theirs?.agents ?? item.agents,
         quickActions: theirs?.quickActionsByProject[copy.projectId] ?? [],
       };

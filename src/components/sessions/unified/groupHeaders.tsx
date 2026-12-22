@@ -1,7 +1,8 @@
 /**
  * Group sessions by tags in the Unified list: a group's header (the entry's symbol in its colour, its name and its
  * count of top-level cards, on a band of its colour) and, with Group by project on, a project's heading inside a
- * group. Both are headings, not controls: they neither fold nor drag, and only a heading's "+" does something.
+ * group. Both are headings, not controls: they neither fold nor drag. A project's heading has its "+" and, held, its
+ * menu.
  *
  * The symbols and colours are the six states' of the approved status-groups design, the same as the desktop's
  * (apps/desktop/src/app/native_sidebar/unified/), whose dark colours are the card status marks' own; a light
@@ -101,27 +102,30 @@ export function SessionGroupProjectHeading({
   icon,
   count,
   onNew,
+  onMenu,
 }: {
   label: string;
   icon: GhostexProjectIcon | null;
   count: number;
   onNew: () => void;
+  /** A long press: the heading's menu (Close Project); absent for a project that has none. */
+  onMenu?: () => void;
 }) {
   const ink = useSidebarInk();
   const styles = groupStyles(ink);
   return (
     <View style={styles.project}>
-      <View
-        accessible
+      <Pressable
         accessibilityRole="header"
         accessibilityLabel={SessionGroupsCopy.headerLabel(label, count)}
+        onLongPress={onMenu}
         style={styles.projectTitle}
       >
         <RepoTile icon={icon} label={label} />
         <Text numberOfLines={1} style={styles.projectLabel}>
           {label}
         </Text>
-      </View>
+      </Pressable>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={SessionGroupsCopy.newSessionIn(label)}
@@ -159,7 +163,7 @@ const groupStyles = inkStyleSheets((ink) =>
       alignItems: 'center',
       gap: ds(6),
     },
-    projectTitle: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: ds(6) },
+    projectTitle: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: ds(6) },
     projectLabel: { flex: 1, minWidth: 0, color: ink.muted, fontSize: ds(13), fontWeight: '400' },
     projectNew: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     projectNewPressed: { backgroundColor: inkWash(ink, 0.06) },
