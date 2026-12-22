@@ -53,12 +53,14 @@ type SliderTouchOptions = {
   valueAt: (ratio: number) => number;
   /** The finger set another value. */
   onChange: (value: number) => void;
+  /** Told true as a finger takes the slider, and false as that finger is lifted or loses its touch. */
+  onHold?: (held: boolean) => void;
 };
 
 /** Whether `at` lies in `size` points from `start` as React Native's hit testing counts it: the far edge is outside. */
 const isWithin = (at: number, start: number, size: number): boolean => at >= start && at < start + size;
 
-export function useSliderTouch({ value, progress, disabled = false, valueAt, onChange }: SliderTouchOptions) {
+export function useSliderTouch({ value, progress, disabled = false, valueAt, onChange, onHold }: SliderTouchOptions) {
   const [trackWidth, setTrackWidth] = useState(0);
   const touches = useRef<SliderTouch[]>([]);
   /** The finger that took the slider. */
@@ -154,6 +156,7 @@ export function useSliderTouch({ value, progress, disabled = false, valueAt, onC
 
   const handleGrant = (event: GestureResponderEvent): void => {
     holder.current = fingerToTake(event) ?? null;
+    if (holder.current !== null) onHold?.(true);
     handleMove(event);
   };
 
@@ -173,13 +176,16 @@ export function useSliderTouch({ value, progress, disabled = false, valueAt, onC
     // let go, so its place doesn't count. The release (no finger left on the slider) also comes within this event. With
     // another finger still on the slider neither does, and the lift counts once the event is done.
     queueMicrotask(takeLift);
+    onHold?.(false);
   };
 
   const handleTerminate = (event: GestureResponderEvent): void => {
+    const held = holder.current !== null;
     holder.current = null;
     // Terminated by a later event (another finger cancelled, or a view taking the touch over), the lift still counts.
     if (lift.current?.event === event.nativeEvent) lift.current = null;
     else takeLift();
+    if (held) onHold?.(false);
   };
 
   return {

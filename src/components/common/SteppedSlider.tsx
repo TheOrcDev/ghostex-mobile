@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from './useSliderTouch';
+import { useSwipeBackLock } from './useSwipeBackLock';
 
 type SteppedSliderProps = {
   label: string;
@@ -46,7 +47,14 @@ export default function SteppedSlider({
     return Math.min(maximumValue, Math.max(minimumValue, next));
   };
 
-  const { touchTrack } = useSliderTouch({ value, progress, valueAt: valueForRatio, onChange: onValueChange });
+  const lockSwipeBack = useSwipeBackLock();
+  const { touchTrack } = useSliderTouch({
+    value,
+    progress,
+    valueAt: valueForRatio,
+    onChange: onValueChange,
+    onHold: lockSwipeBack,
+  });
 
   const adjust = (delta: -1 | 1): void => {
     onValueChange(Math.min(maximumValue, Math.max(minimumValue, value + delta * step)));
