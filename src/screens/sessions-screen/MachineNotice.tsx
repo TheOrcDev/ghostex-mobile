@@ -21,6 +21,7 @@ import { WarningTriangleIcon } from '../../components/terminal/icons';
 import { MachineNoticeCopy } from '../../copy';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { GhostexPalette, SetupPalette } from '../../theme/palette';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 
 /** A computer connecting this long is said on the line; a quicker connect says nothing. */
 const CONNECTING_SHOWN_AFTER_MS = 5_000;
@@ -79,12 +80,14 @@ export function MachineNoticeLine({
   onPress: () => void;
 }) {
   const line = noticeLine(entries, now);
+  // A failure line carries the computer's title, which is `user@host` for an unnamed computer (machineDisplayLabel).
+  const shownText = useWasmMaskedText(line?.text ?? '');
   if (line === null) return null;
   const failure = line.kind === 'failure';
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={line.text}
+      accessibilityLabel={shownText}
       accessibilityHint={MachineNoticeCopy.detailsHint}
       accessibilityLiveRegion="polite"
       hitSlop={8}
@@ -108,7 +111,7 @@ export function MachineNoticeLine({
           { color: failure ? appearance.foreground : appearance.muted },
         ]}
       >
-        {line.text}
+        {shownText}
       </Text>
     </Pressable>
   );

@@ -8,8 +8,10 @@
  * has no Open Folder and no Add Folder…, since it can neither open nor pick a folder on the computer.
  */
 
-import type { ReactElement } from 'react';
+import { useMemo, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 import type { ProjectHeaderItem } from '../../contract/grouping';
 import { projectFolderLabels } from '../../screens/sessions-screen/sidebar-menus';
@@ -85,34 +87,42 @@ export function ProjectFolderRows({
   const styles = rowInkStyles(ink);
   const expanded = useProjectFoldersExpanded(machineId, header.projectKey);
   const extras = extraFoldersOf(header);
-  if (extras.length === 0 || header.collapsed || !expanded) return null;
-  const labels = projectFolderLabels({ main: header.projectPath, extras });
+  const shown = extras.length > 0 && !header.collapsed && expanded;
+  const labels = useMemo(
+    () => (shown ? projectFolderLabels({ main: header.projectPath, extras }) : []),
+    [extras, header.projectPath, shown],
+  );
+  const maskText = useWasmMaskedTexts(labels);
+  if (!shown) return null;
   const folders: (string | null)[] = [null, ...extras];
   return (
     <View style={styles.rows}>
-      {folders.map((folder, index) => (
-        <Pressable
-          key={folder ?? ':main'}
-          accessibilityRole="button"
-          accessibilityLabel={folder === null ? `${labels[index]}, main folder` : labels[index]}
-          accessibilityHint="Opens the folder's options"
-          style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
-          onPress={() => onMenu(folder)}
-          onLongPress={() => onMenu(folder)}
-        >
-          <View style={styles.icon}>
-            {folder === null ? (
-              <StarGlyph size={ds(14)} color={ink.muted} />
-            ) : (
-              <FolderGlyph size={ds(14)} color={ink.muted} />
-            )}
-          </View>
-          <Text style={styles.name} numberOfLines={1}>
-            {labels[index]}
-          </Text>
-          {folder === null ? <Text style={styles.mainLabel}>main</Text> : null}
-        </Pressable>
-      ))}
+      {folders.map((folder, index) => {
+        const shownLabel = maskText(labels[index] ?? '');
+        return (
+          <Pressable
+            key={folder ?? ':main'}
+            accessibilityRole="button"
+            accessibilityLabel={folder === null ? `${shownLabel}, main folder` : shownLabel}
+            accessibilityHint="Opens the folder's options"
+            style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
+            onPress={() => onMenu(folder)}
+            onLongPress={() => onMenu(folder)}
+          >
+            <View style={styles.icon}>
+              {folder === null ? (
+                <StarGlyph size={ds(14)} color={ink.muted} />
+              ) : (
+                <FolderGlyph size={ds(14)} color={ink.muted} />
+              )}
+            </View>
+            <Text style={styles.name} numberOfLines={1}>
+              {shownLabel}
+            </Text>
+            {folder === null ? <Text style={styles.mainLabel}>main</Text> : null}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

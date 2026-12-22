@@ -16,6 +16,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { t } from '../../i18n';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
@@ -52,6 +53,7 @@ export function NoticeCard({
   children,
   style,
   testID,
+  alreadyMasked = false,
 }: {
   /** `error` draws the icon in red and reads as an alert to VoiceOver and TalkBack. */
   tone?: NoticeTone;
@@ -80,9 +82,17 @@ export function NoticeCard({
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  /** True when the caller passes text already masked by gx-chat-core (draw as it comes). */
+  alreadyMasked?: boolean;
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => noticeStyles(appearance), [appearance]);
+  const translatedTitle = t(title);
+  const translatedDetail = detail != null && detail.length > 0 ? t(detail) : '';
+  const maskedTitle = useWasmMaskedText(alreadyMasked ? '' : translatedTitle);
+  const maskedDetail = useWasmMaskedText(alreadyMasked ? '' : translatedDetail);
+  const shownTitle = alreadyMasked ? translatedTitle : maskedTitle;
+  const shownDetail = alreadyMasked ? translatedDetail : maskedDetail;
   const main = action ?? actions?.[0] ?? null;
   const second = action != null ? (secondaryAction ?? null) : (secondaryAction ?? actions?.[1] ?? null);
   const more = moreActions ?? [];
@@ -91,7 +101,7 @@ export function NoticeCard({
     <View testID={testID} accessibilityRole={tone === 'error' ? 'alert' : undefined} style={[styles.card, style]}>
       <View style={styles.head}>
         <Glyph name={icon ?? TONE_ICON[tone]} size={18} color={glyphColor} />
-        <Text style={styles.title}>{t(title)}</Text>
+        <Text style={styles.title}>{shownTitle}</Text>
         {dismiss != null ? (
           <Pressable
             accessibilityRole="button"
@@ -104,9 +114,9 @@ export function NoticeCard({
           </Pressable>
         ) : null}
       </View>
-      {detail != null && detail.length > 0 ? (
+      {shownDetail.length > 0 ? (
         <Text selectable style={styles.detail}>
-          {t(detail)}
+          {shownDetail}
         </Text>
       ) : null}
       {children}

@@ -14,6 +14,7 @@
  * older core sends no `degradedText`, and the card stays as it was.
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
@@ -64,7 +65,9 @@ export function FirstMessageCard({
         <Text style={styles.title}>{title}</Text>
         {note.length > 0 ? (
           <Text style={styles.note} numberOfLines={1}>
-            {`· ${note}`}
+            {'· '}
+            {/* `note` is a key the chat core keeps real: masked where drawn. */}
+            <Masked text={note} />
           </Text>
         ) : null}
       </View>

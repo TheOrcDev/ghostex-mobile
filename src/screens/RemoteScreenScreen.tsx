@@ -30,6 +30,7 @@ import {
   type RemoteScreenStart,
 } from '../remoteScreen/api';
 import { useAppearance } from '../theme/useAppearance';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'RemoteScreen'>;
 
@@ -194,8 +195,14 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       ) : (
         <View style={styles.state}>
           <View style={cardStyle}>
-            <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{card.title}</Text>
-            {card.body !== '' ? <Text style={[styles.cardBody, { color: appearance.muted }]}>{card.body}</Text> : null}
+            <Text style={[styles.cardTitle, { color: appearance.foreground }]}>
+              <Masked text={card.title} />
+            </Text>
+            {card.body !== '' ? (
+              <Text style={[styles.cardBody, { color: appearance.muted }]}>
+                <Masked text={card.body} />
+              </Text>
+            ) : null}
             {card.fixSteps !== '' ? (
               <Pressable
                 accessibilityRole="button"

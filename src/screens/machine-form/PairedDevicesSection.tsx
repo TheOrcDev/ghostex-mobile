@@ -19,8 +19,10 @@ import type { ApprovalRequest } from '../../security/approvalPayload';
 import { approveRequest } from '../../security/approvals';
 import { hasApproverKey } from '../../security/approverKey';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useFormStyles } from './styles';
 import { showAlert } from '../../components/common/dialog/alert';
+import { MASK_DOTS, MASK_SHORT_DOTS } from '../../broadcast/mask';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
 
 const REFRESH_MS = 5000;
@@ -66,6 +68,7 @@ export function readPairedDevicesList(result: unknown): PairedDevicesList | null
 
 export default function PairedDevicesSection({ machine, reachable }: { machine: MachineRecord; reachable: boolean }) {
   const formStyles = useFormStyles();
+  const broadcastMode = useBroadcastMode();
   const copy = EditMachineCopy.pairedDevices;
   const [list, setList] = useState<PairedDevicesList | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -139,7 +142,8 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
       return;
     }
     confirm.disarm();
-    showAlert(copy.removeTitle(device.name), copy.removeSelfDetail(computer), [
+    // In Broadcast mode the phone's own name stays hidden here too, as in its row (`This phone`).
+    showAlert(copy.removeTitle(broadcastMode ? 'This phone' : device.name), copy.removeSelfDetail(computer), [
       { text: copy.cancel, style: 'cancel' },
       { text: copy.remove, style: 'destructive', onPress: () => void remove(device.id) },
     ]);
@@ -150,48 +154,58 @@ export default function PairedDevicesSection({ machine, reachable }: { machine: 
     <>
       <Text style={formStyles.sectionLabel}>{copy.title(machineName(machine))}</Text>
       <View style={formStyles.rowsCard}>
-        {list.pending.map((device, index) => (
-          <View key={device.id} style={[formStyles.row, index === 0 ? formStyles.rowFirst : null]}>
-            <View style={formStyles.rowMain}>
-              <Text style={formStyles.rowLabel}>
-                {copy.waiting(device.name, device.phone, machineDisplayLabel(machine))}
-              </Text>
-              <Text style={formStyles.rowLabel}>
-                {device.pin !== undefined ? `PIN: ${device.pin}` : device.words.join(' · ')}
-              </Text>
-              <Text style={formStyles.rowDetail}>
-                {device.pin !== undefined
-                  ? copy.waitingPinDetail(device.name, device.phone)
-                  : copy.waitingDetail(device.name, device.phone)}
-              </Text>
+        {list.pending.map((device, index) => {
+          const shownName = broadcastMode ? `Device ${index + 1}` : device.name;
+          return (
+            <View key={device.id} style={[formStyles.row, index === 0 ? formStyles.rowFirst : null]}>
+              <View style={formStyles.rowMain}>
+                <Text style={formStyles.rowLabel}>
+                  {copy.waiting(shownName, device.phone, machineDisplayLabel(machine))}
+                </Text>
+                <Text style={formStyles.rowLabel}>
+                  {device.pin !== undefined
+                    ? `PIN: ${broadcastMode ? MASK_SHORT_DOTS : device.pin}`
+                    : broadcastMode
+                      ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
+                      : device.words.join(' · ')}
+                </Text>
+                <Text style={formStyles.rowDetail}>
+                  {device.pin !== undefined
+                    ? copy.waitingPinDetail(shownName, device.phone)
+                    : copy.waitingDetail(shownName, device.phone)}
+                </Text>
+              </View>
+              <View style={{ gap: 6 }}>
+                {hasApproverKey() && device.approvalId ? (
+                  <SetupButton small label={copy.approve} disabled={busy !== null} onPress={() => void approve(device)} />
+                ) : null}
+                <SetupButton small label={copy.deny} disabled={busy !== null} onPress={() => void remove(device.id)} />
+              </View>
             </View>
-            <View style={{ gap: 6 }}>
-              {hasApproverKey() && device.approvalId ? (
-                <SetupButton small label={copy.approve} disabled={busy !== null} onPress={() => void approve(device)} />
-              ) : null}
-              <SetupButton small label={copy.deny} disabled={busy !== null} onPress={() => void remove(device.id)} />
+          );
+        })}
+        {list.devices.map((device, index) => {
+          const shownName = broadcastMode ? (device.id === machine.deviceId ? 'This phone' : `Device ${index + 1}`) : device.name;
+          return (
+            <View
+              key={device.id}
+              style={[formStyles.row, index === 0 && list.pending.length === 0 ? formStyles.rowFirst : null]}
+            >
+              <View style={formStyles.rowMain}>
+                <Text style={formStyles.rowLabel}>
+                  {device.id === machine.deviceId ? (broadcastMode ? `This phone (${MASK_DOTS})` : copy.thisPhone(device.name)) : shownName}
+                </Text>
+                {device.legacy ? <Text style={formStyles.rowDetail}>{copy.legacy}</Text> : null}
+              </View>
+              <SetupButton
+                small
+                label={confirm.label(`remove:${device.id}`, copy.remove)}
+                disabled={busy !== null}
+                onPress={() => confirmRemove(device)}
+              />
             </View>
-          </View>
-        ))}
-        {list.devices.map((device, index) => (
-          <View
-            key={device.id}
-            style={[formStyles.row, index === 0 && list.pending.length === 0 ? formStyles.rowFirst : null]}
-          >
-            <View style={formStyles.rowMain}>
-              <Text style={formStyles.rowLabel}>
-                {device.id === machine.deviceId ? copy.thisPhone(device.name) : device.name}
-              </Text>
-              {device.legacy ? <Text style={formStyles.rowDetail}>{copy.legacy}</Text> : null}
-            </View>
-            <SetupButton
-              small
-              label={confirm.label(`remove:${device.id}`, copy.remove)}
-              disabled={busy !== null}
-              onPress={() => confirmRemove(device)}
-            />
-          </View>
-        ))}
+          );
+        })}
       </View>
     </>
   );

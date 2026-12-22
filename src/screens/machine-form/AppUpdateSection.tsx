@@ -12,6 +12,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Switch, Text, View } from 'react-native';
 
+import { Masked } from '../../broadcast/Masked';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { CopyGlyph, DownloadGlyph, RefreshGlyph } from '../../components/sessions/icons';
 import { EditMachineCopy } from '../../copy/machines';
@@ -76,7 +77,7 @@ export default function AppUpdateSection({ machine }: { machine: MachineConnecti
                 },
               ]}
             >
-              {line}
+              <Masked text={line} />
             </Text>
           </View>
         </View>
@@ -96,7 +97,7 @@ export default function AppUpdateSection({ machine }: { machine: MachineConnecti
                 },
               ]}
             >
-              {view.linux.command}
+              <Masked text={view.linux.command} />
             </Text>
           </View>
         ) : null}

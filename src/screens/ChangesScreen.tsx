@@ -82,6 +82,9 @@ import { useMachinesStore } from '../machines/store';
 import { UpdateComputerCard } from '../machines/UpdateComputerCard';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Changes'>;
 
@@ -191,6 +194,14 @@ const DiffLine = memo(function DiffLine({
   const styles = useStyles();
   const theme = useTranscriptTheme();
   const segments = useMemo(() => sliceSegments(segmentsOf(line), start, end), [line, start, end]);
+  /*
+   * CDXC:ScreenshotMode 2026-12-20 WHY: diff lines drew keys and emails the code holds. In Broadcast mode a line the mask
+   * changes (or one whose answer is still pending) is drawn masked and whole on its first row, without highlighting;
+   * its other rows are blank, since the masked line no longer lines up with the wrapped pieces. A hold still copies it.
+   */
+  const broadcastMode = useBroadcastMode();
+  const maskedLine = useWasmMaskedText(line.text);
+  const masked = broadcastMode && maskedLine !== line.text;
   const added = line.kind === 'added';
   const removed = line.kind === 'removed';
   const first = part === 0;
@@ -219,7 +230,11 @@ const DiffLine = memo(function DiffLine({
         {first && added ? '+' : first && removed ? '−' : ' '}
       </Text>
       <Text numberOfLines={1} style={[styles.code, { color: theme.prose }]}>
-        {segments.length === 0
+        {masked
+          ? first && maskedLine.length > 0
+            ? maskedLine
+            : ' '
+          : segments.length === 0
           ? ' '
           : segments.map((segment, index) => (
               <Text
@@ -355,10 +370,12 @@ function ScopeButton({
 }) {
   const styles = useStyles();
   const theme = useTranscriptTheme();
+  // Branch names and commit subjects are masked in Broadcast mode.
+  const shownLabel = useWasmMaskedText(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${ChangesCopy.scopeMenu}: ${label}`}
+      accessibilityLabel={`${ChangesCopy.scopeMenu}: ${shownLabel}`}
       accessibilityState={{ expanded: open }}
       onPress={onPress}
       style={({ pressed }) => [styles.scopeButton, (open || pressed) && { backgroundColor: theme.selectedFill }]}
@@ -369,7 +386,7 @@ function ScopeButton({
         <GitBranchGlyph size={15} color={theme.muted} />
       )}
       <Text style={styles.scopeButtonText} numberOfLines={1}>
-        {label}
+        {shownLabel}
       </Text>
       <Glyph name="chevron-down" size={13} color={theme.muted} />
     </Pressable>
@@ -461,7 +478,11 @@ function ScopeMenu({
             style={styles.scopeFilter}
           />
           <ScrollView style={styles.scopeList} keyboardShouldPersistTaps="handled">
-            {refsError !== null ? <Text style={styles.scopeListNote}>{refsError}</Text> : null}
+            {refsError !== null ? (
+              <Text style={styles.scopeListNote}>
+                <Masked text={refsError} />
+              </Text>
+            ) : null}
             {refs === null && refsError === null ? <Text style={styles.scopeListNote}>{ChangesCopy.refsLoading}</Text> : null}
             {nothing ? <Text style={styles.scopeListNote}>{ChangesCopy.refsNoMatch}</Text> : null}
             {branches.map((branch) => {
@@ -478,7 +499,7 @@ function ScopeMenu({
                   ]}
                 >
                   <Text style={styles.scopeRefTitle} numberOfLines={1}>
-                    {branch.name}
+                    <Masked text={branch.name} />
                   </Text>
                 </Pressable>
               );
@@ -497,10 +518,10 @@ function ScopeMenu({
                   ]}
                 >
                   <Text style={styles.scopeRefTitle} numberOfLines={1}>
-                    {commit.subject}
+                    <Masked text={commit.subject} />
                   </Text>
                   <Text style={styles.scopeItemDetail} numberOfLines={1}>
-                    {[commit.short, commit.author].filter((part) => part.length > 0).join(' · ')}
+                    <Masked text={[commit.short, commit.author].filter((part) => part.length > 0).join(' · ')} />
                   </Text>
                 </Pressable>
               );
@@ -549,7 +570,9 @@ function ScopeMenu({
               </View>
               <View style={styles.scopeItemText}>
                 <Text style={styles.scopeItemTitle}>{scopeLabel(value)}</Text>
-                <Text style={styles.scopeItemDetail}>{scopeDetail(value, base)}</Text>
+                <Text style={styles.scopeItemDetail}>
+                  <Masked text={scopeDetail(value, base)} />
+                </Text>
               </View>
               {value === 'branch' || value === 'commit' ? (
                 <View style={styles.scopeCheck}>
@@ -654,13 +677,19 @@ function RepoCommitBar({
             </Pressable>
           </View>
           {'error' in results ? (
-            <Text style={[styles.resultText, { color: theme.error }]}>{results.error}</Text>
+            <Text style={[styles.resultText, { color: theme.error }]}>
+              <Masked text={results.error} />
+            </Text>
           ) : (
             results.rows.map((row) => (
               <View key={row.rel} style={styles.resultRow}>
                 <Glyph name={row.failed ? 'x' : 'check'} size={12} color={row.failed ? theme.error : theme.muted} />
-                <Text style={styles.resultName}>{row.name}</Text>
-                <Text style={[styles.resultText, { color: row.failed ? theme.error : theme.muted }]}>{row.text}</Text>
+                <Text style={styles.resultName}>
+                  <Masked text={row.name} />
+                </Text>
+                <Text style={[styles.resultText, { color: row.failed ? theme.error : theme.muted }]}>
+                  <Masked text={row.text} />
+                </Text>
                 {row.failed && filesOf(row.rel).length > 0 ? (
                   <Pressable
                     accessibilityRole="button"
@@ -956,7 +985,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
               <Glyph name={item.open ? 'chevron-down' : 'chevron-right'} size={13} color={theme.muted} />
               <Text style={styles.listHeadingText}>{ChangesCopy.filesChanged(data.files.length)}</Text>
               <Text numberOfLines={1} style={styles.baseText}>
-                {ChangesCopy.against(data.baseLabel)}
+                <Masked text={ChangesCopy.against(data.baseLabel)} />
               </Text>
               <View style={styles.spacer} />
               <Counts file={data} colors={colors} />
@@ -969,11 +998,11 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
             <View style={styles.repoHeader}>
               <Glyph name="folders" size={14} color={theme.muted} />
               <Text numberOfLines={1} style={styles.repoName}>
-                {repo.name}
+                <Masked text={repo.name} />
               </Text>
               {repo.branch !== null ? (
                 <Text numberOfLines={1} style={styles.repoBranch}>
-                  {ChangesCopy.onBranch(repo.branch)}
+                  <Masked text={ChangesCopy.onBranch(repo.branch)} />
                 </Text>
               ) : null}
               <Text style={styles.repoCount}>{ChangesCopy.repoFiles(files.length)}</Text>
@@ -998,10 +1027,10 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
             >
               <Text style={[styles.badge, { color: colors.badge[file.status] }]}>{STATUS_LETTER[file.status]}</Text>
               <Text numberOfLines={1} style={styles.listName}>
-                {fileName(file.path)}
+                <Masked text={fileName(file.path)} />
               </Text>
               <Text numberOfLines={1} ellipsizeMode="head" style={styles.listFolder}>
-                {folderOf(file.path)}
+                <Masked text={folderOf(file.path)} />
               </Text>
               <View style={styles.spacer} />
               <Counts file={file} colors={colors} />
@@ -1025,11 +1054,11 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
               <Text style={[styles.badge, { color: colors.badge[file.status] }]}>{STATUS_LETTER[file.status]}</Text>
               <View style={styles.fileTitle}>
                 <Text numberOfLines={1} style={styles.fileName}>
-                  {fileName(file.path)}
+                  <Masked text={fileName(file.path)} />
                 </Text>
                 {folderOf(file.path).length > 0 ? (
                   <Text numberOfLines={1} ellipsizeMode="head" style={styles.fileFolder}>
-                    {folderOf(file.path)}
+                    <Masked text={folderOf(file.path)} />
                   </Text>
                 ) : null}
               </View>
@@ -1056,9 +1085,10 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
           return (
             <View style={[styles.gap, { backgroundColor: colors.gapRow }]}>
               <Text numberOfLines={1} style={[styles.gapText, { color: colors.gapText }]}>
-                {[item.count > 0 ? ChangesCopy.unchangedLines(item.count) : '', item.context]
-                  .filter((part) => part.length > 0)
-                  .join('  ·  ') || '⋯'}
+                {item.count > 0 ? ChangesCopy.unchangedLines(item.count) : ''}
+                {item.count > 0 && item.context.length > 0 ? '  ·  ' : ''}
+                <Masked text={item.context} />
+                {item.count === 0 && item.context.length === 0 ? '⋯' : ''}
               </Text>
             </View>
           );
@@ -1078,7 +1108,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
         case 'note':
           return (
             <Text numberOfLines={1} style={styles.note}>
-              {item.text}
+              <Masked text={item.text} />
             </Text>
           );
       }
@@ -1277,9 +1307,11 @@ function ChangesScreenChrome({
 }) {
   const theme = useTranscriptTheme();
   const styles = useStyles();
+  // The native header draws the title as given: the project name is masked first in Broadcast mode.
+  const shownProjectName = useWasmMaskedText(projectName);
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: projectName.length > 0 ? `${ChangesCopy.title} · ${projectName}` : ChangesCopy.title,
+      title: projectName.length > 0 ? `${ChangesCopy.title} · ${shownProjectName}` : ChangesCopy.title,
       headerStyle: { backgroundColor: theme.background },
       headerTintColor: theme.foreground,
       contentStyle: { backgroundColor: theme.background },
@@ -1295,7 +1327,7 @@ function ChangesScreenChrome({
         </Pressable>
       ),
     });
-  }, [navigation, projectName, refresh, styles, theme]);
+  }, [navigation, projectName, shownProjectName, refresh, styles, theme]);
   // On the iPhone Duo, Reload stands in the side bar under Back; nothing here takes the keyboard.
   useStackScreenRail(
     useMemo(

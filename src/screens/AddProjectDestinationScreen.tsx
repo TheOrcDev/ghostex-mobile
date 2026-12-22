@@ -44,6 +44,9 @@ import { openShownCommandTerminal } from '../machines/appUpdate';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { showAlert } from '../components/common/dialog/alert';
+import { maskHomePath } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddProjectDestination'>;
 
@@ -117,6 +120,11 @@ export default function AddProjectDestinationScreen({ navigation, route }: Props
       .finally(() => setOpeningTerminal(false));
   }, [errorCommand, machine, machineId, navigation, openingTerminal]);
 
+  // The clone's place names the computer's user (`/home/alice/…`): masked in Broadcast mode.
+  const broadcastMode = useBroadcastMode();
+  const destinationPreview = AddProjectCopy.destinationPreview(destination);
+  const shownDestinationPreview = useWasmMaskedText(broadcastMode ? maskHomePath(destinationPreview) : destinationPreview);
+
   if (machine === null) {
     return (
       <AddProjectShell>
@@ -179,7 +187,7 @@ export default function AddProjectDestinationScreen({ navigation, route }: Props
         onSubmitEditing={() => void submit()}
         placeholder={AddProjectCopy.pathPlaceholder}
       />
-      {destination.length === 0 ? null : <MutedText>{AddProjectCopy.destinationPreview(destination)}</MutedText>}
+      {destination.length === 0 ? null : <MutedText>{shownDestinationPreview}</MutedText>}
       <PrimaryActionButton
         testID="add-project-clone"
         label={pending ? AddProjectCopy.cloningButton : AddProjectCopy.cloneButton}

@@ -23,6 +23,7 @@ import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { isMachineEnabled, useMachinesStore } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useAppearance } from '../../theme/useAppearance';
 import { DeviceChecks, ForgetComputer } from './DeviceChecks';
 import { MemoryGuardRows } from './MemoryGuardRows';
@@ -51,6 +52,8 @@ export default function ConnectionPage() {
     void tailscaleOnPhone().then(setTailscale);
   }, []);
   const entries = useConnectionEntries(machines, tailscale);
+  const routeInputs = useMemo(() => entries.map((entry) => entry.route), [entries]);
+  const maskRoute = useWasmMaskedTexts(routeInputs);
 
   return (
     <SettingsScreenLayout>
@@ -70,17 +73,18 @@ export default function ConnectionPage() {
       ) : null}
       {entries.map((entry) => {
         const color = linkStatusColor(entry.status, appearance);
+        const shownRoute = maskRoute(entry.route);
         const detail =
           entry.status === 'failed' && entry.tailscaleOff
             ? `${ConnectionsCopy.status.failed} · ${ConnectionsCopy.tailscaleOff}`
             : entry.status === 'connected'
-              ? entry.route
-              : `${ConnectionsCopy.status[entry.status]} · ${entry.route}`;
+              ? shownRoute
+              : `${ConnectionsCopy.status[entry.status]} · ${shownRoute}`;
         return (
           <SettingsSearchAnchor key={entry.machine.id} label={entry.name}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${entry.name}, ${ConnectionsCopy.status[entry.status]}, ${entry.route}`}
+              accessibilityLabel={`${entry.name}, ${ConnectionsCopy.status[entry.status]}, ${shownRoute}`}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               onPress={() => navigation.navigate('MachineForm', { machineId: entry.machine.id })}
             >

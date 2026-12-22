@@ -11,14 +11,17 @@
  * apps/desktop/src/app/window/settings_modal/tabs/remote/server_links.rs (the desktop's list).
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 
+import { MASK_SHORT_DOTS } from '../../broadcast/mask';
+import { maskScreenTextAsync, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { useFormStyles } from './styles';
 import { showAlert } from '../../components/common/dialog/alert';
@@ -66,13 +69,27 @@ export function readServerLinks(result: unknown): ServerLinkRow[] | null {
   );
 }
 
-/** Where a link stands, in a line (the desktop's `row_detail`). */
-export function serverLinkLine(row: ServerLinkRow, computer: string): string {
+/**
+ * Where a link stands, in a line (the desktop's `row_detail`). `maskError` is the section's
+ * Broadcast-mode mask for an ended link's error (the WASM detector, `useWasmMaskedTexts`).
+ */
+export function serverLinkLine(
+  row: ServerLinkRow,
+  computer: string,
+  broadcastMode = false,
+  maskError: (text: string) => string = (text) => text,
+): string {
   const copy = EditMachineCopy.serverLinks;
   if (row.state === 'pairing') {
-    return row.pin !== undefined ? copy.waitingPin(row.name, row.pin) : copy.waiting(row.name, row.words.join(' · '));
+    if (row.pin !== undefined) return copy.waitingPin(row.name, broadcastMode ? MASK_SHORT_DOTS : row.pin);
+    const words = broadcastMode
+      ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
+      : row.words.join(' · ');
+    return copy.waiting(row.name, words);
   }
-  if (row.state === 'ended') return copy.ended(row.error);
+  if (row.state === 'ended') {
+    return copy.ended(broadcastMode && row.error !== null ? maskError(row.error) : row.error);
+  }
   if (!row.agentAccess) return copy.accessOff;
   if (row.outgoing && row.incoming) return copy.bothWays;
   if (row.outgoing) return copy.oneWay;
@@ -82,10 +99,13 @@ export function serverLinkLine(row: ServerLinkRow, computer: string): string {
 
 export default function ServerLinksSection({ machine, reachable }: { machine: MachineRecord; reachable: boolean }) {
   const formStyles = useFormStyles();
+  const broadcastMode = useBroadcastMode();
   const appearance = useAppearance();
   const copy = EditMachineCopy.serverLinks;
   const [rows, setRows] = useState<ServerLinkRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const linkErrors = useMemo(() => (rows ?? []).flatMap((row) => row.error ?? []), [rows]);
+  const maskLinkError = useWasmMaskedTexts(linkErrors);
 
   const refresh = useCallback(async (): Promise<void> => {
     const answer = await chatMachineLink(machine).rpc('serverLinks', { op: 'list' }, RPC_TIMEOUT_MS);
@@ -112,7 +132,8 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
       setBusy(serverId);
       try {
         const answer = await chatMachineLink(machine).rpc('serverLinks', params, timeoutMs);
-        if (answer.error !== null) showAlert(failed, answer.error.message);
+        // A reason that could not be masked is left out; the title still says what failed.
+        if (answer.error !== null) showAlert(failed, (await maskScreenTextAsync(answer.error.message)) ?? '');
         else setRows(readServerLinks(answer.result));
       } finally {
         setBusy(null);
@@ -152,7 +173,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
           const main = (
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{row.name}</Text>
-              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine))}</Text>
+              <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine), broadcastMode, maskLinkError)}</Text>
             </View>
           );
           return (

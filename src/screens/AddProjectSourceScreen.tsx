@@ -61,6 +61,7 @@ import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useAppearance } from '../theme/useAppearance';
 import { showAlert } from '../components/common/dialog/alert';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AddProjectSource'>;
 
@@ -205,6 +206,19 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
     [machine, machineId, navigation],
   );
 
+  // Suggested folders, their paths and branches, and a provider's own words are masked in Broadcast mode.
+  const masked = useWasmMaskedTexts([
+    ...(places?.suggested ?? []).flatMap((suggestion) => [
+      suggestion.name,
+      tildifyRemotePath(suggestion.path, places?.home),
+      suggestionSourceLabel(suggestion) ?? '',
+      suggestion.branch ?? '',
+    ]),
+    ...Object.values(buildAddProjectSourceReadiness(discovery)).map((state) => state.hint ?? ''),
+    // A computer without a name is labelled `user@host`.
+    machine !== null ? AddProjectCopy.machineLine(machineDisplayLabel(machine)) : '',
+  ]);
+
   if (machine === null) {
     return (
       <AddProjectShell>
@@ -222,7 +236,7 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
 
   return (
     <AddProjectShell>
-      <MutedText>{AddProjectCopy.machineLine(machineDisplayLabel(machine))}</MutedText>
+      <MutedText>{masked(AddProjectCopy.machineLine(machineDisplayLabel(machine)))}</MutedText>
       {addError === null ? null : <ErrorBanner message={addError} />}
       {pickerPlaces.pinError === null ? null : <ErrorBanner message={pickerPlaces.pinError} />}
       {discoveryError === null ? null : <ErrorBanner message={discoveryError} />}
@@ -253,17 +267,17 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
                   key={suggestion.path}
                   first={index === 0}
                   testID={`add-project-suggested-${suggestion.name}`}
-                  title={suggestion.name}
-                  description={tildifyRemotePath(suggestion.path, places?.home)}
+                  title={masked(suggestion.name)}
+                  description={masked(tildifyRemotePath(suggestion.path, places?.home))}
                   icon={<GitBranchGlyph size={16} color={appearance.accent} />}
                   disabled={isBusy}
                   badges={
                     hasBadges ? (
                       <>
-                        {sourceLabel === null ? null : <MetadataBadge label={sourceLabel} tone="muted" />}
+                        {sourceLabel === null ? null : <MetadataBadge label={masked(sourceLabel)} tone="muted" />}
                         {suggestion.branch === undefined ? null : (
                           <MetadataBadge
-                            label={suggestion.branch}
+                            label={masked(suggestion.branch)}
                             tone="accent"
                             icon={<GitBranchGlyph size={11} color={appearance.accent} />}
                           />
@@ -346,7 +360,9 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
                   ? AddProjectCopy.githubSignInNextStep
                   : enabled
                     ? addProjectSourceRowDescription(source)
-                    : state.hint
+                    : state.hint === null
+                      ? null
+                      : masked(state.hint)
               }
               icon={sourceIcon(source, appearance.muted)}
               disabled={!enabled}

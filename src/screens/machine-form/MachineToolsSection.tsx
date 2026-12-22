@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance } from '../../theme/useAppearance';
+import { Masked } from '../../broadcast/Masked';
 import AgentUpdatePasswordSheet from '../../components/machines/AgentUpdatePasswordSheet';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { DownloadGlyph, RefreshGlyph } from '../../components/sessions/icons';
@@ -115,7 +116,8 @@ function Row({
               },
             ]}
           >
-            {failed ?? done ?? row.detail}
+            {/* Paths, failures and the computer's words: masked like any drawn text in Broadcast mode. */}
+            <Masked text={failed ?? done ?? row.detail} />
           </Text>
         </View>
         {row.busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
@@ -297,7 +299,9 @@ function Notice({ text, busy, onRetry }: { text: string; busy: boolean; onRetry?
       <View style={[formStyles.row, formStyles.rowFirst]}>
         {busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
         <View style={formStyles.rowMain}>
-          <Text style={formStyles.rowDetail}>{text}</Text>
+          <Text style={formStyles.rowDetail}>
+            <Masked text={text} />
+          </Text>
         </View>
         {onRetry !== undefined ? (
           <SetupButton small label={EditMachineCopy.machineTools.retry} disabled={busy} onPress={onRetry} />
@@ -416,7 +420,11 @@ export default function MachineToolsSection({
             sessionModes={sessionModes}
             onChangeSessionMode={handleChangeSessionMode}
           />
-          {modeSaveError !== null ? <Text style={formStyles.fieldError}>{modeSaveError}</Text> : null}
+          {modeSaveError !== null ? (
+            <Text style={formStyles.fieldError}>
+              <Masked text={modeSaveError} />
+            </Text>
+          ) : null}
         </>
       )}
       <Text style={formStyles.sectionLabel}>{copy.toolsLabel}</Text>

@@ -28,7 +28,6 @@ import {
   Keyboard,
   Platform,
   Text,
-  TextInput,
   View,
   type TextInputInstance,
   type TextInputSelectionChangeEvent,
@@ -36,6 +35,13 @@ import {
 
 import GhostexHardwareKeyView from '../../../../modules/ghostex-native/src/GhostexHardwareKeyView';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+/*
+ * CDXC:ScreenshotMode 2026-12-17 DECISION: OrcDev split masking what is typed in the chat box (keys, emails and other
+ * values drawn as masked chips while typing) into its own follow-up draft PR (`feat/broadcast-mode-composer`), so
+ * Broadcast mode ships without it: here the chat box draws its draft as typed. The field and its runs still draw
+ * through React Native's own components, since the default-masked `Text` would change the text the field edits.
+ */
+import { RawText, RawTextInput as TextInput } from '../../../broadcast/rawText';
 import type { ComposerModelState } from '../../rust/composer';
 import { autoListNewline } from '../../rust/autoList';
 import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste';
@@ -640,7 +646,7 @@ function chipChildren(
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
-      <Text
+      <RawText
         key={`chip:${index}`}
         // Only a chip without edges (a secret's) can start a line, and it has no icon: one piece.
         style={line !== undefined && startsLine(text.shown, chip.bodyStart) ? [look, line] : look}
@@ -650,11 +656,11 @@ function chipChildren(
         ) : (
           <>
             {body.slice(0, icon)}
-            <Text style={styles.chipIcon}>{body.slice(icon, icon + 1)}</Text>
+            <RawText style={styles.chipIcon}>{body.slice(icon, icon + 1)}</RawText>
             {body.slice(icon + 1)}
           </>
         )}
-      </Text>,
+      </RawText>,
     );
     from = chip.bodyEnd;
   });
@@ -673,15 +679,15 @@ function plainChildren(
   key: string,
   line: ReturnType<typeof useStyles>['line'] | undefined,
 ): React.ReactNode[] {
-  if (line === undefined) return [<Text key={key}>{text.shown.slice(start, end)}</Text>];
+  if (line === undefined) return [<RawText key={key}>{text.shown.slice(start, end)}</RawText>];
   const parts: React.ReactNode[] = [];
   for (let from = start; from < end; ) {
     const lineBreak = text.shown.indexOf('\n', from);
     const to = lineBreak >= 0 && lineBreak < end ? lineBreak + 1 : end;
     parts.push(
-      <Text key={`${key}:${parts.length}`} style={startsLine(text.shown, from) ? line : undefined}>
+      <RawText key={`${key}:${parts.length}`} style={startsLine(text.shown, from) ? line : undefined}>
         {text.shown.slice(from, to)}
-      </Text>,
+      </RawText>,
     );
     from = to;
   }

@@ -39,6 +39,7 @@ import {
 } from 'react-native';
 
 import type { WindowRect } from '../../modules/ghostex-native/src/GhostexNative.types';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { measureInWindow } from '../components/common/measureInWindow';
 import ContextMenu from '../components/sessions/ContextMenu';
 import { ChatBubbleIcon, ChevronDownIcon, CloseIcon, GripIcon } from '../components/terminal/icons';
@@ -150,7 +151,12 @@ function contentKey(content: PaneContent): string {
  * (the type's name at the Web Preview's start); a files or Git changes pane's project; a usage pane's computer;
  * the type's name for the agents and attention list panes.
  */
+/** The pane bar's title as drawn: session titles, project names and page addresses are masked in Broadcast mode. */
 function usePaneTitle(content: PaneContent): string {
+  return useWasmMaskedText(usePaneRealTitle(content));
+}
+
+function usePaneRealTitle(content: PaneContent): string {
   const sessionKey = content.kind === 'session' ? content.sessionKey : null;
   const tab = useTerminalStore((state) =>
     sessionKey === null ? null : (state.tabs.find((entry) => entry.sessionKey === sessionKey) ?? null),

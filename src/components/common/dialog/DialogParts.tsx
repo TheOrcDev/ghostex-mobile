@@ -22,6 +22,7 @@ import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { colorOver, colorWithOpacity, GhostexPalette, GhostexRadii, SidebarPalette } from '../../../theme/palette';
 import { readableSecondaryText } from '../../../theme/sidebarAppearance';
 import { dialogSolidFill } from './DialogSheet';
+import { ComputerNameText } from '../../../broadcast/ComputerName';
 
 export function useDialogStyles() {
   const appearance = useAppearance();
@@ -104,9 +105,12 @@ export function DialogRow({
   recommended = false,
   detailOneLine = false,
   selected,
+  machineId,
   onPress,
 }: {
   label: string;
+  /** The saved computer a row names: its own name stays readable in Broadcast mode (src/broadcast/ComputerName.tsx). */
+  machineId?: string;
   detail?: string;
   /** Keeps the detail on one line, cut with an ellipsis (a name that can run long). */
   detailOneLine?: boolean;
@@ -136,7 +140,13 @@ export function DialogRow({
             <Text style={styles.rowRecommended}>Recommended</Text>
           </View>
         ) : (
-          <Text style={[styles.rowLabel, destructive && styles.buttonLabelDestructive]}>{label}</Text>
+          machineId !== undefined ? (
+            <ComputerNameText machineId={machineId} style={[styles.rowLabel, destructive && styles.buttonLabelDestructive]}>
+              {label}
+            </ComputerNameText>
+          ) : (
+            <Text style={[styles.rowLabel, destructive && styles.buttonLabelDestructive]}>{label}</Text>
+          )
         )}
         {detail !== undefined && detail.length > 0 ? (
           <Text style={styles.rowDetail} {...(detailOneLine ? { numberOfLines: 1 } : {})}>

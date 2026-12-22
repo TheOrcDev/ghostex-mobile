@@ -18,10 +18,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState } from 'react-native';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../app/startupStorage';
+
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { pairingDeviceName } from '../machines/pairing';
-import { useMachinesStore } from '../machines/store';
+import { isMachineEnabled, useMachinesStore } from '../machines/store';
 import { useInventoryStore } from '../inventory/store';
 import { useSettingsStore, type GhostexSettings } from '../settings/store';
 import {
@@ -118,6 +120,7 @@ function publishEntries(state: Stored): void {
   }
   useSyncedEntriesStore.setState({
     loaded: true,
+    entriesKnown,
     values,
     origins,
     hlcs,
@@ -127,7 +130,24 @@ function publishEntries(state: Stored): void {
 }
 
 let stored: Stored | null = null;
+/**
+ * The synced entries are known: the saved copy was read, or a computer has answered an exchange since.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a failed or damaged read started empty and published that as loaded, so
+ * Broadcast mode read as off and a background refresh wrote raw names to the lock screen (Astra re-review). The app
+ * still starts on `loaded` (gating it kept the app on its splash screen with sync off or no computer reachable);
+ * `entriesKnown` is published beside it for the writers of text outside the app (`broadcastModeForOutsideText`),
+ * which mask until it is true. Entries that are not known are never saved: an empty copy saved by an offline round
+ * read as known at the next start, with Broadcast mode off.
+ */
+let entriesKnown = false;
+
+/** Saves the entries, unless they came from a failed read that no computer has answered since (`entriesKnown`). */
+function saveStored(state: Stored): Promise<void> {
+  return entriesKnown ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)) : Promise.resolve();
+}
 let running = false;
+let inflightRound: Promise<boolean> | null = null;
 let started = false;
 
 function newPhoneId(): string {
@@ -136,14 +156,38 @@ function newPhoneId(): string {
   return id;
 }
 
-async function load(): Promise<Stored> {
-  if (stored !== null) return stored;
+let loading: Promise<Stored> | null = null;
+
+/**
+ * The saved entries, read once: calls made while the read is under way share it (the capture check at start loads
+ * them alongside `initSettingsSync`; a second read replaced the first one's state, CodeRabbit review).
+ */
+function load(): Promise<Stored> {
+  if (stored !== null) return Promise.resolve(stored);
+  if (loading === null) {
+    loading = readStored().finally(() => {
+      loading = null;
+    });
+  }
+  return loading;
+}
+
+async function readStored(): Promise<Stored> {
   let parsed: Partial<Stored> = {};
   try {
-    const raw = await AsyncStorage.getItem(STORAGE_KEY);
-    if (raw !== null) parsed = JSON.parse(raw) as Partial<Stored>;
+    const raw = await readStartupKey(STORAGE_KEY);
+    if (raw !== null) {
+      // A saved value that is not a record (`null`, a list, damaged entries) is a damaged read, not a fresh install.
+      const value: unknown = JSON.parse(raw);
+      const record = (item: unknown) => item !== null && typeof item === 'object' && !Array.isArray(item);
+      if (!record(value)) throw new Error('settingsSync.v1 is not a record');
+      parsed = value as Partial<Stored>;
+      if (parsed.entries !== undefined && !record(parsed.entries)) throw new Error('settingsSync.v1 entries damaged');
+    }
+    entriesKnown = true;
   } catch {
-    // A damaged copy starts empty; the computers hold everything it had.
+    // A failed or damaged read starts empty and not known (`entriesKnown`); the computers hold everything it had.
+    parsed = {};
   }
   stored = {
     phoneId: typeof parsed.phoneId === 'string' && parsed.phoneId.length >= 4 ? parsed.phoneId : newPhoneId(),
@@ -163,7 +207,7 @@ async function load(): Promise<Stored> {
   publishEntries(stored);
   if (applySyncedAppearance(stored)) {
     try {
-      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+      await saveStored(stored);
     } catch {
       // Kept for this run; applied settings are already persisted in settings.v1.
     }
@@ -175,66 +219,106 @@ function categoryOf(key: string): string {
   return key.split('/')[0] ?? '';
 }
 
-/** One exchange with each connected computer. */
-async function round(): Promise<void> {
-  if (running || AppState.currentState !== 'active') return;
-  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return;
+/**
+ * Whether `machineId` is a computer that has exchanged settings with this phone before and still takes its edits, so
+ * it may hold a synced value this phone has not seen yet.
+ */
+function isSyncedPeer(state: Stored, machineId: string): boolean {
+  return state.lastSyncAt[machineId] !== undefined && state.refused[machineId] === undefined;
+}
+
+function hasSyncedPeers(state: Stored | null): boolean {
+  if (state === null) return false;
+  return useMachinesStore
+    .getState()
+    .machines.some(
+      (machine) => !isCloudBoxMachineId(machine.id) && isMachineEnabled(machine) && isSyncedPeer(state, machine.id),
+    );
+}
+
+/**
+ * One exchange with each connected computer. Resolves to whether every computer that has synced with this phone
+ * before was reached: an edit made there meanwhile is then known here.
+ */
+function round(): Promise<boolean> {
+  if (inflightRound !== null) return inflightRound;
+  if (!useSettingsStore.getState().settings.settingsSyncThroughPhone) return Promise.resolve(true);
+  if (running || AppState.currentState !== 'active') return Promise.resolve(!hasSyncedPeers(stored));
   running = true;
-  try {
-    const state = await load();
-    for (const machine of useMachinesStore.getState().machines) {
-      if (isCloudBoxMachineId(machine.id)) continue;
-      const link = chatMachineLink(machine);
-      if (link.current() !== 'socket') continue;
-      const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
-      const answer = await link.rpc(
-        'settingsSyncExchange',
-        { phoneId: state.phoneId, name: pairingDeviceName(), entries: Object.values(state.entries) },
-        EXCHANGE_TIMEOUT_MS,
-      );
-      if (answer.error !== null) {
-        // A computer that removed this phone says so; an older Ghostex has no settings sync.
-        if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
-        continue;
+  const run = (async () => {
+    let reachedAll = true;
+    try {
+      const state = await load();
+      for (const machine of useMachinesStore.getState().machines) {
+        if (isCloudBoxMachineId(machine.id)) continue;
+        const peer = isMachineEnabled(machine) && isSyncedPeer(state, machine.id);
+        const link = chatMachineLink(machine);
+        if (link.current() !== 'socket') {
+          if (peer) reachedAll = false;
+          continue;
+        }
+        const sent = new Map(Object.values(state.entries).map((entry) => [entry.key, entry.hlc]));
+        const answer = await link.rpc(
+          'settingsSyncExchange',
+          { phoneId: state.phoneId, name: pairingDeviceName(), entries: Object.values(state.entries) },
+          EXCHANGE_TIMEOUT_MS,
+        );
+        if (answer.error !== null) {
+          // A computer that removed this phone says so; an older Ghostex has no settings sync.
+          if (answer.error.code === 'syncRemoved') state.refused[machine.id] = answer.error.message;
+          else if (peer) reachedAll = false;
+          continue;
+        }
+        const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
+        const categories = new Set(result.categories ?? []);
+        for (const [key, entry] of Object.entries(state.entries)) {
+          // What the computer was sent comes back merged; an edit made here since then stays.
+          if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
+        }
+        for (const entry of result.entries ?? []) {
+          if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
+          // An edit made on this phone while the exchange was under way is newer than what came back.
+          const current = state.entries[entry.key];
+          if (current !== undefined && current.hlc > entry.hlc) continue;
+          state.entries[entry.key] = entry;
+        }
+        state.categories[machine.id] = [...categories];
+        if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
+        state.lastSyncAt[machine.id] = Date.now();
+        delete state.refused[machine.id];
+        entriesKnown = true;
       }
-      const result = (answer.result ?? {}) as { entries?: SyncEntry[]; categories?: string[]; serverId?: unknown };
-      const categories = new Set(result.categories ?? []);
-      for (const [key, entry] of Object.entries(state.entries)) {
-        // What the computer was sent comes back merged; an edit made here since then stays.
-        if (categories.has(categoryOf(key)) && sent.get(key) === entry.hlc) delete state.entries[key];
+      // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
+      // Only once the saved computers are loaded: before that the list is empty and every id would go.
+      const machines = useMachinesStore.getState();
+      if (machines.hydrated) {
+        const saved = new Set(machines.machines.map((machine) => machine.id));
+        for (const machineId of Object.keys(state.serverIds)) {
+          if (!saved.has(machineId)) delete state.serverIds[machineId];
+        }
       }
-      for (const entry of result.entries ?? []) {
-        if (!entry || typeof entry.key !== 'string' || isPermissionEntry(entry.key)) continue;
-        // An edit made on this phone while the exchange was under way is newer than what came back.
-        const current = state.entries[entry.key];
-        if (current !== undefined && current.hlc > entry.hlc) continue;
-        state.entries[entry.key] = entry;
+      applySyncedAppearance(state);
+      await saveStored(state);
+      useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
+      publishEntries(state);
+      return reachedAll;
+    } finally {
+      running = false;
+      inflightRound = null;
+      if (againAfterRound) {
+        againAfterRound = false;
+        syncSoon();
       }
-      state.categories[machine.id] = [...categories];
-      if (typeof result.serverId === 'string' && result.serverId !== '') state.serverIds[machine.id] = result.serverId;
-      state.lastSyncAt[machine.id] = Date.now();
-      delete state.refused[machine.id];
     }
-    // A computer removed from the phone leaves no server id behind (sessionOrderComputer.ts finds the primary by it).
-    // Only once the saved computers are loaded: before that the list is empty and every id would go.
-    const machines = useMachinesStore.getState();
-    if (machines.hydrated) {
-      const saved = new Set(machines.machines.map((machine) => machine.id));
-      for (const machineId of Object.keys(state.serverIds)) {
-        if (!saved.has(machineId)) delete state.serverIds[machineId];
-      }
-    }
-    applySyncedAppearance(state);
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    useSettingsSyncStore.setState({ lastSyncAt: { ...state.lastSyncAt }, refused: { ...state.refused } });
-    publishEntries(state);
-  } finally {
-    running = false;
-    if (againAfterRound) {
-      againAfterRound = false;
-      syncSoon();
-    }
-  }
+  })();
+  inflightRound = run;
+  return run;
+}
+
+/** Runs or joins a settings sync round now so callers can read fresh merged entries before writing. */
+export async function syncNow(): Promise<boolean> {
+  await load();
+  return round();
 }
 
 let againAfterRound = false;
@@ -312,7 +396,7 @@ export async function editSyncedEntries(
   if (!changed) return;
   publishEntries(state);
   try {
-    await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    await saveStored(state);
   } catch {
     // Kept for this run; the next exchange still carries it.
   }
@@ -328,6 +412,17 @@ export async function editSyncedEntry(key: string, value: unknown): Promise<void
   await editSyncedEntries([[key, value]]);
 }
 
+/** This phone's stable settings-sync id (the same `phoneId` sent in `settingsSyncExchange`). */
+export async function getSettingsSyncPhoneId(): Promise<string> {
+  const state = await load();
+  return state.phoneId;
+}
+
+/** Ensures synced entries are loaded from storage before reading `useSyncedEntriesStore`. */
+export async function ensureSettingsSyncLoaded(): Promise<void> {
+  await load();
+}
+
 /** Starts the rounds: every half minute and whenever the app comes to the front. */
 export function initSettingsSync(): void {
   if (started) return;
@@ -337,7 +432,7 @@ export function initSettingsSync(): void {
   useSettingsStore.subscribe((state, previous) => {
     if (state.hydrated && !previous.hydrated && stored !== null) {
       if (applySyncedAppearance(stored)) {
-        void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(stored)).catch(() => {});
+        void saveStored(stored).catch(() => {});
       }
     }
   });

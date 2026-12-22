@@ -47,6 +47,7 @@ import { attachIntakeImages } from './imageIntake';
 import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
 import { useChatAutoList } from '../../../settingsSync/chatAutoList';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { sessionMenuLayoutNow } from '../../../session-menu/layout';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
@@ -566,6 +567,8 @@ export function NativeComposer({
    * in the chat.
    */
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Broadcast mode: an attach error can name a path with the computer's user in it.
+  const shownAttachError = useWasmMaskedText(attachError ?? '');
   const [focused, setFocused] = useState(false);
   const pendingPick = useRef<AttachSource | null>(null);
   /** A `/`, `@` or `+` the send menu chose, typed into the draft when the menu has closed. */
@@ -1540,7 +1543,7 @@ export function NativeComposer({
               icon="alert-circle"
               hue={toneLook('error', P.light).hue}
               title="Couldn't attach"
-              text={attachError}
+              text={shownAttachError}
               onDismiss={() => setAttachError(null)}
               dismissLabel="Dismiss"
             />
@@ -1688,6 +1691,9 @@ export function NativeComposer({
                     ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
                         projectId: '',
                         label: worktree.name,
+                        ...(worktree.realName !== undefined && worktree.realName.length > 0
+                          ? { matchLabel: worktree.realName }
+                          : {}),
                         branch: worktree.branch.length > 0 ? worktree.branch : null,
                         key: worktree.worktreeKey,
                       }))

@@ -384,7 +384,12 @@ function AdvisorCard({ id, card }: { id: string; card: JsonRecord }) {
                   </Text>
                 </View>
                 <View style={styles.advisorNoteText}>
-                  <Markdown text={str(note, 'markdown')} references={note.references} color={theme.cardMuted} />
+                  <Markdown
+                    text={str(note, 'markdown')}
+                    realText={str(note, 'realMarkdown') || undefined}
+                    references={note.references}
+                    color={theme.cardMuted}
+                  />
                 </View>
               </View>
             );

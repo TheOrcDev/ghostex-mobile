@@ -23,6 +23,7 @@ import {
   type GbotsDepartmentModel,
   type GbotsSpaceModel,
 } from '../../contract/gbots';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SidebarPalette } from '../../theme/palette';
 import { measureInWindow } from '../common/measureInWindow';
 import type { MenuAnchor } from './ContextMenu';
@@ -55,6 +56,8 @@ export default function GbotsList(props: GbotsListProps): ReactElement {
   const ink = useSidebarInk();
   const styles = listInkStyles(ink);
   const { space } = props;
+  // GBot, department names and chat previews are the user's own text: masked in Broadcast mode.
+  const departmentName = useWasmMaskedTexts(space?.departments.map((department) => department.name) ?? []);
   const block = (row: GbotRowModel): ReactElement => (
     <View key={row.projectKey}>
       <GbotRow
@@ -100,14 +103,14 @@ export default function GbotsList(props: GbotsListProps): ReactElement {
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: !department.collapsed }}
-                accessibilityLabel={`${department.name} department`}
+                accessibilityLabel={`${departmentName(department.name)} department`}
                 onPress={() => props.onToggleDepartment(department)}
                 onLongPress={() => props.onDepartmentMenu(department)}
                 style={({ pressed }) => [styles.label, pressed ? styles.pressed : null]}
               >
                 <ChevronRightGlyph size={12} color={ink.muted} rotated={!department.collapsed} />
                 <Text style={[styles.labelText, styles.labelGrow]} numberOfLines={1}>
-                  {department.name}
+                  {departmentName(department.name)}
                 </Text>
                 <Text style={styles.labelText}>{department.bots.length}</Text>
               </Pressable>
@@ -151,13 +154,14 @@ function GbotRow({
   const working = status.workingCount > 0;
   const time = preview.at === null || preview.at <= 0 ? '' : gbotTimeLabel(preview.at);
   const others = row.others.length;
+  const masked = useWasmMaskedTexts([bot.name, preview.text]);
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
       accessibilityLabel={[
-        bot.name,
-        preview.text,
+        masked(bot.name),
+        masked(preview.text),
         unread > 0 ? `${unread} unread` : '',
         waiting ? 'waiting for you' : '',
         working ? 'working' : '',
@@ -182,7 +186,7 @@ function GbotRow({
       <View style={styles.text}>
         <View style={styles.nameLine}>
           <Text style={styles.name} numberOfLines={1}>
-            {bot.name}
+            {masked(bot.name)}
           </Text>
           {bot.isLead === true ? (
             <View accessibilityLabel="Leads its department">
@@ -191,7 +195,7 @@ function GbotRow({
           ) : null}
         </View>
         <Text style={styles.preview} numberOfLines={1}>
-          {preview.text}
+          {masked(preview.text)}
         </Text>
       </View>
       <View style={styles.meta}>

@@ -7,7 +7,9 @@
 import { useAppearance } from '../../theme/useAppearance';
 import { Text, TextInput, View, type TextInputProps } from 'react-native';
 
+import { MASK_DOTS, MASK_HOST, MASK_SHORT_DOTS, maskHost, maskUsername } from '../../broadcast/mask';
 import { TailscaleFormCopy } from '../../copy/machines';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 
 import { useFormStyles } from './styles';
 
@@ -21,6 +23,12 @@ export type FormFieldProps = {
   mono?: boolean;
   multiline?: boolean;
   secureTextEntry?: boolean;
+  /**
+   * When set (Broadcast mode on a saved sensitive field), shows this read-only masked text instead
+   * of an editable input. Avoids `secureTextEntry` on non-password fields (which clears saved text
+   * on first keystroke on iOS and triggers password managers).
+   */
+  broadcastHidden?: string;
   keyboardType?: TextInputProps['keyboardType'];
   autoCapitalize?: TextInputProps['autoCapitalize'];
   autoFocus?: boolean;
@@ -36,6 +44,7 @@ export function FormField({
   mono = false,
   multiline = false,
   secureTextEntry = false,
+  broadcastHidden,
   keyboardType,
   autoCapitalize = 'none',
   autoFocus = false,
@@ -45,28 +54,44 @@ export function FormField({
   return (
     <View style={formStyles.field}>
       {label.length > 0 ? <Text style={formStyles.fieldLabel}>{label}</Text> : null}
-      <TextInput
-        keyboardAppearance={appearance.light ? 'light' : 'dark'}
-        style={[
-          formStyles.input,
-          mono ? formStyles.inputMono : null,
-          multiline ? formStyles.inputMultiline : null,
-          error !== undefined ? formStyles.inputError : null,
-        ]}
-        placeholder={placeholder}
-        placeholderTextColor={appearance.muted}
-        value={value}
-        onChangeText={onChangeText}
-        multiline={multiline}
-        secureTextEntry={secureTextEntry}
-        keyboardType={keyboardType}
-        autoCapitalize={autoCapitalize}
-        autoCorrect={false}
-        spellCheck={false}
-        autoFocus={autoFocus}
-      />
+      {broadcastHidden !== undefined ? (
+        <View style={[formStyles.input, { justifyContent: 'center' }]}>
+          <Text
+            numberOfLines={1}
+            style={[
+              { color: appearance.muted, fontSize: 15 },
+              mono ? { fontFamily: formStyles.inputMono.fontFamily } : null,
+            ]}
+          >
+            {broadcastHidden}
+          </Text>
+        </View>
+      ) : (
+        <TextInput
+          keyboardAppearance={appearance.light ? 'light' : 'dark'}
+          style={[
+            formStyles.input,
+            mono ? formStyles.inputMono : null,
+            multiline ? formStyles.inputMultiline : null,
+            error !== undefined ? formStyles.inputError : null,
+          ]}
+          placeholder={placeholder}
+          placeholderTextColor={appearance.muted}
+          value={value}
+          onChangeText={onChangeText}
+          multiline={multiline}
+          secureTextEntry={secureTextEntry}
+          keyboardType={keyboardType}
+          autoCapitalize={autoCapitalize}
+          autoCorrect={false}
+          spellCheck={false}
+          autoFocus={autoFocus}
+        />
+      )}
       {error !== undefined ? (
         <Text style={formStyles.fieldError}>{error}</Text>
+      ) : broadcastHidden !== undefined ? (
+        <Text style={formStyles.fieldHint}>Hidden in Broadcast mode. Turn Broadcast mode off to view or edit.</Text>
       ) : hint !== undefined ? (
         <Text style={formStyles.fieldHint}>{hint}</Text>
       ) : null}
@@ -128,6 +153,7 @@ export default function TailscaleFields({
   focusPassword = false,
 }: TailscaleFieldsProps) {
   const copy = TailscaleFormCopy.fields;
+  const broadcastMode = useBroadcastMode();
   return (
     <>
       <FormField
@@ -138,6 +164,7 @@ export default function TailscaleFields({
         hint={copy.addressHint}
         error={addressError}
         mono
+        broadcastHidden={broadcastMode ? (maskHost(address) || MASK_HOST) : undefined}
         keyboardType="url"
       />
       <FormField
@@ -147,6 +174,7 @@ export default function TailscaleFields({
         placeholder={copy.usernamePlaceholder}
         error={usernameError}
         mono
+        broadcastHidden={broadcastMode ? (maskUsername(username) || MASK_SHORT_DOTS) : undefined}
       />
       {passwordDisabled ? null : (
         <FormField
@@ -174,6 +202,7 @@ export function PairingAddressField({
   onChangeText: (value: string) => void;
   error?: string;
 }) {
+  const broadcastMode = useBroadcastMode();
   return (
     <FormField
       label={TailscaleFormCopy.fields.pairingAddress}
@@ -183,6 +212,7 @@ export function PairingAddressField({
       hint={TailscaleFormCopy.fields.pairingAddressHint}
       error={error}
       mono
+      broadcastHidden={broadcastMode ? MASK_DOTS : undefined}
       multiline
     />
   );

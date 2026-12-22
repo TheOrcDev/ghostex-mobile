@@ -8,6 +8,7 @@
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { Masked } from '../broadcast/Masked';
 import { Glyph } from '../chat/native/transcript/icons';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -40,7 +41,7 @@ export function VoiceTextBox() {
     <View style={styles.wrap}>
       {problem !== null ? (
         <Text style={styles.problem} accessibilityLiveRegion="polite">
-          {problem}
+          <Masked text={problem} />
         </Text>
       ) : null}
       <View style={styles.row}>

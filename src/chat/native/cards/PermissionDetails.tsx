@@ -4,6 +4,7 @@
  * which holds the DECISION); port of desktop `permission_card.rs`.
  */
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -36,6 +37,8 @@ export function PermissionDetails({
   const P = useTranscriptTheme();
   const [codeOpen, setCodeOpen] = useState(false);
   const path = str(approval, 'path');
+  // `path` is a key the chat core keeps real: masked where drawn.
+  const shownPath = useWasmMaskedText(path);
   const code = str(approval, 'code');
   const codeDisplay = approval.codeDisplay;
   const shortened = hasShortApprovalDisplay(codeDisplay);
@@ -49,16 +52,30 @@ export function PermissionDetails({
   return (
     <View style={styles.column}>
       {path.length > 0 ? (
-        <ApprovalSpansText display={approval.pathDisplay} fallback={path} style={[styles.mono, styles.path]} />
+        <ApprovalSpansText display={approval.pathDisplay} fallback={shownPath} style={[styles.mono, styles.path]} />
       ) : null}
       {code.length > 0 ? (
         <View style={styles.well}>
           {showFull ? (
             <ScrollView style={styles.codeScroll} nestedScrollEnabled>
-              <ApprovalSpansText display={codeDisplay} fallback={code} expanded style={styles.mono} selectable />
+              <ApprovalSpansText
+                display={codeDisplay}
+                fallback={code}
+                expanded
+                command
+                style={styles.mono}
+                selectable
+              />
             </ScrollView>
           ) : (
-            <ApprovalSpansText display={codeDisplay} fallback={code} expanded={false} style={styles.mono} selectable />
+            <ApprovalSpansText
+              display={codeDisplay}
+              fallback={code}
+              expanded={false}
+              command
+              style={styles.mono}
+              selectable
+            />
           )}
           {shortened ? (
             <Pressable

@@ -13,6 +13,7 @@ import type { PhoneQuietView } from '../../settings/store';
 import type { ChatStorageKey } from './events';
 import { decodeStoredDraft, nextDraftVersion, type StoredDraft } from './host-records';
 import { onStorageStoreWritten, readRecords, scanMultipleStores, writeRecord } from './storage';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 
@@ -27,6 +28,7 @@ export type ComposerBootRead = {
   modelCatalog: unknown;
   chatSettings: {
     hideAccountEmails: boolean;
+    screenshotMode: boolean;
     title: string | null;
     queueWhileWorking: boolean;
     toolCards: boolean;
@@ -329,14 +331,13 @@ export async function readComposerBoot(sessionKey: string, nowMs: number): Promi
     optionStates,
     modelOutboxes,
     modelCatalog: resolvedGlobal.modelCatalog,
-    // CDXC:Mobile 2026-09-24 WHY:
-    // The phone has no "Hide account emails" setting and no session title lookup, which is the
-    // same pair of answers the desktop brain reached through its boot read before that setting
-    // existed; both stay the boot read's so a future phone setting lands in one place.
+    // CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts (supersedes the 2026-09-24
+    // note that the phone had no hide-emails setting; Broadcast mode implies `hideAccountEmails`).
     // Tool call lines (`chatToolCallLines`) is the phone's own switch, which draws the tool call
     // card as one quiet line. Tool call cards is retired (gx-chat-core chat_look.rs, 2026-11-13).
     chatSettings: {
-      hideAccountEmails: false,
+      hideAccountEmails: isBroadcastModeOn(),
+      screenshotMode: isBroadcastModeOn(),
       title: null,
       queueWhileWorking: queueWhileWorking(useSyncedEntriesStore.getState()),
       toolCards: settings.chatToolCallLines,

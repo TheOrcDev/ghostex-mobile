@@ -18,6 +18,7 @@ import { ConnectStartCopy, PairingCopy } from '../../copy';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import type { FailureText } from './pairingFailure';
+import { Masked } from '../../broadcast/Masked';
 
 export type PairingFailureViewProps = {
   text: FailureText;
@@ -42,14 +43,20 @@ export default function PairingFailureView({ text, onScanAgain, onPaste, onUseSs
           <Text style={[setupText.titleLg, setupText.center]} accessibilityRole="header">
             {text.title}
           </Text>
-          <Text style={[setupText.lede, setupText.center]}>{text.body}</Text>
+          <Text style={[setupText.lede, setupText.center]}>
+            <Masked text={text.body} />
+          </Text>
         </View>
         {text.details !== null ? (
           <View style={styles.details}>
             <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setDetailsOpen((open) => !open)}>
               <Text style={styles.detailsToggle}>{detailsOpen ? PairingCopy.hideDetails : PairingCopy.details}</Text>
             </Pressable>
-            {detailsOpen ? <Text style={styles.detailsText}>{text.details}</Text> : null}
+            {detailsOpen ? (
+              <Text style={styles.detailsText}>
+                <Masked text={text.details} />
+              </Text>
+            ) : null}
           </View>
         ) : null}
       </View>

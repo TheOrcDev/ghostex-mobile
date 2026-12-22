@@ -12,6 +12,7 @@
  * CDXC:Dictate 2026-11-13 DECISION: User, after a failed 104 s dictation: a waveform so they can tell they are being recorded; "Transcribing with Hex, Parakeet v3" must not wrap to a second line; the recording row's dot, time and engine sat too far left; the failure was "so ugly": make it and the other errors calm and clear with Try again and Open settings; and "don't let me dictate all of this and then fail to send": an engine that can't transcribe greys the microphone and says why before anything is recorded (`unavailable`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 
@@ -341,7 +342,10 @@ export function DictationCard({
           {title}
         </Text>
       </View>
-      <Text style={styles.body}>{text}</Text>
+      <Text style={styles.body}>
+        {/* Dictation errors come from the computer and can name paths and accounts: masked in Broadcast mode. */}
+        <Masked text={text} />
+      </Text>
       {left.length > 0 || right.length > 0 ? (
         <View style={styles.cardActions}>
           {left}

@@ -80,6 +80,14 @@ export type QuestionReplyTarget = {
    * about" (CDXC:Coordinators 2026-11-15 DECISION).
    */
   name?: string;
+  /** Real-text twin of `name` (`realName`) for the chat box pill, and the title the Reply sheet masks while Broadcast mode is on. */
+  realName?: string;
+  /**
+   * The real title before it is cut, where the opener has it: the Reply sheet masks it whole, then cuts it
+   * (`cutReplyName`). CDXC:ScreenshotMode 2026-12-20 WHY: masking the already cut title left the start of a value the
+   * cut split (`alice@…`) readable (Astra review).
+   */
+  realTitle?: string;
 };
 
 /**
@@ -185,7 +193,7 @@ function addToChatBox(
   const { tags, settles } = pillTags(target);
   void chat
     .queryAsync('answerInChatBox', [
-      { draft: chat.state?.composer.text ?? '', name: target.name ?? '', tags, settles, reply },
+      { draft: chat.state?.composer.text ?? '', name: target.realName ?? target.name ?? '', tags, settles, reply },
     ])
     .then((draft) => {
       if (typeof draft !== 'string' || chat.composer === null) return;
@@ -236,7 +244,8 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
   return (
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
-      question={target?.name ?? ''}
+      // The real title: the sheet masks it while Broadcast mode is on, at every render (`ReplySheet`).
+      question={target?.realTitle ?? target?.realName ?? target?.name ?? ''}
       placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}

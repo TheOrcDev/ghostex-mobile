@@ -9,6 +9,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef } from '../../app/deepLinks';
+import { Masked } from '../../broadcast/Masked';
 import { ApprovalAlertCopy } from '../../copy';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import { dismissApprovalAlert, pruneLapsedApprovalAlerts, useApprovalAlerts } from '../../security/approvalAlerts';
@@ -43,11 +44,17 @@ export default function ApprovalAlerts() {
     <View pointerEvents="box-none" style={[styles.layer, { bottom: insets.bottom + 12 }]}>
       <View style={styles.card} accessibilityRole="alert" testID="approval-alert">
         <Text style={styles.title}>{ApprovalAlertCopy.title(computer)}</Text>
-        <Text style={styles.body}>{ask?.question ?? alert.request.summary}</Text>
+        <Text style={styles.body}>
+          <Masked text={ask?.question ?? alert.request.summary} />
+        </Text>
         {ask?.pin !== undefined ? (
-          <Text style={styles.words}>{`PIN: ${ask.pin}`}</Text>
+          <Text style={styles.words}>
+            <Masked text={`PIN: ${ask.pin}`} />
+          </Text>
         ) : ask !== null && ask.words.length > 0 ? (
-          <Text style={styles.words}>{ask.words.join(' · ')}</Text>
+          <Text style={styles.words}>
+            <Masked text={ask.words.join(' · ')} />
+          </Text>
         ) : null}
         {live.length > 1 && <Text style={styles.more}>{ApprovalAlertCopy.more(live.length - 1)}</Text>}
         <View style={styles.buttons}>

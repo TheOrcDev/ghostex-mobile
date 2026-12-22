@@ -97,6 +97,8 @@ import { UpdateComputerCard } from '../machines/UpdateComputerCard';
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { useSettingsStore } from '../settings/store';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Docs'>;
@@ -471,7 +473,11 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
             </Text>
           );
         case 'status':
-          return <Text style={styles.status}>{item.text}</Text>;
+          return (
+            <Text style={styles.status}>
+              <Masked text={item.text} />
+            </Text>
+          );
         case 'notice':
           return (
             <NoticeCard
@@ -775,9 +781,11 @@ function DocsScreenChrome({
   const setSetting = useSettingsStore((state) => state.setSetting);
   const headerMenu = useHeaderMenu();
   const openHeaderMenu = headerMenu.open;
+  // The native header draws the title as given: the project name is masked first in Broadcast mode.
+  const shownProjectName = useWasmMaskedText(projectName);
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: projectName.length > 0 ? `${DocsCopy.listTitle} · ${projectName}` : DocsCopy.listTitle,
+      title: projectName.length > 0 ? `${DocsCopy.listTitle} · ${shownProjectName}` : DocsCopy.listTitle,
       headerRight: () => (
         <View style={styles.headerButtons}>
           <HeaderButton
@@ -794,7 +802,7 @@ function DocsScreenChrome({
         </View>
       ),
     });
-  }, [headerMenu.buttonRef, navigation, openHeaderMenu, projectName, refresh, styles, appearance]);
+  }, [headerMenu.buttonRef, navigation, openHeaderMenu, projectName, shownProjectName, refresh, styles, appearance]);
   // On the iPhone Duo the same buttons stand in the side bar under Back; the search field takes the keyboard.
   useStackScreenRail(
     useMemo(

@@ -3,6 +3,10 @@ import { StatusBar } from 'expo-status-bar';
 
 import App from './App';
 import { installCrashReporting } from './src/app/crashReports';
+import { installDrawnMask } from './src/broadcast/drawnMask';
+
+// Before the first render: every drawn string follows Broadcast mode from the first frame (src/broadcast/reactNative.tsx).
+installDrawnMask();
 
 // Before the first render, so a crash while the app starts is kept too.
 installCrashReporting();

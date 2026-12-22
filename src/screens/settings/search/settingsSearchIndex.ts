@@ -1592,6 +1592,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   // Privacy & Analytics
   {
     page: 'privacy',
+    section: 'settings:privacy:broadcast',
+    group: 'Broadcast mode',
+    title: 'Broadcast mode',
+    description:
+      'Hide account emails and names, computer hosts and user names, keys, IPs, pairing codes, Find results, terminals, and non-local web previews while streaming or recording.',
+    catalog: 'screenshotMode',
+    keywords: ['broadcast', 'screenshot', 'screenshotMode', 'stream', 'record', 'recording', 'mirror', 'mask', 'hide', 'privacy'],
+  },
+  {
+    page: 'privacy',
     section: 'settings:privacy:analytics',
     group: 'Usage analytics',
     title: ANALYTICS_TOGGLE_TITLE,
@@ -1708,7 +1718,7 @@ function rank(
 /** Former page names and search aliases so renamed pages (e.g. Interface -> Themes) still appear as page cards. */
 const PAGE_SEARCH_ALIASES: Partial<Record<SettingsPageId, readonly string[]>> = {
   theme: ['Interface', 'Appearance'],
-  privacy: ['Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
+  privacy: ['Broadcast', 'Broadcast mode', 'Screenshot mode', 'Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
   coordinators: ['Orchestrators', 'Playbook', 'Threads'],
   agentsHub: ['Skills', 'AGENTS.md', 'CLAUDE.md', 'Instructions', 'Rules', 'Hooks', 'Subagents'],
 };

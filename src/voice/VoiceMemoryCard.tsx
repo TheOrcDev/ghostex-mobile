@@ -7,6 +7,7 @@
  */
 
 import { useMemo, useState } from 'react';
+import { Masked } from '../broadcast/Masked';
 import { VOICE_MEMORY_HUE, VOICE_MEMORY_WASH, colorOver, colorWithOpacity } from '../theme/palette';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -55,7 +56,9 @@ export function VoiceMemoryCard() {
             <Text style={styles.linkText}>Forget</Text>
           </Pressable>
         </View>
-        {detailsOpen ? <Text style={styles.summary}>{memory.summary}</Text> : null}
+        {detailsOpen ? <Text style={styles.summary}>
+            <Masked text={memory.summary} chat />
+          </Text> : null}
       </View>
     );
   }
@@ -77,7 +80,7 @@ export function VoiceMemoryCard() {
         </Pressable>
       </View>
       <Text style={styles.summary} numberOfLines={4}>
-        {memory.gist || memory.summary}
+        <Masked text={memory.gist || memory.summary} chat />
       </Text>
       <View style={styles.actions}>
         <Pressable

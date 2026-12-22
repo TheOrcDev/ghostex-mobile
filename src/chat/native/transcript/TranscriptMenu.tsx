@@ -152,14 +152,15 @@ export function TranscriptMenuSheet({
       if (useTranscriptMenuStore.getState().quote === quote) useTranscriptMenuStore.setState({ quote: null });
     };
   }, [enabled, quote]);
-  // The Reply sheet's quote, and the one waiting for the menu sheet to finish going away (iOS).
-  const [replyQuote, setReplyQuote] = useState<string | null>(null);
-  const replyAfterDismiss = useRef<Promise<string> | null>(null);
+  // The Reply sheet's quote (real text for the agent, and the message its words were selected from, which Broadcast
+  // mode masks them in), and the one waiting for the menu sheet to finish going away (iOS).
+  const [replyQuote, setReplyQuote] = useState<{ real: string; source: string | null } | null>(null);
+  const replyAfterDismiss = useRef<Promise<{ real: string; source: string | null }> | null>(null);
   const onMenuDismissed = useCallback(() => {
     const quote = replyAfterDismiss.current;
     replyAfterDismiss.current = null;
-    void quote?.then((text) => {
-      if (text.length > 0) setReplyQuote(text);
+    void quote?.then((entry) => {
+      if (entry.real.length > 0) setReplyQuote(entry);
     });
   }, []);
   // The Reply row quotes the menu's selection; words selected before More are quoted instead,
@@ -225,7 +226,9 @@ export function TranscriptMenuSheet({
       if (str(command, 'type') === 'replyToSelection') {
         const quote = str(command, 'quote');
         if (quote.length === 0) return false;
-        const pending = replyQuoteFor(quote);
+        const held = useTranscriptMenuStore.getState().request;
+        const source = held !== null && held.selectedWords !== null ? held.selection : null;
+        const pending = replyQuoteFor(quote).then((real) => ({ real, source }));
         if (Platform.OS === 'ios') replyAfterDismiss.current = pending;
         else void pending.then(setReplyQuote);
         return false;
@@ -245,7 +248,8 @@ export function TranscriptMenuSheet({
         {...(mention !== null ? { header: <MentionCard target={mention} homeMachineId={homeMachineId} /> } : {})}
       />
       <ReplySheet
-        quote={replyQuote}
+        quote={replyQuote?.real ?? null}
+        {...(replyQuote?.source != null ? { quoteSource: replyQuote.source } : {})}
         chat={chat}
         onClose={() => setReplyQuote(null)}
         onReply={onReply}

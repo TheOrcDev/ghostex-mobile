@@ -56,6 +56,7 @@ import {
   GbotTextField,
   useGbotFormStyles,
 } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
 
 export type GbotSettingsTab = 'profile' | 'instructions' | 'department' | 'memory' | 'routines' | 'computer' | 'api';
 type Tab = GbotSettingsTab;
@@ -259,7 +260,7 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
           <GbotFace face={saved.face} picture={saved.picture} color={gbotColorHex(draft.color)} size={26} />
         ) : null}
         <Text style={styles.title} numberOfLines={1}>
-          {name}
+          <Masked text={name} />
         </Text>
       </View>
       <View style={styles.tabs}>
@@ -321,7 +322,7 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
               onChange={(value) => set('approval', value)}
             />
             <Text style={raisingApproval ? styles.warning : styles.hint}>
-              {raisingApproval ? approvalFromComputer(name) : approvalHint(draftAgent)}
+              <Masked text={raisingApproval ? approvalFromComputer(name) : approvalHint(draftAgent)} />
             </Text>
             <Text style={styles.hint}>{GBOT_SECRET_FOLDERS_NOTE}</Text>
             {draftAgent === undefined || draftAgent.family === 'codex' ? (
@@ -331,11 +332,15 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
           <Pressable accessibilityRole="button" style={styles.field} onPress={() => setTab('department')}>
             <Text style={styles.fieldLabel}>Department</Text>
             <Text style={styles.value}>
-              {saved.departmentName.length === 0
-                ? 'None'
-                : saved.isLead
-                  ? `${saved.departmentName} (its lead)`
-                  : saved.departmentName}
+              <Masked
+                text={
+                  saved.departmentName.length === 0
+                    ? 'None'
+                    : saved.isLead
+                      ? `${saved.departmentName} (its lead)`
+                      : saved.departmentName
+                }
+              />
             </Text>
           </Pressable>
         </>
@@ -345,7 +350,9 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
           {saved.soulDriftMessage.length > 0 ? (
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>Instructions changed outside Ghostex</Text>
-              <Text style={styles.noticeBody}>{saved.soulDriftMessage}</Text>
+              <Text style={styles.noticeBody}>
+                <Masked text={saved.soulDriftMessage} />
+              </Text>
             </View>
           ) : null}
           <GbotTextField
@@ -383,7 +390,11 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
         />
       ) : null}
       {tab === 'api' ? <GbotApiView name={saved?.name ?? props.name} load={props.loadApi} act={props.actApi} /> : null}
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </GbotSheetCard>
   );
 }

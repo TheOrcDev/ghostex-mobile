@@ -42,6 +42,7 @@ import { FIND_PROMPT_AGENTS, type FindPromptRow as FindPromptRowData } from '../
 import { machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FindPrompts'>;
 
@@ -119,7 +120,7 @@ function FilterChip({
       onPress={onPress}
     >
       <Text style={[styles.chipLabel, active ? styles.chipLabelActive : null]} numberOfLines={1}>
-        {label}
+        <Masked text={label} />
       </Text>
       {chevronColor !== undefined ? <ChevronDownGlyph size={14} color={chevronColor} /> : null}
     </Pressable>
@@ -363,7 +364,12 @@ export default function FindPromptsScreen({ navigation, route }: Props) {
             numberOfLines={3}
           >
             {find.notice.message}
-            {find.notice.detail !== undefined ? <Text> {find.notice.detail}</Text> : null}
+            {find.notice.detail !== undefined ? (
+              <Text>
+                {' '}
+                <Masked text={find.notice.detail} />
+              </Text>
+            ) : null}
           </Text>
         </View>
       ) : null}

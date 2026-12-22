@@ -69,6 +69,7 @@ public final class TerminalRenderer {
         if (reverseVideo)
             canvas.drawColor(palette[TextStyle.COLOR_INDEX_FOREGROUND], PorterDuff.Mode.SRC);
 
+        final char[][] maskedRows = TerminalBroadcastMasker.maskVisibleRows(screen, topRow, endRow);
         float heightOffset = mFontLineSpacingAndAscent;
         for (int row = topRow; row < endRow; row++) {
             heightOffset += mFontLineSpacing;
@@ -81,7 +82,8 @@ public final class TerminalRenderer {
             }
 
             TerminalRow lineObject = screen.allocateFullLineIfNecessary(screen.externalToInternalRow(row));
-            final char[] line = lineObject.mText;
+            final char[] maskedLine = maskedRows != null ? maskedRows[row - topRow] : null;
+            final char[] line = maskedLine != null ? maskedLine : lineObject.mText;
             final int charsUsedInLine = lineObject.getSpaceUsed();
 
             long lastRunStyle = 0;

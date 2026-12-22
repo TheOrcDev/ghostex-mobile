@@ -61,6 +61,8 @@ import PromptDialog from '../components/common/PromptDialog';
 import { BeadsCopy } from '../copy';
 import { openComputerFile } from '../docs/openComputerFile';
 import type { RootStackParamList } from '../navigation/types';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Bead'>;
 
@@ -232,14 +234,17 @@ function BeadScreenView({ navigation, route }: Props) {
     [beadId, machineId, project],
   );
 
+  // Bead titles, labels and links are the project's own words: masked in Broadcast mode (the header too).
+  const shownEpicTitle = useWasmMaskedText(epic !== null ? epic.title : '');
+  const maskedSheet = useWasmMaskedTexts([sheet?.title ?? '', sheet?.subtitle ?? '']);
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: epic !== null ? epic.title : '',
+      title: shownEpicTitle,
       headerStyle: { backgroundColor: theme.background },
       headerTintColor: theme.foreground,
       contentStyle: { backgroundColor: theme.background },
     });
-  }, [epic, navigation, theme]);
+  }, [shownEpicTitle, navigation, theme]);
 
   if (row !== null && page === null && pageError !== null) {
     return (
@@ -499,7 +504,9 @@ function BeadScreenView({ navigation, route }: Props) {
           <Text style={styles.id} selectable>
             {row.id}
           </Text>
-          <Text style={styles.muted}>· {page.row.meta[0] ?? ''}</Text>
+          <Text style={styles.muted}>
+            · <Masked text={page.row.meta[0] ?? ''} />
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={BeadsCopy.copyId}
@@ -516,7 +523,7 @@ function BeadScreenView({ navigation, route }: Props) {
           </View>
         </View>
         <Text style={styles.title} selectable>
-          {row.title}
+          <Masked text={row.title} />
         </Text>
 
         <View style={styles.actions}>
@@ -570,7 +577,9 @@ function BeadScreenView({ navigation, route }: Props) {
               .filter((label) => label !== 'human')
               .map((label) => (
                 <Pressable key={label} accessibilityRole="button" onPress={() => labelMenu(label)} style={styles.chip}>
-                  <Text style={styles.chipText}>{label}</Text>
+                  <Text style={styles.chipText}>
+                    <Masked text={label} />
+                  </Text>
                 </Pressable>
               ))}
             <Pressable accessibilityRole="button" onPress={addLabel} style={[styles.chip, styles.chipAdd]}>
@@ -593,7 +602,7 @@ function BeadScreenView({ navigation, route }: Props) {
                 >
                   <Glyph name={kind === 'externalRef' ? 'link' : 'file'} size={12} color={theme.muted} />
                   <Text style={styles.chipText} numberOfLines={1}>
-                    {linkLabel(link)}
+                    <Masked text={linkLabel(link)} />
                   </Text>
                   {canEditLinks ? (
                     <Pressable hitSlop={8} accessibilityLabel={BeadsCopy.changeLink} onPress={() => linkMenu(kind, link)}>
@@ -620,7 +629,7 @@ function BeadScreenView({ navigation, route }: Props) {
               style={styles.epicLink}
             >
               <Text style={styles.link} numberOfLines={1}>
-                {epic.title}
+                <Masked text={epic.title} />
               </Text>
               <Text style={styles.muted}>{`${epicProgress.done}/${epicProgress.total} done`}</Text>
             </Pressable>
@@ -628,22 +637,28 @@ function BeadScreenView({ navigation, route }: Props) {
         ) : null}
         {summary !== null ? (
           <Field label={BeadsCopy.progress}>
-            <Text style={styles.value}>{summary.text}</Text>
+            <Text style={styles.value}>
+              <Masked text={summary.text} />
+            </Text>
           </Field>
         ) : null}
 
         <Field label={BeadsCopy.claimedBy}>
-          <Text style={styles.value}>{assignee !== null && assignee !== undefined && assignee.length > 0 ? assignee : BeadsCopy.nobody}</Text>
+          <Text style={styles.value}>
+            {assignee !== null && assignee !== undefined && assignee.length > 0 ? <Masked text={assignee} /> : BeadsCopy.nobody}
+          </Text>
         </Field>
 
         <Text style={styles.heading}>{BeadsCopy.description.toUpperCase()}</Text>
         {detailsLoading && details === null ? (
           <ActivityIndicator color={theme.muted} style={styles.spinner} />
         ) : detailsError !== null && details === null ? (
-          <Text style={styles.mutedLeft}>{detailsError}</Text>
+          <Text style={styles.mutedLeft}>
+            <Masked text={detailsError} />
+          </Text>
         ) : (
           <Text style={details?.description ? styles.body : styles.mutedLeft} selectable>
-            {details?.description || BeadsCopy.noDescription}
+            {details?.description ? <Masked text={details.description} /> : BeadsCopy.noDescription}
           </Text>
         )}
 
@@ -653,10 +668,12 @@ function BeadScreenView({ navigation, route }: Props) {
           return (
             <View key={index} style={styles.comment}>
               <Text style={styles.commentMeta}>
-                {[entryComment.author, when !== null ? relativeAgo(when) : ''].filter((part) => part.length > 0).join(' · ')}
+                <Masked text={entryComment.author} />
+                {entryComment.author.length > 0 && when !== null ? ' · ' : ''}
+                {when !== null ? relativeAgo(when) : ''}
               </Text>
               <Text style={styles.body} selectable>
-                {entryComment.text}
+                <Masked text={entryComment.text} />
               </Text>
             </View>
           );
@@ -682,8 +699,8 @@ function BeadScreenView({ navigation, route }: Props) {
       </ScrollView>
       <ActionSheet
         visible={sheet !== null}
-        title={sheet?.title ?? ''}
-        subtitle={sheet?.subtitle}
+        title={maskedSheet(sheet?.title ?? '')}
+        subtitle={sheet?.subtitle !== undefined ? maskedSheet(sheet.subtitle) : undefined}
         items={sheet?.items ?? []}
         onClose={() => setSheet(null)}
       />

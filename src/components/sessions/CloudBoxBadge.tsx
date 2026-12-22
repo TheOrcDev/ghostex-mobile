@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { GhostexSessionCloudBox } from '../../contract/mobileSummary';
 import { cloudBoxDotColor, cloudBoxStateLabel } from '../../cloudBoxes/types';
 import { CloudGlyph } from './icons';
@@ -16,7 +17,8 @@ import { ds } from './rows';
 export default function CloudBoxBadge({ cloudBox }: { cloudBox: GhostexSessionCloudBox }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const name = cloudBox.boxName.trim().length > 0 ? cloudBox.boxName : 'Cloud';
+  // Cloud box names are the user's own: masked in Broadcast mode.
+  const name = useWasmMaskedText(cloudBox.boxName.trim().length > 0 ? cloudBox.boxName : 'Cloud');
   const dot = cloudBoxDotColor(cloudBox.state);
   return (
     <View

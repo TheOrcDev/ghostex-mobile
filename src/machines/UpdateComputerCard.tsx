@@ -17,6 +17,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
+import { Masked } from '../broadcast/Masked';
 import { navigationRef } from '../app/deepLinks';
 import { NoticeCard, type NoticeAction } from '../components/common/NoticeCard';
 import { t } from '../i18n';
@@ -57,7 +58,7 @@ export function UpdateComputerCard({
     >
       {status !== null && status.length > 0 ? (
         <Text selectable style={[styles.status, { color: appearance.muted }]}>
-          {t(status)}
+          <Masked text={t(status)} />
         </Text>
       ) : null}
     </NoticeCard>

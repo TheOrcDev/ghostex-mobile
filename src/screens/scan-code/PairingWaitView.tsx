@@ -6,9 +6,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { MASK_SHORT_DOTS } from '../../broadcast/mask';
 import SetupStepsSheet from '../../components/onboarding/SetupStepsSheet';
 import { SetupButton, useSetupText } from '../../components/onboarding/SetupPrimitives';
 import { PairingCopy } from '../../copy';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
@@ -28,6 +30,7 @@ function minutesLeft(giveUpAtMs: number): number {
 
 export default function PairingWaitView({ computer, pin, words, giveUpAtMs, onCancel }: PairingWaitViewProps) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const setupText = useSetupText();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -53,18 +56,26 @@ export default function PairingWaitView({ computer, pin, words, giveUpAtMs, onCa
           </Text>
         </View>
         {pinChars !== null ? (
-          <View style={styles.pinRow} accessible accessibilityLabel={`PIN ${pinChars.join(' ')}`}>
+          <View
+            style={styles.pinRow}
+            accessible
+            accessibilityLabel={broadcastMode ? 'PIN hidden in Broadcast mode' : `PIN ${pinChars.join(' ')}`}
+          >
             {pinChars.map((ch, idx) => (
               <View key={idx} style={styles.pinBox}>
-                <Text style={styles.pinChar}>{ch}</Text>
+                <Text style={styles.pinChar}>{broadcastMode ? '•' : ch}</Text>
               </View>
             ))}
           </View>
         ) : (
-          <View style={styles.wordsCard} accessible accessibilityLabel={words.join(', ')}>
-            {words.map((word) => (
-              <Text key={word} style={styles.word}>
-                {word}
+          <View
+            style={styles.wordsCard}
+            accessible
+            accessibilityLabel={broadcastMode ? 'Pairing words hidden in Broadcast mode' : words.join(', ')}
+          >
+            {words.map((word, index) => (
+              <Text key={`${index}:${word}`} style={styles.word}>
+                {broadcastMode ? MASK_SHORT_DOTS : word}
               </Text>
             ))}
           </View>

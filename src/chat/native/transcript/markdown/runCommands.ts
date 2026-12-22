@@ -10,7 +10,7 @@
  * block (`MessageActions.tsx`).
  */
 
-import { parseMarkdown, type Block, type Inline } from './parse';
+import { inlineText, parseMarkdown, type Block, type Inline } from './parse';
 
 const RUN_COMMAND_HREF_PREFIX = 'ghostex-run:';
 /**
@@ -54,17 +54,23 @@ export function commandFromHref(href: string): string | null {
 }
 
 /**
- * A command a message holds: an inline span's (`inline`) or a code block's; `shape` when the span is
- * a command only by its shape (`isShapeCommandHref`).
+ * A command a message holds: an inline span's (`inline`) or a code block's; `command` is the real
+ * command to copy/paste/run (never drawn), `label` is the drawn (masked) label for menus that show
+ * the command as text, and `shape` is true when the span is a command only by its shape
+ * (`isShapeCommandHref`).
  */
-export type MessageCommand = { command: string; inline: boolean; shape: boolean };
+export type MessageCommand = { command: string; label: string; inline: boolean; shape: boolean };
 
 function inlineCommands(inlines: readonly Inline[], out: MessageCommand[]): void {
   for (const inline of inlines) {
     if (inline.t === 'link') {
       const command = commandFromHref(inline.href);
-      if (command !== null) out.push({ command, inline: true, shape: isShapeCommandHref(inline.href) });
-      else inlineCommands(inline.c, out);
+      if (command !== null) {
+        const label = inlineText(inline.c).trim() || inline.label.trim();
+        out.push({ command, label, inline: true, shape: isShapeCommandHref(inline.href) });
+      } else {
+        inlineCommands(inline.c, out);
+      }
     } else if (inline.t === 'strong' || inline.t === 'em' || inline.t === 'del') {
       inlineCommands(inline.c, out);
     }
@@ -75,7 +81,10 @@ function blockCommands(blocks: readonly Block[], out: MessageCommand[]): void {
   for (const block of blocks) {
     switch (block.t) {
       case 'code':
-        if (block.run !== null) out.push({ command: block.run, inline: false, shape: false });
+        if (block.run !== null) {
+          const label = block.text.trim().split('\n')[0]?.trim() ?? '';
+          out.push({ command: block.run, label, inline: false, shape: false });
+        }
         break;
       case 'p':
       case 'h':

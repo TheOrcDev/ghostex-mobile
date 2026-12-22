@@ -10,6 +10,8 @@
  * one: the card sits on the chat's glass (the user's standing rule, no black fills on glass).
  */
 
+import { commandLabel, commandText } from '../../../broadcast/drawnRegistry';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import {
   Children,
   forwardRef,
@@ -1655,7 +1657,8 @@ function DockRow({
   const error = str(row, 'error');
   // Why the agent flagged an approval ("Dangerous rm operation …"), on the row itself.
   const note = obj(row.note);
-  const noteText = note === null ? '' : str(note, 'text');
+  // `note` is a key the chat core keeps real: its words are masked where drawn.
+  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'));
   const rawButtons = arr(row.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
@@ -1980,17 +1983,29 @@ function DockRow({
             ) : null}
             {description.length > 0 ? (
               <View style={{ marginTop: bodyLead }}>
-                <WorkDescription text={description} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
+                <WorkDescription
+                  text={description}
+                  realText={str(row, 'realBody') || undefined}
+                  color={P.cardMuted}
+                  title={str(row, 'title')}
+                  dispatch={dispatch}
+                />
               </View>
             ) : null}
             {opened ? (
               statusDetailsOpen ? (
-                <StatusDetailsBox details={statusDetails} title={str(row, 'title')} dispatch={dispatch} />
+                <StatusDetailsBox
+                  details={statusDetails}
+                  realDetails={str(row, 'realDetailsBody') || undefined}
+                  title={str(row, 'title')}
+                  dispatch={dispatch}
+                />
               ) : null
             ) : (
               <StatusDetailsFold
                 rowKey={str(row, 'key')}
                 details={str(row, 'detailsBody')}
+                realDetails={str(row, 'realDetailsBody') || undefined}
                 title={str(row, 'title')}
                 dispatch={dispatch}
               />
@@ -2141,6 +2156,7 @@ function CommandStrip({
 
   const rawCommand = str(row, 'command').trim();
   if (rawCommand.length === 0) return null;
+  const copyCommand = str(row, 'copyCommand').trim() || undefined;
 
   const runAction = obj(row.runCommand);
   const stopAction = obj(row.stopCommand);
@@ -2149,17 +2165,18 @@ function CommandStrip({
   const canRun = runAction !== null;
 
   if (!canRun && runState.length === 0) {
-    return <CommandChip command={rawCommand} inline={!compact} />;
+    return <CommandChip command={rawCommand} copy={copyCommand} inline={!compact} />;
   }
 
   const cleanCmd = displayCommand(rawCommand);
+  const copyCmd = displayCommand(copyCommand ?? rawCommand);
   const runCmd = run !== null && str(run, 'command').trim().length > 0 ? str(run, 'command').trim() : cleanCmd;
   const hostName = computerName.trim();
   const runLabel = hostName.length > 0 ? `Run on ${hostName}` : 'Run on computer';
   const targetHost = hostName.length > 0 ? hostName : 'your computer';
 
   const copyNow = () => {
-    void Clipboard.setStringAsync(cleanCmd);
+    void Clipboard.setStringAsync(copyCmd);
     setCopied(true);
   };
 
@@ -2172,7 +2189,7 @@ function CommandStrip({
         <View style={styles.cmdStripActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Copy command ${cleanCmd}`}
+            {...commandLabel('Copy command ', cleanCmd)}
             hitSlop={WORK_BUTTON_SLOP}
             onPress={copyNow}
             style={({ pressed }) => [styles.cmdQuietBtn, pressed && { backgroundColor: P.ink(0.08) }]}
@@ -2182,7 +2199,7 @@ function CommandStrip({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`${runLabel}: ${cleanCmd}`}
+            {...commandLabel(`${runLabel}: `, cleanCmd)}
             hitSlop={WORK_BUTTON_SLOP}
             onPress={() => dispatch(runAction as never)}
             style={({ pressed }) => [styles.cmdRunBtn, pressed && { backgroundColor: P.ink(0.14) }]}
@@ -2319,7 +2336,7 @@ function CommandStrip({
  * `dock_command_chip`): the chat's monospace in a quiet chip, a tap copying it and saying Copied
  * for a moment. The row's long-press menu has Copy command too (`workMenuRows`).
  */
-function CommandChip({ command, inline = false }: { command: string; inline?: boolean }) {
+function CommandChip({ command, copy, inline = false }: { command: string; copy?: string; inline?: boolean }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const body = useBodyColor();
@@ -2332,10 +2349,10 @@ function CommandChip({ command, inline = false }: { command: string; inline?: bo
   const chip = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Copy command ${command}`}
+      {...commandLabel('Copy command ', command)}
       hitSlop={WORK_BUTTON_SLOP}
       onPress={() => {
-        void Clipboard.setStringAsync(command);
+        void Clipboard.setStringAsync(copy ?? command);
         setCopied(true);
       }}
       style={({ pressed }) => [styles.commandChip, pressed && { backgroundColor: P.ink(0.1) }]}
@@ -2368,7 +2385,10 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
     return () => clearTimeout(timer);
   }, [copied]);
   const command = str(row, 'command');
+  const copyCommand = str(row, 'copyCommand');
   const path = str(row, 'path');
+  // `path` is a key the chat core keeps real: masked where drawn.
+  const shownPath = useWasmMaskedText(path);
   const hasCommand = command.trim().length > 0;
   const hasPath = path.trim().length > 0;
   if (!hasCommand && !hasPath) return null;
@@ -2386,16 +2406,16 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
       {hasPath ? (
         <ApprovalSpansText
           display={row.pathDisplay}
-          fallback={path}
+          fallback={shownPath}
           style={[styles.commandChipText, { color: P.cardMuted }]}
         />
       ) : null}
       {hasCommand ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${plain ? 'Copy message' : 'Copy command'} ${command}`}
+          {...commandLabel(plain ? 'Copy message ' : 'Copy command ', command, !plain)}
           onPress={() => {
-            void Clipboard.setStringAsync(command);
+            void Clipboard.setStringAsync(copyCommand || command);
             setCopied(true);
           }}
           style={({ pressed }) => [styles.approvalCommand, pressed && { backgroundColor: P.ink(0.1) }]}
@@ -2405,10 +2425,14 @@ function ApprovalCommand({ row }: { row: JsonRecord }) {
               display={display}
               fallback={command}
               expanded={open}
+              command={!plain}
               style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}
             />
           ) : (
-            <Text style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}>
+            <Text
+              {...commandText(!plain)}
+              style={[plain ? styles.approvalMessageText : styles.commandChipText, { color: body }]}
+            >
               {shown}
               {ellipsis ? '\n…' : ''}
             </Text>

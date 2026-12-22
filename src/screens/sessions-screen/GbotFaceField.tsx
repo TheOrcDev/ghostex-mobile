@@ -19,6 +19,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import GbotFace from '../../components/sessions/GbotFace';
 import { GBOT_FACE_EMOJI, GBOT_GHOST_FACES, GBOT_PICTURE_MAX_CHARS } from '../../contract/gbots';
 import { useGbotFormStyles } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
 
 /** The picture's side, in pixels, once shrunk. */
 const PICTURE_SIDE = 160;
@@ -170,7 +171,11 @@ export default function GbotFaceField({ face, picture, colorHex, save }: GbotFac
         </Pressable>
       </View>
       <Text style={styles.hint}>How it looks in your GBots list. Saved as soon as you pick.</Text>
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
       {shrinking !== null ? (
         <View style={{ width: 1, height: 1, opacity: 0, position: 'absolute' }} pointerEvents="none">
           <WebView

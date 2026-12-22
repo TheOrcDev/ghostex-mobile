@@ -13,6 +13,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import DateTimeWheelSheet from './DateTimeWheelSheet';
 import DialogSheet, { type DialogSheetProps } from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogRow, DialogRows, DialogTitle } from './DialogParts';
@@ -136,6 +137,11 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
     // Only on mount: a sheet that was shown leaves through `onClosed`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Broadcast mode: an alert can carry a session's title or an error's path (`showAlert` callers), so both are masked.
+  const title = useWasmMaskedText(request.title);
+  const message = useWasmMaskedText(request.message ?? '');
+  // Three or more choices are drawn as rows, which callers fill with names (computers' projects, sessions).
+  const buttonText = useWasmMaskedTexts(request.buttons.map((button) => button.text ?? ''));
   if (request.dateTime !== undefined) {
     const { onSet, ...picker } = request.dateTime;
     return (
@@ -161,18 +167,18 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
       onShow={() => {
         presented.current = true;
       }}
-      accessibilityLabel={request.title}
+      accessibilityLabel={title}
       onDismiss={() => dismissAlert(request.id)}
       onClosed={() => alertClosed(request.id)}
     >
-      <DialogTitle>{request.title}</DialogTitle>
-      {request.message !== undefined ? <DialogMessage>{request.message}</DialogMessage> : null}
+      <DialogTitle>{title}</DialogTitle>
+      {request.message !== undefined ? <DialogMessage>{message}</DialogMessage> : null}
       {asRows ? (
         <DialogRows>
           {actions.map((button, index) => (
             <DialogRow
               key={`${index}-${button.text ?? ''}`}
-              label={button.text ?? 'OK'}
+              label={button.text !== undefined ? buttonText(button.text) : 'OK'}
               destructive={button.style === 'destructive'}
               onPress={() => answerAlert(request.id, button)}
             />
@@ -185,13 +191,15 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
           : actions.map((button, index) => (
               <DialogButton
                 key={`${index}-${button.text ?? ''}`}
-                label={button.text ?? 'OK'}
+                label={button.text !== undefined ? buttonText(button.text) : 'OK'}
                 kind={button.style === 'destructive' ? 'destructive' : 'primary'}
                 onPress={() => answerAlert(request.id, button)}
               />
             ))}
         {cancel !== undefined ? (
-          <DialogButton label={cancel.text ?? 'Cancel'} kind="neutral" onPress={() => answerAlert(request.id, cancel)} />
+          <DialogButton
+            label={cancel.text !== undefined ? buttonText(cancel.text) : 'Cancel'}
+            kind="neutral" onPress={() => answerAlert(request.id, cancel)} />
         ) : null}
       </DialogButtons>
     </DialogSheet>
