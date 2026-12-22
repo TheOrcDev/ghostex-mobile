@@ -156,6 +156,31 @@ export function ModelMenuSheet({
   const refresh = obj(menu?.refresh);
   const refreshAvailable = isTrue(refresh, 'available');
   const refreshBusy = isTrue(refresh, 'busy');
+  /*
+   * CDXC:AgentProviders 2026-12-22 DECISION: User, about the model picker of a chat on a CLIProxyAPI hub: "for the model selector that we have for cliproxy shouldn't we add refresh button?" A tab that lists too few models for the search field (six or fewer, Claude's among them) shows the same button at the right end of its tab row, before the "+", as the desktop pop-up does (`refresh_in_tab_row` in option_menu/model_menu/render.rs); the search field's own rule is unchanged.
+   */
+  const refreshButton = (inTabRow: boolean) =>
+    refresh === null ? null : (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={str(refresh, 'tooltip')}
+        accessibilityState={{ disabled: !refreshAvailable, busy: refreshBusy }}
+        disabled={!refreshAvailable || refreshBusy}
+        hitSlop={8}
+        onPress={() => dispatch({ type: 'modelMenuRefresh', tab })}
+        style={({ pressed }) =>
+          inTabRow
+            ? [styles.tab, pressed ? styles.tabPressed : null]
+            : [styles.rowButton, pressed ? styles.rowButtonPressed : null]
+        }
+      >
+        {refreshBusy ? (
+          <Spinner size={inTabRow ? 18 : 16} color={P.ink(0.64)} />
+        ) : (
+          <Glyph name="refresh" size={inTabRow ? 18 : 16} color={P.ink(refreshAvailable ? 0.64 : 0.26)} />
+        )}
+      </Pressable>
+    );
   const search = (text: string): void => {
     setQuery(text);
     setCursor(null);
@@ -386,6 +411,7 @@ export function ModelMenuSheet({
               );
             })}
           </ScrollView>
+          {searchEnabled ? null : refreshButton(true)}
           {isTrue(menu, 'addAgent') ? (
             // The "+" at the row's right end, as on desktop (CDXC:AgentLauncher 2026-11-21 in
             // gx-chat-core menus/picker/projection.rs): this computer's Agent CLIs, where more are installed.
@@ -436,23 +462,7 @@ export function ModelMenuSheet({
                 <Glyph name="x" size={16} color={P.ink(0.64)} />
               </Pressable>
             ) : null}
-            {refresh !== null ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={str(refresh, 'tooltip')}
-                accessibilityState={{ disabled: !refreshAvailable, busy: refreshBusy }}
-                disabled={!refreshAvailable || refreshBusy}
-                hitSlop={8}
-                onPress={() => dispatch({ type: 'modelMenuRefresh', tab })}
-                style={({ pressed }) => [styles.rowButton, pressed ? styles.rowButtonPressed : null]}
-              >
-                {refreshBusy ? (
-                  <Spinner size={16} color={P.ink(0.64)} />
-                ) : (
-                  <Glyph name="refresh" size={16} color={P.ink(refreshAvailable ? 0.64 : 0.26)} />
-                )}
-              </Pressable>
-            ) : null}
+            {refreshButton(false)}
           </View>
         ) : null}
         <ScrollView

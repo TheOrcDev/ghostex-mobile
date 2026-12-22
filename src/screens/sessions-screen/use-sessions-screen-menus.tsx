@@ -9,7 +9,8 @@
 
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
 import { unifiedNewSessionTarget, type ActiveProject } from '../../contract/unified/choices';
-import { snoozeWakeAt } from '../../contract/unified/snooze';
+import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
+import { snoozeEnd } from '../../contract/unified/snooze';
 import { useCallback, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -907,8 +908,11 @@ export function useSessionsScreenMenus({
           const ctx = scope.session;
           if (ctx === undefined || snoozeSession === undefined) throw new Error('Snooze needs a session.');
           setOverlay(NONE);
-          const wakeAt = menuCommand.type === 'snooze' ? snoozeWakeAt(menuCommand.preset, new Date()) : null;
-          void snoozeSession(machine, ctx.item.session, wakeAt);
+          const { session } = ctx.item;
+          if (menuCommand.type === 'unsnooze') void snoozeSession(machine, session, null);
+          else if (menuCommand.length === null) {
+            pickSnoozeEnd((untilMs) => void snoozeSession(machine, session, new Date(untilMs)));
+          } else void snoozeSession(machine, session, new Date(snoozeEnd(menuCommand.length, Date.now())));
           return;
         }
         case 'answerWorkCleanup': {

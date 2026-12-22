@@ -550,6 +550,8 @@ export type ProjectedMessage = {
   pageAnswers?: Json;
   /** Additional answered page/form envelopes when one message carries multiple; omitted when single. */
   extraPageAnswers?: Json[];
+  /** Quiet page context for an "Ask for changes…" user message (`{pageId, title, label, pickedCount, page?}`). */
+  pageChange?: Json;
   /** Messages this row's tool calls sent other agents: `{key, title, detail, body, markdown,
    * markdownReferences, failed}`. Desktop: `inter_agent_message.rs`. */
   sentMessages?: Json;

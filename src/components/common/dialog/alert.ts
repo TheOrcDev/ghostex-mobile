@@ -26,6 +26,21 @@ export type AlertRequest = {
   readonly message: string | undefined;
   readonly buttons: readonly AlertButton[];
   readonly options: AlertOptions | undefined;
+  /** The app's date and time wheels instead of a question (`showDateTimePicker`). */
+  readonly dateTime?: DateTimeRequest;
+};
+
+/** What `DateTimeWheelSheet` shows and hands back. */
+export type DateTimeRequest = {
+  readonly title: string;
+  /** The button that takes the picked time, "Set" when not given. */
+  readonly confirm?: string;
+  /** The line above the wheels reads "Back Thu 24 Dec, 09:00": when something put away returns. */
+  readonly returns?: boolean;
+  readonly value: Date;
+  readonly min: Date;
+  readonly max: Date;
+  readonly onSet: (value: Date) => void;
 };
 
 type State = {
@@ -61,6 +76,22 @@ export function showAlert(title: string, message?: string, buttons?: AlertButton
     message: message !== undefined && message.length > 0 ? message : undefined,
     buttons: buttons !== undefined && buttons.length > 0 ? buttons : [{ text: 'OK' }],
     options,
+  };
+  set({ ...state, queue: [...state.queue, request] });
+}
+
+/**
+ * The app's date and time sheet as a question: over the sheet it is asked from, which stays open underneath.
+ * `onSet` runs once it has gone; Cancel, Back and a tap outside run nothing.
+ */
+export function showDateTimePicker(dateTime: DateTimeRequest): void {
+  const request: AlertRequest = {
+    id: nextId++,
+    title: dateTime.title,
+    message: undefined,
+    buttons: [{ text: 'Cancel', style: 'cancel' }],
+    options: undefined,
+    dateTime,
   };
   set({ ...state, queue: [...state.queue, request] });
 }
