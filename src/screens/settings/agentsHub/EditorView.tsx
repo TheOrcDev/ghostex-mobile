@@ -13,11 +13,13 @@ import { create } from 'zustand';
 
 import { Glyph } from '../../../chat/native/cards/icons';
 import { showToast } from '../../../components/common/appToast';
+import BroadcastCover from '../../../components/common/BroadcastCover';
 import { useTwoColumns } from '../../../components/common/verticalBar/VerticalBarArea';
 import { AgentsHubCopy } from '../../../copy/agentsHub';
 import { t } from '../../../i18n';
 import type { RootStackParamList } from '../../../navigation/types';
 import { readAgentsHubFile, saveAgentsHubFile } from '../../../settings/agentsHub';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../../theme/palette';
 import { useAppearance } from '../../../theme/useAppearance';
 import { Caption, NoticeCard } from '../SettingsControls';
@@ -77,6 +79,20 @@ export function EditorView({ path, title, strip }: { path: string; title: string
   const [state, setState] = useState<EditorState>({ kind: 'loading' });
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
+  /*
+   * CDXC:ScreenshotMode 2026-12-22 WHY: agents' settings files, MCP configs and hooks often hold API keys, and an
+   * editable field draws its own text, which no mask reaches. Broadcast mode covers the file until Show this file, as
+   * the Docs viewer covers a computer's file (DocViewerScreen.tsx); the desktop's Agents Hub covers its editor too
+   * (apps/desktop/src/app/window/agents_hub/library_file.rs). Showing it lasts one broadcast. The draft is kept.
+   */
+  const broadcastMode = useBroadcastMode();
+  const [shownInBroadcast, setShownInBroadcast] = useState(false);
+  const [shownBroadcastMode, setShownBroadcastMode] = useState(broadcastMode);
+  if (shownBroadcastMode !== broadcastMode) {
+    setShownBroadcastMode(broadcastMode);
+    setShownInBroadcast(false);
+  }
+  const covered = broadcastMode && (!shownInBroadcast || shownBroadcastMode !== broadcastMode);
 
   const read = useCallback(async () => {
     setState({ kind: 'loading' });
@@ -208,21 +224,27 @@ export function EditorView({ path, title, strip }: { path: string; title: string
       {state.kind === 'ready' && state.conflict === null ? (
         <>
           {!state.exists ? <Caption>{AgentsHubCopy.newFile}</Caption> : null}
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            multiline
-            scrollEnabled={false}
-            autoCapitalize="none"
-            autoCorrect={false}
-            spellCheck={false}
-            textAlignVertical="top"
-            accessibilityLabel={title}
-            style={[
-              styles.editor,
-              { color: appearance.foreground, backgroundColor: appearance.input, borderColor: appearance.border },
-            ]}
-          />
+          {covered ? (
+            <View style={styles.cover}>
+              <BroadcastCover kind="doc" onAllow={() => setShownInBroadcast(true)} />
+            </View>
+          ) : (
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+              scrollEnabled={false}
+              autoCapitalize="none"
+              autoCorrect={false}
+              spellCheck={false}
+              textAlignVertical="top"
+              accessibilityLabel={title}
+              style={[
+                styles.editor,
+                { color: appearance.foreground, backgroundColor: appearance.input, borderColor: appearance.border },
+              ]}
+            />
+          )}
         </>
       ) : null}
     </>
@@ -250,6 +272,8 @@ const styles = StyleSheet.create({
   },
   stripText: { flex: 1, fontSize: 13, lineHeight: 18 },
   buttons: { gap: 8, marginTop: 4 },
+  /** Room for the cover's card, which fills it. */
+  cover: { minHeight: 320 },
   editor: {
     minHeight: 320,
     padding: 10,

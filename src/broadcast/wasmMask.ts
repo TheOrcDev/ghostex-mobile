@@ -4,10 +4,10 @@
  * `realSelection` -> `gx_real_selection`, built by `cargo xtask build-mobile-chat-wasm`).
  *
  * CDXC:ScreenshotMode 2026-12-16 WHY:
- * Until the desktop PR merges and `assets/chat-core/chat-core.html` is rebuilt, the bundled WASM
- * page does not handle `screenMask`, `setKnownValues`, or `realSelection`. Such a page answers
- * `unknownOp`, and only that answer marks the page unsupported, so callers use
- * `src/broadcast/mask.ts` instead for that page.
+ * A `assets/chat-core/chat-core.html` built before maddada/Ghostex#1771 (merged 2026-12-18) does not
+ * handle `screenMask`, `setKnownValues`, or `realSelection`. Such a page answers `unknownOp`, and
+ * only that answer marks the page unsupported, so callers use `src/broadcast/mask.ts` instead for
+ * that page.
  *
  * CDXC:ScreenshotMode 2026-12-19 WHY:
  * Any failed call (the 20 s start wait Android hits on every return from the background, a page
