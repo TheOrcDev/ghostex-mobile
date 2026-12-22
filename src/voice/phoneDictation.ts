@@ -116,11 +116,13 @@ export function isPhoneRecognitionActive(): boolean {
 }
 
 /**
- * Starts the phone's recognizer. `onEnded` hears when it stops by itself (a pause the recognizer took as the end, or an
+ * Starts the phone's recognizer. `onHeard` hears the words so far each time they change; the last ones may still change
+ * until the phrase is over. `onEnded` hears when it stops by itself (a pause the recognizer took as the end, or an
  * error) with what it heard so far; Stop then answers the same words. Answers the recognition, or why it didn't start.
  */
 export async function startPhoneRecognition(
   onEnded: (result: { text: string } | { error: string }) => void,
+  onHeard: (words: string) => void = () => undefined,
 ): Promise<PhoneRecognition | { error: string }> {
   if (speech === null || !phoneRecognizerAvailable())
     return {
@@ -178,6 +180,7 @@ export async function startPhoneRecognition(
         if (text.trim().length > 0) finals.push(text);
         interim = '';
       } else interim = text;
+      if (!ended) onHeard(heard());
     }),
     speech.addListener('error', (event) => {
       // Stopping, or a pause with nothing said, is not a failure the reader needs to hear about.
