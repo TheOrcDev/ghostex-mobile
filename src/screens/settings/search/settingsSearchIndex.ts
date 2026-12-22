@@ -537,7 +537,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     group: 'Every agent',
     title: 'Offer to compact before sending',
     description:
-      'Sending to a big chat after a long break offers to compact it first. Automatic uses the size each agent compacts at by itself: all of it for Claude, 80% of it for the others.',
+      "Sending to a big chat after a long break offers to compact it first. Automatic goes by the size each agent compacts at by itself: Claude Code's own 367K in a 1M chat, 80% of it for the other agents.",
     catalog: 'compactBeforeSendingAbove',
   },
   {
