@@ -13,9 +13,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { wasmMaskGeneration } from '../../broadcast/wasmMask';
 import type { UserAction } from '../../chat/rust/actions';
 import { acquireRustChatHost } from '../../chat/rust/host';
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
 import { readSessionTail } from '../wall/tailClient';
 import { chatEntry, type TriageDocument } from './model';
 
@@ -29,6 +31,8 @@ export type TriageTarget = {
 
 export type TriageChat = {
   document: TriageDocument | null;
+  /** The masks the `document` came under (`wasmMaskGeneration`); null when Broadcast mode was off. */
+  masks: number | null;
   /** Counts the requests the chat has put up: the same words asked again are another request. */
   asked: number;
   /** Counts how often the chat stopped being busy with a request that still shows, as after a refused answer. */
@@ -85,6 +89,7 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
       // Transcript frames need no redraw here; prompt, card and notice changes do.
       const publish = (): void => {
         const document = host.getState().document;
+        const masks = isBroadcastModeOn() ? wasmMaskGeneration() : null;
         const entry = chatEntry(document);
         const asks = entry?.kind === 'approval' || entry?.kind === 'question' ? entry : null;
         if (asks !== null && asks.request !== request) asked = ++requests.current;
@@ -117,7 +122,7 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
                   terminalNotice: document.terminalNotice,
                   noticeVisible: document.noticeVisible,
                 };
-          return { ...current, [key]: { document: card, ...of, dispatch } };
+          return { ...current, [key]: { document: card, masks, ...of, dispatch } };
         });
       };
       const unsubscribe = host.subscribe(publish);

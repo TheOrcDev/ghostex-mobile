@@ -39,7 +39,7 @@ import {
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useWasmMaskedTexts, wasmMaskGeneration } from '../../broadcast/wasmMask';
 import { RECONNECTING_NOTE, questionOptionAnswer } from '../../chat/native/cards/answers';
 import { Glyph } from '../../chat/native/cards/icons';
 import { askColor, tint } from '../../chat/native/cards/askCard';
@@ -65,6 +65,7 @@ import {
 import { TriageCopy, WallCopy } from '../../copy';
 import type { MachineRecord } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { acknowledgeSessionAttention } from '../../terminal/attention';
 import { attachSessionKey } from '../../terminal/sessions';
 import { colorOver, GhostexRadii, neutralButtonFills, SetupPalette } from '../../theme/palette';
@@ -420,13 +421,14 @@ type TriageCardProps = {
 };
 
 /**
- * An answer handed to the chat: the request it is for, how often the chat had given that back, the card it was given on,
- * its label, its message once out, and whether that was said.
+ * An answer handed to the chat: the request it is for, how often the chat had given that back, the card it was given on
+ * with the masks its words came under, its label, its message once out, and whether that was said.
  */
 type Pending = {
   request: string | null;
   returned: number | undefined;
   entry: TriageEntry;
+  masks: number | null;
   label: string;
   title: string;
   out: boolean;
@@ -437,7 +439,7 @@ function TriageCard({
   session,
   capabilities,
   request,
-  entry: asked,
+  entry: last,
   chat,
   waited,
   tail,
@@ -459,6 +461,15 @@ function TriageCard({
     [],
   );
   const gone = request === null;
+  // Read as the card is drawn: `useWasmMaskedTexts` below draws it again whenever the masks change.
+  const masks = useBroadcastMode() ? wasmMaskGeneration() : null;
+  /**
+   * Whether Broadcast mode went on, or another value became private, after words came: the chat core masks nothing on a
+   * card that waits no longer, and the phone's own read misses values that Markdown splits or a shortened command cuts.
+   */
+  const outdated = (cameUnder: number | null | undefined): boolean => masks !== null && cameUnder !== masks;
+  // Then the card says what a waiting one says while its chat is held back.
+  const asked = gone && outdated(chat?.masks) ? triageEntry(session, capabilities, null) : last;
   const returned = chat?.returned;
   const answering = asked.kind === 'approval' || asked.kind === 'question';
   /** The answer on its way: no longer once the chat gave its request back, unanswered, or asks something else. */
@@ -466,8 +477,8 @@ function TriageCard({
     pending !== null && (gone || !answering || (pending.request === request && pending.returned === returned))
       ? pending
       : null;
-  // The answered card keeps its words until the triage lets it go.
-  const entry = sending !== null && !answering ? sending.entry : asked;
+  // The answered card keeps its words until the triage lets it go, or they are outdated.
+  const entry = sending !== null && !answering && !outdated(sending.masks) ? sending.entry : asked;
   const sendingLabel = sending === null || sending.out ? null : sending.label;
   const sendingReply = replying !== null && replying.request === request ? replying.text : null;
   const locked = gone || sending !== null || sendingReply !== null || (answering && asked.busy);
@@ -506,7 +517,7 @@ function TriageCard({
   const answer = (label: string, title: string, action: Parameters<TriageChat['dispatch']>[0]): void => {
     if (chat === undefined || !takes() || chat.dispatch(action) === false) return;
     now.current.locked = true;
-    setPending({ request, returned, entry, label, title, out: false });
+    setPending({ request, returned, entry, masks: chat.masks, label, title, out: false });
   };
   const sendReply = (text: string): void => {
     if (!takes()) return;
