@@ -5,7 +5,8 @@
  * CDXC:SessionChat 2026-12-22 DECISION:
  * User (Q2299): "i want a button like i next to this setting dropdown when clicked opens a modal
  * inside the settings explainning the different optinos and how auto works for claude/codex etc
- * other agents".
+ * other agents". Of a table of each agent's own size beside the size Automatic asks at: "i think
+ * this table is sort of useless?" (Q2302), so Automatic is a line per agent.
  * SEE-ALSO: apps/desktop/src/app/window/settings_modal/tabs/agents/compact_sizes.rs (the words),
  * packages/gx-chat-core/src/composer/compact_prompt.rs (the rule behind the sizes below).
  */
@@ -15,15 +16,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import BottomSheet from '../../components/common/BottomSheet';
 import { t } from '../../i18n';
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
-
-const SIZES = [
-  { agent: 'Claude', chat: '1M', own: '367K', asks: '367K' },
-  { agent: 'Claude', chat: '200K', own: '167K', asks: '167K' },
-  { agent: 'Codex', chat: '272K', own: '245K', asks: '196K' },
-  { agent: 'Grok Build', chat: '256K', own: '218K', asks: '174K' },
-] as const;
 
 export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const appearance = useAppearance();
@@ -40,7 +33,7 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
   const choice = (name: string, words: string) => (
     <View style={styles.choice}>
       <Text style={styles.choiceName}>{t(name)}</Text>
-      <Text style={styles.text}>{t(words)}</Text>
+      <Text style={styles.text}>{words}</Text>
     </View>
   );
 
@@ -60,12 +53,14 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
         {part(
           'What you can pick',
           <>
-            {choice('Automatic', 'Asks at a size that fits each agent, shown below.')}
+            {choice('Automatic', t('Asks at a size that fits each agent, shown below.'))}
             {choice(
               '200K to 500K',
-              'Asks once a chat reaches that size, for every agent. An agent that compacts by itself earlier seldom gets there.',
+              t(
+                'Asks once a chat reaches that size, for every agent. An agent that compacts by itself earlier seldom gets there.',
+              ),
             )}
-            {choice('Never', 'Never asks. Your message is just sent.')}
+            {choice('Never', t('Never asks. Your message is just sent.'))}
           </>,
         )}
         {part(
@@ -73,31 +68,23 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
           <>
             <Text style={styles.text}>
               {t(
-                'Every agent compacts a chat by itself when it gets too full. Automatic asks at that size for Claude, and at 80% of it for the others.',
+                'Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.',
               )}
             </Text>
-            <View style={styles.table}>
-              <View style={styles.line}>
-                <Text style={[styles.agentCell, styles.headCell]}>{t('Agent')}</Text>
-                <Text style={[styles.sizeCell, styles.headCell]}>{t('Compacts by itself')}</Text>
-                <Text style={[styles.sizeCell, styles.headCell]}>{t('Automatic asks')}</Text>
-              </View>
-              {SIZES.map((row) => (
-                <View key={`${row.agent} ${row.chat}`} accessible style={[styles.line, styles.lineBorder]}>
-                  <View style={styles.agentCell}>
-                    <Text style={styles.agent}>{row.agent}</Text>
-                    <Text style={styles.chat}>{t('{size} chat').replace('{size}', row.chat)}</Text>
-                  </View>
-                  <Text style={[styles.sizeCell, styles.own]}>{row.own}</Text>
-                  <Text style={[styles.sizeCell, styles.agent]}>{row.asks}</Text>
-                </View>
-              ))}
-            </View>
-            <Text style={styles.text}>
-              {t(
-                'Hermes, Pi, Oh My Pi, Cursor and Copilot also use 80%. Automatic never asks under 100K or over 500K.',
-              )}
-            </Text>
+            {choice(
+              'Claude',
+              t('Asks at {size} in a 1M chat, the same size Claude compacts at by itself.').replace('{size}', '367K'),
+            )}
+            {choice(
+              'Codex',
+              t('Asks at {size} in a 272K chat, before Codex compacts by itself at {own}.')
+                .replace('{size}', '196K')
+                .replace('{own}', '245K'),
+            )}
+            {choice(
+              'Other agents',
+              t('Asks at 80% of the size each one compacts at by itself, never under 100K or over 500K.'),
+            )}
           </>,
         )}
         {part(
@@ -130,18 +117,4 @@ const createStyles = (appearance: Appearance) =>
     text: { color: appearance.muted, fontSize: 13, lineHeight: 19 },
     choice: { gap: 1 },
     choiceName: { color: appearance.foreground, fontSize: 14 },
-    table: {
-      borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      borderRadius: GhostexRadii.section,
-      backgroundColor: appearance.card,
-    },
-    line: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8 },
-    lineBorder: { borderTopWidth: GhostexStrokeWidth, borderTopColor: appearance.border },
-    agentCell: { flex: 1.2, minWidth: 0 },
-    sizeCell: { flex: 1, minWidth: 0 },
-    headCell: { color: appearance.muted, fontSize: 12 },
-    agent: { color: appearance.foreground, fontSize: 14 },
-    chat: { color: appearance.muted, fontSize: 12 },
-    own: { color: appearance.muted, fontSize: 14 },
   });
