@@ -1152,7 +1152,7 @@ const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = 
 ];
 /** The least width of a split chat whose bar shows words, at the standard text size: there they take three lines. Larger
  * text needs its square, as fewer words fit on a line and each line is higher. Below it the bar shows numbers alone. */
-const WORDS_LEAST_WIDTH = 300;
+const WORDS_LEAST_WIDTH = 290;
 /** The room beside the bar: the dock's column (`dockColumn`) and the surface's borders. */
 const HEAD_SIDES = 12 * 2 + 2;
 
