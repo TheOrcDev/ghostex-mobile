@@ -38,8 +38,10 @@ Bun.plugin({
 
 const realReact = await import('react');
 const noop = () => undefined;
+// By another name: `bun test` moves `jest.mock` calls above the values their factories use.
+const mockModule = jest.mock;
 type AnyContext = { _currentValue?: unknown; _currentValue2?: unknown };
-jest.mock('react', () => ({
+mockModule('react', () => ({
   ...realReact,
   default: realReact,
   useState: (init: unknown) => [typeof init === 'function' ? (init as () => unknown)() : init, noop],
@@ -78,7 +80,7 @@ const stubModule =
   (names: string[], own: Record<string, unknown> = {}) =>
   () =>
     Object.fromEntries([...names.map((name) => [name, stub]), ...Object.entries(own)]);
-jest.mock(
+mockModule(
   'react-native',
   stubModule(
     [
@@ -153,22 +155,22 @@ const svg = [
   'Text',
   'Svg',
 ];
-jest.mock('react-native-svg', () => ({
+mockModule('react-native-svg', () => ({
   default: host('Svg'),
   ...Object.fromEntries(svg.map((name) => [name, host(name)])),
 }));
-jest.mock('@react-native-async-storage/async-storage', () => ({
+mockModule('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
 }));
-jest.mock(
+mockModule(
   'expo',
   stubModule(['NativeModule', 'requireNativeModule', 'requireNativeView'], { requireOptionalNativeModule: () => null }),
 );
-jest.mock('expo-constants', stubModule(['default']));
-jest.mock('expo-file-system', stubModule(['Directory', 'File', 'FileMode', 'Paths']));
-jest.mock('expo-asset', stubModule(['Asset']));
-jest.mock('expo-blur', () => ({ BlurView: host('BlurView') }));
-jest.mock('expo-updates', stubModule(['useUpdates']));
+mockModule('expo-constants', stubModule(['default']));
+mockModule('expo-file-system', stubModule(['Directory', 'File', 'FileMode', 'Paths']));
+mockModule('expo-asset', stubModule(['Asset']));
+mockModule('expo-blur', () => ({ BlurView: host('BlurView') }));
+mockModule('expo-updates', stubModule(['useUpdates']));
 for (const name of [
   'expo-clipboard',
   'expo-secure-store',
@@ -179,9 +181,9 @@ for (const name of [
   'expo-intent-launcher',
   'expo-font',
 ]) {
-  jest.mock(name, stubModule([]));
+  mockModule(name, stubModule([]));
 }
-jest.mock(
+mockModule(
   'react-native-reanimated',
   stubModule(
     [
@@ -209,15 +211,15 @@ jest.mock(
     },
   ),
 );
-jest.mock(
+mockModule(
   '@react-navigation/native',
   stubModule(['CommonActions', 'createNavigationContainerRef', 'useFocusEffect', 'useNavigation']),
 );
-jest.mock('react-native-safe-area-context', () => ({
+mockModule('react-native-safe-area-context', () => ({
   SafeAreaView: host('SafeAreaView'),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock(
+mockModule(
   'react-native-gesture-handler',
   stubModule(['GestureStateManager', 'usePanGesture', 'usePinchGesture', 'useSimultaneousGestures', 'useTapGesture'], {
     FlatList: host('FlatList'),
@@ -226,9 +228,9 @@ jest.mock(
     ScrollView: host('ScrollView'),
   }),
 );
-jest.mock('react-native-webview', () => ({ WebView: host('WebView') }));
+mockModule('react-native-webview', () => ({ WebView: host('WebView') }));
 // The app's navigation wiring, which the card reaches through an import cycle Metro tolerates and Bun does not.
-jest.mock(
+mockModule(
   '../../../app/deepLinks',
   stubModule([
     'setSessionOpenedMarker',

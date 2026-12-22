@@ -40,6 +40,10 @@ jest.mock('react-native-svg', () => ({
 jest.mock('@react-native-async-storage/async-storage', () => ({
   default: { getItem: async () => null, setItem: async () => undefined, removeItem: async () => undefined },
 }));
+// The language files' module, which the text formatting reaches at import, reads the app's version and its documents
+// folder only when a language is picked; nothing here picks one, so both stand in empty.
+jest.mock('expo-constants', () => ({ default: { expoConfig: null } }));
+jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 
 const { parseMobileSummary } = await import('../../contract/mobileSummary');
 const { EMPTY_UNIFIED_FILTER } = await import('../../contract/unified/build');
