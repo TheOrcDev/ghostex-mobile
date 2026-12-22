@@ -76,6 +76,7 @@ import {
   twoColumnWindow,
   verticalBarInsets,
   windowSizeKey,
+  withStandingSideBar,
   type BandButtons,
   type HeaderPlacement,
   type HorizontalInsets,
@@ -411,7 +412,8 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!canObserveBarLayout()) return undefined;
-    const report = (next: BarLayout): void => {
+    const report = (reportedLayout: BarLayout): void => {
+      const next = withStandingSideBar(reportedLayout);
       setObservation({ kind: 'live', live: { layout: next, seenAt: sizeKeyRef.current } });
       recordLayout(next);
     };
