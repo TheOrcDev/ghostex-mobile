@@ -178,7 +178,6 @@ export class ComposerModel {
       if (selection) this.selected(selection);
       return;
     }
-    this.hooks.dispatch({ type: 'composerExpand', editor: true });
     this.set({
       text,
       revision: this.state.revision + 1,
@@ -204,7 +203,6 @@ export class ComposerModel {
 
   focused(): void {
     this.hasKeyboard = true;
-    this.hooks.dispatch({ type: 'composerExpand', editor: true });
   }
 
   /** Blur pushes the draft to gxserver, as desktop's `InputEvent::Blur` does. */
