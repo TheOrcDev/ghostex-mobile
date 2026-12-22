@@ -31,7 +31,7 @@ export type TriageChat = {
   document: TriageDocument | null;
   /** Counts the requests the chat has put up: the same words asked again are another request. */
   asked: number;
-  /** Counts how often the chat gave a request back to answer after it was busy with it (a refused answer). */
+  /** Counts how often the chat stopped being busy with a request that still shows, as after a refused answer. */
   returned: number;
   /** Hands an answer to the chat; false, and nothing is sent, once the chat has moved on from this `document`'s request. */
   dispatch: (action: UserAction) => boolean;

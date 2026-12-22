@@ -14,10 +14,10 @@
  * - Any other waiting session: the short replies of Settings › Short Replies, under the last lines of its screen
  *   (`actions.ts` sends them).
  *
- * A tap locks the card's buttons at once (no second send). An answer is out once the chat takes its card away, a
+ * A tap locks the card's buttons at once. An answer is out once the chat takes its card away, a
  * short reply once the computer confirms it; the card then leaves and a message at the bottom says what went to which
  * session. While the computer cannot be reached the card keeps its locked buttons and the chat's reconnecting note.
- * An answer goes only to the request the card showed when the finger came down (`AnswerButton`), and only once that
+ * An answer goes to the request the card showed when the finger came down (`AnswerButton`), and only once that
  * request and its answers have stood there for a moment (`ANSWER_ARM_MS`).
  * Question text and screen lines stay on this screen: nothing here is logged or notified.
  */
@@ -767,7 +767,7 @@ function QuestionText({ header, text, appearance }: { header: string; text: stri
 }
 
 /**
- * A button that does what it said when the finger came down on it. `onPress` belongs to the card as it was drawn; React
+ * A button that does what it said when one finger came down on it. `onPress` belongs to the card as it was drawn; React
  * Native calls the newest one, also on a button locked or drawn anew under the finger, and reports the finger as down
  * again when it leaves the button and comes back. An accessibility service presses without a finger: it gets the card as
  * it is drawn now.
