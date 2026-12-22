@@ -126,6 +126,12 @@ export type RootStackParamList = {
         projectPath?: string;
       }
     | undefined;
+  /** Media Gen gallery & quick generator backed by the main computer. */
+  MediaGen:
+    | {
+        machineId?: string;
+      }
+    | undefined;
   /**
    * One file from the computer, by absolute path. `fragment` scrolls to an anchor
    * (a link such as `other.md#setup`). Files uses the same viewer for rendered documents, source and metadata.

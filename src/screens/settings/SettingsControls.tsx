@@ -476,6 +476,16 @@ export function useRowStyle(): StyleProp<ViewStyle> {
   return useRowFrame().framed ? [styles.row, styles.framed] : styles.row;
 }
 
+/** A single settings card for related controls with their own press targets. */
+export function SettingsRowGroup({ children }: { children: ReactNode }) {
+  const styles = useSettingsStyles();
+  return (
+    <View style={styles.rowFrame}>
+      <RowFrameContext.Provider value={{ framed: true, info: null }}>{children}</RowFrameContext.Provider>
+    </View>
+  );
+}
+
 const rowCardStyles = new WeakMap<Appearance, ViewStyle>();
 
 /** A row card's look: one step off the row's card fill, with the notice card's hairline border. */

@@ -1168,6 +1168,8 @@ export const ChangesCopy = localized({
   against: (base: string) => `against ${base}`,
   unchangedLines: (count: number) => (count === 1 ? '1 unchanged line' : `${count} unchanged lines`),
   lineCopied: 'Line copied',
+  previousPage: 'Previous page',
+  nextPage: 'Next page',
   foldFile: 'Fold file',
   unfoldFile: 'Unfold file',
   hideTestFiles: 'Hide test files',
@@ -1571,10 +1573,10 @@ export const FeedbackCopy = localized({
   agentPickLabel: 'Agent',
   agentInfoLabel: 'Where the agent comes from',
   agentInfo:
-    'Start Agent runs your Default Prompt Agent from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
+    'Start Agent runs the agent for Ghostex’s own prompts from Settings > Agents on the computer, on the model its new sessions start on. Pick another here for bug reports.',
   agentPillLabel: 'Agent for bug reports',
   agentPicked: 'Picked for bug reports.',
-  agentUseDefault: 'Use Default Prompt Agent',
+  agentUseDefault: 'Use the agent from Settings',
   agentSheetTitle: 'Agent for bug reports',
   agentModelsTitle: (agent: string) => `${agent} model`,
   agentDefault: 'Default',
@@ -1698,6 +1700,11 @@ export const PanesCopy = localized({
  * (`AccountsPanel.tsx`), and the computer it is for.
  */
 export const UsageCopy = localized({
+  readingFrom: (computer: string) => `From ${computer}`,
+  readingOffline: (computer: string) => `${computer} offline`,
+  readingAge: (minutes: number) => minutes < 1 ? 'Just now' : `${minutes} min ago`,
+  readingUnknown: 'Age unknown',
+  lastReading: 'Last reading',
   /** The strip at the top of Usage: today's limits, then the computer's Cost and Tokens. */
   tabs: { limits: 'Limits', cost: 'Cost', tokens: 'Tokens' },
   tabsLabel: 'Usage view',
@@ -2342,6 +2349,8 @@ export const NotificationsCopy = localized({
     rules:
       'Only main sessions notify, not their subagents. Starting, ending or working never notifies. At most one notification per session every 20 seconds, and 8 per minute.',
     sectionSound: 'Sound',
+    ongoingNotification: 'Ongoing notification',
+    fullList: 'Full list',
     alertsFor: 'Alert me for',
     alertsForAll: 'All',
     alertsForNeedsYou: 'Needs you only',

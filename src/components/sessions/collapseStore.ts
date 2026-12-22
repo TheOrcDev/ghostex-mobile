@@ -13,6 +13,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
+import { readStartupKey } from '../../app/startupStorage';
+
 import type { SessionRevealPlan } from '../../contract/draftArrivals';
 
 const DISCLOSURE_STORAGE_KEY = 'drawer.disclosure.v2';
@@ -172,7 +174,7 @@ export const useCollapseStore = create<CollapseState>()((set, get) => {
       let expandedCoordinatorOlder: Record<string, string[]> = {};
       let expandedProjectFolders: Record<string, string[]> = {};
       try {
-        const raw = await AsyncStorage.getItem(DISCLOSURE_STORAGE_KEY);
+        const raw = await readStartupKey(DISCLOSURE_STORAGE_KEY);
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw);
           if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {

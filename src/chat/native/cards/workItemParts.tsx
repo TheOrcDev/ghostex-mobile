@@ -5,7 +5,7 @@
  * on an opened row), and one menu of what every item repeats: Show in chat, Dismiss, Snooze with its
  * lengths, Copy reference and Reference in chat. Port of desktop `native_chat/work_actions.rs` and the dock row's ⋯ menu
  * (`work_cards.rs` `row_menu`); the rows' words and commands are the chat core's
- * (gx-chat-core `extras/work_cards.rs` `dock` and `panel_actions`).
+ * (gx-chat-core `extras/work_cards/dock.rs` `dock` and `panel_actions`).
  *
  * CDXC:Coordinators 2026-11-11 DECISION:
  * User, of the desktop's opened row: "C. Answers and one menu" (only the answers stay buttons; Show
@@ -23,6 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 import {
   Platform,
   Pressable,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -32,6 +33,7 @@ import {
 } from 'react-native';
 
 import { SidebarPalette } from '../../../theme/palette';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { Glyph, type GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { Sheet } from '../composer/Sheet';
@@ -318,7 +320,7 @@ export function WorkDescription({
   return (
     <>
       <Pressable accessibilityHint="Long-press to copy" delayLongPress={350} onLongPress={() => setOpen(true)}>
-        <Markdown text={text} realText={realText} color={color} breaks selectable={false} />
+        <Markdown text={text} realText={realText} color={color} breaks wrapCode selectable={false} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
         <View>
@@ -401,6 +403,7 @@ export function WorkButton({
   accessibilityLabel,
   keep,
   iconOnly,
+  hitSlop,
   hasDot,
 }: {
   label: string;
@@ -408,6 +411,8 @@ export function WorkButton({
   /** Only its icon, in a square at the buttons' height: the dock's Details and Reply (its label
    * is what a screen reader says). */
   iconOnly?: boolean;
+  /** Isolated icon buttons can extend to the edges of a dedicated tap area. */
+  hitSlop?: number;
   trailing?: ReactNode;
   disabled?: boolean;
   onPress: () => void;
@@ -425,7 +430,7 @@ export function WorkButton({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: disabled === true }}
       disabled={disabled === true}
-      hitSlop={WORK_BUTTON_SLOP}
+      hitSlop={hitSlop ?? WORK_BUTTON_SLOP}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -644,6 +649,7 @@ export function WorkAnswerLine({
   logos,
   logosWidth = 0,
   leading,
+  leadingBeside = false,
   openLabel = 'Open',
   isPage = false,
   details = null,
@@ -682,6 +688,8 @@ export function WorkAnswerLine({
   /** Quiet content anchored at the left end of the action row (such as the card's age in the Work sheet), or a
    * button before the answers that the fold counts (Autopilot's "Leave it", `AutopilotLine`). */
   leading?: ReactNode;
+  /** The leading content stands just before the buttons at the line's right instead (a snoozed row's "back in 2d"). */
+  leadingBeside?: boolean;
   /** What a form's or page's button says: Answer while it asks something (gx-chat-core `openLabel`). */
   openLabel?: string;
   /** Whether this row opens a Live page (external-link icon) rather than a question/form popup (message-question icon). */
@@ -813,14 +821,17 @@ export function WorkAnswerLine({
   const leadingWidth = leading != null ? (measured.leading ?? 30) + 6 : 0;
   const leadingNode =
     leading != null ? (
-      <View style={[styles.leading, !hasLead && !fit && styles.pushEnd]} onLayout={measure('leading')}>
+      <View
+        style={[styles.leading, leadingBeside ? !hasLead && styles.pushStart : !hasLead && !fit && styles.pushEnd]}
+        onLayout={measure('leading')}
+      >
         {leading}
       </View>
     ) : null;
   // A fitted line's leading button ("Leave it") stands beside the answers, after the pills and logos; the quiet
   // content of a whole line (the Work sheet's age) keeps the left end.
-  const leadingStart = fit ? null : leadingNode;
-  const leadingEnd = fit ? leadingNode : null;
+  const leadingStart = fit || leadingBeside ? null : leadingNode;
+  const leadingEnd = fit || leadingBeside ? leadingNode : null;
   const pillRoom = pillWidths(pills, fontScale);
   if (answers.length === 0) {
     // A form or page offers Reply after its Open (gx-chat-core `questionsReply`).
@@ -1101,6 +1112,8 @@ export type WorkMenuRow = {
   label: string;
   icon: GlyphName;
   command?: JsonRecord;
+  /** Target for the chat's ReplySheet (Ask for changes… on a Live page row). */
+  replyTarget?: JsonRecord;
   snooze?: JsonRecord[];
   /** Words a pick copies to the clipboard (Copy as Markdown). */
   copy?: string;
@@ -1234,6 +1247,14 @@ export function workMenuRows(
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
   if (snooze.length > 0) rows.push({ label: 'Snooze', icon: 'moon', snooze });
+  const askForChanges = obj(actions.askForChanges);
+  if (askForChanges !== null) {
+    rows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+  }
+  const withdraw = obj(actions.withdraw);
+  if (withdraw !== null) {
+    rows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+  }
   if (markdown.length > 0) rows.push({ label: 'Copy as Markdown', icon: 'markdown', copy: markdown });
   const copied = reference.length > 0 ? reference : mention;
   if (copied.length > 0) rows.push({ label: 'Copy reference', icon: 'hash', copy: copied });
@@ -1247,6 +1268,19 @@ export function workMenuRows(
   return rows;
 }
 
+/** What a screen reader says for one of Snooze's rows. */
+export function snoozeChoiceSpoken(choice: JsonRecord): string {
+  const label = str(choice, 'label');
+  if (choice.custom === true) return 'Snooze until a time you pick';
+  return choice.indefinite === true ? 'Snooze until you bring it back' : `Snooze for ${label}`;
+}
+
+/** The line above Custom… in a list of Snooze's lengths. */
+export function SnoozeLine() {
+  const styles = useStyles();
+  return <View style={styles.snoozeLine} />;
+}
+
 /**
  * An item's menu as a list: its rows, and Snooze opening its lengths in place with a back row, as
  * the desktop's dropdown opens its submenu. `onPick` runs a row's command.
@@ -1254,11 +1288,14 @@ export function workMenuRows(
 export function WorkMenuList({
   rows,
   onPick,
+  onReplyTarget,
   onCopied,
   header,
 }: {
   rows: WorkMenuRow[];
   onPick: (command: JsonRecord) => void;
+  /** Opens the chat's ReplySheet for a row carrying `replyTarget` (Ask for changes…). */
+  onReplyTarget?: (target: JsonRecord) => void;
   /** After a row that copies (`copy`) put its words on the clipboard: the sheet closes. */
   onCopied?: () => void;
   header?: ReactNode;
@@ -1273,22 +1310,27 @@ export function WorkMenuList({
           <Glyph name="chevron-left" size={15} color={P.cardMuted} />
           <Text style={[styles.menuText, { color: P.cardMuted }]}>Snooze for</Text>
         </Pressable>
-        {snoozing.map((choice, index) => (
-          <Pressable
-            key={`snooze:${index}`}
-            accessibilityRole="button"
-            accessibilityLabel={`Snooze for ${str(choice, 'label')}`}
-            onPress={() => {
-              const command = obj(choice.command);
-              setSnoozing(null);
-              if (command !== null) onPick(command);
-            }}
-            style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
-          >
-            <Glyph name="moon" size={15} color={P.cardMuted} />
-            <Text style={styles.menuText}>{str(choice, 'label')}</Text>
-          </Pressable>
-        ))}
+        {snoozing.map((choice, index) =>
+          choice.separator === true ? (
+            <SnoozeLine key="line" />
+          ) : (
+            <Pressable
+              key={`snooze:${index}`}
+              accessibilityRole="button"
+              accessibilityLabel={snoozeChoiceSpoken(choice)}
+              onPress={() =>
+                runSnoozeChoice<JsonRecord>(choice, (command) => {
+                  setSnoozing(null);
+                  onPick(command);
+                })
+              }
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}
+            >
+              <Glyph name="moon" size={15} color={P.cardMuted} />
+              <Text style={styles.menuText}>{str(choice, 'label')}</Text>
+            </Pressable>
+          ),
+        )}
       </View>
     );
   }
@@ -1301,6 +1343,7 @@ export function WorkMenuList({
           accessibilityRole="button"
           onPress={() => {
             if (row.snooze !== undefined) setSnoozing(row.snooze);
+            else if (row.replyTarget !== undefined) onReplyTarget?.(row.replyTarget);
             else if (row.copy !== undefined) {
               void Clipboard.setStringAsync(row.copy);
               onCopied?.();
@@ -1325,12 +1368,14 @@ export function WorkMenuList({
 }
 
 const useStyles = themedStyles((P) => ({
+  snoozeLine: { height: StyleSheet.hairlineWidth, marginVertical: 6, marginHorizontal: 10, backgroundColor: P.ink(0.14) },
   column: { width: '100%', minWidth: 0, gap: 6 },
   columnFit: { maxWidth: '100%', minWidth: 0, gap: 6 },
   // One line: choices, Details and Reply align to the right; leading items stay on the left.
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, minWidth: 0 },
   leading: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
   pushEnd: { marginRight: 'auto' },
+  pushStart: { marginLeft: 'auto' },
   // An item pill (desktop `item_pill_elements`): small and round, a dot and a short id.
   pill: {
     flexShrink: 0,

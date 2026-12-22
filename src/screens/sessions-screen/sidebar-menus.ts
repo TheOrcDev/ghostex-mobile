@@ -21,7 +21,7 @@
 import { coordinatorMergedWorktrees } from '../../chat/native/sessionLinks';
 import { staysUnderCoordinator } from '../../contract/coordinatorTree';
 import { gitHostTerms, resolveGitHostProvider } from '../../contract/gitProvider';
-import { SNOOZE_PRESETS, type SnoozePreset } from '../../contract/unified/snooze';
+import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, type SnoozeLength } from '../../contract/unified/snooze';
 import {
   displayStatus,
   EMPTY_CUSTOM_SESSION_TAGS,
@@ -37,6 +37,8 @@ import {
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { MORE_DETAILS_LINE, sessionLinkText, sessionMentionText } from './sessionMention';
 import { claudeCloudPageUrl } from '../../contract/claudeCloud';
+import { sessionAgentName } from '../../contract/mobileSummary/agentIcons';
+import { t } from '../../i18n';
 import { hasBackgroundWork } from '../../components/sessions/sessionStatus';
 import type { SessionWorkLinks, WorkLinkKind } from '../../commands/ghostexCli';
 import { enabledVisibleTagIds } from '../../contract/sessionTagList';
@@ -106,8 +108,8 @@ export type SidebarMenuCommand =
   | { type: 'moveToProject'; sessionId: string }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
-  /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` at the preset's wake time, then a sleep (`contract/unified/snooze.ts`). */
-  | { type: 'snooze'; sessionId: string; preset: SnoozePreset }
+  /** The Unified list's Snooze row: gxserver's `/api/snoozeSession` for the length (`null` asks for the end first), then a sleep (`contract/unified/snooze.ts`). */
+  | { type: 'snooze'; sessionId: string; length: SnoozeLength }
   /** The Unified list's Unsnooze row: gxserver's `/api/unsnoozeSession`. */
   | { type: 'unsnooze'; sessionId: string }
   /** Clean Up Worktree / Keep Worktree: answers the merged PR's offer as the row's sheet does (`WorkChipActions.answerCleanup`). */
@@ -442,7 +444,11 @@ function tagSections(
   return [...builtins, custom].filter((section) => section.length > 0);
 }
 
-function tagItems(session: GhostexSession, catalog: GhostexCustomSessionTags, tagListItems: unknown): SidebarMenuItem[] {
+function tagItems(
+  session: GhostexSession,
+  catalog: GhostexCustomSessionTags,
+  tagListItems: unknown,
+): SidebarMenuItem[] {
   const current = effectiveSessionTag(session);
   const items: SidebarMenuItem[] = [];
   tagSections(current, catalog, tagListItems).forEach((section, index) => {
@@ -566,7 +572,8 @@ export function sessionMenuInputFromSummary(
     below: [],
     threads: session.isCoordinator
       ? (summary?.sessions ?? []).filter(
-          (thread) => thread.coordinatorProjectId === session.projectId && thread.coordinatorSessionId === session.sessionId,
+          (thread) =>
+            thread.coordinatorProjectId === session.projectId && thread.coordinatorSessionId === session.sessionId,
         )
       : [],
     project: summary?.projects.find((project) => project.projectId === session.projectId) ?? null,
@@ -665,8 +672,7 @@ function linkSubmenu(
   );
   const issues = work?.linearIssues ?? [];
   const githubNumbers = work?.githubIssueNumbers ?? [];
-  const pullRequest =
-    work?.pullRequestNumber != null ? `${prTerms.numberPrefix}${work.pullRequestNumber}` : undefined;
+  const pullRequest = work?.pullRequestNumber != null ? `${prTerms.numberPrefix}${work.pullRequestNumber}` : undefined;
   const linearIssues = issues.length > 0 ? issues.map((issue) => issue.identifier).join(', ') : undefined;
   const linearProject = (work?.linearProjectName ?? '').length > 0 ? work?.linearProjectName : undefined;
   const githubIssues = githubNumbers.length > 0 ? githubNumbers.map((number) => `#${number}`).join(', ') : undefined;
@@ -742,10 +748,38 @@ function linkSubmenu(
  * CDXC:ContextMenus 2026-11-18 DECISION:
  * User: "please move copy id to the top of the copy menu item in the context menu for a session in the sidebar and move Popup to be the 3rd button after rename and pin". Copy ID is the first row of the Copy submenu again (`copySubmenu`), as on the desktop (gx-core copy.rs); the phone has no popup, so its quick row is Rename, Pin, Voice Call.
  */
+/*
+ * CDXC:ContextMenus 2026-12-22 DECISION:
+ * User: "make the copy buttons list what we are copying better instead of repeating the word copy on each one. Copy Reference -> Ghostex Session ID. Copy Details -> Ghostex Details. same for other cases". Each row of the Copy submenu names what it copies, as on the desktop (gx-core `sidebar_menu/copy.rs`); the submenu keeps the name Copy.
+ */
 function copyIdRow(session: GhostexSession): SidebarMenuItem | null {
   const ref = session.globalRef.trim();
   if (ref.length === 0) return null;
-  return row('Copy Reference', 'hash', command({ type: 'copyText', text: sessionMentionText(sessionTitle(session), ref) }));
+  return row(
+    'Ghostex Session ID',
+    'hash',
+    command({ type: 'copyText', text: sessionMentionText(sessionTitle(session), ref) }),
+  );
+}
+
+/**
+ * The Copy submenu's "<Agent> Session ID" row: the agent's own id for this conversation (what
+ * `claude --resume <id>` or `codex resume <id>` take), or null while the session has none.
+ *
+ * CDXC:ContextMenus 2026-12-22 DECISION:
+ * User: "please allow me to copy the id of the session from the agent provider tool itself (claude sdk etc) if possible ... call it "Claude Session ID" or "Codex Session ID" etc. (based on name of that agent tool". It sits right after Copy Reference and is left out, never disabled, while the session has no provider id; it reads the live `agentSessionId`, so a resume or /clear copies the new one. Matches the desktop (gx-core `sidebar_menu/copy.rs`).
+ */
+function copyAgentSessionIdRow(session: GhostexSession): SidebarMenuItem | null {
+  const id = session.agentSessionId.trim();
+  if (id.length === 0) return null;
+  const owner = [' (cloud)', ' Build', ' CLI']
+    .reduce(
+      (name, suffix) => (name.endsWith(suffix) ? name.slice(0, -suffix.length) : name),
+      sessionAgentName(session).trim(),
+    )
+    .trim();
+  if (owner.length === 0 || owner === 'Agent') return null;
+  return row(`${owner} ${t('Session ID')}`, 'hash', command({ type: 'copyText', text: id }));
 }
 
 /**
@@ -765,9 +799,11 @@ function copySubmenu(
 ): SidebarMenuItem {
   const copyId = copyIdRow(session);
   const children: SidebarMenuItem[] = copyId === null ? [] : [copyId];
+  const agentSessionId = copyAgentSessionIdRow(session);
+  if (agentSessionId !== null) children.push(agentSessionId);
   children.push(
     row(
-      'Copy Details',
+      'Ghostex Details',
       'copy',
       command({
         type: 'copySessionDetails',
@@ -780,7 +816,7 @@ function copySubmenu(
     if (text.trim().length > 0) children.push(row(label, icon, command({ type: 'copyText', text })));
   };
   if (session.globalRef.trim().length > 0) {
-    copyRow('Copy Link', 'link', sessionLinkText(session.globalRef.trim()));
+    copyRow('Session Link', 'link', sessionLinkText(session.globalRef.trim()));
   }
   const work = session.work;
   const linearIssues = work?.linearIssues ?? [];
@@ -790,13 +826,13 @@ function copySubmenu(
       .filter((value) => value.length > 0)
       .join('\n');
   // The work-mode branch wins over the git probe's, as on the desktop (gx-core rows.rs).
-  copyRow('Copy Branch', 'git-branch', (work?.branch ?? '').trim() || (session.gitBranch ?? ''));
+  copyRow('Branch Name', 'git-branch', (work?.branch ?? '').trim() || (session.gitBranch ?? ''));
   copyRow(
-    linearIssues.length > 1 ? 'Copy Linear IDs' : 'Copy Linear ID',
+    linearIssues.length > 1 ? 'Linear IDs' : 'Linear ID',
     'hash',
     linearIssues.map((issue) => issue.identifier).join(', '),
   );
-  copyRow('Copy Linear Link', 'link', lines(linearIssues.map((issue) => issue.url)));
+  copyRow('Linear Issue Link', 'link', lines(linearIssues.map((issue) => issue.url)));
   const prTerms = gitHostTerms(
     resolveGitHostProvider({
       provider: work?.pullRequestProvider,
@@ -805,10 +841,10 @@ function copySubmenu(
     }),
   );
   copyRow(prTerms.copyLink, 'git-pull-request', work?.pullRequestUrl ?? '');
-  copyRow('Copy Issue Link', 'circle-dot', lines(work?.githubIssueUrls ?? []));
-  copyRow('Copy Linear Project Link', 'box', work?.linearProjectUrl ?? '');
+  copyRow('Issue Link', 'circle-dot', lines(work?.githubIssueUrls ?? []));
+  copyRow('Linear Project Link', 'box', work?.linearProjectUrl ?? '');
   // The claude.ai conversation a Claude cloud session's row is linked to (gx-core copy.rs).
-  copyRow('Copy claude.ai Link', 'link', session.claudeCloud?.url ?? '');
+  copyRow('claude.ai Link', 'link', session.claudeCloud?.url ?? '');
   return layoutSubmenu(layout, 'copy', children);
 }
 
@@ -897,8 +933,18 @@ export function layoutRow(
   return entryDanger(layout, id) ? { ...item, danger: true } : item;
 }
 
-function layoutSubmenu(layout: SessionMenuLayout, id: string, children: SidebarMenuItem[], alt = false): SidebarMenuItem {
+function layoutSubmenu(
+  layout: SessionMenuLayout,
+  id: string,
+  children: SidebarMenuItem[],
+  alt = false,
+): SidebarMenuItem {
   return submenu(entryLabel(layout, id, alt), entryIcon(layout, id, alt), children);
+}
+
+/** "1 hour" as the session menus write it: "1 Hour" (gx-core sidebar_menu/session.rs `title_case`). */
+function titleCase(label: string): string {
+  return label.replace(/(^|\s)\p{Ll}/gu, (letter) => letter.toUpperCase());
 }
 
 /** A wake time still ahead (gx-core `session_is_snoozed`). */
@@ -924,7 +970,10 @@ export const SIDEBAR_MENU_MAKE: SessionMenuMake<SidebarMenuItem> = {
  * Fill nothing, because the phone has no way to run them: Switch Account, Branches, Box, claude.ai and Move to Group,
  * and Postpone By's presets (no verb for `/api/postponeDelayedSend`; Edit and Disable Delayed Send stay).
  */
-export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLayout): (id: string) => SidebarMenuItem[] {
+export function sessionMenuPlaces(
+  input: SessionMenuInput,
+  layout: SessionMenuLayout,
+): (id: string) => SidebarMenuItem[] {
   const {
     session,
     capabilities,
@@ -956,8 +1005,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
   const thread = staysUnderCoordinator(session);
   const shown = (action: HoverAction): boolean =>
     mirror.includes(action) || (action !== 'note' && !enabled.includes(action));
-  const tags = (): SidebarMenuItem[] =>
-    caps.canTag && sessionTags ? tagItems(session, customTags, tagListItems) : [];
+  const tags = (): SidebarMenuItem[] => (caps.canTag && sessionTags ? tagItems(session, customTags, tagListItems) : []);
 
   return (place: string): SidebarMenuItem[] => {
     switch (place) {
@@ -979,7 +1027,9 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
         // A coordinator's thread offers no Pin, Snooze or Park; a row still on one keeps its way back (gx-core
         // session.rs, CDXC:Coordinators 2026-11-25 in contract/coordinatorTree.ts).
         if (thread && !pinned) return [];
-        return [layoutRow(layout, 'pin', command({ type: 'setSessionPinned', sessionId: id, pinned: !pinned }), pinned)];
+        return [
+          layoutRow(layout, 'pin', command({ type: 'setSessionPinned', sessionId: id, pinned: !pinned }), pinned),
+        ];
       }
       case 'voiceCall':
         return voiceCall && !caps.isBrowser && session.isDraft !== true
@@ -993,7 +1043,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'markUnread', command({ type: 'markSessionUnread', sessionId: id }))]
           : [];
       case 'snooze':
-        // CDXC:Sidebar 2026-10-30 SEE-ALSO: gx-core `session.rs` `snooze`: Unsnooze on a snoozed session, else the presets.
+        // CDXC:Sidebar 2026-10-30 SEE-ALSO: gx-core `session.rs` `snooze`: Unsnooze on a snoozed session, else the lengths.
         if (!snooze || caps.isBrowser || !shown('snooze') || (thread && !isSnoozedNow(session))) return [];
         return isSnoozedNow(session)
           ? [layoutRow(layout, 'snooze', { type: 'unsnooze', sessionId: id }, true)]
@@ -1001,9 +1051,13 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
               layoutSubmenu(
                 layout,
                 'snooze',
-                SNOOZE_PRESETS.map(({ preset, label }) =>
-                  row(label, entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, preset }),
-                ),
+                [
+                  ...SNOOZE_CHOICES.map(({ length, label }) =>
+                    row(titleCase(label), entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, length }),
+                  ),
+                  separator(),
+                  row(CUSTOM_SNOOZE_LABEL, entryIcon(layout, 'snooze'), { type: 'snooze', sessionId: id, length: null }),
+                ],
               ),
             ];
       case 'park': {
@@ -1020,7 +1074,9 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
             ]),
           ];
         }
-        return [layoutRow(layout, 'park', command({ type: 'setSessionParked', sessionId: id, parked: !parked }), parked)];
+        return [
+          layoutRow(layout, 'park', command({ type: 'setSessionParked', sessionId: id, parked: !parked }), parked),
+        ];
       }
       case 'moveToTop':
       case 'moveUp':
@@ -1042,7 +1098,11 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
         const sleepInactive: SidebarMenuItem | null =
           session.isCoordinator && session.isDraft !== true
             ? {
-                ...row('Sleep Inactive Threads', 'moon', command({ type: 'sleepInactiveCoordinatorThreads', sessionId: id })),
+                ...row(
+                  'Sleep Inactive Threads',
+                  'moon',
+                  command({ type: 'sleepInactiveCoordinatorThreads', sessionId: id }),
+                ),
                 disabled: !threads.some(isInactiveSession),
               }
             : null;
@@ -1072,7 +1132,12 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
         if (!caps.canSleep || !shown('sleep')) return [];
         const sleeping = isSleepingSession(session);
         return [
-          layoutRow(layout, 'sleep', command({ type: 'setSessionSleeping', sessionId: id, sleeping: !sleeping }), sleeping),
+          layoutRow(
+            layout,
+            'sleep',
+            command({ type: 'setSessionSleeping', sessionId: id, sleeping: !sleeping }),
+            sleeping,
+          ),
         ];
       }
       case 'fork':
@@ -1107,6 +1172,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'export', command({ type: 'exportSessionTranscript', sessionId: id }))]
           : [];
       case 'linkTo': {
+        if (session.linksHidden) return [];
         const link = linkSubmenu(session, project, layout);
         return link === null ? [] : [link];
       }
@@ -1120,7 +1186,13 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
               layoutSubmenu(layout, 'postponeBy', [
                 // Delayed Send off on the computer: the scheduled one still goes out, and only Disable stays to stop it.
                 ...(delayedSend
-                  ? [row('Edit Delayed Send', 'pencil', { type: 'sessionAction', sessionId: id, action: 'delayedSend' })]
+                  ? [
+                      row('Edit Delayed Send', 'pencil', {
+                        type: 'sessionAction',
+                        sessionId: id,
+                        action: 'delayedSend',
+                      }),
+                    ]
                   : []),
                 row('Disable Delayed Send', 'x', command({ type: 'cancelDelayedSend', sessionId: id })),
               ]),
@@ -1133,6 +1205,7 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           ? [layoutRow(layout, 'openTerminal', { type: 'claudeCloudTerminal', sessionId: id })]
           : [];
       case 'links': {
+        if (session.linksHidden) return [];
         /*
          * CDXC:SessionLinks 2026-10-24 DECISION:
          * User: "also didn't we agree to have a way to see these floating on the right of the sidebar when i hover somewhere?". The desktop shows a hovered row's links in a card beside the sidebar; the phone has no hover, so its long-press menu gets a Links row that opens the same sheet the chat strip's "+N" opens.
@@ -1142,7 +1215,13 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
         const removedCount = session.links?.removed.length ?? 0;
         const merged = coordinatorMergedWorktrees(session, threads);
         const mergedCount = merged.items.length;
-        if (linkCount === 0 && suggestedCount === 0 && removedCount === 0 && mergedCount === 0 && merged.autoCleaned === 0) {
+        if (
+          linkCount === 0 &&
+          suggestedCount === 0 &&
+          removedCount === 0 &&
+          mergedCount === 0 &&
+          merged.autoCleaned === 0
+        ) {
           return [];
         }
         const suffix =
@@ -1215,7 +1294,9 @@ export function sessionMenuPlaces(input: SessionMenuInput, layout: SessionMenuLa
           : [];
       case 'close':
         // The phone's hover strip has no Close (PHONE_MENU_SETTINGS), so Close always ends the menu.
-        return enabled.includes('close') ? [] : [layoutRow(layout, 'close', command({ type: 'closeSession', sessionId: id }))];
+        return enabled.includes('close')
+          ? []
+          : [layoutRow(layout, 'close', command({ type: 'closeSession', sessionId: id }))];
       default:
         return [];
     }

@@ -31,7 +31,7 @@ import {
   type TextStyle,
   useWindowDimensions,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../common/modalSafeArea';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
@@ -55,7 +55,6 @@ import {
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { useKeyboardTop } from '../common/keyboard/keyboardFrame';
 import KeyboardAvoidingContainer from '../common/keyboard/KeyboardAvoidingContainer';
-import { useVerticalBarSpace } from '../common/verticalBar/VerticalBarArea';
 import { FOLD_CLEARANCE } from '../common/verticalBar/layout';
 import { useLaptopFold } from '../common/verticalBar/laptopFold';
 import { ChevronLeftGlyph, SearchGlyph, XGlyph } from './icons';
@@ -129,8 +128,7 @@ export default function SessionSearchSheet({
 }: SessionSearchSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const inputRef = useRef<TextInputInstance | null>(null);
   const [query, setQuery] = useState('');
   const inventoriesByMachineId = useInventoryStore((state) => state.inventoriesByMachineId);
@@ -140,7 +138,7 @@ export default function SessionSearchSheet({
   const keyboardUp = useKeyboardTop() !== null;
   const fold = useLaptopFold();
   const { height: windowHeight } = useWindowDimensions();
-  const panelBottom = keyboardUp ? 8 : fold !== null ? windowHeight - fold.top + FOLD_CLEARANCE : insets.bottom + 8;
+  const panelBottom = keyboardUp ? 8 : fold !== null ? windowHeight - fold.top + FOLD_CLEARANCE : safe.bottom + 8;
   const [closedByMachine, setClosedByMachine] = useState<Record<string, ClosedSession[]>>({});
   const [chatMatchesByMachine, setChatMatchesByMachine] = useState<Record<string, ChatMatch[]>>({});
   const [closedLoading, setClosedLoading] = useState(false);
@@ -439,14 +437,14 @@ export default function SessionSearchSheet({
         if (projectHistory === null) inputRef.current?.focus();
       }}
     >
-      <KeyboardAvoidingContainer style={[styles.fill, { paddingTop: insets.top + 8, paddingBottom: panelBottom }]}>
+      <KeyboardAvoidingContainer style={[styles.fill, { paddingTop: safe.frame.paddingTop + 8, paddingBottom: panelBottom }]}>
         <Pressable
           style={styles.backdrop}
           accessibilityRole="button"
           accessibilityLabel={SessionSearchCopy.close}
           onPress={close}
         />
-        <View style={[styles.panel, bar.margin]}>
+        <View style={[styles.panel, safe.sideMargins]}>
           <View style={styles.header}>
             <Pressable
               accessibilityRole="button"

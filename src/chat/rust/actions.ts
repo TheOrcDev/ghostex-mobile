@@ -42,6 +42,10 @@ export type ActionFields = {
   /** One of a board card's answers, sent to the coordinator ("B4: Yes"). A pick-several ask's Send
    * names its ticked answers in `picks` instead ("W5 Q12: macOS, Windows"). */
   coordinatorBoardAnswer: { key: string; label: string; text: string; picks?: string[] };
+  /** Optimistic Live page submission lifecycle synced from `pageAnswers.ts` into `gx-chat-core`. */
+  pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
+  pageSubmitSettled: { pageId: string; seenOnly?: boolean };
+  pageSubmitFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
@@ -89,7 +93,14 @@ export type ActionFields = {
   bringBackSideChat: { sessionId?: string };
   deleteSideChat: { sessionId?: string };
   /** Save (`secret`) or Decline (`decline: true`) of a secret request card; the value is never kept. */
-  answerSecretRequest: { requestId: string; secret?: string; decline?: boolean; dismiss?: boolean };
+  answerSecretRequest: {
+    requestId: string;
+    open?: boolean;
+    name?: string;
+    secret?: string;
+    decline?: boolean;
+    dismiss?: boolean;
+  };
   /** Finish sign-in under a sign-in card's code box (core `questions/sign_in.rs`); the code is never kept. */
   signInCode: { agentId: string; signInId: string; code: string };
   /** A button of a card the core makes above the chat box (gx-chat-core `extras/composer_cards.rs`). */
@@ -155,8 +166,14 @@ export type ActionFields = {
   pageStar: { id: string; starred: boolean };
   /** The dock's Mark all read: removes every page that waits only to be looked at, as `questionRemove` does; their cards read Seen (gx-chat-core `questions/later.rs` `mark_seen`). */
   markPagesSeen: { ids: string[] };
-  /** Snooze on a form or page: For later for `hours` (1, 6, 24 or 168), brought back by gxserver (gx-chat-core `questions/later.rs`). */
-  snoozeQuestion: { id: string; hours: number };
+  /** Snooze on a form or page: For later for `hours`, until `snoozeUntil` (epoch milliseconds), when gxserver brings it back, or with no end (gx-protocol `snooze.rs`). */
+  snoozeQuestion: { id: string; hours?: number; snoozeUntil?: number; snoozeIndefinite?: boolean };
+  /** Withdraw a Live page right away (reversible for 10 s via `undoWithdrawPage`). */
+  withdrawPage: { id: string; title?: string };
+  /** Reverse a Live page withdrawal within the 10-second Undo window. */
+  undoWithdrawPage: { id: string };
+  /** Ask the owning agent to revise and replace a Live page, keeping draft answers. */
+  requestPageChanges: { id: string; text: string; title?: string; pickedSoFar?: string };
   /** A form or chart of the Resources list opens in the sheet and the chat stays where it is (gx-chat-core `questions/resource_modal.rs`). */
   openResource: { id: string };
   closeResource: {};
@@ -217,7 +234,7 @@ export type ActionFields = {
   // ---- sending ------------------------------------------------------------------------------
   /** `interrupt`: interrupt and send, which stops the agent's running turn first (the core's `interrupts_turn`). */
   /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). */
-  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; interrupt?: boolean; caret?: number };
+  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number };
   queue: { text: string; draftVersion: DraftVersion; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */
@@ -321,7 +338,7 @@ export type ActionFields = {
   inlineAnswerText: { form?: string; tag?: string; text: string };
   /** The reader's own words on a whole form or page (its dock row's Reply), sent as one message
    * already tagged with the questions it still asks ("Q12 Q13: words"). Desktop: `reply_popover.rs`. */
-  questionsReply: { id: string; text: string };
+  questionsReply: { id: string; text: string; reply?: string };
   asyncQuestionToggle: {};
   asyncQuestionNavigate: { direction: string };
   asyncQuestionText: { key: string; text: string };

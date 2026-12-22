@@ -263,6 +263,7 @@ export function parseSession(value: unknown): GhostexSession | null {
     providerSessionState,
     sortOrder: typeof rawSortOrder === 'number' && Number.isFinite(rawSortOrder) ? rawSortOrder : null,
     sidebarOrder: typeof rawSidebarOrder === 'number' && Number.isFinite(rawSidebarOrder) ? rawSidebarOrder : null,
+    sidebarOrderAt: trimmedValue(value, 'sidebarOrderAt') || null,
     isFocused: boolValue(value, 'isFocused', false),
     isFavorite: boolValue(value, 'isFavorite', false),
     // Chief of Staff is always pinned (gx-core `SessionRow::is_pinned`).

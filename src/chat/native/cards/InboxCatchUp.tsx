@@ -24,6 +24,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { Sheet } from '../composer/Sheet';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
@@ -193,16 +194,22 @@ function Bar({
         {arr(ask.snooze)
           .map(obj)
           .filter((length): length is JsonRecord => length !== null)
-          .map((length, index) => (
-            <FilledButton
-              key={index}
-              label={str(length, 'label')}
-              onPress={() => {
-                setSnoozing(null);
-                run(obj(length.command));
-              }}
-            />
-          ))}
+          .map((length, index) =>
+            length.separator === true ? (
+              <View key="line" style={styles.barLine} />
+            ) : (
+              <FilledButton
+                key={index}
+                label={str(length, 'label')}
+                onPress={() =>
+                  runSnoozeChoice<JsonRecord>(length, (command) => {
+                    setSnoozing(null);
+                    run(command);
+                  })
+                }
+              />
+            ),
+          )}
         <TextButton label="Cancel" onPress={() => setSnoozing(null)} />
       </View>
     );
@@ -604,6 +611,8 @@ function TextButton({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 const useStyles = themedStyles((P) => ({
+  /** Before Custom… among Snooze's lengths. */
+  barLine: { width: 1, height: 18, backgroundColor: P.ink(0.18) },
   catchUpButton: {
     flexDirection: 'row',
     alignItems: 'center',

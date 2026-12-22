@@ -122,32 +122,49 @@ function PageCardBody({
   // A page that waited only to be looked at and was cleared from the dock (Mark all read, Dismiss)
   // reads Seen (gx-chat-core `questions/later.rs` `mark_seen`, desktop `page_card.rs`).
   const seenOnly = answer?.awaitsSeen === true && !Array.isArray(answer?.questions);
-  // A page its agent retired is on that removed list too, but reads Replaced (`replaced`).
-  const withdrawn = canceled && withdrawnEntry?.replaced !== true
-    ? seenOnly
-      ? { label: 'Seen', hint: 'Seen, no answer needed' }
-      : { label: 'Canceled', hint: 'Canceled, no answer needed' }
-    : withdrawnEntry === undefined
-      ? null
-      : // A newer `ghostex show` of the same file replaced it (gx-chat-core `Asker::replaced`).
-        withdrawnEntry.replaced === true
-        ? { label: 'Replaced', hint: 'Replaced by a newer version of this page' }
-        : withdrawnEntry.tags.length >= withdrawnEntry.total
-        ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
-        : {
-            label: `${withdrawnEntry.tags.length} of ${withdrawnEntry.total} withdrawn`,
-            hint: `${withdrawnEntry.tags.join(', ')}: withdrawn, no answer needed`,
-          };
+  const isReplaced = withdrawnEntry?.replaced === true;
+  const isUserWithdrawn =
+    !isReplaced && (withdrawnEntry?.withdrawnByUser === true || withdrawnEntry?.retired === true);
+  const isUpdating = !isReplaced && !isUserWithdrawn && withdrawnEntry?.updating === true;
+  const replacedByUrl =
+    isReplaced && typeof withdrawnEntry?.replacedBy?.url === 'string' && withdrawnEntry.replacedBy.url.length > 0
+      ? withdrawnEntry.replacedBy.url
+      : null;
+  const withdrawn = isReplaced
+    ? { label: 'Replaced', hint: 'Replaced by a newer version of this page' }
+    : isUserWithdrawn
+      ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
+      : isUpdating
+        ? {
+            label: 'Updating',
+            hint:
+              typeof withdrawnEntry?.updatingTarget === 'string' && withdrawnEntry.updatingTarget.length > 0
+                ? `Updating: ${withdrawnEntry.updatingTarget} is revising this page`
+                : 'The agent is preparing an updated version of this page',
+          }
+        : canceled
+          ? seenOnly
+            ? { label: 'Seen', hint: 'Seen, no answer needed' }
+            : { label: 'Canceled', hint: 'Canceled, no answer needed' }
+          : withdrawnEntry === undefined
+            ? null
+            : withdrawnEntry.tags.length >= withdrawnEntry.total
+              ? { label: 'Withdrawn', hint: 'Withdrawn, no answer needed' }
+              : {
+                  label: `${withdrawnEntry.tags.length} of ${withdrawnEntry.total} withdrawn`,
+                  hint: `${withdrawnEntry.tags.join(', ')}: withdrawn, no answer needed`,
+                };
   // A page still waiting offers For later; one put off says so and offers Back to unanswered
   // (gx-chat-core `questions/later.rs`, desktop `page_card.rs`).
   const later = !answered && flags.laterQuestions.has(pageId);
   const waiting = later || (!answered && flags.unansweredQuestions.has(pageId));
-  // Match the desktop row, including Summary view. For later and partial withdrawals still wait.
+  // Match the desktop row, including Summary view. Updating, For later and partial withdrawals stay open.
   const resolved =
     answered ||
-    canceled ||
-    withdrawnEntry?.replaced === true ||
-    (withdrawnEntry !== undefined && withdrawnEntry.tags.length >= withdrawnEntry.total);
+    (canceled && !isUpdating) ||
+    isReplaced ||
+    isUserWithdrawn ||
+    (withdrawnEntry !== undefined && !isUpdating && withdrawnEntry.tags.length >= withdrawnEntry.total);
   const collapsed = !resolved && collapsible && !expanded;
   const thumbnailTheme: PageThumbnailTheme = theme.light ? 'light' : 'dark';
   const entry = usePageThumbnailStore((state) =>
@@ -298,6 +315,25 @@ function PageCardBody({
               {label}
             </Text>
           </View>
+          {replacedByUrl !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open new version"
+              hitSlop={4}
+              onPress={(event) => {
+                event.stopPropagation();
+                dispatch({ type: 'openMarkdownLink', href: replacedByUrl, external: false });
+              }}
+              style={({ pressed }) => [
+                styles.newVersion,
+                { backgroundColor: `${theme.foreground}${pressed ? '26' : '1a'}` },
+              ]}
+            >
+              <Text numberOfLines={1} style={[styles.newVersionText, { color: theme.foreground }]}>
+                Open new version
+              </Text>
+            </Pressable>
+          ) : null}
           <Glyph name="arrow-up-right" size={15} color={theme.foreground} />
         </Pressable>
         {shareSheet}
@@ -527,6 +563,8 @@ const styles = chatTextSheet({
   },
   later: { height: 28, paddingHorizontal: 11, borderRadius: 8, justifyContent: 'center' },
   laterText: { fontSize: 12.5, fontWeight: '500' },
+  newVersion: { height: 26, paddingHorizontal: 9, borderRadius: 7, justifyContent: 'center' },
+  newVersionText: { fontSize: 11.5, fontWeight: '500' },
 });
 
 /** A starred page's star (desktop `page_card.rs` `STAR_YELLOW`). */

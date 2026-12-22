@@ -9,14 +9,14 @@
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { Glyph } from './icons';
 import { useChatOverlayStore } from './overlayStore';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { fitTableColumns } from '../transcript/markdown/tableLayout';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
 /** The 14pt cell text's average glyph width, for estimating column widths. */
 const GLYPH_WIDTH = 7.6;
@@ -29,8 +29,8 @@ export function TablePreview() {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const preview = useChatOverlayStore((state) => state.tablePreview);
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  useHoldAutoReload(preview !== null, 'table-preview');
+  const safe = useModalSafeArea();
   const { width: screenWidth } = useWindowDimensions();
   const foldTop = useFoldSheetTop();
   const [copied, setCopied] = useState<string | null>(null);
@@ -52,15 +52,15 @@ export function TablePreview() {
       min: longest(texts.flatMap((text) => text.split(/\s+/).map((word) => word.length))),
     };
   });
-  const widths = fitTableColumns(extents, CELL_INSET, screenWidth - bar.left - bar.right - SHEET_MARGIN_X, 14);
+  const widths = fitTableColumns(extents, CELL_INSET, screenWidth - safe.frame.paddingLeft - safe.frame.paddingRight - SHEET_MARGIN_X, 14);
   const copySource = preview.realSource ?? preview.source;
   const copy = (label: string, text: string) => {
     void Clipboard.setStringAsync(text).then(() => setCopied(label));
   };
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-      <View style={[styles.backdrop, { paddingTop: foldTop ?? insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
-        <View style={[styles.card, bar.margin]}>
+      <View style={[styles.backdrop, { paddingTop: foldTop ?? safe.frame.paddingTop + 12, paddingBottom: safe.bottom + 12 }]}>
+        <View style={[styles.card, safe.sideMargins]}>
           <View style={styles.header}>
             <Text style={styles.title}>Table</Text>
             <View style={styles.headerActions}>

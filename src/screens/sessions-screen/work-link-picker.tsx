@@ -21,16 +21,17 @@ import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useModalSafeArea } from '../../components/common/modalSafeArea';
 
 import type { WorkLinkKind } from '../../commands/ghostexCli';
 import { CountBadge } from '../../components/common/CountBadge';
 import { FoldListFrame } from '../../components/common/foldGap';
 import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
-import { useScrollToBarEdges, useVerticalBarSpace } from '../../components/common/verticalBar/VerticalBarArea';
+import { useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
 import { gitHostTerms, type GitHostProvider } from '../../contract/gitProvider';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { Masked } from '../../broadcast/Masked';
+import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type WorkLinkCandidate = {
   /** What `ghostex link-session` takes for the kind: a PR or issue number, a Linear ID or a project name. */
@@ -119,10 +120,10 @@ export default function WorkLinkPicker({
   onPick,
   onCancel,
 }: WorkLinkPickerProps) {
+  useHoldAutoReload(true, 'work-link-picker');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   // The list reaches under the side bar, its rows keep clear of it.
   const listEdges = useScrollToBarEdges();
   const fold = useLaptopFold();
@@ -178,7 +179,7 @@ export default function WorkLinkPicker({
 
   return (
     <Modal visible animationType="slide" onRequestClose={onCancel}>
-      <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }, bar.padding]}>
+      <View style={[styles.screen, safe.page]}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" hitSlop={8} onPress={onCancel}>
             <Text style={styles.headerAction}>Cancel</Text>

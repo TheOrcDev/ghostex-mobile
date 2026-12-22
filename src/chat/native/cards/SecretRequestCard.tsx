@@ -13,8 +13,9 @@
  */
 
 import { Masked } from '../../../broadcast/Masked';
-import { useEffect, useMemo, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+import { createContext, useContext, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
@@ -47,7 +48,33 @@ export function secretRequestOpen(document: ChatDocument | null): boolean {
     .some((card) => card !== null && isTrue(card, 'open'));
 }
 
+// Scoped to one mounted chat. The stack itself only mounts once the
+// server request or local attachment card is visible.
+type PrivatePaste = { id: string; value: string; asText: (text: string) => void };
+const PasteContext = createContext<{
+  paste: PrivatePaste | null;
+  setPaste: (paste: PrivatePaste | null) => void;
+} | null>(null);
+
+export function PrivatePasteProvider({ children }: { children: ReactNode }) {
+  const [paste, setPaste] = useState<PrivatePaste | null>(null);
+  return <PasteContext.Provider value={{paste, setPaste}}>{children}</PasteContext.Provider>;
+}
+
+export function usePrivatePaste(chat: RustChat) {
+  const context = useContext(PasteContext);
+  return (value: string, asText: PrivatePaste['asText']) => {
+    const card = arr(chat.state?.document?.secretRequests).map(obj)
+      .find(row => row && isTrue(row, 'open') && !isTrue(row, 'busy'));
+    const id = card ? str(card, 'id') : 'composer-secret';
+    context?.setPaste({id, value, asText});
+    if (!card) chat.dispatch({ type: 'answerSecretRequest', requestId: id, open: true });
+  };
+}
+
 export function SecretRequestCards({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+  const context = useContext(PasteContext);
+  const paste = context?.paste;
   const cards = arr(document.secretRequests)
     .map(obj)
     .filter((card): card is JsonRecord => card !== null && str(card, 'id').length > 0);
@@ -55,23 +82,58 @@ export function SecretRequestCards({ chat, document }: { chat: RustChat; documen
   return (
     <>
       {cards.map((card) => (
-        <SecretRequestCard key={str(card, 'id')} chat={chat} card={card} />
+        <SecretRequestCard
+          key={str(card, 'id')}
+          chat={chat}
+          card={card}
+          paste={paste && paste.id === str(card, 'id') ? paste : null}
+          consumed={() => context?.setPaste(null)}
+        />
       ))}
     </>
   );
 }
 
-function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord }) {
+function SecretRequestCard({
+  chat,
+  card,
+  paste,
+  consumed,
+}: {
+  chat: RustChat;
+  card: JsonRecord;
+  paste: PrivatePaste | null;
+  consumed: () => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const [name, setName] = useState('');
+  const [visible, setVisible] = useState(false);
+  // CDXC:ScreenshotMode 2026-12-22 WHY: main's eye button draws the typed secret as it is, so Broadcast mode keeps the
+  // field hidden and takes the eye away; a secret shown before Broadcast mode came on is hidden at once.
+  const broadcastMode = useBroadcastMode();
+  const shown = visible && !broadcastMode;
+  const [asText, setAsText] = useState<PrivatePaste['asText'] | null>(null);
+  const attachment = isTrue(card, 'attachment');
   const [secret, setSecret] = useState('');
   const [keepMenuOpen, setKeepMenuOpen] = useState(false);
   const id = str(card, 'id');
   const open = isTrue(card, 'open');
   const busy = isTrue(card, 'busy');
   useEffect(() => {
+    if (!paste) return;
+    if (open && !busy) {
+      setVisible(false);
+      setSecret(paste.value);
+      setAsText(() => paste.asText);
+    }
+    consumed();
+  }, [paste]);
+  useEffect(() => {
     if (!open) {
       setSecret('');
+      setVisible(false);
+      setAsText(null);
       setKeepMenuOpen(false);
     }
   }, [open]);
@@ -84,17 +146,17 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
     // done check's green, and "Got it" in its header row closes it. Desktop: `secret_request_card` in secret_request.rs.
     return (
       <ToneCard
-        tone="approval"
-        icon="lock"
+        tone='approval'
+        icon='lock'
         iconOnTitle
         hue={isTrue(card, 'saved') ? SINGLE_LINE_CARD.badge.fill : undefined}
         title={str(card, 'label')}
         detail={str(card, 'closedLabel')}
-        body={str(card, 'error').length > 0 ? [<ErrorLine key="error" message={str(card, 'error')} />] : undefined}
+        body={str(card, 'error').length > 0 ? [<ErrorLine key='error' message={str(card, 'error')} />] : undefined}
         trailing={
           isTrue(card, 'dismissible') ? (
             <ToneButton
-              kind="secondary"
+              kind='secondary'
               label={str(card, 'closeLabel')}
               disabled={busy}
               onPress={() => chat.dispatch({ type: 'answerSecretRequest', requestId: id, dismiss: true })}
@@ -106,7 +168,7 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
   }
   const canSave = !busy && secret.trim().length > 0;
   const save = () => {
-    if (canSave) chat.dispatch({ type: 'answerSecretRequest', requestId: id, secret });
+    if (canSave) chat.dispatch({ type: 'answerSecretRequest', requestId: id, secret, name });
   };
   const error = str(card, 'error');
   const keepRows: MenuRow[] = isTrue(card, 'keepChoice')
@@ -116,42 +178,85 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
     : [];
   return (
     <ToneCard
-      tone="approval"
-      icon="lock"
+      tone='approval'
+      icon='lock'
       iconOnTitle
       title={str(card, 'label')}
       detail={str(card, 'title')}
       body={[
         <SecretReason
-          key="reason"
+          key='reason'
           dispatch={chat.dispatch}
           reason={str(card, 'reason')}
           realReason={str(card, 'realReason') || undefined}
         />,
-        <TextInput
-          key="field"
-          style={styles.field}
-          value={secret}
-          onChangeText={setSecret}
-          editable={!busy}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="off"
-          importantForAutofill="no"
-          spellCheck={false}
-          submitBehavior="submit"
-          returnKeyType="done"
-          onSubmitEditing={save}
-          onFocus={() => targets?.setSecretFocused(field, true)}
-          onBlur={() => targets?.setSecretFocused(field, false)}
-          placeholder={str(card, 'placeholder')}
-          placeholderTextColor={P.placeholder}
-          accessibilityLabel={str(card, 'label')}
-        />,
-        error.length > 0 ? <ErrorLine key="error" message={error} /> : null,
-        <View key="note" style={styles.note}>
-          <Glyph name="shield-check" size={13} color={P.muted} />
+        attachment ? (
+          <TextInput
+            key='name'
+            style={styles.field}
+            editable={!busy}
+            value={name}
+            onChangeText={setName}
+            autoComplete='off'
+            importantForAutofill='no'
+            autoCapitalize='none'
+            autoCorrect={false}
+            placeholder='Name, e.g. API_TOKEN'
+            placeholderTextColor={P.placeholder}
+            accessibilityLabel='Name'
+          />
+        ) : null,
+        <View key='private' style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <TextInput
+            key='field'
+            style={[styles.field, { flex: 1 }]}
+            value={secret}
+            onChangeText={(text) => { setSecret(text); setAsText(null); }}
+            editable={!busy}
+            secureTextEntry={!shown}
+            textContentType='none'
+            autoCapitalize='none'
+            autoCorrect={false}
+            autoComplete='off'
+            importantForAutofill='no'
+            spellCheck={false}
+            submitBehavior='submit'
+            returnKeyType='done'
+            onSubmitEditing={save}
+            onFocus={() => targets?.setSecretFocused(field, true)}
+            onBlur={() => targets?.setSecretFocused(field, false)}
+            placeholder={str(card, 'placeholder')}
+            placeholderTextColor={P.placeholder}
+            accessibilityLabel={str(card, 'label')}
+          />
+          {broadcastMode ? null : (
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={visible ? 'Hide secret' : 'Show secret'}
+              hitSlop={8}
+              onPress={() => setVisible(!visible)}
+              style={{ padding: 10 }}
+            >
+              <Glyph name={visible ? 'eye-off' : 'eye'} size={18} color={P.muted} />
+            </Pressable>
+          )}
+        </View>,
+        asText && !busy ? (
+          <ToneButton
+            key='text'
+            kind='secondary'
+            label='Paste as text'
+            onPress={() => {
+              asText(secret);
+              setSecret('');
+              setAsText(null);
+              if (attachment) chat.dispatch({ type: 'answerSecretRequest', requestId: id, decline: true });
+            }}
+          />
+        ) : null,
+        error.length > 0 ? <ErrorLine key='error' message={error} /> : null,
+        <View key='note' style={styles.note}>
+          <Glyph name='shield-check' size={13} color={P.muted} />
           <Text style={styles.noteText}>
             <Masked text={str(card, 'note')} />
           </Text>
@@ -161,15 +266,15 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
         keepRows.length > 0
           ? [
               <ToneButton
-                key="keep"
-                kind="secondary"
+                key='keep'
+                kind='secondary'
                 label={`${str(card, 'keepLabel')}: ${str(card, 'keepValueLabel')}`}
                 disabled={busy}
                 onPress={() => setKeepMenuOpen(true)}
-                trailing={<Glyph name="chevron-down" size={13} color={P.muted} />}
+                trailing={<Glyph name='chevron-down' size={13} color={P.muted} />}
               />,
               <MenuSheet
-                key="keep-menu"
+                key='keep-menu'
                 title={str(card, 'keepLabel')}
                 rows={keepMenuOpen ? keepRows : null}
                 onClose={() => setKeepMenuOpen(false)}
@@ -180,16 +285,16 @@ function SecretRequestCard({ chat, card }: { chat: RustChat; card: JsonRecord })
       }
       footerEnd={[
         <ToneButton
-          key="decline"
-          kind="secondary"
+          key='decline'
+          kind='secondary'
           label={str(card, 'declineLabel')}
           disabled={busy}
           onPress={() => chat.dispatch({ type: 'answerSecretRequest', requestId: id, decline: true })}
         />,
         <ToneButton
-          key="save"
-          kind="primary"
-          icon="lock"
+          key='save'
+          kind='primary'
+          icon='lock'
           label={str(card, 'saveLabel')}
           disabled={!canSave}
           onPress={save}
@@ -227,7 +332,7 @@ function SecretReason({
       mutedThinking: false,
       main: false,
     }),
-    [dispatch, P],
+    [dispatch, P]
   );
   return (
     <TranscriptEnvProvider value={env}>

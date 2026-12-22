@@ -20,6 +20,7 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
@@ -48,13 +49,12 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { showAlert } from '../../../components/common/dialog/alert';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import { FOLD_CLEARANCE } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { DocsCopy } from '../../../copy';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../../../files/handToPhone';
 import type { RustChat } from '../../rust/useRustChat';
@@ -94,8 +94,7 @@ export function ImageViewerModal({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const { width, height } = useWindowDimensions();
   const [completed, setCompleted] = useState<string | null>(null);
   /** Save or Share is writing the picture out or handing it over; a second tap waits for it. */
@@ -119,6 +118,7 @@ export function ImageViewerModal({
    * picture rather than calling the file damaged, because nothing here has read its bytes.
    */
   const [broken, setBroken] = useState(false);
+  useHoldAutoReload(viewer !== null && image !== null, 'image-viewer');
   // The unavailable card's place in the laptop pose; the stage it centres in covers the window.
   const unavailablePlacement = useFoldCardPlacement({ avoidsKeyboard: false });
   const uri = source.status === 'ready' && !broken ? source.uri : null;
@@ -144,7 +144,7 @@ export function ImageViewerModal({
   const hasPrevious = viewer.index > 0;
   const hasNext = viewer.index < viewer.images.length - 1;
   const frameWidth = width - 32;
-  const frameHeight = height - insets.top - insets.bottom - 120;
+  const frameHeight = height - safe.frame.paddingTop - safe.bottom - 120;
   const fitted = fit(natural, frameWidth, frameHeight);
   const failure: ChatImageFailure | null =
     source.status === 'unavailable' ? source.failure : broken ? { reason: 'unsupported', error: '' } : null;
@@ -181,7 +181,7 @@ export function ImageViewerModal({
       {/* A Modal is its own native root on Android, so its gestures need their own root view. */}
       <GestureHandlerRootView style={styles.backdrop}>
         <Pressable accessibilityLabel="Close image preview" style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[styles.toolbar, { top: insets.top + 8 }, bar.margin]}>
+        <View style={[styles.toolbar, { top: safe.frame.paddingTop + 8 }, safe.sideMargins]}>
           <View style={styles.toolbarSpacer} />
           <View style={styles.actions}>
             {copyPath.length > 0 ? (
@@ -258,7 +258,7 @@ export function ImageViewerModal({
         {hasPrevious ? <EdgeButton side="left" onPress={() => step(-1)} /> : null}
         {hasNext ? <EdgeButton side="right" onPress={() => step(1)} /> : null}
         {several ? (
-          <View style={[styles.counterRow, { bottom: insets.bottom + 16 }]} pointerEvents="none">
+          <View style={[styles.counterRow, { bottom: safe.bottom + 16 }]} pointerEvents="none">
             <Text style={styles.counter}>{`${viewer.index + 1} / ${viewer.images.length}`}</Text>
           </View>
         ) : null}

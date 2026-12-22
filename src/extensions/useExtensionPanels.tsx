@@ -18,7 +18,7 @@
  * SEE-ALSO: apps/desktop/src/app/native_sidebar/extension_panel/ (the desktop's twin), contract/extensionPanels.ts.
  */
 
-import { useCallback, useMemo, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import {
   Linking,
   Pressable,
@@ -49,6 +49,8 @@ import {
   extensionModes,
   extensionSections,
   panelProjectCoordinator,
+  panelReviewRequest,
+  panelReviewKey,
   permissionLabel,
   requiredPermission,
   resolvePanelProject,
@@ -185,6 +187,9 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
   const [mode, setMode] = useState<{ machineId: string; extensionId: string } | null>(null);
   const [tabs, setTabs] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [reviews, setReviews] = useState<PanelHandlers['reviews']>(new Map());
+  // Reserve before the next render, including taps on a second copy in a Projects section.
+  const receipts = useRef(new Map<string, 'Sending…' | 'Sent'>());
   const [menu, setMenu] = useState<Menu | null>(null);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
 
@@ -230,7 +235,10 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         RPC_TIMEOUT_MS,
       );
       if (answer.error !== null) {
-        deps.notify("Panel didn't update", answer.error.message);
+        deps.notify(
+          params.messageCoordinator ? "Review couldn't be sent" : "Panel didn't update",
+          answer.error.message,
+        );
         return false;
       }
       void deps.refreshMachineFresh(target).catch(() => {});
@@ -321,6 +329,27 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
           return;
         }
         case 'messageCoordinator': {
+          const request = panelReviewRequest(action, place, blockId, itemId);
+          if (request !== null) {
+            const key = panelReviewKey(place, blockId, itemId, action);
+            const active = receipts.current;
+            if (active.has(key)) return;
+            active.set(key, 'Sending…');
+            if (active.size > 256) active.delete(active.keys().next().value!);
+            setReviews(new Map(active));
+            void sendRpc(place, request)
+              .catch((error: unknown) => {
+                deps.notify("Review couldn't be sent", error instanceof Error ? error.message : String(error));
+                return false;
+              })
+              .then((sent) => {
+                if (!active.has(key)) return;
+                if (sent) active.set(key, 'Sent');
+                else active.delete(key);
+                setReviews(new Map(active));
+              });
+            return;
+          }
           const projectId = projectIdOf(place.machineId, action.project);
           if (projectId === null || summary === null) {
             deps.notify('Project not found', `${action.project} isn't a project on ${machineName(target)}.`);
@@ -394,6 +423,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
   const handlers: PanelHandlers = useMemo(
     () => ({
       run,
+      reviews,
       rowMenu: (place, blockId, row: PanelRow, anchor) => {
         const target = deps.machineById(place.machineId);
         if (target === null) return;
@@ -511,7 +541,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         return session === undefined ? null : { title: sessionTitle(session), dot: sessionDot(session) };
       },
     }),
-    [deps, ink.text, panelMenuItems, pending, run, sendEdit, summaryOf],
+    [deps, ink.text, panelMenuItems, pending, reviews, run, sendEdit, summaryOf],
   );
 
   /** The header's buttons, one per extension mode of the selected computer. */

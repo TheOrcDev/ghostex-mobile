@@ -11,6 +11,8 @@
  * Kept free of React Native components: the lists below are plain data.
  */
 
+import { Platform } from 'react-native';
+
 import {
   AutomationsCopy,
   CommandPadCopy,
@@ -334,9 +336,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     formerGroup: 'Sidebar',
     title: 'Session order',
     description:
-      'Project sidebar: recent activity, alphabetical by title, newest first, or the order you dragged them into on a computer.',
+      'Project sidebar: the order you dragged them into on a computer (new sessions go to the top when you send their first message), recent activity, alphabetical by title, or newest first.',
     catalog: 'projectSessionOrder',
-    options: ['Recent', 'A to Z', 'Created', 'Manual'],
+    options: ['Manual', 'Recent', 'A to Z', 'Created'],
   },
   {
     page: 'sessionsList',
@@ -855,6 +857,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
 
   // Notifications
+  ...(Platform.OS === 'android'
+    ? [
+        {
+          page: 'notifications',
+          section: '',
+          title: NotificationsCopy.settings.ongoingNotification,
+          options: [NotificationsCopy.settings.fullList, NotificationsCopy.settings.alertsForNeedsYou],
+        } as const,
+      ]
+    : []),
   ...(NOTIFICATIONS_SUPPORTED
     ? [
         {
@@ -1114,6 +1126,33 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Git commit messages',
     description: 'Write commit messages with the Background model instead of Default Prompt Agent.',
     catalog: 'backgroundModelCommitMessages',
+  },
+
+  // Media Gen
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:providers',
+    group: 'Providers & API keys',
+    title: 'Media Gen providers & API keys',
+    description:
+      'Configure OpenRouter, Google AI Studio (Gemini / Nano Banana / Veo), fal.ai, Antigravity worker, and Codex worker.',
+    keywords: ['media', 'image', 'video', 'openrouter', 'gemini', 'fal', 'nano banana', 'veo', 'flux', 'kling'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:defaults',
+    group: 'Default models',
+    title: 'Main & secondary fallback models',
+    description: 'Pick primary and secondary fallback models for image generation, image editing, and video.',
+    keywords: ['fallback', 'default model', 'video model', 'image generation'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:spending',
+    group: 'Spending guardrails',
+    title: 'Paid media spending cap',
+    description: 'Per-call confirmation threshold ($0.25) and daily spending cap ($5.00) on your main computer.',
+    keywords: ['spend cap', 'spending limit', 'budget', 'daily cap'],
   },
 
   // Coordinators
@@ -1491,6 +1530,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'advanced',
+    section: 'settings:advanced:chat',
+    group: 'Chat',
+    title: 'Queue while working',
+    catalog: 'chatQueueWhileWorking',
+    description: 'Queue follow-ups for the next turn. Hold the clock and choose Send now to send right away.',
+  },
+  {
+    page: 'advanced',
     section: 'settings:advanced:chat-transcript',
     group: 'Chat transcript',
     title: 'New chats open in',
@@ -1672,6 +1719,7 @@ const PAGE_SEARCH_ALIASES: Partial<Record<SettingsPageId, readonly string[]>> = 
   theme: ['Interface', 'Appearance'],
   privacy: ['Broadcast', 'Broadcast mode', 'Screenshot mode', 'Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
   coordinators: ['Orchestrators', 'Playbook', 'Threads'],
+  agentsHub: ['Skills', 'AGENTS.md', 'CLAUDE.md', 'Instructions', 'Rules', 'Hooks', 'Subagents'],
 };
 
 /**
@@ -1683,6 +1731,7 @@ export function searchSettings(
   query: string,
   pages: readonly SettingsPageId[],
   sidebarView: SidebarOrganization['sidebarView'],
+  advanced = false,
 ): SettingsSearchResult[] {
   const trimmed = searchTrim(query);
   if (trimmed === '') return [];
@@ -1702,6 +1751,7 @@ export function searchSettings(
   });
 
   SETTINGS_SEARCH_ENTRIES.forEach((entry, index) => {
+    if (!advanced && entry.catalog === 'chatQueueWhileWorking') return;
     const pageOrder = order.get(SUB_PAGE_PARENT[entry.page] ?? entry.page);
     if (pageOrder === undefined) return;
     const { titles, names, prose } = entryTexts(entry);

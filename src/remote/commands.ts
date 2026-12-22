@@ -21,7 +21,7 @@ import {
   wslProbeFailureDetail,
 } from './powershell';
 import { noteLinkAnswer, trackLinkTransfer } from './linkActivity';
-import { MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
+import { type CommandPriority, MAX_ADMISSION_WAIT_MS, onConnectionEnding, withCommandChannel } from './channelBudget';
 import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
 import { readStartupKey } from '../app/startupStorage';
@@ -118,22 +118,39 @@ export function hydrateRemoteEnvironments(): Promise<void> {
 }
 
 /** A command over the machine's connection; its answer proves the connection alive (`linkActivity.ts`). */
-function exec(machineId: string, command: string, timeoutMs: number): Promise<ExecResult> {
+function exec(
+  machineId: string,
+  command: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
     command,
-    withCommandChannel(machineId, timeoutMs, () =>
-      noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs)),
+    withCommandChannel(
+      machineId,
+      timeoutMs,
+      () => noteLinkAnswer(machineId, GhostexNative.exec(machineId, command, timeoutMs)),
+      priority,
     ),
   );
 }
 
-function execWithInput(machineId: string, command: string, input: string, timeoutMs: number): Promise<ExecResult> {
+function execWithInput(
+  machineId: string,
+  command: string,
+  input: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   return logFailedCommand(
     machineId,
     command,
-    withCommandChannel(machineId, timeoutMs, () =>
-      noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs)),
+    withCommandChannel(
+      machineId,
+      timeoutMs,
+      () => noteLinkAnswer(machineId, GhostexNative.execWithInput(machineId, command, input, timeoutMs)),
+      priority,
     ),
   );
 }
@@ -442,12 +459,17 @@ function wslScript(target: Extract<RemoteEnvironment, { kind: 'wsl' }>, posix: s
 }
 
 /** Windows exec scripts travel over stdin, avoiding OpenSSH's Windows command-line limit. */
-async function execScript(machineId: string, script: string, timeoutMs: number): Promise<ExecResult> {
+async function execScript(
+  machineId: string,
+  script: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   // The script travels as base64 read through `$input`: a `[Console]::In` read hangs when it arrives late.
   const loader = powershellCommand(
     powershellPrelude + `& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString(${stdinBase64Bytes})))`,
   );
-  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs));
+  return readableResult(await execWithInput(machineId, loader, stdinBase64(script), timeoutMs, priority));
 }
 
 function readableResult(result: ExecResult): ExecResult {
@@ -459,20 +481,27 @@ function runCommandForEnv(
   target: RemoteEnvironment,
   command: string,
   timeoutMs: number,
+  priority: CommandPriority = 'normal',
 ): Promise<ExecResult> {
-  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs);
+  if (target.kind === 'posix') return exec(machineId, loginShellCommand(command), timeoutMs, priority);
   return execScript(
     machineId,
     target.kind === 'powershell' ? windowsCliScript(cliArguments(command)) : wslScript(target, command),
     timeoutMs,
+    priority,
   );
 }
 
-export async function execRemoteCommand(machineId: string, command: string, timeoutMs: number): Promise<ExecResult> {
+export async function execRemoteCommand(
+  machineId: string,
+  command: string,
+  timeoutMs: number,
+  priority: CommandPriority = 'normal',
+): Promise<ExecResult> {
   if (isDemoMachineId(machineId)) return execDemoCommand(command);
   const target = await remoteEnvironment(machineId);
   const wasVerified = verifiedThisConnection.has(machineId);
-  const result = await runCommandForEnv(machineId, target, command, timeoutMs);
+  const result = await runCommandForEnv(machineId, target, command, timeoutMs, priority);
   if (wasVerified) return result;
   if (result.exitCode === 0) {
     verifiedThisConnection.add(machineId);
@@ -481,7 +510,7 @@ export async function execRemoteCommand(machineId: string, command: string, time
   try {
     const fresh = await reprobeEnvironment(machineId);
     if (!sameRemoteEnvironment(target, fresh)) {
-      return await runCommandForEnv(machineId, fresh, command, timeoutMs);
+      return await runCommandForEnv(machineId, fresh, command, timeoutMs, priority);
     }
   } catch {
     // Keep the original command result if re-probing fails.

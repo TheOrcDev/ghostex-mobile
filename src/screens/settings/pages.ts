@@ -35,9 +35,11 @@ export type SettingsPageId =
   | 'connection'
   | 'sync'
   | 'backgroundModel'
+  | 'mediaGen'
   | 'coordinators'
   | 'permissions'
   | 'autopilot'
+  | 'agentsHub'
   | 'connectors'
   | 'collab'
   | 'advanced'
@@ -89,12 +91,21 @@ export const SETTINGS_PAGES: Readonly<
     title: 'Background model',
     description: "Small, fast model for Ghostex's automatic and on-demand jobs.",
   },
+  mediaGen: {
+    title: 'Media Gen',
+    description: 'Image, image-edit, and video models, API keys, spending caps, and main computer gallery.',
+  },
   coordinators: {
     title: 'Coordinators',
     description: 'What threads start on, when usage runs low, and the playbook.',
   },
   permissions: { title: 'Permissions', description: 'How agents ask before acting on each computer.' },
   autopilot: { title: 'Autopilot', description: 'Keep sessions going while you are away, and what it did.' },
+  // Settings › Agents Hub (AgentsHubPage.tsx); the chat's Manage skills opens it too.
+  agentsHub: {
+    title: 'Agents Hub',
+    description: 'Skills and instructions for every agent. Ghostex keeps them all in step.',
+  },
   // Listed only while a computer has Connectors on (settings/connectors.ts `useConnectorsListed`).
   connectors: {
     title: 'Connectors',
@@ -143,9 +154,11 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   'connection',
   'sync',
   'backgroundModel',
+  'mediaGen',
   'coordinators',
   'permissions',
   'autopilot',
+  'agentsHub',
   'connectors',
   'collab',
   'advanced',

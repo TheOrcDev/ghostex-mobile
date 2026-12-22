@@ -25,13 +25,14 @@
  * server/src/server/ws.rs (`handle_events`), apps/mobile/app/src/chat/rust/serverEndpoint.ts
  */
 
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { ensureConnected } from '../../inventory/client';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
 import {
+  ENDPOINT_TIMEOUT_MS,
   forgetCachedServerEndpoint,
   GXSERVER_FORWARD_HOST,
   noteServerEndpointIdentity,
@@ -49,6 +50,7 @@ import { onPairingChanged, pairingEpoch, samePairing } from '../../machines/pair
 import { FrameInflater } from '../../remote/inflate';
 import { logAppEvent } from '../../app/appLog';
 import { noteGxserverVersion, readGxserverVersion, routeLabel } from '../../remote/connectionTrace';
+import { protectOpeningHandshake } from '../../remote/stallWatch';
 import { isChannelRefusal } from '../../remote/channelBudget';
 
 /** `GXSERVER_PROTOCOL_VERSION`: the only wire this client speaks. */
@@ -297,7 +299,7 @@ export const STUCK_AFTER_MS = [15_000, 45_000, 105_000] as const;
  * Hears a computer whose open chat is still silent `STUCK_AFTER_MS` after it went silent, in front.
  *
  * CDXC:RemoteMachines 2026-12-17 WHY: issue #1163 (reopened): "Reconnecting…" spun for minutes after a return to the
- * front and only a force-quit dialled again. A chat that is still reconnecting after 10 s gives up on its connection
+ * front and only a force-quit dialled again. A chat that stays silent without recent progress gives up on its connection
  * and dials again from nothing (`redialFresh` in src/app/autoReconnect.ts), twice more on later steps, and the card
  * shows Retry for the person to do the same.
  */
@@ -365,6 +367,7 @@ class ChatMachineLink {
   private stuckStep = 0;
   /** When the app last came to the front: a silence counts toward `STUCK_AFTER_MS` only from then. */
   private frontSince = Date.now();
+  private connectedAt: number | null = null;
   private probing = false;
   /** Ends the heavy transfer of a snapshot the socket asked for, once its first frame arrives. */
   private owedSnapshot: ((delivered: boolean) => void) | null = null;
@@ -381,10 +384,19 @@ class ChatMachineLink {
       else this.reconnectNow();
     });
     GhostexNative.addListener('onConnectionState', (event) => {
-      if (event.machineId !== this.machine.id || event.state !== 'connected') return;
+      if (event.machineId !== this.machine.id) return;
+      this.connectedAt = event.state === 'connected' && Platform.OS === 'ios' ? Date.now() : null;
+      this.armStuck();
+      if (event.state !== 'connected') return;
       // A new SSH connection means the old forward, and any socket riding it, is gone.
       if (this.socket !== null) this.replaceSocket();
       else this.reconnectNow();
+      // CDXC:RemoteMachines 2026-12-21 WHY: #1924. The first endpoint read shares the iPhone's
+      // two slots with the sessions list. A slow echo at 8 + 8 s could kill both before the
+      // endpoint's own 20 s deadline. A confirmed closed socket still recovers immediately.
+      if (this.connectedAt !== null && this.state.kind === 'probing' && this.silence !== null) {
+        protectOpeningHandshake(this.machine.id, this.state.done, this.connectedAt + ENDPOINT_TIMEOUT_MS);
+      }
     });
   }
 
@@ -552,6 +564,9 @@ class ChatMachineLink {
     if (since === null || step === undefined || this.silenceListeners.size === 0 || !foreground()) return;
     // Time in the background does not count: the return to the front checks or dials first (`recoverConnections`).
     const from = Math.max(since, this.frontSince);
+    // The foreground dial can take most of the first step. Give the new link one endpoint
+    // timeout, without delaying recovery when no connection came up.
+    const due = this.connectedAt === null ? from + step : Math.max(from + step, this.connectedAt + ENDPOINT_TIMEOUT_MS);
     this.stuckTimer = setTimeout(
       () => {
         this.stuckTimer = null;
@@ -560,10 +575,21 @@ class ChatMachineLink {
         logAppEvent(
           `Chat link: ${this.machine.id} still reconnecting after ${Math.round((Date.now() - from) / 1000)} s in front`,
         );
-        for (const listener of stuckListeners) listener(this.machine.id);
+        const progress = linkProgressAt(this.machine.id);
+        if (
+          this.connectedAt !== null &&
+          progress > Math.max(from, this.connectedAt) &&
+          Date.now() - progress < STUCK_AFTER_MS[0] &&
+          (!this.connecting || this.stuckStep === 1)
+        ) {
+          // A read on this link answered. Leave the other reads alone and retry only chat.
+          if (!this.connecting) this.replaceSocket();
+        } else {
+          for (const listener of stuckListeners) listener(this.machine.id);
+        }
         this.armStuck();
       },
-      Math.max(0, from + step - Date.now()),
+      Math.max(0, due - Date.now()),
     );
   }
 

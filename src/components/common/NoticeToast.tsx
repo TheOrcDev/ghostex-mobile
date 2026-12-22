@@ -5,6 +5,8 @@
  * With the system's Reduce Motion on (followed live) a notice appears and leaves at once, without a fade.
  * A notice with an `action` (Copy link on a ready share link, Retry on a failed one) takes touches: its button and a
  * close button, which `onDismiss` answers; every other notice lets touches through.
+ * It is the shared toast card (`toastLook.ts`, CDXC:AppModal 2026-12-22): a neutral card with its kind's dot, and the
+ * action as the word alone behind a thin divider.
  */
 
 import { useMemo, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -13,12 +15,15 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { maskScreenTextAsync, useWasmMaskedText } from '../../broadcast/wasmMask';
 import { useReduceMotion } from './reduceMotion';
+import { TOAST_DOT_SIZE, toastCardColors, toastDotColor, toastShadow, type ToastKind } from './toastLook';
 
 export type Notice = {
   id: number;
   title?: string;
   message: string;
   error: boolean;
+  /** Its dot's colour; without one an error is red and anything else green. */
+  kind?: ToastKind;
   lasting?: boolean;
   /** Reading time before the shared fade-out; omitted keeps the file screens' duration. */
   durationMs?: number;
@@ -89,6 +94,7 @@ export default function NoticeToast({
   const shownMessage = useWasmMaskedText(shown?.message ?? '');
   if (shown === null) return null;
   const action = shown.action;
+  const kind: ToastKind = shown.kind ?? (shown.error ? 'error' : 'success');
   return (
     <Animated.View
       pointerEvents={action === undefined ? 'none' : 'box-none'}
@@ -97,26 +103,33 @@ export default function NoticeToast({
       accessibilityRole={shown.announce === true ? 'alert' : undefined}
       accessibilityLiveRegion="polite"
     >
-      <View style={[styles.toast, action !== undefined && styles.toastWithAction]}>
+      <View style={[styles.toast, toastShadow(appearance.light)]}>
+        <View style={[styles.dot, { backgroundColor: toastDotColor(kind, appearance.light) }]} />
         <View style={styles.toastCopy}>
-          {shown.title !== undefined ? <Text style={styles.toastTitle}>{shownTitle}</Text> : null}
-          <Text style={[styles.toastText, shown.error && styles.toastError]} numberOfLines={3}>
+          {shown.title !== undefined ? (
+            <Text style={styles.toastTitle} numberOfLines={1}>
+              {shownTitle}
+            </Text>
+          ) : null}
+          <Text
+            style={shown.title === undefined ? styles.toastTitle : styles.toastText}
+            numberOfLines={shown.title === undefined ? 2 : 3}
+          >
             {shownMessage}
           </Text>
         </View>
         {action !== undefined ? (
           <>
-            <Pressable
-              accessibilityRole="button"
-              onPress={action.onPress}
-              hitSlop={6}
-              style={({ pressed }) => [
-                styles.actionButton,
-                { backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill },
-              ]}
-            >
-              <Text style={styles.actionText}>{action.label}</Text>
-            </Pressable>
+            <View style={styles.actionCell}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={action.onPress}
+                hitSlop={6}
+                style={({ pressed }) => [styles.actionButton, pressed && styles.actionPressed]}
+              >
+                <Text style={styles.actionText}>{action.label}</Text>
+              </Pressable>
+            </View>
             {onDismiss !== undefined ? (
               <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={10}>
                 <Text style={styles.closeText}>✕</Text>
@@ -129,24 +142,36 @@ export default function NoticeToast({
   );
 }
 
-const createStyles = (appearance: Appearance) => StyleSheet.create({
-  toastRow: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
-  toast: {
-    maxWidth: 420,
-    borderWidth: 1,
-    borderColor: appearance.border,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 2,
-    backgroundColor: appearance.cardActive,
-  },
-  toastWithAction: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  toastCopy: { flexShrink: 1, gap: 2 },
-  actionButton: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 },
-  actionText: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
-  closeText: { color: appearance.muted, fontSize: 13, fontWeight: '600' },
-  toastTitle: { color: appearance.foreground, fontSize: 13, fontWeight: '600' },
-  toastText: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
-  toastError: { color: appearance.danger },
-});
+const createStyles = (appearance: Appearance) => {
+  const colors = toastCardColors(appearance.light);
+  return StyleSheet.create({
+    toastRow: { position: 'absolute', left: 16, right: 16, alignItems: 'center' },
+    toast: {
+      maxWidth: 420,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.background,
+    },
+    dot: {
+      alignSelf: 'flex-start',
+      marginTop: (18 - TOAST_DOT_SIZE) / 2,
+      width: TOAST_DOT_SIZE,
+      height: TOAST_DOT_SIZE,
+      borderRadius: TOAST_DOT_SIZE / 2,
+    },
+    toastCopy: { flexShrink: 1, gap: 2 },
+    actionCell: { borderLeftWidth: StyleSheet.hairlineWidth * 2, borderLeftColor: colors.divider, paddingLeft: 6 },
+    actionButton: { paddingHorizontal: 6, paddingVertical: 3, borderRadius: 6 },
+    actionPressed: { backgroundColor: colors.pressed },
+    actionText: { color: colors.title, fontSize: 13, fontWeight: '600' },
+    closeText: { color: appearance.muted, fontSize: 13, fontWeight: '600' },
+    toastTitle: { color: colors.title, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+    toastText: { color: colors.detail, fontSize: 12, lineHeight: 17 },
+  });
+};

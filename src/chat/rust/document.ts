@@ -450,7 +450,16 @@ export type QuietTurnLook = {
 };
 
 /** An answers card drawn shut as its own small line: a row's id, or `<turn id>#questions`. */
-export type QuietAnswers = { id: string; key: string; text: string; count?: string; open?: boolean; outside?: boolean };
+export type QuietAnswers = {
+  id: string;
+  key: string;
+  text: string;
+  count?: string;
+  open?: boolean;
+  outside?: boolean;
+  /** The answered page to open again (`{url, title, file?}`), for one page; absent from older cores. */
+  page?: { url?: string; title?: string };
+};
 
 /** The document's `quietView`: absent where the chat has no Quiet View settings (an older computer). */
 export type QuietViewDocument = {
@@ -476,6 +485,7 @@ export type UnknownItem = { kind: string } & JsonObject;
  * backfill); draw it as a skeleton of its role.
  */
 export type ProjectedMessage = {
+  secretAttachments?: { name: string; path: string }[];
   /** The transcript row id. Also the key every per-message action carries (`messageId`). */
   id: string;
   /** `user`, `assistant`, `reasoning`, `tool`, `system`. */
@@ -544,6 +554,8 @@ export type ProjectedMessage = {
   pageAnswers?: Json;
   /** Additional answered page/form envelopes when one message carries multiple; omitted when single. */
   extraPageAnswers?: Json[];
+  /** Quiet page context for an "Ask for changes…" user message (`{pageId, title, label, pickedCount, page?}`). */
+  pageChange?: Json;
   /** Messages this row's tool calls sent other agents: `{key, title, detail, body, markdown,
    * markdownReferences, failed}`. Desktop: `inter_agent_message.rs`. */
   sentMessages?: Json;
@@ -700,7 +712,18 @@ export type ChatDocument = {
   answersBelow?: string[];
   /** Question pages not answered whose questions were withdrawn, some or all, by page id
    * (gx-chat-core `open_questions.rs` `withdrawn_pages`). */
-  withdrawnPages?: { [pageId: string]: { tags: string[]; total: number; replaced?: boolean } };
+  withdrawnPages?: {
+    [pageId: string]: {
+      tags: string[];
+      total: number;
+      replaced?: boolean;
+      replacedBy?: { id?: string; title?: string; url?: string };
+      withdrawnByUser?: boolean;
+      retired?: boolean;
+      updating?: boolean;
+      updatingTarget?: string;
+    };
+  };
   /** How many open questions each Live page still asks, by page id
    * (gx-chat-core `questions/open_questions.rs` `page_open_question_counts`). */
   pageOpenQuestions?: { [pageId: string]: number };
@@ -770,6 +793,7 @@ export type ChatDocument = {
   draftKeptOnDevice?: boolean;
   /** Why sending is blocked, or null. Send shows the `sendBlockedToast` query's text instead.
    * Desktop: `composer.rs`, `send_control.rs`. */
+  sendWillQueue?: boolean;
   sendBlockedReason: string | null;
   /** Whether the composer may collapse while the transcript scrolls. Desktop: `composer_scroll.rs`. */
   composerCollapseEligible: boolean;
@@ -948,6 +972,7 @@ export type ChatDocument = {
   /** A side chat's own bar: `{ parentSessionId, parentTitle }`, or null for any other chat. */
   sideChatOf?: Json;
   /** The private secret request cards (gx-chat-core `extras/secret_requests.rs`), empty when none. Desktop: `secret_request.rs`. */
+  canAttachSecret?: boolean;
   secretRequests?: Json;
   /** The cards above the chat box the core makes itself, Agent not responding and Branch changed (gx-chat-core `extras/composer_cards.rs`), empty when none. Desktop: `composer_cards.rs`. */
   composerCards?: Json;
@@ -962,7 +987,7 @@ export type ChatDocument = {
   collab?: Json;
   /** A coordinator's threads' relayed approval cards (gx-chat-core `extras/relayed_approvals.rs`), empty when none. Desktop: `relayed_approval.rs`. */
   relayedApprovals?: Json;
-  /** A coordinator's work item cards (gx-chat-core `extras/work_cards.rs`), drawn under their replies. */
+  /** A coordinator's work item cards (gx-chat-core `extras/work_cards/cards.rs`), drawn under their replies. */
   workCards?: Json;
   /** The dock above a coordinator's chat box (gx-chat-core `work_cards::dock`): `{cards, line}` or null. */
   workDock?: Json;

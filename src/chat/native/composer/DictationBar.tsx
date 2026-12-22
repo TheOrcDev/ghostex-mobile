@@ -112,6 +112,7 @@ export function DictationBar({
   fix,
   problem,
   notice = null,
+  heard = '',
   recordingId,
   onCancel,
   onRetry,
@@ -131,6 +132,8 @@ export function DictationBar({
   problem: DictationProblem | null;
   /** What the `notice` card says. */
   notice?: DictationProblem | null;
+  /** The words heard so far (`useDictation`), shown above the pill while it records and transcribes. */
+  heard?: string;
   /** The recording the microphone is writing, for the waveform. */
   recordingId: string | null;
   onCancel: () => void;
@@ -233,13 +236,15 @@ export function DictationBar({
   );
   if (!recording) {
     return (
-      <View style={[styles.pill, styles.pillPlain]} accessibilityRole="summary">
-        <Spinner size={14} color={P.muted} />
-        <Text style={styles.line} numberOfLines={1} ellipsizeMode="tail">
-          {dictationLabel(phase, engine)}
-        </Text>
-        {cancel}
-      </View>
+      <HeardWords words={heard}>
+        <View style={[styles.pill, styles.pillPlain]} accessibilityRole="summary">
+          <Spinner size={14} color={P.muted} />
+          <Text style={styles.line} numberOfLines={1} ellipsizeMode="tail">
+            {dictationLabel(phase, engine)}
+          </Text>
+          {cancel}
+        </View>
+      </HeardWords>
     );
   }
   /*
@@ -248,23 +253,51 @@ export function DictationBar({
    * the microphone's Stop finishes.
    */
   return (
-    <View style={[styles.pill, styles.pillRecording]} accessibilityRole="summary">
-      {cancel}
-      <View style={styles.dot} />
-      <Text style={styles.clock}>{dictationClock(elapsedMs)}</Text>
-      <DictationWaveform recordingId={recordingId} onQuiet={setQuiet} />
-      {quiet ? (
-        <Text style={styles.quiet} numberOfLines={1}>
-          Can't hear you
-        </Text>
-      ) : short !== null ? (
-        <Text style={styles.engine} numberOfLines={1}>
-          {short}
-        </Text>
+    <HeardWords words={heard}>
+      <View style={[styles.pill, styles.pillRecording]} accessibilityRole="summary">
+        {cancel}
+        <View style={styles.dot} />
+        <Text style={styles.clock}>{dictationClock(elapsedMs)}</Text>
+        <DictationWaveform recordingId={recordingId} onQuiet={setQuiet} />
+        {quiet ? (
+          <Text style={styles.quiet} numberOfLines={1}>
+            Can't hear you
+          </Text>
+        ) : short !== null ? (
+          <Text style={styles.engine} numberOfLines={1}>
+            {short}
+          </Text>
+        ) : null}
+      </View>
+    </HeardWords>
+  );
+}
+
+/**
+ * The pill with the words heard so far above it: the last [HEARD_LINES] lines, so the newest words always show.
+ *
+ * CDXC:Dictate 2026-12-22 DECISION: User, of another app's dictation: "it shows me the text coming in as I'm talking", asking for Ghostex's to be as good. The words show here while they are spoken, from the phone's own recognizer (Dictate on this phone) or from Hex on the computer (`partialText`); the finished text is typed into the draft after Stop as before, because the last words still change while someone speaks. Superwhisper, OpenAI and xAI hear only finished recordings, so their pill looks as it did. The desktop's is `heard_words` in native_chat/dictation.rs.
+ */
+function HeardWords({ words, children }: { words: string; children: ReactNode }) {
+  const styles = useStyles();
+  // The same tree with and without words, so the pill's waveform keeps its bars when the first ones arrive.
+  return (
+    <View style={styles.heardStack}>
+      {words.length > 0 ? (
+        <View key="words" style={styles.heardBox}>
+          <View style={styles.heardClip}>
+            <Text style={styles.heardText}>{words}</Text>
+          </View>
+        </View>
       ) : null}
+      <View key="pill">{children}</View>
     </View>
   );
 }
+
+/** How many lines of the words so far show, and a line's height. */
+const HEARD_LINES = 4;
+const HEARD_LINE_HEIGHT = 20;
 
 /** The notices' amber, for the card's mark (`notice-tone.json` `warning`). */
 function warnHue(light: boolean): string {
@@ -344,6 +377,18 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 10,
   },
+  heardStack: { gap: 6 },
+  heardBox: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: P.composerBorder,
+    backgroundColor: P.composerBackground,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  // Text taller than this overflows at the top: the newest words stay in view.
+  heardClip: { maxHeight: HEARD_LINES * HEARD_LINE_HEIGHT, overflow: 'hidden', justifyContent: 'flex-end' },
+  heardText: { color: P.primary, fontSize: 14, lineHeight: HEARD_LINE_HEIGHT, flexShrink: 0 },
   // Transcribing: the spinner starts 15pt in; the ✕'s 14pt mark, centred in its 28pt button, ends 15pt in.
   pillPlain: { paddingLeft: 15, paddingRight: 8 },
   // Recording: the ✕'s 14pt mark, centred in its 28pt button 5pt in, starts 12pt in; the last word ends 12pt in.

@@ -59,7 +59,7 @@ import {
   type Selection,
   type SnappedSelection,
 } from './chipText';
-import type { ComposerReference } from './references';
+import { diffEdit, type ComposerReference } from './references';
 
 export type ComposerInputHandle = {
   focus(): void;
@@ -106,6 +106,40 @@ const PUSH_SETTLE_MS = 600;
 
 const NO_ICONS: ChipIcons = {};
 const ICONS: ChipIcons = { image: CHIP_IMAGE_ICON };
+
+/**
+ * On Android the field's line height is set on its styled text piece by piece, never on the field itself, and only on
+ * a piece that starts a line: each line of plain text is a piece of its own, and a chip and the rest of its line
+ * after it lean on the piece their line starts with (`plainChildren`).
+ *
+ * CDXC:SessionChat 2026-12-21 WHY:
+ * Ghostex #1998 (Android 17, a Galaxy Fold): the app crashed while image pills were moved down a few lines by typing
+ * and deleting around them, the caret placed by touch (`IndexOutOfBoundsException` in `Paint.getTextRunCursor` under
+ * `TextView.getOffsetForPosition`). React Native gives every piece of a field's styled text its own line-height span,
+ * which Android keeps whole when it re-lays text: when a piece that starts mid-line runs on over a line break (as the
+ * field gave it after a chip, or as typing grows it), Android re-lays the next line from that piece's start and drops
+ * everything before it on that line from its line table (`DynamicLayout.reflow`). The chip's line went blank, taps
+ * landed on the wrong line, and later edits on the broken table ended in the crash. With the field's own line height
+ * every piece carried one. A piece that starts a line is safe whatever typing adds to it; typing at a line's start,
+ * or adding or removing a line break, moves where pieces start, so those edits get the pieces anew (`piecesStale`),
+ * which also gives a new line its height. The iPhone lays its text out another way and keeps the field's line height.
+ */
+const PIECE_LINES = Platform.OS === 'android';
+
+/** Whether `at` is where a line of `shown` starts. */
+function startsLine(shown: string, at: number): boolean {
+  return at === 0 || shown[at - 1] === '\n';
+}
+
+/**
+ * Whether the field's edit from `text` to `next` leaves its pieces to be given anew (`PIECE_LINES`): it added or
+ * removed a line break, or typed at the start of a line.
+ */
+function piecesStale(text: ChipText, next: string): boolean {
+  const edit = diffEdit(text.shown, next);
+  if (edit.inserted.includes('\n') || text.shown.slice(edit.start, edit.removedEnd).includes('\n')) return true;
+  return edit.inserted.length > 0 && edit.start > 0 && startsLine(next, edit.start);
+}
 
 /** Where a chip's upload stands, or null for a landed reference; a stand-in this phone no longer runs reads as failed. */
 function chipUpload(chip: Chip, uploads: ComposerModelState['uploadTokens']): UploadTokenState | null {
@@ -164,6 +198,7 @@ export const ComposerInput = forwardRef<
      * One edit put in text past the long-paste limit (`longPaste.ts`): `text` replaced `[start, end)` of `before`,
      * the draft before it. The host takes it out again and attaches it as a file.
      */
+    onPrivatePaste?: (text: string) => boolean;
     onLongPaste?: (text: string, before: string, start: number, end: number) => void;
   }
 >(function ComposerInput(
@@ -185,6 +220,7 @@ export const ComposerInput = forwardRef<
     onHardwareSend,
     autoList = false,
     onHoldQuote,
+    onPrivatePaste,
     onLongPaste,
   },
   ref,
@@ -234,6 +270,8 @@ export const ComposerInput = forwardRef<
   } | null>(null);
   /** The field must get its text again at the next render: an edit cut into a chip, or one may have missed a push. */
   const pushNext = useRef(false);
+  /** The field must get its pieces anew at the next render (`piecesStale`); the next edit pushes once more. */
+  const repiece = useRef(false);
   /** Until when an edit may mean the field missed the text it was last given. */
   const settle = useRef<number | null>(null);
   /**
@@ -342,11 +380,19 @@ export const ComposerInput = forwardRef<
     // a send lost the words the sent draft had in common with it, CodeRabbit review).
     fieldReported.current = null;
     fieldModel.current = null;
+    const before = textRef.current.draft;
     setDraft(model.text);
     onTextChange(model.text);
     if (model.caret !== null) {
       draftSelection.current = { start: model.caret, end: model.caret };
       caretRequested.current = true;
+    } else {
+      // The host changed text around the caret and left it (an upload landed): it keeps its place in the text.
+      const edit = diffEdit(before, model.text);
+      const shift = edit.inserted.length - (edit.removedEnd - edit.start);
+      const keep = (offset: number): number =>
+        offset <= edit.start ? offset : offset >= edit.removedEnd ? offset + shift : edit.start + edit.inserted.length;
+      draftSelection.current = { start: keep(draftSelection.current.start), end: keep(draftSelection.current.end) };
     }
   }, [model.replaceSequence, model.text, model.caret, onTextChange]);
 
@@ -401,17 +447,45 @@ export const ComposerInput = forwardRef<
   }, [text]);
 
   const onChangeText = (next: string, reportedCaret: number | null): void => {
+    const before = textRef.current;
     // Broadcast mode: a change event is the user's edit (React Native sends none for an unchanged text), even one that
     // reads as the projection given since or as the text the field reported before (`editField`).
-    if (next === textRef.current.shown && (!broadcastMode || (fieldReported.current ?? next) === next)) return;
+    const reported = broadcastMode ? (fieldReported.current ?? before.shown) : before.shown;
+    if (next === before.shown && reported === next) return;
+    // Take an entire inserted key before any draft event, chip edit or file upload.
+    if (onPrivatePaste && next.length >= 14) {
+      const selection = shownSelection.current;
+      const runFrom = (held: string): string =>
+        (selection &&
+        next.startsWith(held.slice(0, selection.start)) &&
+        next.endsWith(held.slice(selection.end))
+          ? next.slice(selection.start, next.length - (held.length - selection.end))
+          : insertedRun(held, next)?.inserted) ?? '';
+      let run = runFrom(before.shown);
+      // Broadcast mode: the field may still hold the text it reported last; the smaller edit is the one made (`editField`).
+      if (reported !== before.shown) {
+        const other = runFrom(reported);
+        if (other.length < run.length) run = other;
+      }
+      if (run && onPrivatePaste(run)) {
+        if (broadcastMode) {
+          // Until the push lands the field holds the key: an edit typed before then is read against it, not into the draft.
+          fieldReported.current = next;
+          fieldModel.current = null;
+        }
+        pushNext.current = true;
+        force(selection ?? { start: before.shown.length, end: before.shown.length });
+        return;
+      }
+    }
     // The user typed: the caret is theirs now.
     hostCaret.current = null;
     caretRequested.current = false;
+    if (PIECE_LINES && before.chips.length > 0 && piecesStale(before, next)) repiece.current = true;
     // Key repeats (a held Backspace) arrive before the next render: each is diffed against the
     // text the last one left.
-    const before = textRef.current;
     const result = broadcastMode
-      ? editField(before, fieldReported.current ?? before.shown, fieldModel.current, next, reportedCaret)
+      ? editField(before, reported, fieldModel.current, next, reportedCaret)
       : editShown(before, next);
     if (broadcastMode) {
       fieldReported.current = next;
@@ -538,14 +612,16 @@ export const ComposerInput = forwardRef<
     text.chips.length > 0 &&
     (source === null ||
       pushNext.current ||
+      repiece.current ||
       fieldText.current !== text.shown ||
       source.look !== look ||
       source.broadcast !== broadcastMode ||
       source.theme !== P ||
       source.styles !== styles)
   ) {
-    const fresh = !pushNext.current;
+    const fresh = !pushNext.current || repiece.current;
     pushNext.current = false;
+    repiece.current = false;
     // A push that may not take (the user typing ahead of it) is pushed once more by the next edit (`onChangeText`).
     settle.current = fresh ? Date.now() + PUSH_SETTLE_MS : null;
     const built = chipChildren(text, model.uploadTokens, P, styles);
@@ -597,6 +673,7 @@ export const ComposerInput = forwardRef<
           textAlignVertical="top"
           style={[
             styles.input,
+            PIECE_LINES && children !== null ? null : styles.line,
             collapsed ? styles.collapsed : { maxHeight, ...(minHeight !== undefined ? { minHeight } : {}) },
           ]}
           {...TEXT_DROPS}
@@ -631,11 +708,10 @@ function chipChildren(
   styles: ReturnType<typeof useStyles>,
 ): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
-  let plain = '';
-  let cursor = 0;
+  const line = PIECE_LINES ? styles.line : undefined;
+  let from = 0;
   text.chips.forEach((chip, index) => {
-    plain += text.shown.slice(cursor, chip.bodyStart);
-    if (plain.length > 0) parts.push(<RawText key={`text:${index}`}>{plain}</RawText>);
+    if (chip.bodyStart > from) parts.push(...plainChildren(text, from, chip.bodyStart, `text:${index}`, line));
     const tint = P.reference[chip.reference.kind] ?? P.reference.file ?? P.foreground;
     const upload = chipUpload(chip, uploads);
     // CDXC:SessionChat 2026-11-15 DECISION: User: "Also pls make it look like it does on desktop." A reference in the chat box is desktop's pill: its kind's icon (a picture's, `chipIconFont.ts`) and its label in its kind's ink, no tinted box and no heavier weight. Supersedes the tinted run of 2026-11-07; the ink stays the transcript's brighter reference colour the phone's chips took before (theme.ts `reference`). A picture still uploading is the same chip in the muted ink; one whose upload failed is in the error ink until Send uploads it again.
@@ -651,7 +727,11 @@ function chipChildren(
     const body = text.shown.slice(chip.bodyStart, chip.bodyEnd);
     const icon = chip.iconAt === null ? -1 : chip.iconAt - chip.bodyStart;
     parts.push(
-      <RawText key={`chip:${index}`} style={look}>
+      <RawText
+        key={`chip:${index}`}
+        // Only a chip without edges (a secret's) can start a line, and it has no icon: one piece.
+        style={line !== undefined && startsLine(text.shown, chip.bodyStart) ? [look, line] : look}
+      >
         {icon < 0 ? (
           body
         ) : (
@@ -663,11 +743,35 @@ function chipChildren(
         )}
       </RawText>,
     );
-    plain = text.shown.slice(chip.bodyEnd, chip.end);
-    cursor = chip.end;
+    from = chip.bodyEnd;
   });
-  plain += text.shown.slice(cursor);
-  if (plain.length > 0) parts.push(<RawText key="text:end">{plain}</RawText>);
+  if (text.shown.length > from) parts.push(...plainChildren(text, from, text.shown.length, 'text:end', line));
+  return parts;
+}
+
+/**
+ * The field's plain text in `[start, end)` as children. On Android (`PIECE_LINES`) each line is a piece ending with its
+ * line break, in the line height when it starts the line (not after a chip).
+ */
+function plainChildren(
+  text: ChipText,
+  start: number,
+  end: number,
+  key: string,
+  line: ReturnType<typeof useStyles>['line'] | undefined,
+): React.ReactNode[] {
+  if (line === undefined) return [<RawText key={key}>{text.shown.slice(start, end)}</RawText>];
+  const parts: React.ReactNode[] = [];
+  for (let from = start; from < end; ) {
+    const lineBreak = text.shown.indexOf('\n', from);
+    const to = lineBreak >= 0 && lineBreak < end ? lineBreak + 1 : end;
+    parts.push(
+      <RawText key={`${key}:${parts.length}`} style={startsLine(text.shown, from) ? line : undefined}>
+        {text.shown.slice(from, to)}
+      </RawText>,
+    );
+    from = to;
+  }
   return parts;
 }
 
@@ -675,12 +779,13 @@ const useStyles = themedStyles((P) => ({
   input: {
     color: P.foreground,
     fontSize: 15,
-    lineHeight: 21,
     minHeight: 24,
     paddingTop: 2,
     paddingBottom: 2,
     paddingHorizontal: 0,
   },
+  // The field's line height: on the field itself, or on Android with chips on each piece of its text (`PIECE_LINES`).
+  line: { lineHeight: 21 },
   // A bit fainter than the theme's placeholder ink (layout A, `placeholder.ts`), so the hint reads as a hint.
   hint: { position: 'absolute', left: 0, right: 0, top: 2, fontSize: 15, lineHeight: 21, opacity: 0.7 },
   collapsed: { height: COLLAPSED_INPUT_HEIGHT, maxHeight: COLLAPSED_INPUT_HEIGHT },

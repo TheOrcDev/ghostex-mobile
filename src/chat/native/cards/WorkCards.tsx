@@ -1,6 +1,6 @@
 /**
  * A coordinator's work item cards under its replies (`workCards` in the chat core's document,
- * `packages/gx-chat-core/src/extras/work_cards.rs`, which holds the user's decision): a card per item
+ * `packages/gx-chat-core/src/extras/work_cards/mod.rs`, which holds the user's decision): a card per item
  * the turn changed, with its status, where it stands, who has the ball and how long ago, and a card
  * per ask with its answer buttons; an item's earlier cards and settled asks fold to one quiet line.
  * Port of desktop `native_chat/work_cards.rs`.
@@ -30,6 +30,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   View,
   useWindowDimensions,
@@ -66,7 +67,7 @@ import {
   useQuestionFlash,
   type QuestionFlash,
 } from '../transcript/OpenQuestions';
-import { useDropWaitingReply } from '../transcript/QuestionReply';
+import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 import { CODE_SIZE, MONO_FONT, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   TranscriptEnvProvider,
@@ -87,11 +88,15 @@ import {
   WorkAnswerLine,
   WorkButton,
   WorkDescription,
+  SnoozeLine,
   WorkMenuList,
+  snoozeChoiceSpoken,
   isClearLabel,
+  openWorkReply,
   rowMarkdown,
   workMenuRows,
 } from './workItemParts';
+import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { HoldHint, workActions } from './workActions';
 import { STACK_GAP } from './NativeChatCards';
 import { RecentAllRow, RecentRow, RecentSheet, pressRecentRow, type RecentView } from './RecentAnswers';
@@ -99,6 +104,7 @@ import { loadReplyDrafts, pruneReplyDrafts, registerReplyDraftScope, type ReplyD
 import { FoldChevron } from '../transcript/foldChevron';
 import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import {
   StatusActionButton,
   StatusAvailabilityPill,
@@ -884,13 +890,14 @@ export function WorkDock({
                   {/* StickyDockScroll indexes direct children. A fragment would hide the section headers. */}
                   {statusSections.flatMap((section) => [
                     <DockStick key={`status-head:${str(section, 'id')}`}>
-                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} part="header" />
+                      <StatusesSection value={section} dispatch={dispatch} onShow={setSheetKey} scope={scope} part="header" />
                     </DockStick>,
                     <StatusesSection
                       key={`status-body:${str(section, 'id')}`}
                       value={section}
                       dispatch={dispatch}
                       onShow={setSheetKey}
+                      scope={scope}
                       part="body"
                     />,
                   ])}
@@ -902,6 +909,7 @@ export function WorkDock({
                         value={shownStatuses ?? statuses}
                         dispatch={dispatch}
                         onShow={setSheetKey}
+                        scope={scope}
                         part="header"
                         openOverride={showStatuses}
                         onToggle={() =>
@@ -918,6 +926,7 @@ export function WorkDock({
                       value={shownStatuses ?? statuses}
                       dispatch={dispatch}
                       onShow={setSheetKey}
+                      scope={scope}
                       part="body"
                       openOverride={showStatuses}
                     />
@@ -1073,21 +1082,27 @@ export function WorkDock({
           title={swipeSnoozeRow ? `Snooze "${str(swipeSnoozeRow, 'title')}"` : 'Snooze'}
         >
           <View style={styles.snoozeSheetList}>
-            {swipeSnoozeChoices.map((choice, index) => (
-              <Pressable
-                key={`swipe-snooze:${index}`}
-                accessibilityRole="button"
-                onPress={() => {
-                  const cmd = obj(choice.command);
-                  setSwipeSnoozeRow(null);
-                  if (cmd !== null) dispatch(cmd as never);
-                }}
-                style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
-              >
-                <Glyph name="moon" size={15} color={P.cardMuted} />
-                <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
-              </Pressable>
-            ))}
+            {swipeSnoozeChoices.map((choice, index) =>
+              choice.separator === true ? (
+                <SnoozeLine key="line" />
+              ) : (
+                <Pressable
+                  key={`swipe-snooze:${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={snoozeChoiceSpoken(choice)}
+                  onPress={() =>
+                    runSnoozeChoice<JsonRecord>(choice, (command) => {
+                      setSwipeSnoozeRow(null);
+                      dispatch(command as never);
+                    })
+                  }
+                  style={({ pressed }) => [styles.snoozeSheetRow, pressed && { backgroundColor: P.ink(0.06) }]}
+                >
+                  <Glyph name="moon" size={15} color={P.cardMuted} />
+                  <Text style={styles.snoozeSheetLabel}>{str(choice, 'label')}</Text>
+                </Pressable>
+              ),
+            )}
           </View>
         </Sheet>
         {/* The Inbox header menu (desktop `work_dock_header_menu`): Clear Inbox with the line saying
@@ -1580,6 +1595,9 @@ function DockRow({
   });
   const [menu, setMenu] = useState(false);
   const [dupesOpen, setDupesOpen] = useState(false);
+  const replyOwner = useQuestionReplyOwner();
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
   const kind = str(row, 'kind');
   const unread = onClose === undefined && isTrue(row, 'unread');
   const duplicates =
@@ -1608,9 +1626,7 @@ function DockRow({
   // staying beside it. A computer too old to send `hasDetail` keeps today's row. `DockRow` is only
   // the Inbox: the Work sheet's cards (`CoordinatorBoard`) still draw the short detail as text.
   // CDXC:Coordinators 2026-12-15 DECISION:
-  // User (Q1636) picked "Posted by title, Details as icon" for the opened card: the availability
-  // chip follows the title and a Details icon beside Seen and Reply opens the details under the
-  // text (desktop dock_ask_modal.rs).
+  // Details stays in the footer beside Seen and Reply (Q1636).
   const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
   const statusDetails = opened ? str(row, 'detailsBody') : '';
   const details =
@@ -1707,7 +1723,13 @@ function DockRow({
   const threadWaitWarn = isThreadWait && (waitKind === 'signIn' || waitKind === 'usageLimit');
   const openLabel =
     str(row, 'openLabel') ||
-    (threadWaitSecret ? 'Open secret card' : threadWaitApproval ? 'Open approval' : isThreadWait ? 'Open thread' : 'Open');
+    (threadWaitSecret
+      ? 'Open secret card'
+      : threadWaitApproval
+        ? 'Open approval'
+        : isThreadWait
+          ? 'Open thread'
+          : 'Open');
   // CDXC:Coordinators 2026-12-05 DECISION:
   // User (Q479): a thread-wait row answers in the coordinator's chat instead of opening the thread:
   // while the thread's relayed card waits, its own buttons take "Open approval"'s place, as on the
@@ -1720,6 +1742,13 @@ function DockRow({
    * buttons and count "Leave it" before them, so they fold into Choose an answer when the two do not fit the row.
    */
   const statusAction = opened && obj(row.suggestion) === null ? obj(row.statusAction) : null;
+  /*
+   * CDXC:Snooze 2026-12-22 DECISION: User, of the Snoozed rows: "swap the placement of the "back in xyz" text on the right
+   * with the buttons so the buttons are most right on the item so they're always aligned with each other". A snoozed row
+   * (`unsnooze`) says when it is back just left of its buttons, which end the line; other rows keep their age on the title's
+   * line. SEE-ALSO: apps/desktop/src/app/native_chat/work_cards.rs (the desktop's rows).
+   */
+  const snoozedAge = obj(row.unsnooze) !== null && !opened ? str(row, 'age') : '';
   const answerButtonsFor = (autopilot?: AutopilotLeave | null) =>
     relayed !== null ? (
       <BoardRelayButtons key="relayed" card={relayed} dispatch={dispatch} />
@@ -1727,11 +1756,14 @@ function DockRow({
       <WorkAnswerLine
         key="answers"
         fit={autopilot !== undefined}
+        leadingBeside={autopilot == null && statusAction === null && snoozedAge.length > 0}
         leading={
           autopilot != null ? (
             <WorkButton keep label={autopilot.label} onPress={autopilot.onPress} />
           ) : statusAction !== null ? (
             <StatusActionButton action={statusAction} dispatch={dispatch} />
+          ) : snoozedAge.length > 0 ? (
+            <Text style={styles.dockAge}>{snoozedAge}</Text>
           ) : undefined
         }
         answers={answers}
@@ -1782,6 +1814,33 @@ function DockRow({
     ) : null;
   const showMenu = !settled && menuRows.length > 0 ? () => setMenu(true) : undefined;
   const tapRow = settled ? undefined : opened ? onClose : direct ? () => dispatch(row.open as never) : onShow;
+  // The opened sheet keeps its full-width title. In the list, chips go below
+  // the title so neither a source count nor an answer can displace it.
+  // A snoozed row with buttons says when it is back beside them instead (`snoozedAge`).
+  const age = snoozedAge.length > 0 && answerButtons !== null && !autopilotButtons ? '' : str(row, 'age');
+  const titleLine = (
+    <Pressable
+      accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
+      disabled={settled}
+      onPress={tapRow ?? showMenu}
+      {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
+    >
+      {hasApprovalSpans(row.titleDisplay) ? (
+        <ApprovalSpansText
+          display={row.titleDisplay}
+          fallback={str(row, 'title')}
+          numberOfLines={opened ? undefined : 2}
+          style={[styles.dockTitle, { color: titleColor }]}
+        />
+      ) : opened ? (
+        <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
+      ) : (
+        <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
+          {str(row, 'title')}
+        </Text>
+      )}
+    </Pressable>
+  );
   return (
     <View>
       <Pressable
@@ -1795,8 +1854,8 @@ function DockRow({
           pressed && !opened && { backgroundColor: P.ink(0.04) },
         ]}
       >
-        <View style={styles.dockRow}>
-          <View style={styles.dockIcon}>
+        <View style={inboxRow.line}>
+          <InboxRowIcon>
             {threadWaitSecret ? (
               <Glyph name="lock" size={14} color={SidebarPalette.ROW_APPROVAL} />
             ) : kind === 'approval' || threadWaitApproval ? (
@@ -1830,35 +1889,10 @@ function DockRow({
             ) : (
               <StatusMarker status={markStatus} size={13} {...(grayIcon === true ? { tint: P.cardMuted } : {})} />
             )}
-          </View>
-          <View style={styles.dockMain}>
-            <View style={styles.dockTitleRow}>
-              <Pressable
-                accessibilityRole={tapRow || showMenu ? 'button' : 'text'}
-                disabled={settled}
-                onPress={tapRow ?? showMenu}
-                {...workActions(showMenu, opened ? 'Closes details' : direct ? undefined : 'Shows the whole ask')}
-                style={styles.dockTitleFlex}
-              >
-                {hasApprovalSpans(row.titleDisplay) ? (
-                  <ApprovalSpansText
-                    display={row.titleDisplay}
-                    fallback={str(row, 'title')}
-                    numberOfLines={opened ? undefined : 2}
-                    style={[styles.dockTitle, { color: titleColor }]}
-                  />
-                ) : direct && count.length > 0 ? (
-                  <Text numberOfLines={1} style={[styles.dockTitle, { color: titleColor }]}>
-                    {str(row, 'title')}
-                  </Text>
-                ) : opened ? (
-                  <LinkWords text={str(row, 'title')} runs={row.titleRuns} color={body} style={styles.dockTitle} />
-                ) : (
-                  <Text numberOfLines={2} style={[styles.dockTitle, { color: titleColor }]}>
-                    {str(row, 'title')}
-                  </Text>
-                )}
-              </Pressable>
+          </InboxRowIcon>
+          <View style={inboxRow.title}>
+            {opened ? null : titleLine}
+            <View style={styles.dockChips}>
               {opened && str(row, 'availability').trim().length > 0 ? (
                 <StatusAvailabilityPill text={str(row, 'availability')} inline />
               ) : null}
@@ -1909,35 +1943,30 @@ function DockRow({
                 </Pressable>
               ) : null}
             </View>
-            {/* CDXC:Coordinators 2026-11-25 DECISION:
-                User, of Inbox rows above the composer drawing a second, dimmer preview line under
-                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
-                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
-                Inbox preview line: Inbox rows show only their title line (full detail text stays
-                reachable through Details / tapping the row). */}
-            {noteText.length > 0 ? (
-              <ApprovalSpansText
-                display={note?.display}
-                fallback={noteText}
-                style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
-              />
-            ) : null}
-            {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
           </View>
           {/* A page or form's answered/total ("0/1"), quiet, at the title line's right end before
               the age (desktop `dock_row_look`; CDXC:Coordinators 2026-11-20: the user wants it on
               the right side of the row, not after the title). */}
           {direct && count.length > 0 ? <Text style={styles.pageCount}>{count}</Text> : null}
-          <View style={styles.ageSlot}>
-            <Text style={styles.foldTime}>{str(row, 'age')}</Text>
-          </View>
+          {age.length > 0 ? <Text style={styles.dockAge}>{age}</Text> : null}
         </View>
+        {opened ? titleLine : null}
+        {/* CDXC:Coordinators 2026-11-25 DECISION:
+                User, of Inbox rows above the composer drawing a second, dimmer preview line under
+                the title: "sir showing 2 lines here is NOT A THING. please only show the title line
+                for all these work items in inbox!!!!" Supersedes the 2026-11-20 and 2026-11-24
+                Inbox preview line: Inbox rows show only their title line (full detail text stays
+                reachable through Details / tapping the row). */}
+        {noteText.length > 0 ? (
+          <ApprovalSpansText
+            display={note?.display}
+            fallback={noteText}
+            style={[styles.dockNote, str(note, 'tone') === 'warning' && { color: P.light ? '#b45309' : '#f5a524' }]}
+          />
+        ) : null}
+        {error.length > 0 ? <Text style={styles.dockError}>{error}</Text> : null}
       </Pressable>
-      {/* Opened, only the title line shares its width with the age; the work item line,
-          the description and the lines under them run to the card's right edge, from the title's
-          left edge (user, 2026-11-12: "It should take up the full width of this card when I expand").
-          They sit outside the row's press, so only the title line shuts it; a tap under it does
-          nothing and a long press on the description offers Copy (`WorkDescription`). */}
+      {/* Keep details outside the title press so long press still offers Copy. */}
       {opened ? (
         <TextArea
           style={[styles.dockDetailArea, (answerLine !== null || autopilotButtons) && styles.dockDetailAreaAnswers]}
@@ -1963,7 +1992,6 @@ function DockRow({
                 />
               </View>
             ) : null}
-            {opened ? null : <StatusAvailabilityPill text={str(row, 'availability')} />}
             {opened ? (
               statusDetailsOpen ? (
                 <StatusDetailsBox
@@ -2052,10 +2080,31 @@ function DockRow({
         </View>
       ) : null}
       {menuRows.length > 0 ? (
-        <Sheet visible={menu} onClose={() => setMenu(false)} title={str(row, 'title')}>
+        <Sheet
+          visible={menu}
+          onClose={() => setMenu(false)}
+          onDismissed={() => {
+            const run = afterMenuDismiss.current;
+            afterMenuDismiss.current = null;
+            run?.();
+          }}
+          title={str(row, 'title')}
+        >
           <WorkMenuList
             rows={menuRows}
             onCopied={() => setMenu(false)}
+            onReplyTarget={(target) => {
+              setMenu(false);
+              const openReply = () => openWorkReply(target, replyOwner, scope);
+              if (afterSheet !== undefined) {
+                onClose?.();
+                afterSheet(openReply);
+              } else if (Platform.OS === 'ios') {
+                afterMenuDismiss.current = openReply;
+              } else {
+                openReply();
+              }
+            }}
             onPick={(command) => {
               setMenu(false);
               dispatch(command as never);
@@ -2580,7 +2629,7 @@ function ItemLine({ row, chips, dispatch }: { row: JsonRecord; chips: JsonRecord
 }
 
 /**
- * Snooze (1 hour, 6 hours, 24 hours or 1 week, opened from a quiet "Snooze") and Cancel, on a docked ask,
+ * Snooze (the app's lengths, opened from a quiet "Snooze") and Cancel, on a docked ask,
  * form or page (gx-chat-core `snooze_choices`; desktop `snooze_cancel_row`). Null when neither.
  */
 function SnoozeCancelRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) {
@@ -2599,20 +2648,26 @@ function SnoozeCancelRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispa
         </Pressable>
       ) : null}
       {open
-        ? choices.map((choice, index) => (
-            <Pressable
-              key={`snooze:${index}`}
-              accessibilityRole="button"
-              accessibilityLabel={`Snooze for ${str(choice, 'label')}`}
-              onPress={() => {
-                setOpen(false);
-                dispatch(choice.command as never);
-              }}
-              style={styles.snoozeChoice}
-            >
-              <Text style={styles.chipText}>{str(choice, 'label')}</Text>
-            </Pressable>
-          ))
+        ? choices.map((choice, index) =>
+            choice.separator === true ? (
+              <View key="line" style={styles.snoozeChoiceLine} />
+            ) : (
+              <Pressable
+                key={`snooze:${index}`}
+                accessibilityRole="button"
+                accessibilityLabel={snoozeChoiceSpoken(choice)}
+                onPress={() =>
+                  runSnoozeChoice<JsonRecord>(choice, (command) => {
+                    setOpen(false);
+                    dispatch(command as never);
+                  })
+                }
+                style={styles.snoozeChoice}
+              >
+                <Text style={styles.chipText}>{str(choice, 'label')}</Text>
+              </Pressable>
+            ),
+          )
         : null}
       {cancel !== null ? (
         <Pressable
@@ -2637,7 +2692,7 @@ function DockQuestionsCard({ card, dispatch }: { card: JsonRecord; dispatch: Dis
       <View style={styles.questionsCard}>
         <Glyph name="help-circle" size={14} color={SidebarPalette.ROW_QUESTION} />
         <View style={styles.movingText}>
-          <Text style={[styles.title, { color: body, minWidth: 0 }]}>{str(card, 'title')}</Text>
+          <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
           <Text style={styles.chipText}>{str(card, 'line')}</Text>
         </View>
         <ToneButton kind="secondary" label="Open" onPress={() => dispatch(card.command as never)} />
@@ -2667,9 +2722,9 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
         <View style={styles.marker}>
           <StatusMarker status={str(card, 'status')} size={13} />
         </View>
-        <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
         {right.length > 0 ? <Text style={styles.right}>{right}</Text> : null}
       </View>
+      <Text style={[styles.title, { color: body }]}>{str(card, 'title')}</Text>
       {line.length > 0 ? <Text style={styles.line}>{line}</Text> : null}
       {chips.length > 0 || buttons.length > 0 ? (
         <View style={styles.meta}>
@@ -2857,10 +2912,10 @@ function WorkMovingRow({ card, dispatch }: { card: JsonRecord; dispatch: Dispatc
                       <Text numberOfLines={1} style={styles.whoText}>
                         {who ? str(who, 'label') : ''}
                       </Text>
+                      <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                     </View>
                     {line.length > 0 ? <Text style={styles.movingRowLine}>{line}</Text> : null}
                   </View>
-                  <Text style={styles.foldTime}>{str(row, 'age')}</Text>
                 </Pressable>
               </View>
             );
@@ -3033,6 +3088,7 @@ const useStyles = themedStyles((P) => ({
   questionsCard: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   snoozeIndent: { paddingLeft: 22 },
   snoozeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4, paddingTop: 2 },
+  snoozeChoiceLine: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: 'rgba(127,127,127,0.45)' },
   snoozeChoice: { paddingHorizontal: 8, borderRadius: 6, backgroundColor: 'rgba(127,127,127,0.12)' },
   quiet: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   whoLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -3101,13 +3157,12 @@ const useStyles = themedStyles((P) => ({
   },
   dockCountNumber: { fontSize: WORKING_VISUAL.fontSize, color: P.foreground, fontVariant: ['tabular-nums'] },
   dockCountName: { fontSize: WORKING_VISUAL.fontSize, color: P.cardMuted },
-  dockTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dockTitleFlex: { flex: 1, minWidth: 0 },
+  dockChips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   sourcesChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    flexShrink: 0,
+    maxWidth: '100%',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: 999,
@@ -3115,7 +3170,7 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.ink(0.1),
     backgroundColor: P.ink(0.05),
   },
-  sourcesChipText: { fontSize: PROSE_SIZE - 2, color: P.cardMuted },
+  sourcesChipText: { flexShrink: 1, fontSize: PROSE_SIZE - 2, color: P.cardMuted },
   subRowsWrap: { paddingLeft: 22, paddingRight: 4, paddingBottom: 4, gap: 2 },
   subRow: {
     flexDirection: 'row',
@@ -3175,13 +3230,10 @@ const useStyles = themedStyles((P) => ({
   dockDetailArea: { paddingHorizontal: 8, paddingBottom: 6 },
   // The answers' line sits `OPENED_ROW_GAP` under the text.
   dockDetailAreaAnswers: { paddingBottom: OPENED_ROW_GAP },
-  dockRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   // An opened row is its own card, a little lighter than the dock (desktop `dock_row`).
   // A dock row's ask in its sheet (`DockRow` with `onClose`): the sheet's own panel is its card.
   askSheet: { flexGrow: 0 },
   askSheetContent: { paddingHorizontal: 8, paddingBottom: 8 },
-  dockIcon: { height: PROSE_LINE, justifyContent: 'center' },
-  dockMain: { flex: 1, minWidth: 0, gap: 2 },
   dockTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   dockNote: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: P.cardMuted, marginTop: 2 },
   dockError: { fontSize: PROSE_SIZE - 1, lineHeight: PROSE_LINE - 2, color: SidebarPalette.ROW_APPROVAL, marginTop: 2 },
@@ -3316,11 +3368,10 @@ const useStyles = themedStyles((P) => ({
   approvalCommandMeta: { fontSize: CODE_SIZE, color: P.cardMuted },
   approvalMessageText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   pageCount: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
-  ageSlot: { flexDirection: 'row', alignItems: 'center', gap: 4, height: PROSE_LINE },
+  dockAge: { flexShrink: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockAnswers: { paddingLeft: 31, paddingRight: 8, paddingBottom: 6 },
   dockAnswersOpen: { paddingLeft: 31, paddingRight: 8, paddingBottom: 8 },
-  // Under the title's text, not the mark: the mark and its gap (DOCK_LEAD).
-  dockDetail: { gap: 4, marginLeft: DOCK_LEAD },
+  dockDetail: { gap: 4 },
   threadLogos: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   threadLogoSlot: { width: THREAD_LOGO, height: THREAD_LOGO },
   threadLogo: {
@@ -3381,12 +3432,11 @@ const useStyles = themedStyles((P) => ({
     borderColor: P.inputBorder,
     backgroundColor: P.cardPanel,
   },
-  // On a narrow screen the status and age wrap under the title rather than squeeze it.
   top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 8 },
   marker: { width: 14, height: PROSE_LINE, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, minWidth: 140, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
-  right: { marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  line: { paddingLeft: 22, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
+  title: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.prose },
+  right: { flexShrink: 1, marginLeft: 'auto', fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
+  line: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.cardMuted },
   meta: {
     flexDirection: 'row',
     flexWrap: 'wrap',

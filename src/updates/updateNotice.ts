@@ -11,7 +11,7 @@ import { InstallSourceCopy, type InstallSource } from './installSource';
 import { restartToApplyUpdate, useDownloadedUpdate } from './overTheAir';
 
 export type UpdateAction =
-  | { kind: 'restart' }
+  | { kind: 'restart'; urgent: boolean }
   | { kind: 'newApp'; version: string; source: InstallSource; downloadPercent: number | null };
 
 export function useUpdateAction(): UpdateAction | null {
@@ -23,7 +23,7 @@ export function useUpdateAction(): UpdateAction | null {
       ? Math.min(100, Math.floor((state.download.bytesWritten / state.download.totalBytes) * 100))
       : null,
   );
-  if (ready !== null) return { kind: 'restart' };
+  if (ready !== null) return { kind: 'restart', urgent: ready.urgent };
   if (newApp !== null) return { kind: 'newApp', version: newApp.version, source, downloadPercent };
   return null;
 }

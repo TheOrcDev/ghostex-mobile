@@ -185,6 +185,19 @@ const GLYPHS = {
       'M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3',
     ],
   },
+  // Video Gen Boost (`titlebar/movie.svg`).
+  movie: {
+    paths: [
+      'M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12',
+      'M8 4l0 16',
+      'M16 4l0 16',
+      'M4 8l4 0',
+      'M4 16l4 0',
+      'M4 12l16 0',
+      'M16 8l4 0',
+      'M16 16l4 0',
+    ],
+  },
   camera: {
     paths: [
       'M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2',
@@ -560,6 +573,14 @@ const GLYPHS = {
       'M14 2v5a1 1 0 0 0 1 1h5',
       'M12 12v6',
       'm15 15-3-3-3 3',
+    ],
+  },
+  // Withdraw page (desktop `titlebar/file-minus.svg`).
+  'file-minus': {
+    paths: [
+      'M14 3v4a1 1 0 0 0 1 1h4',
+      'M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2z',
+      'M9 14l6 0',
     ],
   },
   // Unsnooze (Q4762, Tabler `alarm-off`).

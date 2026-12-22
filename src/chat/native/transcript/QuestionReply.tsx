@@ -246,6 +246,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
       quote={target !== null && !direct ? '' : null}
       // The real title: the sheet masks it while Broadcast mode is on, at every render (`ReplySheet`).
       question={target?.realTitle ?? target?.realName ?? target?.name ?? ''}
+      placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}
       onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}
@@ -283,6 +284,7 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
             type: 'questionsReply',
             id: target.questions,
             text: to.length > 0 ? `${to}: ${text}` : text,
+            reply: text,
           } as never);
           return;
         }

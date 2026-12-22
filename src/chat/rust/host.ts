@@ -37,8 +37,8 @@ import {
   subscribeKnownValuesApplied,
   subscribeMaskGeneration,
 } from '../../broadcast/wasmMask';
-import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { useSettingsStore } from '../../settings/store';
+import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { readComposerBoot, type ComposerBootRead } from './boot';
 import { ComposerModel, type ComposerModelState, type SubmitMode, type SubmitOptions } from './composer';
 import { createChatCoreBackend, type ChatCoreBackend } from './core-backend';
@@ -100,6 +100,7 @@ import {
 import { forgetRecording, requestEnded, wordsAsked, wordsAwaited } from '../../voice/dictation';
 import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAloudChat } from '../../voice/readAloud';
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
+import { chatHostsBlockReason, flushAllStrictly, noteAutoReloadEdit } from '../../updates/autoApplyGuard';
 
 /** Which chat a host serves. */
 export type RustChatTarget = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
@@ -201,6 +202,23 @@ const STORING_EFFECTS: ReadonlySet<ChatCoreEffect['type']> = new Set([
  * at once. In memory, like the desktop sidebar's cache.
  */
 const presentationCache = new Map<string, unknown>();
+
+/**
+ * Seeds `initialPresentation` for a newly created chat before its screen mounts so frame 1 shows
+ * the exact launch model, effort, Native mode and draft agent tabs without waiting for the first
+ * `readSessionChat` round trip. Does not overwrite an existing presentation entry.
+ */
+export function seedInitialPresentation(
+  machineId: string,
+  projectId: string,
+  sessionId: string,
+  presentation: Record<string, unknown>,
+): void {
+  const key = JSON.stringify([machineId, projectId, sessionId]);
+  if (!presentationCache.has(key)) {
+    presentationCache.set(key, presentation);
+  }
+}
 
 function emptyStats(): RustChatStats {
   return {
@@ -311,6 +329,7 @@ export class RustChatHost {
   private unsubscribeChatExtensions: (() => void) | null = null;
   private unsubscribeModelCatalog: (() => void) | null = null;
   private unsubscribeToolCards: (() => void) | null = null;
+  private unsubscribeQueuePreference: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
   private unsubscribeBroadcastMode: (() => void) | null = null;
   private unsubscribeKnownValues: (() => void) | null = null;
@@ -491,6 +510,20 @@ export class RustChatHost {
         },
       });
     });
+    this.unsubscribeQueuePreference = useSyncedEntriesStore.subscribe((store, previous) => {
+      const on = queueWhileWorking(store);
+      if (on === queueWhileWorking(previous)) return;
+      const broadcastMode = isBroadcastModeOn();
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: {
+          hideAccountEmails: broadcastMode,
+          screenshotMode: broadcastMode,
+          title: this.title,
+          queueWhileWorking: on,
+        },
+      });
+    });
     // The computer's Chat Status Line extension (`statusLineSwitch.ts`): the boot read carries the
     // answer in, and a flip while the chat is open goes in here.
     this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) => {
@@ -591,6 +624,8 @@ export class RustChatHost {
     this.unsubscribeModelCatalog = null;
     this.unsubscribeToolCards?.();
     this.unsubscribeToolCards = null;
+    this.unsubscribeQueuePreference?.();
+    this.unsubscribeQueuePreference = null;
     this.unsubscribeStatusLine?.();
     this.unsubscribeStatusLine = null;
     this.unsubscribeBroadcastMode?.();
@@ -782,6 +817,14 @@ export class RustChatHost {
     else if (action.type === 'dictationAnchor')
       this.dictationAnchor = action.clear === true ? null : this.composer.dictationPoint();
     else {
+      if (
+        action.type === 'editDraft' ||
+        action.type === 'saveDraft' ||
+        action.type.startsWith('question') ||
+        action.type.startsWith('form')
+      ) {
+        noteAutoReloadEdit();
+      }
       if (action.type === 'loadPageThumbnail' && (action.theme === 'dark' || action.theme === 'light')) {
         this.pageThumbnailRequestedTheme.set(action.pageId.toLowerCase(), action.theme);
       }
@@ -897,7 +940,10 @@ export class RustChatHost {
 
   /** The composer text field's own events. */
   readonly composerInput = {
-    edited: (text: string, selection?: { start: number; end: number }) => this.composer.edited(text, selection),
+    edited: (text: string, selection?: { start: number; end: number }) => {
+      noteAutoReloadEdit();
+      this.composer.edited(text, selection);
+    },
     selected: (selection: { start: number; end: number }) => this.composer.selected(selection),
     focused: () => this.composer.focused(),
     blurred: () => this.composer.blurred(),
@@ -906,7 +952,10 @@ export class RustChatHost {
     dismissCompactPrompt: () => this.composer.dismissCompactPrompt(),
     clearCompactPromptGuard: () => this.composer.clearCompactPromptGuard(),
     /** Replaces the whole draft (a picked saved prompt), desktop's `insert_prompt`; `caret` when the caller knows where it belongs (a dictation), the end otherwise. */
-    replace: (text: string, caret: number | null = null) => this.composer.replace(text, caret, false),
+    replace: (text: string, caret: number | null = null) => {
+      noteAutoReloadEdit();
+      this.composer.replace(text, caret, false);
+    },
   };
 
   /**
@@ -2035,6 +2084,24 @@ export class RustChatHost {
     return { kind: 'toast', level: 'error', message: reason };
   }
 
+  /** Exposes the storage key and live draft state so OTA reload can flush any in-flight edit. Rejects on write failure. */
+  flushDraftToStorage(): Promise<void> {
+    const doc = this.state.document;
+    const composer = this.composer.state;
+    if (!composer.ready || composer.text.length === 0 || doc?.draftKeptOnDevice === true || looksLikeSecret(composer.text)) {
+      return Promise.resolve();
+    }
+    const nowMs = Date.now();
+    const payload = JSON.stringify({
+      text: composer.text,
+      updatedAt: nowMs,
+      version: { draftId: composer.draftId, revision: Math.max(1, composer.revision) },
+      submitted: false,
+      parked: false,
+    });
+    return writeRecord({ store: 'drafts', suffix: this.sessionKey }, payload, nowMs);
+  }
+
   private fail(message: string): void {
     this.poll.stop();
     if (this.timer !== null) clearTimeout(this.timer);
@@ -2054,7 +2121,49 @@ export class RustChatHost {
 
 // ---- one host per chat ---------------------------------------------------------------------------
 
-const hosts = new Map<string, { host: RustChatHost; references: number }>();
+const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string }>();
+const hostStartedListeners = new Set<(machineId: string, host: RustChatHost) => void>();
+
+/** Registers a listener invoked whenever a new `RustChatHost` starts (e.g. to replay in-flight Live page submits). */
+export function onRustChatHostStarted(listener: (machineId: string, host: RustChatHost) => void): () => void {
+  hostStartedListeners.add(listener);
+  return () => {
+    hostStartedListeners.delete(listener);
+  };
+}
+
+/**
+ * Why an open chat should block an automatic OTA reload right now, or `null` when safe.
+ * Never auto-reloads while ANY unsent composer text exists (`chat-draft`), or during active
+ * streaming/working turns, in-flight sends or uploads, failed pictures, secret drafts, open
+ * resource/prompt modals, or any inline form or question card with typed answers or picks.
+ */
+export function busyChatHostReason(): string | null {
+  const snapshots = [];
+  for (const entry of hosts.values()) snapshots.push(entry.host.getState());
+  return chatHostsBlockReason(snapshots);
+}
+
+/** Whether any open chat currently blocks an automatic OTA reload. */
+export function hasBusyChatHost(): boolean {
+  return busyChatHostReason() !== null;
+}
+
+/** Flushes every open chat's live composer draft straight to AsyncStorage before reload. Rejects if ANY write fails. */
+export function flushOpenChatDrafts(): Promise<void> {
+  const pending: Promise<void>[] = [];
+  for (const entry of hosts.values()) pending.push(entry.host.flushDraftToStorage());
+  return flushAllStrictly(pending);
+}
+
+/** Every open `RustChatHost` currently mounted for `machineId`. */
+export function openRustChatHostsForMachine(machineId: string): RustChatHost[] {
+  const result: RustChatHost[] = [];
+  for (const entry of hosts.values()) {
+    if (entry.machineId === machineId) result.push(entry.host);
+  }
+  return result;
+}
 
 function hostKey(machineId: string, projectId: string, sessionId: string): string {
   return JSON.stringify([machineId, projectId, sessionId]);
@@ -2072,9 +2181,16 @@ export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHos
   const key = hostKey(target.machine.id, target.projectId, target.sessionId);
   let entry = hosts.get(key);
   if (entry === undefined) {
-    entry = { host: new RustChatHost(target), references: 0 };
+    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id };
     hosts.set(key, entry);
     entry.host.start();
+    for (const listener of hostStartedListeners) {
+      try {
+        listener(target.machine.id, entry.host);
+      } catch {
+        // Keep chat startup isolated from listeners.
+      }
+    }
   }
   entry.references += 1;
   const held = entry;
@@ -2121,6 +2237,7 @@ export function retargetRustChatHost(from: RustChatTarget, to: RustChatTarget): 
     if (existing !== undefined && existing !== entry) {
       existing.host.dispose();
     }
+    entry.machineId = to.machine.id;
     hosts.set(newKey, entry);
   }
   entry.host.retarget(to);

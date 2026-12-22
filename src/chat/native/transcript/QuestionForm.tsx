@@ -104,7 +104,7 @@ export function QuestionForm({ id, source }: { id: string; source: string }) {
   const { theme } = useTranscriptEnv();
   const { answersBelow } = useTranscriptFlags();
   const state = useQuestionFormState(id);
-  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards.rs `card_tags`).
+  // Asked by a work item too: drawn once, as its ask card (gx-chat-core work_cards/cache.rs `card_tags`).
   if (state?.coveredByCard === true) return null;
   // Answered, with the reader's answers card right under it, which names it (Q2995, desktop
   // `answers_right_below`).
@@ -788,13 +788,7 @@ function FormQuestion({
         />
       ) : null}
       {detail.length > 0 ? (
-        <LinkWords
-          text={detail}
-          runs={question?.detailRuns}
-          color={theme.cardMuted}
-          style={styles.detail}
-          selectable
-        />
+        <LinkWords text={detail} runs={question?.detailRuns} color={theme.cardMuted} style={styles.detail} selectable />
       ) : null}
       {!isText && multiple ? <Text style={[styles.hint, { color: theme.muted }]}>Pick any that apply.</Text> : null}
       {!isText

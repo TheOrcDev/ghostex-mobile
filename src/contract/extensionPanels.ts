@@ -21,7 +21,7 @@ export type PanelAction =
   | { kind: 'focusSession'; session: string }
   | { kind: 'newAgent'; project: string; draft?: string; agent?: string }
   /** Opens the project's main coordinator with `draft` added to its chat box, not sent. */
-  | { kind: 'messageCoordinator'; project: string; draft: string }
+  | { kind: 'messageCoordinator'; project: string; draft: string; submit?: boolean }
   | { kind: 'openUrl'; url: string }
   | { kind: 'openView'; view: string }
   | { kind: 'extension'; name: string; data?: unknown };
@@ -125,7 +125,12 @@ export function parsePanelAction(value: unknown): PanelAction | null {
     const target = text(value.messageCoordinator.project);
     const draft = text(value.messageCoordinator.draft);
     if (target === undefined || draft === undefined) return null;
-    return { kind: 'messageCoordinator', project: target, draft };
+    return {
+      kind: 'messageCoordinator',
+      project: target,
+      draft,
+      ...(value.messageCoordinator.submit === true ? { submit: true } : {}),
+    };
   }
   const url = text(value.openUrl);
   if (url !== undefined) return { kind: 'openUrl', url };
@@ -393,8 +398,9 @@ export function requiredPermission(action: PanelAction): string | null {
   switch (action.kind) {
     case 'openProject':
     case 'focusSession':
-    case 'messageCoordinator':
       return 'sessions.open';
+    case 'messageCoordinator':
+      return action.submit ? 'coordinators.message' : 'sessions.open';
     case 'newAgent':
       return 'agents.start';
     default:
@@ -404,12 +410,73 @@ export function requiredPermission(action: PanelAction): string | null {
 
 export function actionAllowed(action: PanelAction, granted: readonly string[]): boolean {
   const needed = requiredPermission(action);
-  return needed === null || granted.includes(needed);
+  return (
+    needed === null ||
+    granted.includes(needed) ||
+    (needed === 'coordinators.message' && granted.includes('sessions.open'))
+  );
+}
+
+export type PanelReview = Extract<PanelAction, { kind: 'messageCoordinator' }> & { submit: true };
+
+export function isPanelReview(action?: PanelAction): action is PanelReview {
+  return action?.kind === 'messageCoordinator' && action.submit === true;
+}
+
+// The host draws every Send button beside the full message. A short menu label or a tap on
+// the surrounding row must never send in its place.
+export function splitPanelReviews<T extends PanelRow | ChecklistItem>(item: T): { base: T; reviews: PanelReview[] } {
+  const reviews = [item.action, ...(item.menu ?? []).map((entry) => entry.action)].filter(isPanelReview);
+  if (reviews.length === 0) return { base: item, reviews };
+  const menu = item.menu?.filter((entry) => !isPanelReview(entry.action));
+  return {
+    base: {
+      ...item,
+      action: isPanelReview(item.action) ? undefined : item.action,
+      menu: menu?.length ? menu : undefined,
+    },
+    reviews,
+  };
+}
+
+export function panelReviewKey(
+  place: { machineId: string; extensionId: string; revision: number },
+  blockId: string,
+  itemId: string | undefined,
+  action: Extract<PanelAction, { kind: 'messageCoordinator' }>,
+): string {
+  return JSON.stringify([
+    place.machineId,
+    place.extensionId,
+    place.revision,
+    blockId,
+    itemId,
+    action.project,
+    action.draft,
+  ]);
+}
+
+export function panelReviewRequest(
+  action: PanelAction,
+  place: { granted: readonly string[]; revision: number },
+  blockId: string,
+  itemId?: string,
+) {
+  if (!isPanelReview(action) || !place.granted.includes('coordinators.message')) return null;
+  return {
+    blockId,
+    itemId,
+    baseRevision: place.revision,
+    messageCoordinator: { project: action.project, draft: action.draft, submit: true },
+    sendRequestId: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+  };
 }
 
 /** How Settings > Extensions names a permission, for a refusal. */
 export function permissionLabel(permission: string): string {
   switch (permission) {
+    case 'coordinators.message':
+      return 'Send to a coordinator on click';
     case 'sessions.open':
       return 'Open projects and sessions';
     case 'agents.start':

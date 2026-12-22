@@ -17,6 +17,12 @@
  * `phone_agent_fallback`): with no remembered pick offered, a launch takes the computer's default agent,
  * then Claude, then the others in order, and skips a remembered pick or fallback whose CLI the computer
  * says is missing (src/agents/agentDefaults.ts).
+ *
+ * CDXC:AgentLauncher 2026-12-20 DECISION: User: "how do i pick a default agent?" (Q2039 "Add the picker"): once
+ * the computer has a Default agent (Settings > Agents, the summary's `defaultAgentId`), a project with no pick of
+ * its own starts it instead of the last agent picked anywhere, as on the desktop. Starting the default there
+ * records no pick, so the project follows the next default too. With one choice for every project, the pick made
+ * last wins until the computer's default changes (`pickedOver`).
  */
 
 import { fallbackAgent, knownMissing, UNKNOWN_AGENT_DEFAULTS, type AgentDefaults } from '../../agents/agentFallback';
@@ -33,7 +39,12 @@ export type AgentChoicePlace = {
 };
 
 /** What a project's launch reads: the computer's setting and where the project is remembered. */
-export type AgentChoiceContext = { scope: AgentChoiceScope; place: AgentChoicePlace };
+export type AgentChoiceContext = {
+  scope: AgentChoiceScope;
+  place: AgentChoicePlace;
+  /** The computer's Default agent ('' = none picked, or an older computer). */
+  defaultAgentId: string;
+};
 
 /** The phone's remembered picks. */
 export type AgentChoices = {
@@ -41,12 +52,14 @@ export type AgentChoices = {
   last: string;
   byProject: Record<string, string>;
   bySpace: Record<string, string>;
+  /** The computer's Default agent when `last` was picked ('' = none). */
+  pickedOver: string;
 };
 
 /** How many projects (and, separately, Spaces) keep a pick; the first-named one gives way. */
 export const MAX_REMEMBERED_AGENT_CHOICES = 250;
 
-export const EMPTY_AGENT_CHOICES: AgentChoices = { last: '', byProject: {}, bySpace: {} };
+export const EMPTY_AGENT_CHOICES: AgentChoices = { last: '', byProject: {}, bySpace: {}, pickedOver: '' };
 
 /** The summary's `newSessionAgentScope`; anything else (absent on an older computer) is per project. */
 export function parseAgentChoiceScope(value: unknown): AgentChoiceScope {
@@ -67,22 +80,21 @@ export function agentChoicePlace(
   };
 }
 
-/** The agents a launch at `place` tries, in order: the remembered one (as the setting says), then the last pick. */
-export function agentChoiceCandidates(
-  choices: AgentChoices,
-  scope: AgentChoiceScope,
-  place: AgentChoicePlace,
-): string[] {
+/**
+ * The agents a launch tries, in order: the remembered one (as the setting says), the computer's Default agent, then
+ * the last pick.
+ */
+export function agentChoiceCandidates(choices: AgentChoices, context: AgentChoiceContext): string[] {
+  const { scope, place, defaultAgentId } = context;
   const remembered =
     scope === 'project' && place.project !== null
       ? choices.byProject[place.project]
       : scope === 'space' && place.space !== null
         ? choices.bySpace[place.space]
-        : undefined;
-  const candidates: string[] = [];
-  if (remembered !== undefined && remembered.length > 0) candidates.push(remembered);
-  if (choices.last.length > 0 && !candidates.includes(choices.last)) candidates.push(choices.last);
-  return candidates;
+        : scope === 'everywhere' && defaultAgentId.length > 0 && choices.pickedOver === defaultAgentId
+          ? choices.last
+          : undefined;
+  return [...new Set([remembered ?? '', defaultAgentId, choices.last])].filter((agentId) => agentId.length > 0);
 }
 
 /**
@@ -93,11 +105,10 @@ export function agentChoiceCandidates(
 export function resolveAgentChoice<T extends { agentId: string }>(
   agents: readonly T[],
   choices: AgentChoices,
-  scope: AgentChoiceScope,
-  place: AgentChoicePlace,
+  context: AgentChoiceContext,
   defaults: AgentDefaults = UNKNOWN_AGENT_DEFAULTS,
 ): T | null {
-  for (const agentId of agentChoiceCandidates(choices, scope, place)) {
+  for (const agentId of agentChoiceCandidates(choices, context)) {
     const agent = agents.find((candidate) => candidate.agentId === agentId);
     if (agent !== undefined && !knownMissing(agent.agentId, defaults)) return agent;
   }
@@ -118,14 +129,25 @@ function withBounded(map: Record<string, string>, key: string | null, agentId: s
   return next;
 }
 
-/** Remembers a pick at `place`: for its project, for its Space, and as the last pick anywhere. */
-export function rememberAgentChoice(choices: AgentChoices, agentId: string, place: AgentChoicePlace): AgentChoices {
+/**
+ * Remembers a pick at `place`: for its project, for its Space, and as the last pick anywhere. The Default agent
+ * started where nothing was picked is no pick.
+ */
+export function rememberAgentChoice(
+  choices: AgentChoices,
+  agentId: string,
+  place: AgentChoicePlace,
+  defaultAgentId: string,
+): AgentChoices {
   const trimmed = agentId.trim();
   if (trimmed.length === 0) return choices;
+  const remember = (map: Record<string, string>, key: string | null): Record<string, string> =>
+    trimmed === defaultAgentId && (key === null || !(key in map)) ? map : withBounded(map, key, trimmed);
   return {
     last: trimmed,
-    byProject: withBounded(choices.byProject, place.project, trimmed),
-    bySpace: withBounded(choices.bySpace, place.space, trimmed),
+    byProject: remember(choices.byProject, place.project),
+    bySpace: remember(choices.bySpace, place.space),
+    pickedOver: defaultAgentId,
   };
 }
 

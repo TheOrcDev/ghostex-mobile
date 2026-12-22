@@ -423,7 +423,18 @@ export type TranscriptFlags = {
   /** Forms and pages whose answers card sits right under them, so they draw nothing (Q2995). */
   answersBelow: ReadonlySet<string>;
   /** Question pages whose questions were withdrawn, some or all (desktop `page_card.rs`). */
-  withdrawnPages: { [pageId: string]: { tags: string[]; total: number; replaced?: boolean } };
+  withdrawnPages: {
+    [pageId: string]: {
+      tags: string[];
+      total: number;
+      replaced?: boolean;
+      replacedBy?: { id?: string; title?: string; url?: string };
+      withdrawnByUser?: boolean;
+      retired?: boolean;
+      updating?: boolean;
+      updatingTarget?: string;
+    };
+  };
   /** How many open questions each Live page still asks, by page id (desktop `page_card.rs`). */
   pageOpenQuestions: { [pageId: string]: number };
   /** Question pages and forms still unanswered, which offer For later (gx-chat-core `questions/later.rs`). */

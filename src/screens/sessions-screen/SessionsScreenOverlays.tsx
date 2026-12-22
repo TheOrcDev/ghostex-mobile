@@ -41,7 +41,7 @@ import { HOME_LABEL } from '../../contract/chief';
 import { stateWithCollectionTitle } from '../../contract/collectionsState';
 import { folderAskAiPrompt, folderFixedWords, type FolderProblemView } from '../../contract/folderProblem';
 import { resolveGitHostProvider } from '../../contract/gitProvider';
-import type { recentProjectsWithoutGbots } from '../../contract/gbotsFilter';
+import RecentProjectsSheet from './RecentProjectsSheet';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
@@ -50,7 +50,6 @@ import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
-import { plural } from '../../plural';
 import { closeAfterDoneOnIn } from '../../sessions/delayedActionsSwitch';
 import { renameInitialTitle, runSessionCommand as runSessionCommandOnMachine } from '../../sessions/sessionCommands';
 import { setGroupSessionsByTags } from '../../settingsSync/groupingSwitch';
@@ -99,7 +98,8 @@ const SESSION_ORDERS = [
   ['alphabetical', 'Alphabetical'],
   ['created', 'Created'],
 ] as const;
-const PROJECT_ORDERS = [...SESSION_ORDERS, ['manual', 'Manual']] as const;
+// Manual first, as the desktop's Sort & Filter lists it: the default since 2026-12-22 (gx-core sidebar_view/inputs.rs).
+const PROJECT_ORDERS = [['manual', 'Manual'], ...SESSION_ORDERS] as const;
 const PINNED_ORDERS = [
   ['manual', 'Manual'],
   ['recent', 'Last updated'],
@@ -266,7 +266,6 @@ export type SessionsScreenOverlaysProps = {
   setPhoneBoxStart: (start: PhoneBoxStart | null) => void;
   /** What a pick in the project sheet opens once the sheet has gone. */
   afterProjectSheet: { current: (() => void) | null };
-  recentProjects: ReturnType<typeof recentProjectsWithoutGbots>;
   sortedConnectionEntries: ReturnType<typeof useConnectionEntries>;
 };
 
@@ -294,7 +293,6 @@ export function SessionsScreenOverlays({
   phoneBoxStart,
   setPhoneBoxStart,
   afterProjectSheet,
-  recentProjects,
   sortedConnectionEntries,
 }: SessionsScreenOverlaysProps) {
   const {
@@ -788,6 +786,7 @@ export function SessionsScreenOverlays({
       */}
       <ProjectPickerSheet
         visible={overlay.kind === 'newSessionProject'}
+        allComputers
         title="Choose a project"
         choices={newSessionSheet.projects}
         newChat={newSessionSheet.newChat}
@@ -962,19 +961,11 @@ export function SessionsScreenOverlays({
       ) : null}
 
       {overlay.kind === 'recentProjects' ? (
-        <ActionSheet
-          visible
-          title="Recent Projects"
-          subtitle="Choose a parked project to restore to the active sidebar."
-          items={recentProjects.map((project) => {
-            const title = project.title !== undefined && project.title.length > 0 ? project.title : project.projectId;
-            return {
-              key: project.projectId,
-              label: title,
-              detail: `${project.path ?? ''} · ${plural(project.sessionCount ?? 0, 'session', 'sessions')}`,
-              onPress: () => void restoreRecentProject(overlay.machine, project.projectId, title),
-            };
-          })}
+        <RecentProjectsSheet
+          key={overlay.machine.id}
+          machine={overlay.machine}
+          summary={summaryFor(overlay.machine.id)}
+          restore={restoreRecentProject}
           onClose={() => setOverlay(NONE)}
         />
       ) : null}

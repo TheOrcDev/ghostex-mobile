@@ -11,8 +11,8 @@
  * packages/gx-chat-core/src/extras/inbox_statuses.rs; the desktop draws the same section
  * (apps/desktop/src/app/native_chat/inbox_statuses.rs).
  */
-import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { CountBadge } from '../../../components/common/CountBadge';
 import type { ChatDocument } from '../../rust/document';
@@ -24,10 +24,11 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, MarkAllReadButton } from './InboxPings';
+import { InboxRowIcon, inboxRow } from './InboxRow';
 import { SESSION_REPLY_ROW, useReplyDraft, type ReplyDraftScope } from './replyDrafts';
 import { Sheet } from '../composer/Sheet';
 import { WorkButton, WorkDescription, WorkMenuList, openWorkReply, type WorkMenuRow } from './workItemParts';
-import { useQuestionReplyOwner } from '../transcript/QuestionReply';
+import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 /** The dock's Statuses section, or null when no status is unread. */
 /**
@@ -91,6 +92,7 @@ export function StatusesSection({
   value,
   dispatch,
   onShow,
+  scope = null,
   part,
   openOverride,
   onToggle,
@@ -98,6 +100,7 @@ export function StatusesSection({
   value: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
+  scope?: ReplyDraftScope | null;
   /** Only the header or only its rows, for the Inbox's sticky headers (WorkCards.tsx). */
   part?: 'header' | 'body';
   openOverride?: boolean;
@@ -105,6 +108,10 @@ export function StatusesSection({
 }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
+  const owner = useQuestionReplyOwner();
+  const [menuRow, setMenuRow] = useState<JsonRecord | null>(null);
+  const afterMenuDismiss = useRef<(() => void) | null>(null);
+  useDropWaitingReply(afterMenuDismiss);
   const open = openOverride ?? !isTrue(value, 'folded');
   const count = typeof value.count === 'number' ? value.count : 0;
   // Finished's rows take its count's green (user: "color icons under finished with green pls").
@@ -165,44 +172,69 @@ export function StatusesSection({
             const note = isTrue(row, 'note');
             const thread = str(row, 'thread');
             const key = str(row, 'key');
-            const sent = str(row, 'sent');
+            const sent = str(row, 'age') || str(row, 'sent');
+            const sentTime = sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null;
+            const threadName =
+              thread.length > 0 ? (
+                <Text style={styles.rowThread} numberOfLines={1}>
+                  {thread}
+                </Text>
+              ) : null;
+            const belowTitle = finished && (thread.length > 0 || seenCommand !== null);
             const seenLabel = str(row, 'seenLabel') || 'Seen';
             const rowLabel = [str(row, 'title'), thread, sent].filter((part) => part.length > 0).join(', ');
+            const hasLongPressMenu = obj(row.askForChanges) !== null || obj(row.withdraw) !== null;
             return (
-              <View key={key} style={styles.rowLine}>
+              <View key={key} style={!finished && styles.suggestionRow}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={rowLabel}
-                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: P.ink(0.04) }]}
+                  {...workActions(hasLongPressMenu ? () => setMenuRow(row) : undefined)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    !finished && styles.suggestionText,
+                    belowTitle && styles.withFooter,
+                    pressed && { backgroundColor: P.ink(0.04) },
+                  ]}
                   onPress={() => {
                     if (note) onShow(key);
                     else if (openCommand !== null) dispatch(openCommand as never);
                   }}
                 >
-                  <StatusRowMark row={row} inFinished={finished} size={13} />
-                  <View style={styles.rowText}>
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {str(row, 'title')}
-                    </Text>
-                    {thread.length > 0 ? (
-                      <Text style={styles.rowThread} numberOfLines={1}>
-                        {thread}
-                      </Text>
-                    ) : null}
+                  <View style={inboxRow.line}>
+                    <InboxRowIcon>
+                      <StatusRowMark row={row} inFinished={finished} size={13} />
+                    </InboxRowIcon>
+                    <View style={inboxRow.title}>
+                      <Text style={styles.rowTitle}>{str(row, 'title')}</Text>
+                      {!finished && threadName !== null ? (
+                        <View style={styles.rowMeta}>
+                          {threadName}
+                          {sentTime}
+                        </View>
+                      ) : null}
+                    </View>
+                    {finished || threadName === null ? sentTime : null}
                   </View>
-                  {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
+                  {belowTitle ? (
+                    <View style={[styles.rowMeta, styles.footer, seenCommand !== null && styles.withSeen]}>
+                      {threadName}
+                    </View>
+                  ) : null}
                 </Pressable>
-                {/* Seen, at the row's end: the phone has no hover, so it always shows (Q706). */}
+                {/* CDXC:Coordinators 2026-12-21 DECISION: Match Pings' 30-point buttons, with
+                    a separate 44-point tap area. Finished puts Seen below the age (Q2168, Q2169). */}
                 {seenCommand !== null ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${seenLabel}: ${str(row, 'title')}`}
-                    hitSlop={8}
-                    style={({ pressed }) => [styles.seen, pressed && { backgroundColor: P.ink(0.08) }]}
-                    onPress={() => dispatch(seenCommand as never)}
-                  >
-                    <Glyph name="check" size={14} color={P.cardMuted} />
-                  </Pressable>
+                  <View style={[styles.seen, finished && styles.finishedSeen]}>
+                    <WorkButton
+                      iconOnly
+                      icon="check"
+                      label={seenLabel}
+                      accessibilityLabel={`${seenLabel}: ${str(row, 'title')}`}
+                      hitSlop={7}
+                      onPress={() => dispatch(seenCommand as never)}
+                    />
+                  </View>
                 ) : null}
               </View>
             );
@@ -221,6 +253,49 @@ export function StatusesSection({
           <Text style={styles.more}>{str(more, 'label')}</Text>
         </Pressable>
       ) : null}
+      {(() => {
+        if (menuRow === null) return null;
+        const menuRows: WorkMenuRow[] = [];
+        const askForChanges = obj(menuRow.askForChanges);
+        if (askForChanges !== null) {
+          menuRows.push({ label: 'Ask for changes\u2026', icon: 'edit', replyTarget: askForChanges });
+        }
+        const withdraw = obj(menuRow.withdraw);
+        if (withdraw !== null) {
+          menuRows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
+        }
+        const seen = obj(menuRow.seen);
+        if (seen !== null) {
+          menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
+        }
+        if (menuRows.length === 0) return null;
+        return (
+          <Sheet
+            visible
+            onClose={() => setMenuRow(null)}
+            onDismissed={() => {
+              const run = afterMenuDismiss.current;
+              afterMenuDismiss.current = null;
+              run?.();
+            }}
+            title={str(menuRow, 'title')}
+          >
+            <WorkMenuList
+              rows={menuRows}
+              onReplyTarget={(target) => {
+                setMenuRow(null);
+                const openReply = () => openWorkReply(target, owner, scope);
+                if (Platform.OS === 'ios') afterMenuDismiss.current = openReply;
+                else openReply();
+              }}
+              onPick={(command) => {
+                setMenuRow(null);
+                dispatch(command as never);
+              }}
+            />
+          </Sheet>
+        );
+      })()}
     </View>
   );
   if (part === 'header') return header;
@@ -457,21 +532,23 @@ const useStyles = themedStyles((P) => ({
   },
   headMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   headLabel: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
-  rowLine: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  suggestionRow: { flexDirection: 'row', alignItems: 'center' },
+  suggestionText: { flex: 1, paddingRight: 0 },
   row: {
-    flex: 1,
+    alignSelf: 'stretch',
     minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
     paddingVertical: 6,
     paddingHorizontal: 8,
     borderRadius: 8,
   },
-  seen: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', borderRadius: 7, flexShrink: 0 },
-  rowText: { flex: 1, minWidth: 0 },
+  seen: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', marginRight: 1 },
+  finishedSeen: { position: 'absolute', bottom: 3, right: 0 },
+  withFooter: { paddingBottom: 3 },
+  footer: { paddingLeft: inboxRow.icon.width + inboxRow.line.gap },
+  withSeen: { minHeight: 44, paddingRight: 44 },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
-  rowThread: { fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
+  rowMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowThread: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: P.cardMuted },
   rowSent: {
     flexShrink: 0,
     fontSize: PROSE_SIZE,
@@ -493,8 +570,9 @@ const useStyles = themedStyles((P) => ({
   suggestionRight: { flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 'auto' },
   notNow: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted, paddingHorizontal: 4 },
   availabilityWrap: { flexDirection: 'row', marginTop: 8 },
-  availabilityInline: { flexDirection: 'row', flexShrink: 0, marginLeft: 8, alignSelf: 'flex-start' },
+  availabilityInline: { flexDirection: 'row', flexShrink: 1, maxWidth: '100%' },
   availabilityPill: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -504,7 +582,7 @@ const useStyles = themedStyles((P) => ({
     backgroundColor: P.ink(0.06),
   },
   availabilityDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: P.muted },
-  availabilityText: { fontSize: 12, lineHeight: 16, color: P.muted },
+  availabilityText: { flexShrink: 1, fontSize: 12, lineHeight: 16, color: P.muted },
   detailsWrap: { marginTop: 8, gap: 6 },
   detailsToggle: {
     alignSelf: 'flex-start',

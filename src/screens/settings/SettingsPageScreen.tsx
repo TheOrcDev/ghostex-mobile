@@ -3,9 +3,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../navigation/types';
 import DemoSettingsPage from '../../demo/DemoSettingsPage';
 import AdvancedPage from './AdvancedPage';
+import AgentsHubPage from './AgentsHubPage';
+import { AgentsHubHeaderButton } from './agentsHub/EditorView';
 import AllowedFoldersPage from './AllowedFoldersPage';
 import AutopilotPage from './AutopilotPage';
 import BackgroundModelPage from './BackgroundModelPage';
+import MediaGenPage from './MediaGenPage';
 import PermissionsPage from './PermissionsPage';
 import CollabPage from './CollabPage';
 import ChatPage from './ChatPage';
@@ -43,7 +46,9 @@ export default function SettingsPageScreen({ route }: NativeStackScreenProps<Roo
   return (
     <SettingsColumnsFrame
       title={SETTINGS_PAGES[page].title}
-      trailing={page === 'theme' ? <ThemeResetHeaderButton /> : undefined}
+      trailing={
+        page === 'theme' ? <ThemeResetHeaderButton /> : page === 'agentsHub' ? <AgentsHubHeaderButton /> : undefined
+      }
     >
       <SettingsPageContent page={page} focus={focus} />
     </SettingsColumnsFrame>
@@ -98,12 +103,16 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <SyncPage />;
     case 'backgroundModel':
       return <BackgroundModelPage />;
+    case 'mediaGen':
+      return <MediaGenPage />;
     case 'coordinators':
       return <CoordinatorsPage />;
     case 'permissions':
       return <PermissionsPage />;
     case 'autopilot':
       return <AutopilotPage />;
+    case 'agentsHub':
+      return <AgentsHubPage />;
     case 'connectors':
       return <ConnectorsPage />;
     case 'collab':

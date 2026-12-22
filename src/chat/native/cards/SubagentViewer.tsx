@@ -12,10 +12,9 @@
 
 import type { ReactNode } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
-import { useVerticalBarSpace } from '../../../components/common/verticalBar/VerticalBarArea';
+import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import {
   transcriptItemKey,
   type GroupedWorkItem,
@@ -26,6 +25,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
 import { isTrue, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { ChatButton } from './primitives';
 
 export type TranscriptItemRenderer = (item: TranscriptItem, index: number) => ReactNode;
@@ -42,10 +42,10 @@ export function SubagentViewer({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const insets = useSafeAreaInsets();
-  const bar = useVerticalBarSpace();
+  const safe = useModalSafeArea();
   const foldTop = useFoldSheetTop();
   const state = obj(chat.state?.document?.subagent);
+  useHoldAutoReload(state !== null, 'subagent-viewer');
   const items = chat.state?.subagentItems ?? [];
   if (state === null) return null;
   const { dispatch } = chat;
@@ -59,9 +59,9 @@ export function SubagentViewer({
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
-      <View style={[styles.backdrop, { paddingTop: foldTop ?? insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.backdrop, { paddingTop: foldTop ?? safe.frame.paddingTop + 12, paddingBottom: safe.bottom + 12 }]}>
         <Pressable accessibilityLabel="Close subagent transcript" style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[styles.card, bar.margin]}>
+        <View style={[styles.card, safe.sideMargins]}>
           <View style={styles.header}>
             {isTrue(state, 'canBack') ? (
               <IconButton

@@ -45,11 +45,12 @@ const SESSION_ORDER_OPTIONS: { value: SidebarOrganization['unifiedSessionOrder']
   { value: 'created', label: 'Created' },
 ];
 
+// Manual first: the computer's default since 2026-12-22 (gx-core sidebar_view/inputs.rs `ProjectSessionOrder`).
 const PROJECT_SESSION_ORDER_OPTIONS: { value: SidebarOrganization['projectSessionOrder']; label: string }[] = [
+  { value: 'manual', label: 'Manual' },
   { value: 'recent', label: 'Recent' },
   { value: 'alphabetical', label: 'A to Z' },
   { value: 'created', label: 'Created' },
-  { value: 'manual', label: 'Manual' },
 ];
 
 /**
