@@ -148,6 +148,11 @@ export function unifiedTriageWaits<M extends { id: string }>(
   return longestWaitFirst(candidates);
 }
 
+/** A field's real words, only for telling requests apart: Broadcast mode masks the field and puts them beside it. */
+function realWords(value: unknown, key: string): string {
+  return str(value, `real${key.charAt(0).toUpperCase()}${key.slice(1)}`) || str(value, key);
+}
+
 /** What the session's chat asks on its card or permission notice; null when it shows neither. */
 export function chatEntry(document: TriageDocument | null): TriageEntry | null {
   const card = document?.questionCard;
@@ -159,7 +164,7 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
       const command = str(prompt, 'summary');
       return {
         kind: 'approval',
-        request: JSON.stringify([str(prompt, 'toolUseId'), str(prompt, 'tool'), command]),
+        request: JSON.stringify([str(prompt, 'toolUseId'), str(prompt, 'tool'), realWords(prompt, 'summary')]),
         title: card.approvalTitle || APPROVAL_TITLE_FALLBACK,
         // Drawn as plain text, so it takes the core's text with its markers written out, as the notice path does.
         detail: card.approvalDisplay?.detail?.fullText || (card.approvalDetail ?? ''),
@@ -192,7 +197,12 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
       if (reason !== null) return { kind: 'openQuestion', reason, header, text, steps: questions.length };
       return {
         kind: 'question',
-        request: JSON.stringify([str(prompt, 'toolUseId'), header, text, options]),
+        request: JSON.stringify([
+          str(prompt, 'toolUseId'),
+          realWords(question, 'header'),
+          realWords(question, 'question'),
+          arr(obj(question)?.options).map((option) => realWords(option, 'label')),
+        ]),
         header,
         text,
         options,
@@ -214,7 +224,12 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
       const visible = (display: unknown, fallback: string) => str(obj(display), 'fullText') || fallback;
       return {
         kind: 'approval',
-        request: JSON.stringify([str(notice, 'detectedAt'), str(notice, 'title'), command, approve, deny]),
+        request: JSON.stringify([
+          str(notice, 'detectedAt'),
+          realWords(notice, 'title'),
+          realWords(approval, 'code') || realWords(notice, 'collapsedDetail'),
+          [approve, deny].map((row) => [realWords(row, 'label'), realWords(row, 'collapsedLabel'), row.answer]),
+        ]),
         title:
           approval !== null
             ? visible(approval.titleDisplay, str(approval, 'title'))
