@@ -383,6 +383,7 @@ export function parseSidebarSpaces(value: unknown): GhostexSidebarSpaces {
       workspaceId: trimmedValue(entry, 'workspaceId') || undefined,
       ...(entry.hidden === true ? { hidden: true } : {}),
       ...spaceLogo(entry),
+      ...(trimmedValue(entry, 'iconSource') === 'firstProject' ? { iconSource: 'firstProject' as const } : {}),
     };
   }
   const order: string[] = [];

@@ -49,7 +49,14 @@ import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping'
 import { SessionCopy } from '../../copy';
 import type { SpaceRowItem } from '../../spaces/spaceFilter';
 import { GhostexStrokeWidth } from '../../theme/palette';
-import { inkStyleSheets, SIDEBAR_BACKGROUND, useSidebarInk, type SidebarInk } from './rows';
+import {
+  inkStyleSheets,
+  ProjectPicture,
+  SIDEBAR_BACKGROUND,
+  useProjectPictureUri,
+  useSidebarInk,
+  type SidebarInk,
+} from './rows';
 import { StarGlyph } from './icons';
 import { TileCornerDot, tileStatusColor } from './StatusDotStack';
 
@@ -304,15 +311,17 @@ const SPACE_ICON_SIZE = 20;
 const SPACE_LOGO_SIZE = 22;
 
 /**
- * A Space's uploaded logo in its own colours, or `fallback` (its icon) while it has none or the logo's ref is
- * still being fetched.
+ * The icon of the Space's first project while its tile follows it, else its uploaded logo in its own colours, else
+ * `fallback` (its icon): also while a picture's ref is still being fetched.
  *
  * CDXC:Spaces 2026-12-07 SEE-ALSO: the DECISION at `is_space_logo` in packages/gx-protocol/src/side_state.rs.
  */
 function SpaceGlyph({ item, fallback }: { item: SpaceRowItem; fallback: ReactElement }): ReactElement {
   const uri = useDiscoveredIconUri({ discoveredIconDataUrl: item.logo ?? '', discoveredIconRef: item.logoRef ?? '' });
-  if (uri.length === 0) return fallback;
-  return <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+  const projectUri = useProjectPictureUri(item.projectIcon);
+  const own =
+    uri.length === 0 ? fallback : <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+  return <ProjectPicture uri={projectUri} size={SPACE_LOGO_SIZE} fallback={own} />;
 }
 
 const logoStyles = StyleSheet.create({

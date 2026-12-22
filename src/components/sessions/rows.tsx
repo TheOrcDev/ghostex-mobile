@@ -13,7 +13,7 @@
  */
 
 import { useDiscoveredIconUri } from '../../inventory/projectIcons';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 import { useShallow } from 'zustand/react/shallow';
@@ -362,32 +362,42 @@ export function ProjectIcon({
   title: string;
   size?: number;
 }) {
-  const discoveredUri = useDiscoveredIconUri(icon);
-  const imageUri = icon.imageDataUrl.length > 0 ? icon.imageDataUrl : discoveredUri;
-  const [failedUri, setFailedUri] = useState('');
-  const svgXml = useMemo(() => svgXmlFromDataUrl(imageUri), [imageUri]);
+  const imageUri = useProjectPictureUri(icon);
   const ink = useSidebarInk();
-  if (imageUri.length > 0 && failedUri !== imageUri) {
-    if (svgXml !== null) {
-      return (
-        <View style={{ width: size, height: size, borderRadius: ds(3), overflow: 'hidden' }}>
-          <SvgXml xml={svgXml} width={size} height={size} onError={() => setFailedUri(imageUri)} />
-        </View>
-      );
-    }
+  const Glyph = icon.glyph.length > 0 ? COMMAND_ICONS[icon.glyph] : undefined;
+  const color = icon.glyphColor.length > 0 ? icon.glyphColor : PROJECT_GLYPH_COLOR[ink.light ? 'light' : 'dark'];
+  const fallback =
+    Glyph === undefined ? <LetterTile title={title} size={size} /> : <Glyph size={size} color={color} strokeWidth={1.8} />;
+  return <ProjectPicture uri={imageUri} size={size} fallback={fallback} />;
+}
+
+/** The picture of a project's icon, attached or found in its repository; "" when it has none (yet). */
+export function useProjectPictureUri(icon: GhostexProjectIcon | undefined): string {
+  const discoveredUri = useDiscoveredIconUri(icon ?? { discoveredIconDataUrl: '', discoveredIconRef: '' });
+  return icon !== undefined && icon.imageDataUrl.length > 0 ? icon.imageDataUrl : discoveredUri;
+}
+
+/** A project's picture, SVG ones too, or `fallback` while there is none or it does not load. */
+export function ProjectPicture({ uri, size, fallback }: { uri: string; size: number; fallback: ReactElement }) {
+  const [failedUri, setFailedUri] = useState('');
+  const svgXml = useMemo(() => svgXmlFromDataUrl(uri), [uri]);
+  if (uri.length === 0 || failedUri === uri) return fallback;
+  if (svgXml !== null) {
     return (
-      <Image
-        source={{ uri: imageUri }}
-        style={{ width: size, height: size, borderRadius: ds(3) }}
-        resizeMode="contain"
-        onError={() => setFailedUri(imageUri)}
-      />
+      <View style={{ width: size, height: size, borderRadius: ds(3), overflow: 'hidden' }}>
+        <SvgXml xml={svgXml} width={size} height={size} onError={() => setFailedUri(uri)} />
+      </View>
     );
   }
-  const Glyph = icon.glyph.length > 0 ? COMMAND_ICONS[icon.glyph] : undefined;
-  if (Glyph === undefined) return <LetterTile title={title} size={size} />;
-  const color = icon.glyphColor.length > 0 ? icon.glyphColor : PROJECT_GLYPH_COLOR[ink.light ? 'light' : 'dark'];
-  return <Glyph size={size} color={color} strokeWidth={1.8} />;
+  return (
+    <Image
+      accessibilityIgnoresInvertColors
+      source={{ uri }}
+      style={{ width: size, height: size, borderRadius: ds(3) }}
+      resizeMode="contain"
+      onError={() => setFailedUri(uri)}
+    />
+  );
 }
 
 /** Section label color: fg at 52%. */
@@ -1003,7 +1013,8 @@ function SidebarHeaderBox({
   children,
 }: {
   title: string;
-  leading: ReactNode;
+  /** Undefined takes no room, so the name starts right after the chevron; null keeps the icon's room empty. */
+  leading: ReactNode | undefined;
   collapsed: boolean;
   containsActive: boolean;
   onToggle: () => void;
@@ -1032,7 +1043,7 @@ function SidebarHeaderBox({
       <View pointerEvents="none" style={headerBoxStyles.chevron}>
         <ChevronRightGlyph size={ds(16)} color={ink.muted} rotated={!collapsed} />
       </View>
-      <View style={headerBoxStyles.icon}>{leading}</View>
+      {leading === undefined ? null : <View style={headerBoxStyles.icon}>{leading}</View>}
       <Text style={headerBoxStyles.title} numberOfLines={1}>
         {title}
       </Text>
@@ -1120,10 +1131,13 @@ export function ProjectHeaderRow({
   folderProblem,
   onFolderMark,
   foldersChip,
+  hideIcon = false,
 }: {
   title: string;
   /** The folder count chip of a project with extra folders (./ProjectFolders.tsx), right after the name. */
   foldersChip?: ReactNode;
+  /** In a Space whose tile shows its first project's icon: no icon on any header, so the names line up. */
+  hideIcon?: boolean;
   /**
    * The project's folder is missing: the slashed computer after its name, amber (grey while its drive is away), whose
    * tap opens the project's sheet (CDXC:Projects 2026-11-20 in contract/folderProblem.ts).
@@ -1171,7 +1185,7 @@ export function ProjectHeaderRow({
     <SidebarHeaderBox
       title={home !== undefined ? HOME_LABEL : title}
       leading={
-        home !== undefined ? (
+        hideIcon ? undefined : home !== undefined ? (
           <FlowerGlyph size={ds(16)} color={ink.muted} />
         ) : noProject ? (
           <MessageGlyph size={ds(16)} color={ink.muted} />

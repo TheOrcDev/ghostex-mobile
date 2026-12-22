@@ -264,6 +264,12 @@ export type GhostexSidebarSpace = {
   logo?: string;
   logoRef?: string;
   /**
+   * The tile draws the icon of the Space's first project (src/spaces/firstProjectIcon.ts); `icon` and `logo` are then
+   * the Space's own look, for a first project without one. Absent for every other choice, which gxserver already
+   * applied to `icon` and `logo`.
+   */
+  iconSource?: 'firstProject';
+  /**
    * Set by `filterSummaryForWorkspace` (never on the wire) on a Space of another workspace the shown
    * one shows (`showSpacesFrom`): that workspace's name, for the hairline before it and its labels.
    */
