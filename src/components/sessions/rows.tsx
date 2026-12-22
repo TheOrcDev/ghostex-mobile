@@ -1195,7 +1195,7 @@ export function ProjectHeaderRow({
           <MessageGlyph size={ds(16)} color={ink.muted} />
         ) : showProjectIcons ? (
           <ProjectIcon icon={icon} title={shownTitle} />
-        ) : null
+        ) : undefined
       }
       collapsed={collapsed}
       containsActive={containsActive}
