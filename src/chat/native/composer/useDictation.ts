@@ -190,6 +190,8 @@ export function useDictation(
   const [notice, setNotice] = useState<DictationProblem | null>(null);
   /** The recording the microphone is writing, for the waveform. */
   const [liveRecording, setLiveRecording] = useState<string | null>(null);
+  /** The words heard so far, while the phone's recognizer or the computer's engine (Hex) gives them. */
+  const [heard, setHeard] = useState('');
   const [startedAt, setStartedAt] = useState(0);
   const [now, setNow] = useState(0);
   const phaseRef = useRef<DictationPhase>('idle');
@@ -353,6 +355,8 @@ export function useDictation(
   const transcribeKept = useCallback(
     async (kept: Kept | null, quiet = false) => {
       if (machine === null) return;
+      // Another recording than the one just made shows none of its words.
+      if (phaseRef.current !== 'recording' && phaseRef.current !== 'transcribing') setHeard('');
       const current = { cancelled: false, serverId: kept?.kind === 'server' ? kept.id : null };
       run.current = current;
       if (!quiet) {
@@ -490,10 +494,15 @@ export function useDictation(
     async (current: { cancelled: boolean }) => {
       let endedEarly: { text: string } | { error: string } | null = null;
       let listening = false;
-      const started = await startPhoneRecognition((result) => {
-        if (listening) settlePhone(current, result);
-        else endedEarly = result;
-      });
+      const started = await startPhoneRecognition(
+        (result) => {
+          if (listening) settlePhone(current, result);
+          else endedEarly = result;
+        },
+        (words) => {
+          if (run.current === current && !current.cancelled && mounted.current) setHeard(words);
+        },
+      );
       if ('error' in started) {
         if (run.current !== current || current.cancelled) return;
         setNotice({ code: 'micUnavailable', message: started.error });
@@ -580,6 +589,7 @@ export function useDictation(
     setUnavailable(null);
     setNotice(null);
     setChoices(false);
+    setHeard('');
     setPhase('starting');
     if (usePhoneDictationStore.getState().enabled) {
       await startOnPhone(current);
@@ -605,11 +615,17 @@ export function useDictation(
     await GhostexNative.dictationRecordStop(false).catch(() => null);
     // Recordings an earlier run could not hand over go now, off the path of this one.
     void sendUnsent(machine);
-    const started = await startRecording((message) => {
-      // The microphone went away: what was recorded so far is transcribed.
-      callbacks.current.onError(`${message} What was recorded so far is being transcribed.`);
-      if (phaseRef.current === 'recording') void stop();
-    }, machine);
+    const started = await startRecording(
+      (message) => {
+        // The microphone went away: what was recorded so far is transcribed.
+        callbacks.current.onError(`${message} What was recorded so far is being transcribed.`);
+        if (phaseRef.current === 'recording') void stop();
+      },
+      machine,
+      (words) => {
+        if (run.current === current && !current.cancelled && mounted.current) setHeard(words);
+      },
+    );
     if ('error' in started) {
       setNotice({ code: 'micUnavailable', message: started.error });
       setPhase('notice');
@@ -769,6 +785,8 @@ export function useDictation(
     /** The answer that kept the microphone from recording, while the unavailable card shows. */
     unavailable: phase === 'unavailable' ? unavailable : null,
     notice: phase === 'notice' ? notice : null,
+    /** The words heard so far, shown until the finished text is typed in; empty when nothing gives them. */
+    heard: phase === 'recording' || phase === 'transcribing' ? heard : '',
     /** What became of the failed recording ("Your recording is safe in Past recordings."). */
     kept: failure === null ? null : keptSentence(failure),
     recordingId: phase === 'recording' ? liveRecording : null,
