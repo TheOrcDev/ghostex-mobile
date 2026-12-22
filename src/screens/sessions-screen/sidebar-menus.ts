@@ -748,11 +748,15 @@ function linkSubmenu(
  * CDXC:ContextMenus 2026-11-18 DECISION:
  * User: "please move copy id to the top of the copy menu item in the context menu for a session in the sidebar and move Popup to be the 3rd button after rename and pin". Copy ID is the first row of the Copy submenu again (`copySubmenu`), as on the desktop (gx-core copy.rs); the phone has no popup, so its quick row is Rename, Pin, Voice Call.
  */
+/*
+ * CDXC:ContextMenus 2026-12-22 DECISION:
+ * User: "make the copy buttons list what we are copying better instead of repeating the word copy on each one. Copy Reference -> Ghostex Session ID. Copy Details -> Ghostex Details. same for other cases". Each row of the Copy submenu names what it copies, as on the desktop (gx-core `sidebar_menu/copy.rs`); the submenu keeps the name Copy.
+ */
 function copyIdRow(session: GhostexSession): SidebarMenuItem | null {
   const ref = session.globalRef.trim();
   if (ref.length === 0) return null;
   return row(
-    'Copy Reference',
+    'Ghostex Session ID',
     'hash',
     command({ type: 'copyText', text: sessionMentionText(sessionTitle(session), ref) }),
   );
@@ -799,7 +803,7 @@ function copySubmenu(
   if (agentSessionId !== null) children.push(agentSessionId);
   children.push(
     row(
-      'Copy Details',
+      'Ghostex Details',
       'copy',
       command({
         type: 'copySessionDetails',
@@ -812,7 +816,7 @@ function copySubmenu(
     if (text.trim().length > 0) children.push(row(label, icon, command({ type: 'copyText', text })));
   };
   if (session.globalRef.trim().length > 0) {
-    copyRow('Copy Link', 'link', sessionLinkText(session.globalRef.trim()));
+    copyRow('Session Link', 'link', sessionLinkText(session.globalRef.trim()));
   }
   const work = session.work;
   const linearIssues = work?.linearIssues ?? [];
@@ -822,13 +826,13 @@ function copySubmenu(
       .filter((value) => value.length > 0)
       .join('\n');
   // The work-mode branch wins over the git probe's, as on the desktop (gx-core rows.rs).
-  copyRow('Copy Branch', 'git-branch', (work?.branch ?? '').trim() || (session.gitBranch ?? ''));
+  copyRow('Branch Name', 'git-branch', (work?.branch ?? '').trim() || (session.gitBranch ?? ''));
   copyRow(
-    linearIssues.length > 1 ? 'Copy Linear IDs' : 'Copy Linear ID',
+    linearIssues.length > 1 ? 'Linear IDs' : 'Linear ID',
     'hash',
     linearIssues.map((issue) => issue.identifier).join(', '),
   );
-  copyRow('Copy Linear Link', 'link', lines(linearIssues.map((issue) => issue.url)));
+  copyRow('Linear Issue Link', 'link', lines(linearIssues.map((issue) => issue.url)));
   const prTerms = gitHostTerms(
     resolveGitHostProvider({
       provider: work?.pullRequestProvider,
@@ -837,10 +841,10 @@ function copySubmenu(
     }),
   );
   copyRow(prTerms.copyLink, 'git-pull-request', work?.pullRequestUrl ?? '');
-  copyRow('Copy Issue Link', 'circle-dot', lines(work?.githubIssueUrls ?? []));
-  copyRow('Copy Linear Project Link', 'box', work?.linearProjectUrl ?? '');
+  copyRow('Issue Link', 'circle-dot', lines(work?.githubIssueUrls ?? []));
+  copyRow('Linear Project Link', 'box', work?.linearProjectUrl ?? '');
   // The claude.ai conversation a Claude cloud session's row is linked to (gx-core copy.rs).
-  copyRow('Copy claude.ai Link', 'link', session.claudeCloud?.url ?? '');
+  copyRow('claude.ai Link', 'link', session.claudeCloud?.url ?? '');
   return layoutSubmenu(layout, 'copy', children);
 }
 
