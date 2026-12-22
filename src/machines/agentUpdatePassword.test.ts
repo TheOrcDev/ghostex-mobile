@@ -16,23 +16,34 @@ test('an older Ghostex falls back to the terminal, other refusals are shown', ()
   expect(tooOldForPasswordSheet('It is up to date.')).toBe(false);
 });
 
-test('an offer keeps only web links', () => {
+test('an offer carries the versions and the switch, also from a Ghostex that sends neither', () => {
   const offer = readPasswordOffer({
     run: 'r',
-    title: 'Password needed to update Claude',
-    agents: [{ id: 'claude', name: 'Claude' }],
-    skip: {
-      text: 'Install it in your home folder.',
-      links: [
-        { label: 'a', url: 'https://x' },
-        { label: 'b', url: 'file:///x' },
-      ],
-    },
+    computer: 'm7-arch',
+    agents: [
+      {
+        id: 'claude',
+        name: 'Claude',
+        version: '2.1.355-1',
+        from: '2.1.354',
+        to: '2.1.355',
+        switch: { manager: 'pacman', folder: '~/.local/bin' },
+      },
+      { id: 'codex', name: 'Codex', version: '1.2-1' },
+    ],
   });
-  expect(offer.agentIds).toEqual(['claude']);
-  expect(offer.names).toBe('Claude');
+  expect(offer.names).toBe('Claude and Codex');
   expect(offer.tryWithout).toBe(false);
-  expect(offer.skipLinks).toEqual([{ label: 'a', url: 'https://x' }]);
+  expect(offer.agents).toEqual([
+    {
+      id: 'claude',
+      name: 'Claude',
+      from: '2.1.354',
+      to: '2.1.355',
+      switchTo: { manager: 'pacman', folder: '~/.local/bin' },
+    },
+    { id: 'codex', name: 'Codex', from: '', to: '1.2-1', switchTo: null },
+  ]);
 });
 
 test('a wrong password asks again and says so', () => {

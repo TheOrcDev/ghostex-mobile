@@ -67,15 +67,17 @@ export function reasoningFor(setting: JsonRecord, row: JsonRecord | null, effort
   ) {
     return setting;
   }
-  const { toggle: _toggle, ...rest } = setting;
+  const { toggle: _toggle, intro: _intro, ...rest } = setting;
+  const intro = str(row, 'effortIntro');
   const level = levels.find((entry) => obj(entry)?.value === effort);
   return {
     ...rest,
     disabled: false,
     ...(level !== undefined && typeof obj(level)?.label === 'string' ? { valueLabel: str(level, 'label') } : {}),
+    ...(intro.length > 0 ? { intro } : {}),
+    // The level's own words (badge, info, description, setApart) come along with its value and label.
     choices: levels.map((entry) => ({
-      value: obj(entry)?.value ?? null,
-      label: obj(entry)?.label ?? null,
+      ...obj(entry),
       selected: obj(entry)?.value === effort,
       isDefault: false,
     })),
