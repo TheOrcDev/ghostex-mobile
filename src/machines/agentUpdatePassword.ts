@@ -22,20 +22,26 @@ export function tooOldForPasswordSheet(message: string): boolean {
   return message === 'Missing agent id.' || message === 'Unknown CLI action.';
 }
 
+export type OfferedUpdate = {
+  id: string;
+  name: string;
+  /** Empty from a Ghostex that doesn't say. */
+  from: string;
+  to: string;
+  /** The switch to the agent's own installer, which ends the password prompts; null when it has none. */
+  switchTo: { manager: string; folder: string } | null;
+};
+
 export type PasswordOffer = {
   run: string;
-  title: string;
-  /** "Claude and Codex", for the titles after the first. */
-  names: string;
-  reason: string;
   computer: string;
-  agentIds: string[];
+  /** "Claude and Codex", for the titles. */
+  names: string;
+  agents: OfferedUpdate[];
   /** One of that user's sudo rules may need no password: try before asking. */
   tryWithout: boolean;
   /** That computer can't take the password from here; open the terminal. */
   terminal: boolean;
-  skipText: string;
-  skipLinks: { label: string; url: string }[];
 };
 
 function text(value: unknown): string {
@@ -51,22 +57,30 @@ function joined(names: string[]): string {
   return names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+function offeredUpdate(agent: Record<string, unknown>): OfferedUpdate {
+  const offered = agent.switch as Record<string, unknown> | null | undefined;
+  return {
+    id: text(agent.id),
+    name: text(agent.name),
+    from: text(agent.from),
+    to: text(agent.to) || text(agent.version),
+    switchTo:
+      typeof offered === 'object' && offered !== null
+        ? { manager: text(offered.manager), folder: text(offered.folder) }
+        : null,
+  };
+}
+
 export function readPasswordOffer(result: unknown): PasswordOffer {
   const answer = (result ?? {}) as Record<string, unknown>;
-  const skip = (answer.skip ?? {}) as Record<string, unknown>;
+  const agents = records(answer.agents).map(offeredUpdate);
   return {
     run: text(answer.run),
-    title: text(answer.title),
-    names: joined(records(answer.agents).map((agent) => text(agent.name))),
-    reason: text(answer.reason),
     computer: text(answer.computer),
-    agentIds: records(answer.agents).map((agent) => text(agent.id)),
+    names: joined(agents.map((agent) => agent.name)),
+    agents,
     tryWithout: answer.tryWithout === true,
     terminal: answer.terminal === true,
-    skipText: text(skip.text),
-    skipLinks: records(skip.links)
-      .map((link) => ({ label: text(link.label), url: text(link.url) }))
-      .filter((link) => link.url.startsWith('https://')),
   };
 }
 
@@ -77,7 +91,9 @@ export type PasswordStep =
   | { kind: 'done'; message: string }
   /** `retry`: the update itself failed, so Try again can help. */
   | { kind: 'failed'; message: string; retry: boolean }
-  | { kind: 'terminal' };
+  | { kind: 'terminal' }
+  /** "Set it up" on the finished sheet: what this agent's switch does. */
+  | { kind: 'setUp'; agent: OfferedUpdate };
 
 /** One reading of a sent update, as the sheet's next step. */
 export function passwordStep(result: unknown): PasswordStep {

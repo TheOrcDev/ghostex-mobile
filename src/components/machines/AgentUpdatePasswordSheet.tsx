@@ -1,11 +1,10 @@
 /**
- * The password sheet of an agent CLI update that needs sudo on the computer: why it asks, one masked
- * field, how the update goes, and how to stop needing the password.
+ * The password sheet of an agent CLI update that needs sudo on the computer: an update card with the
+ * agent, its two versions and one masked field, then how the update goes.
  *
- * CDXC:Updates 2026-12-22 DECISION: User: "instead of showing this terminal when I update … we just
- * show a small pop up saying that the sudo is needed and the sudo password will be directly passed to
- * the terminal on the linux machine … Also we should mention how to not need to use sudo". The full
- * decision is in the main repository's server/src/agent_cli/password_prompt.rs.
+ * CDXC:Updates 2026-12-22 DECISION: User picked the update card and "Only after the update finishes"
+ * for how to stop needing the password; the asking sheet says "password" once. The full decision is in
+ * the main repository's server/src/agent_cli/password_prompt.rs.
  *
  * CDXC:Updates 2026-12-22 WHY: the typed password lives only in this sheet's state and is emptied the
  * moment it is sent, over the phone's own link to that computer; it is never saved on the phone, and
@@ -14,24 +13,28 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { agentIconTint, resolveAgentIconId } from '../../contract/mobileSummary';
 import { EditMachineCopy } from '../../copy/machines';
 import {
   passwordOutput,
   passwordStep,
   readPasswordOffer,
   tooOldForPasswordSheet,
+  type OfferedUpdate,
   type PasswordOffer,
   type PasswordStep,
 } from '../../machines/agentUpdatePassword';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { passwordPrompt, refreshMachineTools } from '../../machines/machineTools';
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
-import { LockGlyph } from '../onboarding/SetupIcons';
-import { SETUP_MONOSPACE, SetupButton, useSetupText } from '../onboarding/SetupPrimitives';
+import { dialogDangerLabel } from '../common/dialog/DialogParts';
+import { CheckGlyph } from '../onboarding/SetupIcons';
+import { SETUP_MONOSPACE, SetupButton } from '../onboarding/SetupPrimitives';
 
 const POLL_MS = 1_000;
 /** Reads in a row that may get no answer (a dropped link) before the sheet says it lost touch. */
@@ -44,6 +47,8 @@ export type AgentUpdatePasswordSheetProps = {
   onClose: () => void;
   /** That computer's Ghostex or sudo can't take the password from here. */
   onOpenTerminal: () => void;
+  /** "Set it up": this agent's switch to its own installer, in a terminal. */
+  onOpenSwitch: (agentId: string) => void;
 };
 
 export default function AgentUpdatePasswordSheet({
@@ -51,9 +56,9 @@ export default function AgentUpdatePasswordSheet({
   agentIds,
   onClose,
   onOpenTerminal,
+  onOpenSwitch,
 }: AgentUpdatePasswordSheetProps) {
   const copy = EditMachineCopy.passwordUpdate;
-  const setupText = useSetupText();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [offer, setOffer] = useState<PasswordOffer | null>(null);
@@ -61,7 +66,6 @@ export default function AgentUpdatePasswordSheet({
   const [password, setPassword] = useState('');
   const [output, setOutput] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [skipOpen, setSkipOpen] = useState(false);
   /** Goes up when the sheet opens or closes: an answer for an earlier opening is dropped. */
   const opening = useRef(0);
 
@@ -75,7 +79,7 @@ export default function AgentUpdatePasswordSheet({
       let answer = await passwordPrompt(machine, {
         action: 'passwordPromptSubmit',
         run: current.run,
-        agentIds: current.agentIds,
+        agentIds: current.agents.map((agent) => agent.id),
         ...(typed === null ? {} : { password: typed }),
       });
       let lost = 0;
@@ -118,7 +122,6 @@ export default function AgentUpdatePasswordSheet({
     setOffer(null);
     setOutput('');
     setDetailsOpen(false);
-    setSkipOpen(false);
     setStep({ kind: 'opening' });
     void passwordPrompt(latest.current.machine, {
       action: 'passwordPromptOpen',
@@ -153,67 +156,111 @@ export default function AgentUpdatePasswordSheet({
     if (offer !== null && password.length > 0) void submit(offer, password);
   };
 
+  const agents = offer?.agents ?? [];
   const names = offer?.names ?? '';
-  const title =
-    step.kind === 'opening'
-      ? copy.needed
-      : names === ''
-        ? copy.notStarted
-        : step.kind === 'done'
-          ? copy.done(names)
-          : step.kind === 'failed'
-            ? copy.failed(names)
-            : step.kind === 'running'
-              ? copy.updatingAgents(names)
-              : (offer?.title ?? '');
-  const asking = step.kind === 'ask' && offer !== null;
-  const ended = step.kind === 'done' || step.kind === 'failed';
+  const only = agents.length === 1 ? agents[0] : undefined;
+  const switches = step.kind === 'done' ? agents.filter((agent) => agent.switchTo !== null) : [];
+  const spinner = <ActivityIndicator size="small" color={appearance.muted} />;
+  const button = (label: string, onPress: () => void, primary = false, disabled = false) => (
+    <SetupButton
+      style={styles.button}
+      variant={primary ? 'primary' : undefined}
+      label={label}
+      disabled={disabled}
+      onPress={onPress}
+    />
+  );
   return (
     <BottomSheet visible={agentIds !== null} onClose={close}>
-      <Text style={setupText.title}>{title}</Text>
-      {asking ? (
+      {step.kind === 'opening' ? <Status agents={[]} title={copy.opening} mark={spinner} /> : null}
+      {step.kind === 'ask' && offer !== null ? (
         <>
-          <Text style={[setupText.lede, styles.lede]}>{offer.reason}</Text>
-          <View style={styles.inputRow}>
-            <LockGlyph size={14} color={appearance.muted} />
-            <TextInput
-              keyboardAppearance={appearance.light ? 'light' : 'dark'}
-              style={styles.input}
-              secureTextEntry
-              textContentType="none"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="off"
-              importantForAutofill="no"
-              spellCheck={false}
-              autoFocus
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={update}
-              submitBehavior="submit"
-              returnKeyType="go"
-              accessibilityLabel={copy.passwordOn(offer.computer)}
-              placeholder={copy.passwordOn(offer.computer)}
-              placeholderTextColor={appearance.muted}
-            />
+          <View style={styles.card}>
+            {agents.map((agent) => (
+              <View key={agent.id} style={styles.cardRow}>
+                <Logo agent={agent} size={only === undefined ? 20 : 30} />
+                <View style={styles.main}>
+                  <Text style={only === undefined ? styles.cardNameSmall : styles.title} numberOfLines={1}>
+                    {agent.name}
+                  </Text>
+                  {only !== undefined && offer.computer !== '' ? (
+                    <Text style={styles.line} numberOfLines={1}>
+                      {copy.onComputer(offer.computer)}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={styles.versions}>
+                  {agent.from === '' ? '' : `${agent.from} → `}
+                  <Text style={styles.newVersion}>{agent.to}</Text>
+                </Text>
+              </View>
+            ))}
           </View>
-          {step.error !== null && password.length === 0 ? (
-            <Text style={styles.error}>{step.error}</Text>
-          ) : (
-            <Text style={[setupText.small, setupText.dim, styles.hint]}>{copy.neverSaved}</Text>
-          )}
+          <Text style={styles.label}>{copy.yourPassword(offer.computer)}</Text>
+          <TextInput
+            keyboardAppearance={appearance.light ? 'light' : 'dark'}
+            style={[styles.input, step.error !== null && password === '' ? styles.inputWrong : null]}
+            secureTextEntry
+            textContentType="none"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            importantForAutofill="no"
+            spellCheck={false}
+            autoFocus
+            value={password}
+            onChangeText={setPassword}
+            onSubmitEditing={update}
+            submitBehavior="submit"
+            returnKeyType="go"
+            accessibilityLabel={copy.yourPassword(offer.computer)}
+          />
+          {step.error !== null && password === '' ? <Text style={styles.error}>{step.error}</Text> : null}
         </>
       ) : null}
-      {step.kind === 'opening' || step.kind === 'running' ? (
-        <View style={styles.running}>
-          <ActivityIndicator size="small" color={appearance.muted} />
-          <Text style={setupText.lede}>
-            {step.kind === 'opening' ? copy.opening : step.updating ? copy.updating : copy.checking}
+      {step.kind === 'running' ? (
+        <Status
+          agents={agents}
+          title={copy.updatingAgents(names)}
+          line={step.updating ? copy.keepsGoing : copy.checking}
+          mark={spinner}
+        />
+      ) : null}
+      {step.kind === 'done' ? (
+        <Status
+          agents={agents}
+          title={copy.done(names, agents.length > 1)}
+          line={
+            only === undefined ? agents.map((agent) => `${agent.name} ${agent.to}`).join(', ') : copy.version(only.to)
+          }
+          mark={<CheckGlyph size={22} color={SetupPalette.OK} />}
+        />
+      ) : null}
+      {step.kind === 'failed' ? (
+        <>
+          <Status agents={agents} title={names === '' ? copy.notStarted : copy.failed(names)} />
+          <Text style={styles.error}>{step.message}</Text>
+        </>
+      ) : null}
+      {step.kind === 'setUp' && step.agent.switchTo !== null ? (
+        <>
+          <Status agents={[step.agent]} title={copy.setUpTitle(step.agent.name)} />
+          <Text style={[styles.line, styles.setUpBody]}>
+            {copy.setUpBody(step.agent.name, step.agent.switchTo.folder, step.agent.switchTo.manager)}
           </Text>
+        </>
+      ) : null}
+      {switches.length > 0 ? (
+        <View style={styles.tip}>
+          {switches.map((agent) => (
+            <View key={agent.id} style={styles.cardRow}>
+              <Text style={styles.tipText}>{only === undefined ? copy.tipFor(agent.name) : copy.tip}</Text>
+              <SetupButton small label={copy.setUp} onPress={() => setStep({ kind: 'setUp', agent })} />
+            </View>
+          ))}
         </View>
       ) : null}
-      {ended ? <Text style={[setupText.lede, styles.lede]}>{step.message}</Text> : null}
-      {output !== '' && !asking ? (
+      {output !== '' && (step.kind === 'running' || step.kind === 'done' || step.kind === 'failed') ? (
         <>
           <Disclosure
             label={detailsOpen ? copy.hideDetails : copy.showDetails}
@@ -229,51 +276,62 @@ export default function AgentUpdatePasswordSheet({
           ) : null}
         </>
       ) : null}
-      {(asking || step.kind === 'done') && offer !== null && offer.skipText !== '' ? (
-        <>
-          <Disclosure label={copy.skip} open={skipOpen} onPress={() => setSkipOpen((open) => !open)} />
-          {skipOpen ? (
-            <View style={styles.skip}>
-              <Text style={styles.skipText}>{offer.skipText}</Text>
-              {offer.skipLinks.map((link) => (
-                <Pressable
-                  key={link.url}
-                  accessibilityRole="link"
-                  hitSlop={6}
-                  onPress={() => void Linking.openURL(link.url).catch(() => undefined)}
-                >
-                  <Text style={styles.link}>{link.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-        </>
-      ) : null}
       <View style={styles.buttons}>
-        <SetupButton
-          style={styles.button}
-          label={ended ? copy.close : step.kind === 'running' ? copy.close : copy.cancel}
-          onPress={close}
-        />
-        {asking ? (
-          <SetupButton
-            style={styles.button}
-            variant="primary"
-            label={copy.update}
-            disabled={password.length === 0}
-            onPress={update}
-          />
-        ) : null}
-        {step.kind === 'failed' && step.retry && offer !== null ? (
-          <SetupButton
-            style={styles.button}
-            variant="primary"
-            label={copy.tryAgain}
-            onPress={() => setStep({ kind: 'ask', error: null })}
-          />
+        {step.kind === 'opening' ? button(copy.cancel, close) : null}
+        {step.kind === 'ask'
+          ? button(
+              only === undefined ? copy.updateAgents(agents.length) : copy.updateAgent(only.name),
+              update,
+              true,
+              password.length === 0,
+            )
+          : null}
+        {step.kind === 'running' || step.kind === 'failed' ? button(copy.close, close) : null}
+        {step.kind === 'done' ? button(copy.finish, close, true) : null}
+        {step.kind === 'failed' && step.retry && offer !== null
+          ? button(copy.tryAgain, () => setStep({ kind: 'ask', error: null }), true)
+          : null}
+        {step.kind === 'setUp' ? (
+          <>
+            {button(copy.notNow, close)}
+            {button(copy.openTerminal, () => onOpenSwitch(step.agent.id), true)}
+          </>
         ) : null}
       </View>
     </BottomSheet>
+  );
+}
+
+function Logo({ agent, size }: { agent: OfferedUpdate; size: number }) {
+  const iconId = resolveAgentIconId(agent.id, agent.name);
+  const Icon = AGENT_ICONS[iconId];
+  return Icon === undefined ? null : <Icon size={size} color={agentIconTint(iconId)} />;
+}
+
+/** The agent's logo, what is happening and one quiet line under it, and a mark at the right. */
+function Status({
+  agents,
+  title,
+  line = '',
+  mark,
+}: {
+  agents: OfferedUpdate[];
+  title: string;
+  line?: string;
+  mark?: React.ReactNode;
+}) {
+  const styles = createStyles(useAppearance());
+  return (
+    <View style={styles.status}>
+      {agents.slice(0, 3).map((agent) => (
+        <Logo key={agent.id} agent={agent} size={agents.length === 1 ? 30 : 20} />
+      ))}
+      <View style={styles.main}>
+        <Text style={styles.title}>{title}</Text>
+        {line === '' ? null : <Text style={styles.line}>{line}</Text>}
+      </View>
+      {mark}
+    </View>
   );
 }
 
@@ -294,28 +352,42 @@ function Disclosure({ label, open, onPress }: { label: string; open: boolean; on
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    lede: { marginTop: 8 },
-    inputRow: {
-      height: 42,
-      marginTop: 12,
+    card: { padding: 14, gap: 12, borderRadius: GhostexRadii.control, backgroundColor: appearance.neutralFill },
+    cardRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    cardNameSmall: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
+    status: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    main: { flex: 1 },
+    title: { color: appearance.foreground, fontSize: 16, lineHeight: 21, fontWeight: '600' },
+    line: { color: appearance.muted, fontSize: 14, lineHeight: 19 },
+    versions: { color: appearance.muted, fontSize: 13 },
+    newVersion: { color: appearance.foreground, fontWeight: '600' },
+    label: { marginTop: 16, color: appearance.foreground, fontSize: 14 },
+    input: {
+      height: 44,
+      marginTop: 8,
       paddingHorizontal: 12,
+      paddingVertical: 0,
       borderRadius: GhostexRadii.control,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
       backgroundColor: appearance.background,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+      color: appearance.foreground,
+      fontSize: 15,
     },
-    input: { flex: 1, color: appearance.foreground, fontSize: 15, paddingVertical: 0 },
-    error: { marginTop: 6, color: appearance.danger, fontSize: 13, lineHeight: 18 },
-    hint: { marginTop: 6 },
-    running: { marginTop: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    inputWrong: { borderColor: dialogDangerLabel(appearance) },
+    error: { marginTop: 8, color: dialogDangerLabel(appearance), fontSize: 13, lineHeight: 18 },
+    setUpBody: { marginTop: 10 },
+    tip: {
+      marginTop: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      gap: 10,
+      borderRadius: GhostexRadii.control,
+      backgroundColor: appearance.neutralFill,
+    },
+    tipText: { flex: 1, color: appearance.foreground, fontSize: 13, lineHeight: 18 },
     disclosure: { marginTop: 12, alignSelf: 'flex-start' },
     disclosureText: { color: appearance.muted, fontSize: 13, textDecorationLine: 'underline' },
-    skip: { marginTop: 8, gap: 8 },
-    skipText: { color: appearance.muted, fontSize: 13, lineHeight: 19 },
-    link: { color: appearance.foreground, fontSize: 13, textDecorationLine: 'underline' },
     log: {
       marginTop: 8,
       maxHeight: 180,

@@ -145,7 +145,9 @@ export function DialogRow({
         ) : null}
       </View>
       {selected !== undefined ? (
-        <View style={[styles.radio, selected && styles.radioOn]}>{selected ? <View style={styles.radioDot} /> : null}</View>
+        <View style={[styles.radio, selected && styles.radioOn]}>
+          {selected ? <View style={styles.radioDot} /> : null}
+        </View>
       ) : null}
     </Pressable>
   );
@@ -169,7 +171,7 @@ const LIGHT_DIALOG_DANGER = '#c53030';
  * destructive button or row, at rest and pressed). The app-wide `danger` is readable on every fill (bright pressed
  * ones too), which washes it almost white in the dark themes.
  */
-function dialogDangerLabel(appearance: Appearance): string {
+export function dialogDangerLabel(appearance: Appearance): string {
   const panel = dialogSolidFill(appearance);
   // The default red is too light for a grey fill on a light sheet and just short on a dark one (mixing it toward the
   // text turns it pink): the chat's deeper light destructive red and the desktop's brighter danger-row red
