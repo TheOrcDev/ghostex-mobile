@@ -24,6 +24,7 @@ import type { UserAction } from '../../chat/rust/actions';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { readRecord, writeRecord } from '../../chat/rust/storage';
 import type { MachineRecord } from '../../machines/store';
+import { modelPickerOpened } from './modelPickerOpened';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { useSettingsStyles } from './SettingsControls';
 
@@ -85,6 +86,8 @@ export function AutopilotSupervisorRows({
   const view = useRef<MenuView>({ tab: null, query: '', legacyOpen: false });
   /** Only the latest menu read lands. */
   const reads = useRef(0);
+  /** The tab the computer was told is open (`modelPickerOpened`). */
+  const told = useRef<string | null>(null);
 
   const rpc = useCallback(
     async (params: Record<string, unknown>): Promise<unknown> => {
@@ -107,6 +110,8 @@ export function AutopilotSupervisorRows({
     [],
   );
 
+  /** The latest `read`, for the read that runs once the computer has the agent's new list. */
+  const readRef = useRef<(which: Slot) => Promise<boolean>>(async () => false);
   const read = useCallback(
     async (which: Slot): Promise<boolean> => {
       const id = ++reads.current;
@@ -119,6 +124,7 @@ export function AutopilotSupervisorRows({
           return false;
         }
         setMenu(next as JsonRecord);
+        modelPickerOpened(machine, next as JsonRecord, told, () => void readRef.current(which));
         setAutomatic(answer?.automatic === true);
         return true;
       } catch (error) {
@@ -126,11 +132,13 @@ export function AutopilotSupervisorRows({
         return false;
       }
     },
-    [rpc, params, onError],
+    [machine, rpc, params, onError],
   );
+  readRef.current = read;
 
   const open = async (which: Slot): Promise<void> => {
     view.current = { tab: null, query: '', legacyOpen: false };
+    told.current = null;
     // The sheet closes itself without a menu, so it opens once the first one is in.
     if (await read(which)) setSlot(which);
   };
@@ -138,6 +146,7 @@ export function AutopilotSupervisorRows({
   const close = useCallback(() => {
     setSlot(null);
     setMenu(null);
+    told.current = null;
     reads.current += 1;
   }, []);
 
