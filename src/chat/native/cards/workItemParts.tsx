@@ -633,6 +633,7 @@ export function WorkAnswerLine({
   logos,
   logosWidth = 0,
   leading,
+  leadingBeside = false,
   openLabel = 'Open',
   isPage = false,
   details = null,
@@ -671,6 +672,8 @@ export function WorkAnswerLine({
   /** Quiet content anchored at the left end of the action row (such as the card's age in the Work sheet), or a
    * button before the answers that the fold counts (Autopilot's "Leave it", `AutopilotLine`). */
   leading?: ReactNode;
+  /** The leading content stands just before the buttons at the line's right instead (a snoozed row's "back in 2d"). */
+  leadingBeside?: boolean;
   /** What a form's or page's button says: Answer while it asks something (gx-chat-core `openLabel`). */
   openLabel?: string;
   /** Whether this row opens a Live page (external-link icon) rather than a question/form popup (message-question icon). */
@@ -802,14 +805,17 @@ export function WorkAnswerLine({
   const leadingWidth = leading != null ? (measured.leading ?? 30) + 6 : 0;
   const leadingNode =
     leading != null ? (
-      <View style={[styles.leading, !hasLead && !fit && styles.pushEnd]} onLayout={measure('leading')}>
+      <View
+        style={[styles.leading, leadingBeside ? !hasLead && styles.pushStart : !hasLead && !fit && styles.pushEnd]}
+        onLayout={measure('leading')}
+      >
         {leading}
       </View>
     ) : null;
   // A fitted line's leading button ("Leave it") stands beside the answers, after the pills and logos; the quiet
   // content of a whole line (the Work sheet's age) keeps the left end.
-  const leadingStart = fit ? null : leadingNode;
-  const leadingEnd = fit ? leadingNode : null;
+  const leadingStart = fit || leadingBeside ? null : leadingNode;
+  const leadingEnd = fit || leadingBeside ? leadingNode : null;
   const pillRoom = pillWidths(pills, fontScale);
   if (answers.length === 0) {
     // A form or page offers Reply after its Open (gx-chat-core `questionsReply`).
@@ -1351,6 +1357,7 @@ const useStyles = themedStyles((P) => ({
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, minWidth: 0 },
   leading: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
   pushEnd: { marginRight: 'auto' },
+  pushStart: { marginLeft: 'auto' },
   // An item pill (desktop `item_pill_elements`): small and round, a dot and a short id.
   pill: {
     flexShrink: 0,
