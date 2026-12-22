@@ -23,9 +23,13 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  /** In the iPhone Duo's status band the row floats there (VerticalBarArea), with the screen's side padding. */
+  /**
+   * In the iPhone Duo's status band the row floats there (VerticalBarArea), with the screen's side padding. Out of the
+   * screen's flow, a taller row would stand over the content, so it keeps its height at every text size.
+   */
   bandRow: {
     position: 'absolute',
+    height: SESSIONS_HEADER_HEIGHT,
     paddingHorizontal: BAND_ROW_PADDING,
   },
   /** Owns the header row's leading space so the title can be long-pressed. */

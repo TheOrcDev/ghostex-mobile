@@ -1740,7 +1740,11 @@ export default function SessionsScreen({ navigation }: Props) {
           }}
           style={styles.titlePressable}
         >
-          <Text style={[styles.title, { color: sidebarAppearance.foreground }]}>
+          {/* The status band can leave the title no room beside Live Activities: it is cut off there, never wrapped. */}
+          <Text
+            style={[styles.title, { color: sidebarAppearance.foreground }]}
+            numberOfLines={headerPlacement.kind === 'band' ? 1 : undefined}
+          >
             {gbotsShown ? 'GBots' : 'Ghostex'}
           </Text>
         </Pressable>
