@@ -164,6 +164,10 @@ function Row({
           setAskingPassword(null);
           openTerminal(`agentSystemUpdate:${ids.join(',')}`);
         }}
+        onOpenSwitch={(agentId) => {
+          setAskingPassword(null);
+          openTerminal(`agentSwitchInstall:${agentId}`);
+        }}
       />
       {nativeFamily !== null && currentMode !== null && onChangeSessionMode !== undefined ? (
         <View style={modeStyles.modeBlock}>
