@@ -14,6 +14,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
+import com.termux.terminal.TerminalColors
 import com.termux.terminal.TerminalEmulator
 import com.termux.view.TerminalBroadcastMasker
 import dev.ghostex.tailcatbridge.Tailcatbridge
@@ -29,6 +30,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.net.NetworkInterface
+import java.util.Properties
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -602,8 +604,12 @@ class GhostexNativeModule : Module() {
           settings.broadcastKnownUsernames,
           settings.broadcastKnownEmails,
         )
+        val colorsChanged = applyTerminalColorScheme(settings.colors)
         for (sessionKey in terminalRegistry.keys()) {
-          terminalRegistry.get(sessionKey)?.let { applyTerminalSettingsToEntry(it) }
+          terminalRegistry.get(sessionKey)?.let { entry ->
+            if (colorsChanged) entry.session?.emulator?.mColors?.reset()
+            applyTerminalSettingsToEntry(entry)
+          }
         }
         promise.resolve(null)
       }
@@ -1247,6 +1253,27 @@ class GhostexNativeModule : Module() {
     ) requested
     else DEFAULT_TRANSCRIPT_ROWS
 
+  /**
+   * Main thread only: makes [colors] the scheme every terminal starts from, and returns whether it changed. Live
+   * terminals are reset only then, so a program's own colours (OSC 4, 10, 11) survive any other settings change.
+   *
+   * CDXC:Theming 2026-12-23 WHY: Android ignored the theme's terminal colours, so a light theme drew the engine's
+   * white text over the app's white background.
+   */
+  private fun applyTerminalColorScheme(colors: TerminalColorsRecord?): Boolean {
+    val scheme = Properties()
+    fun put(key: String, value: String?) {
+      if (value != null && HEX_COLOR.matches(value)) scheme.setProperty(key, value)
+    }
+    put("background", colors?.background)
+    put("foreground", colors?.foreground)
+    put("cursor", colors?.cursor)
+    colors?.palette?.take(ANSI_COLOR_COUNT)?.forEachIndexed { index, value -> put("color$index", value) }
+    val before = TerminalColors.COLOR_SCHEME.mDefaultColors.copyOf()
+    TerminalColors.COLOR_SCHEME.updateWith(scheme)
+    return !before.contentEquals(TerminalColors.COLOR_SCHEME.mDefaultColors)
+  }
+
   /** Main thread only: push the current [terminalSettings] onto one registry entry. */
   private fun applyTerminalSettingsToEntry(entry: GhostexTerminalEntry) {
     val settings = terminalSettings
@@ -1440,5 +1467,7 @@ class GhostexNativeModule : Module() {
     private const val INITIAL_ROWS = 24
     private const val INITIAL_CELL_WIDTH_PX = 12
     private const val INITIAL_CELL_HEIGHT_PX = 24
+    private const val ANSI_COLOR_COUNT = 16
+    private val HEX_COLOR = Regex("#[0-9a-fA-F]{6}")
   }
 }

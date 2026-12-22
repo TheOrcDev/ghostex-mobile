@@ -2,10 +2,9 @@
  * Push settings into the native terminal engines.
  * - setTerminalSettings applies auto scroll, cursor style/blink, soft-keyboard
  *   policy, URL-tap opening and the terminal colours to every live/warm
- *   terminal immediately and to all future opens (both platforms; the colours
- *   are read on iOS). The colours follow the device appearance too (Terminal
- *   theme or the app's appearance set to System), so a device appearance
- *   change re-syncs as well.
+ *   terminal immediately and to all future opens. The colours follow the
+ *   device appearance too (Terminal theme or the app's appearance set to
+ *   System), so a device appearance change re-syncs as well.
  * - A global font-size change updates every open tab that has no per-session
  *   pinch-zoom override; overridden sessions keep their own size.
  */
