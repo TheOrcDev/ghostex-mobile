@@ -95,7 +95,10 @@ export type DrawerListInput = {
  * The tag filter (gx-core sidebar_view/tags.rs `matches_session_filters`, applied in groups.rs): only the sessions
  * carrying a picked tag (or no tag, for No tag), and no project the filter leaves empty, Main Hub included.
  */
-export function withTagFilter(summary: GhostexMobileSummary, filters: readonly string[] | undefined): GhostexMobileSummary {
+export function withTagFilter(
+  summary: GhostexMobileSummary,
+  filters: readonly string[] | undefined,
+): GhostexMobileSummary {
   if (filters === undefined || filters.length === 0) return summary;
   const sessions = summary.sessions.filter((session) => matchesTagFilters(effectiveSessionTag(session), filters));
   const withSessions = new Set(sessions.map((session) => session.projectId));
