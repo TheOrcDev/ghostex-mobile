@@ -148,8 +148,7 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
     const signature = waitSignature(session, capabilities);
     const chat = chats[key];
     const entry = triageEntry(session, capabilities, chat?.document ?? null);
-    const request =
-      entry.kind === 'approval' || entry.kind === 'question' ? `${entry.request} ${chat?.asked}` : signature;
+    const request = entry.kind === 'approval' || entry.kind === 'question' ? `${chat?.asked}` : signature;
     return { key, machine, capabilities, session, signature, chat, entry, request };
   });
   // A card the chat still shows (a new approval or question) comes back even in the same wait.
