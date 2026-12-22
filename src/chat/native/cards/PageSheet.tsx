@@ -601,11 +601,12 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
         if (!uri) return;
         const open = async () => {
           const current = new URL(uri);
-          if (new URL(event.nativeEvent.url).origin !== current.origin) return;
+          // Live pages are sandboxed, so Android names their origin "null"; iOS gives the page's address.
+          const from = event.nativeEvent.url;
+          if (from !== 'null' && new URL(from).origin !== current.origin) return;
           if (message.action === 'browser') {
-            current.hash = 'watch-' + message.id;
-            current.searchParams.delete('gx-floating');
-            await Linking.openURL(current.href);
+            // React Native's URL has no setter for the hash; the sheet's own settings are in it.
+            await Linking.openURL(`${withoutFragment(uri)}#watch-${message.id}`);
             return;
           }
           const video = new URL(message.url);
