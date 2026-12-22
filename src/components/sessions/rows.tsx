@@ -1013,7 +1013,8 @@ function SidebarHeaderBox({
   children,
 }: {
   title: string;
-  leading: ReactNode;
+  /** Undefined takes no room, so the name starts right after the chevron; null keeps the icon's room empty. */
+  leading: ReactNode | undefined;
   collapsed: boolean;
   containsActive: boolean;
   onToggle: () => void;
@@ -1042,7 +1043,7 @@ function SidebarHeaderBox({
       <View pointerEvents="none" style={headerBoxStyles.chevron}>
         <ChevronRightGlyph size={ds(16)} color={ink.muted} rotated={!collapsed} />
       </View>
-      <View style={headerBoxStyles.icon}>{leading}</View>
+      {leading === undefined ? null : <View style={headerBoxStyles.icon}>{leading}</View>}
       <Text style={headerBoxStyles.title} numberOfLines={1}>
         {title}
       </Text>
@@ -1184,7 +1185,7 @@ export function ProjectHeaderRow({
     <SidebarHeaderBox
       title={home !== undefined ? HOME_LABEL : title}
       leading={
-        hideIcon ? null : home !== undefined ? (
+        hideIcon ? undefined : home !== undefined ? (
           <FlowerGlyph size={ds(16)} color={ink.muted} />
         ) : noProject ? (
           <MessageGlyph size={ds(16)} color={ink.muted} />
