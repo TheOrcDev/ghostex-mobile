@@ -287,15 +287,23 @@ export function ModelMenuChoices({
         const badge = str(choice, 'badge');
         const info = str(choice, 'info');
         const description = str(choice, 'description');
+        // Why this chat can't use the level (a coordinator's Max): dimmed, and a tap says so.
+        const unavailable = str(choice, 'unavailable');
+        const pick = (secondary: boolean) =>
+          unavailable.length > 0 ? showAlert(label, unavailable) : onChoose(choice, secondary);
         return (
           <Fragment key={`${index}:${String(choice.value)}`}>
             {isTrue(choice, 'setApart') ? <View style={styles.choiceDivider} /> : null}
             <Pressable
               accessibilityRole="menuitem"
               accessibilityState={{ checked: isTrue(choice, 'selected') }}
-              onPress={() => onChoose(choice, false)}
-              {...(sessionScope ? { onLongPress: () => onChoose(choice, true) } : {})}
-              style={({ pressed }) => [styles.choice, pressed ? styles.lit : null]}
+              accessibilityHint={unavailable}
+              onPress={() => pick(false)}
+              {...(sessionScope ? { onLongPress: () => pick(true) } : {})}
+              style={({ pressed }) => [
+                styles.choice,
+                unavailable.length > 0 ? styles.unavailable : pressed ? styles.lit : null,
+              ]}
             >
               <View style={styles.choiceBody}>
                 <View style={styles.choiceLine}>
@@ -394,6 +402,7 @@ const useStyles = themedStyles((P) => ({
     paddingVertical: 6,
     borderRadius: 8,
   },
+  unavailable: { opacity: 0.45 },
   choicesIntro: { color: P.ink(0.64), fontSize: 13, lineHeight: 18, paddingHorizontal: 12, paddingBottom: 6 },
   choiceDivider: { height: StyleSheet.hairlineWidth, backgroundColor: P.ink(0.14), marginHorizontal: 12, marginVertical: 4 },
   choiceBody: { flex: 1, minWidth: 0, gap: 2 },
