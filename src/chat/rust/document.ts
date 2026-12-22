@@ -791,9 +791,6 @@ export type ChatDocument = {
    * Desktop: `composer.rs`, `send_control.rs`. */
   sendWillQueue?: boolean;
   sendBlockedReason: string | null;
-  /** Whether the composer may collapse while the transcript scrolls. Desktop: `composer_scroll.rs`. */
-  composerCollapseEligible: boolean;
-  composerCollapsed: boolean;
   /** Which toolbar controls did not fit (fold them into More actions). Desktop: `toolbar.rs`. */
   composerOverflow: ComposerOverflow;
   /** Absent from a core older than Experience. */

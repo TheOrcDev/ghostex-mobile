@@ -24,10 +24,6 @@ export type ActionFields = {
   /** Rows drawn open, so only they ship details. Desktop sends this action too (`row_details.rs`);
    * the `openRowDetails` measurement is an unused alternative. */
   rowDetails: { open: Json };
-  /** The composer box scrolled (short panes). Desktop: `composer_scroll.rs`. */
-  composerScroll: { canScroll: boolean; delta: number; distanceToEnd: number; eligible: boolean };
-  /** Expand a collapsed composer; `editor: true` when the field itself took focus or text. */
-  composerExpand: { editor?: boolean };
   toggleAgentFleet: { open: boolean };
   toggleAgentTasks: { open: boolean };
   /** The Tasks pill's done list: how many "Show more" presses it has had (0 is the short form). Desktop: `agent_tasks.rs`. */

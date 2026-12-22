@@ -65,13 +65,6 @@ export type ComposerInputHandle = {
 };
 
 /**
- * The collapsed field: exactly one line (`lineHeight` plus the vertical padding in `input`). The
- * field was 24 tall, a point short of its own line, and Android squeezed both placeholder lines into
- * it; collapsed, it shows only the placeholder's first line.
- */
-export const COLLAPSED_INPUT_HEIGHT = 21 + 2 + 2;
-
-/**
  * How long the field's own selection reports are ignored after the phone moved its caret (a chip
  * deleted or stepped over), so one the field sent before it saw the move cannot undo it.
  */
@@ -174,7 +167,6 @@ export const ComposerInput = forwardRef<
     /** Parses a draft's references now, for an edit that lands before `references` caught up. */
     parse: (text: string) => readonly ComposerReference[];
     placeholder: string;
-    collapsed: boolean;
     maxHeight: number;
     /** The expanded box (More actions' Expand): the field stands this tall even when the draft is short. */
     minHeight?: number;
@@ -206,7 +198,6 @@ export const ComposerInput = forwardRef<
     parseAnswered,
     parse,
     placeholder,
-    collapsed,
     maxHeight,
     minHeight,
     onTextChange,
@@ -576,7 +567,7 @@ export const ComposerInput = forwardRef<
   // A TextInput wraps its placeholder and cannot truncate it, so the field draws the placeholder's
   // first line itself, cut to one line with an ellipsis, over the empty field: at a large text size
   // the hint shortens instead of wrapping or growing the box (the phone's "Hold the send or mic button for more...").
-  const collapsedHint = draft.length === 0 ? (placeholder.split('\n')[0] ?? '') : null;
+  const firstHintLine = draft.length === 0 ? (placeholder.split('\n')[0] ?? '') : null;
   const field_ = (
     <GhostexHardwareKeyView enterSends={enterSends} onHardwareSend={onHardwareSend}>
       <GhostexImageIntakeView onImages={onImages}>
@@ -599,7 +590,7 @@ export const ComposerInput = forwardRef<
           style={[
             styles.input,
             PIECE_LINES && children !== null ? null : styles.line,
-            collapsed ? styles.collapsed : { maxHeight, ...(minHeight !== undefined ? { minHeight } : {}) },
+            { maxHeight, ...(minHeight !== undefined ? { minHeight } : {}) },
           ]}
           {...TEXT_DROPS}
         >
@@ -612,9 +603,9 @@ export const ComposerInput = forwardRef<
   return (
     <View>
       {field_}
-      {collapsedHint !== null ? (
+      {firstHintLine !== null ? (
         <Text style={[styles.hint, { color: P.placeholder }]} numberOfLines={1} pointerEvents="none">
-          {collapsedHint}
+          {firstHintLine}
         </Text>
       ) : null}
     </View>
@@ -710,7 +701,6 @@ const useStyles = themedStyles((P) => ({
   line: { lineHeight: 21 },
   // A bit fainter than the theme's placeholder ink (layout A, `placeholder.ts`), so the hint reads as a hint.
   hint: { position: 'absolute', left: 0, right: 0, top: 2, fontSize: 15, lineHeight: 21, opacity: 0.7 },
-  collapsed: { height: COLLAPSED_INPUT_HEIGHT, maxHeight: COLLAPSED_INPUT_HEIGHT },
   // The picture glyph sits in its font's 0.6em cell; a size up from the line's 15 brings it near desktop's 1em icon.
   chipIcon: { fontFamily: CHIP_ICON_FAMILY, fontSize: 17 },
 }));

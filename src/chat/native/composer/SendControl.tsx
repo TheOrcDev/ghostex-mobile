@@ -133,7 +133,7 @@ export function SendControl({
 }
 
 const useStyles = themedStyles((P) => ({
-  button: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  button: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   stopBorder: { borderWidth: 1, borderColor: P.send.stopBorder },
   dim: { opacity: 0.5 },
   pressed: { opacity: 0.8 },

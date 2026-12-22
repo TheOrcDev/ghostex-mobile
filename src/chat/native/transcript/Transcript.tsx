@@ -99,11 +99,6 @@ const SCROLL_BOTTOM = {
   },
 };
 /**
- * At or under this many points from the end the reader is at the bottom and a collapsed composer
- * opens again (`COMPOSER_BOTTOM_THRESHOLD_PX` in the core, `composer_scroll.rs`).
- */
-const COMPOSER_BOTTOM_THRESHOLD = 10;
-/**
  * Space above the first row. The last row ends with the gap every row has, so nothing stands
  * between it and the working card but that gap (the 2026-10-18 DECISION in
  * packages/gx-chat-core/src/extras/working_card.rs; desktop `transcript.rs`).
@@ -446,9 +441,6 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     if (hasMore && !loadingEarlier) dispatch({ type: 'loadEarlier' });
   }, [dispatch, hasMore, loadingEarlier]);
 
-  // CDXC:SessionChat 2026-10-17 DECISION:
-  // User: "Please disable the composer becoming smaller/bigger on scrolling when I'm on the phone app for now. it's not working that well on phone." Scrolling the transcript on the phone never sends `composerScroll`, so the chat box keeps its full size; `useComposerMotion` stays for when it comes back. Desktop and the web build still collapse on scroll.
-  const collapsed = main && document?.composerCollapsed === true;
   const listOffset = useRef(0);
   const revealFocusedField = useTranscriptFieldReveal(listRef, listOffset);
 
@@ -585,11 +577,8 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
       setAwayFromBottom(offset > SCROLL_BOTTOM.edgeThreshold);
       if (main && active && sessionKey) noteActiveTranscriptOffset(sessionKey, offset);
       place.onScroll();
-      if (!main) return;
-      // Following the newest turn again opens a collapsed box (desktop's scroll handler).
-      if (collapsed && offset <= COMPOSER_BOTTOM_THRESHOLD) dispatch({ type: 'composerExpand' });
     },
-    [active, collapsed, dispatch, main, place, sessionKey],
+    [active, main, place, sessionKey],
   );
   const releaseHolds = useCallback(() => {
     releaseAnswerHold();
@@ -611,8 +600,7 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     restoreTargetRef.current = null;
     releaseHolds();
     listRef.current?.scrollToOffset({ offset: 0, animated: true });
-    dispatch({ type: 'composerExpand' });
-  }, [dispatch, releaseHolds]);
+  }, [releaseHolds]);
 
   // The scroll-to-bottom pill lives on the working card (`cards/WorkingCard.tsx`), outside this list.
   const showJump = main && awayFromBottom && rows.length > 0;
