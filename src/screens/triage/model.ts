@@ -126,14 +126,7 @@ export function unifiedTriageWaits<M extends { id: string }>(
   summaryOf: (machineId: string) => GhostexMobileSummary | null,
 ): TriageWait<M>[] {
   const candidates: TriageWait<M>[] = [];
-  const cards = [
-    ...view.drafts,
-    ...view.pinned,
-    ...view.active,
-    ...view.working,
-    ...view.snoozed,
-    ...view.parked,
-  ];
+  const cards = [...view.drafts, ...view.pinned, ...view.active, ...view.working, ...view.snoozed, ...view.parked];
   for (const row of cards.flatMap(rowsInTree)) {
     if (!row.matched) continue;
     const machine = machines.find((entry) => entry.id === row.machine);
