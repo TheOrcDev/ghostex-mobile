@@ -8,6 +8,7 @@ import { FlatList, Pressable, Text } from 'react-native';
 import type { UnifiedChoiceMachine } from '../../../contract/unified/choices';
 import { themedStyles } from '../transcript/theme';
 import { Sheet } from './Sheet';
+import { ComputerNameText } from '../../../broadcast/ComputerName';
 
 export function MachinePickerSheet({
   visible,
@@ -39,9 +40,9 @@ export function MachinePickerSheet({
               onPress={() => onPick(item)}
               style={({ pressed }) => [styles.row, pressed ? styles.pressed : null, item.connected ? null : styles.away]}
             >
-              <Text numberOfLines={1} style={[styles.label, on ? styles.labelOn : null]}>
+              <ComputerNameText machineId={item.machineId} numberOfLines={1} style={[styles.label, on ? styles.labelOn : null]}>
                 {item.label}
-              </Text>
+              </ComputerNameText>
               {item.connected ? null : <Text style={styles.note}>Not connected</Text>}
             </Pressable>
           );

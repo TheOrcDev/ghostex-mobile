@@ -47,6 +47,7 @@ import {
 } from '../../contract/mobileSummary';
 import { gitHostTerms, resolveGitHostProvider } from '../../contract/gitProvider';
 import { resolveSessionTag } from '../../contract/sessionTags';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SessionCopy } from '../../copy';
 import { useSettingsStore } from '../../settings/store';
 import { useComputerTabIcon, useSessionComputerIcon } from '../../machines/computerIcons';
@@ -309,13 +310,15 @@ function ThreadConnector({
 function AgentboxBadge({ agentbox }: { agentbox: NonNullable<GhostexSession['agentbox']> }) {
   const ink = useSidebarInk();
   const label = agentbox.providerLabel.trim().length > 0 ? agentbox.providerLabel : agentbox.provider;
+  const shownLabel = useWasmMaskedText(label);
+  const shownBoxName = useWasmMaskedText(agentbox.boxName);
   const Glyph =
     agentbox.provider === 'docker' ? BoxGlyph : agentbox.provider.startsWith('docker:') ? ServerGlyph : CloudGlyph;
   return (
-    <View accessible accessibilityLabel={`Runs in agentbox ${agentbox.boxName} (${label})`} style={styles.agentbox}>
+    <View accessible accessibilityLabel={`Runs in agentbox ${shownBoxName} (${shownLabel})`} style={styles.agentbox}>
       <Glyph size={ds(12)} color={ink.muted} />
       <Text style={[styles.agentboxLabel, inkStyles(ink).agentboxLabel]} numberOfLines={1}>
-        {label}
+        {shownLabel}
       </Text>
     </View>
   );
@@ -328,11 +331,12 @@ function AgentboxBadge({ agentbox }: { agentbox: NonNullable<GhostexSession['age
  */
 export function WorktreeBadge({ label }: { label: string }) {
   const ink = useSidebarInk();
+  const shownLabel = useWasmMaskedText(label);
   return (
-    <View accessible accessibilityLabel={SessionCopy.inWorktree(label)} style={styles.worktree}>
+    <View accessible accessibilityLabel={SessionCopy.inWorktree(shownLabel)} style={styles.worktree}>
       <BranchGlyph size={ds(12)} color={ink.muted} />
       <Text style={[styles.agentboxLabel, inkStyles(ink).agentboxLabel]} numberOfLines={1}>
-        {label}
+        {shownLabel}
       </Text>
     </View>
   );
@@ -683,6 +687,20 @@ export default function SessionRow({
   const showLinkLine = showChips;
   // The merge badge takes the links badge's spot while the offer stands; a coordinator has none (`rowLinks`).
   const linksBadge = offerCleanup ? null : linksRow.badge;
+  const maskInputs = useMemo(() => {
+    const values: string[] = [];
+    // Computer names (`machineRow.machineLabel`) stay real; session titles, branch/project lines, tags and link badges mask.
+    if (machineRow === null) values.push(title);
+    if (branchLine !== null) values.push(branchLine);
+    if (openerTag !== undefined && openerTag.length > 0) values.push(openerTag);
+    if (linksBadge !== null && linksBadge.label.length > 0) values.push(linksBadge.label);
+    return values;
+  }, [branchLine, linksBadge, machineRow, openerTag, title]);
+  const maskText = useWasmMaskedTexts(maskInputs);
+  const shownTitle = machineRow !== null ? title : maskText(title);
+  const shownBranchLine = branchLine !== null ? maskText(branchLine) : null;
+  const shownOpenerTag = openerTag !== undefined && openerTag.length > 0 ? maskText(openerTag) : openerTag;
+  const shownLinksBadgeLabel = linksBadge !== null ? maskText(linksBadge.label) : '';
   // An idle coordinator draws no crew badge (threads.rs `coordinator_badge`).
   const shownCoordinatorBadge = coordinatorBadge?.tone === 'idle' ? undefined : coordinatorBadge;
   const rowHeight = sessionRowHeight((branchLine !== null ? 1 : 0) + (showLinkLine ? 1 : 0));
@@ -812,7 +830,7 @@ export default function SessionRow({
             numberOfLines={1}
             ellipsizeMode="tail"
           >
-            {title}
+            {shownTitle}
           </Animated.Text>
           {session.queuedPromptCount > 0 || session.queuedPromptFailedCount > 0 ? (
             <View
@@ -850,8 +868,8 @@ export default function SessionRow({
                       ? plural(linksBadge.count, 'suggested link', 'suggested links')
                       : `${
                           linksBadge.more > 0
-                            ? `Links: ${linksBadge.label} and ${linksBadge.more} more`
-                            : `Link: ${linksBadge.label}`
+                            ? `Links: ${shownLinksBadgeLabel} and ${linksBadge.more} more`
+                            : `Link: ${shownLinksBadgeLabel}`
                         }${linksBadge.watched === true ? ', watched' : ''}`
                   }
                   style={
@@ -871,7 +889,7 @@ export default function SessionRow({
                     ]}
                   >
                     {/* "#270+" with more links (desktop link_chips.rs has the user's words). */}
-                    {linksBadge.more > 0 ? `${linksBadge.label}+` : linksBadge.label}
+                    {linksBadge.more > 0 ? `${shownLinksBadgeLabel}+` : shownLinksBadgeLabel}
                   </Text>
                 </View>
               ) : null}
@@ -905,9 +923,9 @@ export default function SessionRow({
               })() : null}
               {shownCoordinatorBadge !== undefined ? <CoordinatorBadgeView badge={shownCoordinatorBadge} /> : null}
               {voiceCall ? <VoiceCallBadge /> : null}
-              {openerTag !== undefined && openerTag.length > 0 ? (
+              {shownOpenerTag !== undefined && shownOpenerTag.length > 0 ? (
                 <Text style={[styles.agentboxLabel, inkStyle.agentboxLabel]} numberOfLines={1}>
-                  {openerTag}
+                  {shownOpenerTag}
                 </Text>
               ) : null}
               {session.agentbox !== undefined ? <AgentboxBadge agentbox={session.agentbox} /> : null}
@@ -948,11 +966,11 @@ export default function SessionRow({
           ) : null}
         </View>
         {/* Under line 1: the worktree's branch, then the links line, each starting under the title. */}
-        {branchLine !== null ? (
+        {shownBranchLine !== null ? (
           <View
             accessible
             accessibilityLabel={
-              inProject !== null ? SessionCopy.inProject(branchLine) : SessionCopy.inWorktree(branchLine)
+              inProject !== null ? SessionCopy.inProject(shownBranchLine) : SessionCopy.inWorktree(shownBranchLine)
             }
             style={[styles.branchLine, { paddingLeft: linePaddingLeft }]}
           >
@@ -962,7 +980,7 @@ export default function SessionRow({
               <BranchGlyph size={ds(12)} color={ink.muted} />
             )}
             <Text style={[styles.branchLineLabel, inkStyle.agentboxLabel]} numberOfLines={1} ellipsizeMode="tail">
-              {branchLine}
+              {shownBranchLine}
             </Text>
           </View>
         ) : null}

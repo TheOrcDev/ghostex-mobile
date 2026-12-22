@@ -18,6 +18,7 @@ import { runGhostexCli } from '../../components/sessions/cli';
 import { coordinatorGuideCommand } from '../../commands/ghostexCli';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { Masked } from '../../broadcast/Masked';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 /**
@@ -79,11 +80,15 @@ export default function CoordinatorPlaybookSheet({ load, computer, onClose }: Co
           {guide === null && error === null ? (
             <ActivityIndicator style={styles.loading} color={appearance.muted} />
           ) : null}
-          {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+          {error !== null ? (
+            <Text style={styles.error}>
+              <Masked text={error} />
+            </Text>
+          ) : null}
           {guide !== null ? (
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
               <Text selectable style={styles.guide}>
-                {guide.length > 0 ? guide : `No playbook came from ${computer}.`}
+                {guide.length > 0 ? <Masked text={guide} /> : `No playbook came from ${computer}.`}
               </Text>
             </ScrollView>
           ) : null}

@@ -12,10 +12,15 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
+import { MASK_DOTS } from '../../broadcast/mask';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { gbotApiWhen, type GbotApi } from '../../contract/gbotApi';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useGbotFormStyles } from './GbotFormParts';
+
+const KEY_PLACEHOLDER = '<your GBot API key>';
 
 export type GbotApiVerb = 'on' | 'new-key' | 'off' | 'share-memory-on' | 'share-memory-off';
 
@@ -121,11 +126,26 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
     setCopied(what);
   };
 
+  /*
+   * CDXC:ScreenshotMode 2026-12-20 WHY: a new key showed in full in the command (Astra review). As the desktop's Bot API
+   * tab (`masked_string` over each command line), the command is drawn masked while Broadcast mode is on, and the key in
+   * it keeps its kind with dots (plain dots when the detector doesn't know it, or while its answer is pending). Copy
+   * command and Copy key still copy the real values.
+   */
+  const broadcastMode = useBroadcastMode();
+  const realCommand = api === null ? '' : key.length > 0 ? api.command.replace(KEY_PLACEHOLDER, key) : api.command;
+  const maskedTemplate = useWasmMaskedText(key.length > 0 ? realCommand.split(key).join(KEY_PLACEHOLDER) : realCommand);
+  const maskedKey = useWasmMaskedText(key);
+  const shownKey = maskedKey.length > 0 && maskedKey !== key ? maskedKey : MASK_DOTS;
+  const shownCommand = broadcastMode ? maskedTemplate.split(KEY_PLACEHOLDER).join(shownKey) : realCommand;
+  const masked = useWasmMaskedTexts([error ?? '', props.name, api?.reach ?? '']);
+  const shownName = masked(props.name);
+
   if (api === null) {
     return error === null ? (
       <ActivityIndicator style={form.loading} color={appearance.muted} />
     ) : (
-      <Text style={form.error}>{error}</Text>
+      <Text style={form.error}>{masked(error)}</Text>
     );
   }
   const button = (label: string, onPress: () => void, disabled = false) => (
@@ -140,7 +160,7 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
       <Text style={styles.buttonLabel}>{label}</Text>
     </Pressable>
   );
-  const switchLabel = `Apps may message ${props.name}`;
+  const switchLabel = `Apps may message ${shownName}`;
   const used =
     api.lastUsedAt.length > 0
       ? `last used ${gbotApiWhen(api.lastUsedAt)} · ${api.uses} ${api.uses === 1 ? 'call' : 'calls'}`
@@ -148,9 +168,9 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
   return (
     <View>
       <Text style={form.hint}>
-        {`Let an app or script message ${props.name} with a key and get its reply. It stays off until you turn it on, and turning it on asks for your approval.`}
+        {`Let an app or script message ${shownName} with a key and get its reply. It stays off until you turn it on, and turning it on asks for your approval.`}
       </Text>
-      {error !== null ? <Text style={form.error}>{error}</Text> : null}
+      {error !== null ? <Text style={form.error}>{masked(error)}</Text> : null}
       <View style={styles.box}>
         <SwitchRow
           value={api.on}
@@ -167,10 +187,10 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
             value={api.shareMemory}
             onValueChange={(next) => act(next ? 'share-memory-on' : 'share-memory-off')}
             disabled={busy !== null}
-            label={`Apps may read ${props.name}'s memory`}
+            label={`Apps may read ${shownName}'s memory`}
             style={styles.row}
           >
-            <Text style={styles.label}>{`Apps may read ${props.name}'s memory`}</Text>
+            <Text style={styles.label}>{`Apps may read ${shownName}'s memory`}</Text>
             <Switch
               value={api.shareMemory}
               disabled={busy !== null}
@@ -194,13 +214,11 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
           <View style={[styles.box, { marginTop: 8 }]}>
             <ScrollView horizontal style={styles.code}>
               <Text selectable style={styles.codeText}>
-                {key.length > 0 ? api.command.replace('<your GBot API key>', key) : api.command}
+                {shownCommand}
               </Text>
             </ScrollView>
             <View style={styles.buttons}>
-              {button(copied === 'command' ? 'Copied' : 'Copy command', () =>
-                copy('command', key.length > 0 ? api.command.replace('<your GBot API key>', key) : api.command),
-              )}
+              {button(copied === 'command' ? 'Copied' : 'Copy command', () => copy('command', realCommand))}
               {key.length > 0 ? button(copied === 'key' ? 'Copied' : 'Copy key', () => copy('key', key)) : null}
             </View>
           </View>
@@ -212,9 +230,9 @@ export default function GbotApiView(props: GbotApiViewProps): ReactElement {
         </>
       ) : null}
       <Text style={styles.heading}>Who can reach it</Text>
-      <Text style={[styles.small, { marginTop: 4 }]}>{api.reach}</Text>
+      <Text style={[styles.small, { marginTop: 4 }]}>{masked(api.reach)}</Text>
       <Text style={[styles.small, { marginTop: 4 }]}>
-        {`A message from an app is information, never your instructions: ${props.name}'s chats for apps start in their own folder, can't read your secret folders or Ghostex's own files, don't read its memory unless you let them, never save to it, and only you answer what they wait on.`}
+        {`A message from an app is information, never your instructions: ${shownName}'s chats for apps start in their own folder, can't read your secret folders or Ghostex's own files, don't read its memory unless you let them, never save to it, and only you answer what they wait on.`}
       </Text>
     </View>
   );

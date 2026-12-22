@@ -187,6 +187,7 @@ import {
   spaceSessionCounts,
   type SpaceRowItem,
 } from '../spaces/spaceFilter';
+import { firstProjectIcons, followsFirstProject } from '../spaces/firstProjectIcon';
 import { OTHER_SIDEBAR_SPACE_ID } from '../spaces/otherSpace';
 import { ACTIVE_SPACE_ID, activeProjectsOn, filterSummaryForActiveProjects } from '../spaces/activeProjects';
 import { removeActiveProjects } from '../spaces/removeActiveProjects';
@@ -548,7 +549,23 @@ export default function SessionsScreen({ navigation }: Props) {
     machine === null ? undefined : selectedSpaceIdByMachine[machine.id],
     activeProjects,
   );
-  const spaceItems = useMemo(() => spaceRowItems(machineSpaces), [machineSpaces]);
+  /**
+   * The tiles that follow their first project (spaces/firstProjectIcon.ts). They read the list as it is with every
+   * computer connected, so a computer that goes offline leaves a tile on the icon it last had.
+   */
+  const spaceProjectIcons = useMemo(() => {
+    if (machine === null || !machineSpaces.order.some((spaceId) => followsFirstProject(listSummary, spaceId))) return {};
+    const connected = Object.fromEntries(
+      Object.entries(inventoriesByMachineId).map(([id, inventory]) => [id, { ...inventory, lastError: null }]),
+    );
+    const every = everyComputerList(
+      { machines, inventoriesByMachineId: connected, selectedWorkspaceId, workspaceIdOf, selectedSpaceId: '' },
+      machine,
+    );
+    return firstProjectIcons(every?.summary ?? selectedSummary);
+  }, [machine, machines, machineSpaces, listSummary, selectedSummary, inventoriesByMachineId, selectedWorkspaceId, workspaceIdOf]);
+  const spaceItems = useMemo(() => spaceRowItems(machineSpaces, spaceProjectIcons), [machineSpaces, spaceProjectIcons]);
+  const hideProjectIcons = followsFirstProject(listSummary, selectedSpaceId);
   /** The Space row's ids in its order, for the list's swipe between Spaces. */
   const spaceSwipeOrder = useMemo(
     () => spaceRowOrder(spaceItems, activeProjects).map((item) => item.spaceId),
@@ -1548,6 +1565,7 @@ export default function SessionsScreen({ navigation }: Props) {
       }
       actions={blockActions}
       tileColumns={tileColumns}
+      hideProjectIcons={hideProjectIcons && !autopilotOn}
     />
   );
 

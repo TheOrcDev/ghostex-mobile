@@ -193,6 +193,7 @@ export default function TerminalBottomBar({
         problem={unavailableProblem(dictation.unavailable, machine?.name ?? null)}
         recordingId={dictation.recordingId}
         notice={dictation.notice}
+        heard={dictation.heard}
         kept={dictation.kept}
         onCancel={() => void dictation.cancel()}
         onRetry={() => void dictation.retry()}

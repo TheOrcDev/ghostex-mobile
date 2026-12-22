@@ -48,6 +48,7 @@ export function CatchUpCard({
             key="summary"
             dispatch={dispatch}
             markdown={catchUp.markdown}
+            realMarkdown={catchUp.realMarkdown}
             references={catchUp.references as Json}
           />,
           catchUp.caption ? (
@@ -83,10 +84,12 @@ export function CatchUpCard({
 function Summary({
   dispatch,
   markdown,
+  realMarkdown,
   references,
 }: {
   dispatch: (action: UserAction) => void;
   markdown: string;
+  realMarkdown?: string;
   references?: Json;
 }) {
   const theme = useTranscriptTheme();
@@ -106,7 +109,7 @@ function Summary({
   return (
     <TranscriptEnvProvider value={env}>
       <ScrollView style={{ maxHeight: height * 0.45 }} nestedScrollEnabled>
-        <Markdown text={markdown} references={references} color={theme.prose} />
+        <Markdown text={markdown} realText={realMarkdown} references={references} color={theme.prose} />
       </ScrollView>
     </TranscriptEnvProvider>
   );

@@ -50,6 +50,7 @@ import { failureText } from './scan-code/pairingFailure';
 import ScannerOverlay from './scan-code/ScannerOverlay';
 import { useScanController } from './scan-code/useScanController';
 import { useSystemScanner } from './scan-code/useSystemScanner';
+import { Masked } from '../broadcast/Masked';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ScanCode'>;
 
@@ -238,8 +239,12 @@ export default function ScanCodeScreen({ navigation, route }: Props) {
               <View style={[styles.step, styles.stepLast]}>
                 <CheckGlyph size={22} color={appearance.connected} />
                 <View style={styles.stepText}>
-                  <Text style={styles.stepTitle}>{found.title}</Text>
-                  <Text style={styles.stepDetail}>{found.detail}</Text>
+                  <Text style={styles.stepTitle}>
+                    <Masked text={found.title} />
+                  </Text>
+                  <Text style={styles.stepDetail}>
+                    <Masked text={found.detail} />
+                  </Text>
                 </View>
                 {found.busy ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
               </View>

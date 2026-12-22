@@ -11,6 +11,7 @@
  * of its own (a pressed wash shows the press).
  */
 
+import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { useEffect, useState, type ReactElement } from 'react';
 import { Pressable, Text, View, type LayoutChangeEvent } from 'react-native';
 
@@ -175,6 +176,9 @@ export function WorktreeTray({
     });
   }
   const rows: [Part[], Part[]] = [place, choice];
+  // Project, worktree and branch names come from the phone's lists, not the masked chat document: masked in Broadcast
+  // mode, in the drawn parts and in the measured ones alike.
+  const masked = useWasmMaskedTexts([...rows.flat().flatMap((part) => [part.label, part.full]), peek ?? '']);
   const keyOf = (part: Part): string => `${part.id}\u0000${part.prefix ?? ''}\u0000${part.label}`;
   const measuredAll = rows.flat().every((part) => (sizes[keyOf(part)]?.part ?? 0) > 0);
   const partSizes = rows.map((row) =>
@@ -195,7 +199,7 @@ export function WorktreeTray({
     <Pressable
       key={part.id}
       accessibilityRole="button"
-      accessibilityLabel={part.full}
+      accessibilityLabel={masked(part.full)}
       accessibilityState={{ disabled: busy || part.onPress === null }}
       disabled={busy}
       onPress={part.onPress ?? (() => setPeek(part.full))}
@@ -205,7 +209,7 @@ export function WorktreeTray({
       <Glyph name={part.glyph} size={ICON} color={part.star ? STAR : P.muted} />
       {part.prefix !== null ? <Text style={styles.prefix}>{part.prefix}</Text> : null}
       <Text style={[styles.label, part.muted ? styles.labelMuted : null]} numberOfLines={1} ellipsizeMode="tail">
-        {part.label}
+        {masked(part.label)}
       </Text>
     </Pressable>
   );
@@ -288,7 +292,7 @@ export function WorktreeTray({
                 numberOfLines={1}
                 onLayout={(event: LayoutChangeEvent) => note(keyOf(part), 'words', event.nativeEvent.layout.width)}
               >
-                {part.label}
+                {masked(part.label)}
               </Text>
             </View>
           ))}
@@ -296,7 +300,7 @@ export function WorktreeTray({
       </View>
       {peek !== null ? (
         <Text style={styles.peek} numberOfLines={3}>
-          {peek}
+          {masked(peek)}
         </Text>
       ) : null}
       {status?.state === 'creating' || status?.state === 'opened' ? (

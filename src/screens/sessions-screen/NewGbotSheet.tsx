@@ -17,6 +17,7 @@ import { GbotGhost } from '../../components/sessions/GbotFace';
 import type { GbotPreset } from '../../contract/gbotTeam';
 import { GBOT_COLORS, type GbotFields } from '../../contract/gbots';
 import { GbotChoiceChips, GbotSheetButtons, GbotSheetCard, GbotTextField, useGbotFormStyles } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
 
 export type NewGbotSheetProps = {
   /** Reads the presets of the computer it is added on; a rejection leaves the form without Start from. */
@@ -108,7 +109,11 @@ export default function NewGbotSheet({ loadPresets, onCreate, onCancel }: NewGbo
           Adding a GBot from the phone needs your OK. Approve it on your computer or phone; this waits for it.
         </Text>
       ) : null}
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </GbotSheetCard>
   );
 }

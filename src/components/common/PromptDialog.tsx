@@ -10,6 +10,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { Pressable, StyleSheet, Switch, Text, TextInput } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogTitle } from './dialog/DialogParts';
@@ -56,6 +57,8 @@ export default function PromptDialog({
   const styles = useMemo(() => createPromptDialogStyles(appearance), [appearance]);
   const [value, setValue] = useState(initialValue);
   const [checkboxValue, setCheckboxValue] = useState(initialCheckboxValue);
+  // Titles, bodies and errors name sessions, projects and paths: masked in Broadcast mode. What the user types stays real.
+  const masked = useWasmMaskedTexts([title, body ?? '', error ?? '']);
 
   // Reset the form whenever the dialog opens with fresh initial values.
   useEffect(() => {
@@ -66,13 +69,13 @@ export default function PromptDialog({
   }, [visible, initialValue, initialCheckboxValue]);
 
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onCancel} accessibilityLabel={title}>
+    <HostedDialogSheet visible={visible} onDismiss={onCancel} accessibilityLabel={masked(title)}>
       <KeyboardAwareScrollView bounces={false} style={styles.sheetScroll} keyboardShouldPersistTaps="handled">
-        <DialogTitle>{title}</DialogTitle>
-        {body !== undefined && body.length > 0 ? <Text style={styles.sheetBody}>{body}</Text> : null}
+        <DialogTitle>{masked(title)}</DialogTitle>
+        {body !== undefined && body.length > 0 ? <Text style={styles.sheetBody}>{masked(body)}</Text> : null}
         <TextInput
           keyboardAppearance={appearance.light ? 'light' : 'dark'}
-          accessibilityLabel={title}
+          accessibilityLabel={masked(title)}
           style={[styles.input, styles.sheetInput, multiline ? styles.inputMultiline : null]}
           placeholder={placeholder}
           placeholderTextColor={appearance.muted}
@@ -90,7 +93,7 @@ export default function PromptDialog({
             <Text style={styles.checkboxLabel}>{checkboxLabel}</Text>
           </Pressable>
         ) : null}
-        {error !== null && error.length > 0 ? <Text style={styles.error}>{error}</Text> : null}
+        {error !== null && error.length > 0 ? <Text style={styles.error}>{masked(error)}</Text> : null}
         <DialogButtons>
           <DialogButton label={confirmLabel} kind="primary" onPress={() => onSubmit(value, checkboxValue)} />
           <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />

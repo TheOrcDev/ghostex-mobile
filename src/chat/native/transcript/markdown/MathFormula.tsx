@@ -126,10 +126,13 @@ export const InlineMath = memo(function InlineMath({
 /** A formula on its own lines: a card like a code block's, with a Formula header and Copy (its LaTeX). */
 export const MathBlock = memo(function MathBlock({
   latex,
+  realLatex,
   theme,
   color,
 }: {
   latex: string;
+  /** Real LaTeX from the same-index math block in the field's twin while Broadcast mode masks `text`; never drawn. */
+  realLatex?: string;
   theme: TranscriptTheme;
   color: string;
 }) {
@@ -143,7 +146,7 @@ export const MathBlock = memo(function MathBlock({
     [],
   );
   const copy = () => {
-    void Clipboard.setStringAsync(latex);
+    void Clipboard.setStringAsync(realLatex ?? latex);
     setCopied(true);
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => setCopied(false), 1500);

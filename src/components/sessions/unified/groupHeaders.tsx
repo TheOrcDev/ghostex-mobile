@@ -10,6 +10,7 @@
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import type { GhostexCustomSessionTags, GhostexProjectIcon } from '../../../contract/mobileSummary';
 import type { GroupColorToken, SessionGroupHeader as Header } from '../../../contract/unified/sessionGroups';
 import { resolveSessionTag } from '../../../contract/sessionTags';
@@ -81,15 +82,16 @@ export function SessionGroupHeader({
   const ink = useSidebarInk();
   const styles = groupStyles(ink);
   const color = groupColor(header.colorToken, ink);
+  const shownName = useWasmMaskedText(header.name);
   return (
     <View
       accessible
       accessibilityRole="header"
-      accessibilityLabel={SessionGroupsCopy.headerLabel(header.name, header.count)}
+      accessibilityLabel={SessionGroupsCopy.headerLabel(shownName, header.count)}
       style={[styles.band, { backgroundColor: colorWithOpacity(color, 8), borderColor: colorWithOpacity(color, 26) }]}
     >
       <HeaderSymbol header={header} catalog={catalog} color={color} />
-      <Text style={styles.name}>{header.name}</Text>
+      <Text style={styles.name}>{shownName}</Text>
       <Text style={styles.count}>{header.count}</Text>
     </View>
   );
@@ -109,22 +111,23 @@ export function SessionGroupProjectHeading({
 }) {
   const ink = useSidebarInk();
   const styles = groupStyles(ink);
+  const shownLabel = useWasmMaskedText(label);
   return (
     <View style={styles.project}>
       <View
         accessible
         accessibilityRole="header"
-        accessibilityLabel={SessionGroupsCopy.headerLabel(label, count)}
+        accessibilityLabel={SessionGroupsCopy.headerLabel(shownLabel, count)}
         style={styles.projectTitle}
       >
-        <RepoTile icon={icon} label={label} />
+        <RepoTile icon={icon} label={shownLabel} />
         <Text numberOfLines={1} style={styles.projectLabel}>
-          {label}
+          {shownLabel}
         </Text>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={SessionGroupsCopy.newSessionIn(label)}
+        accessibilityLabel={SessionGroupsCopy.newSessionIn(shownLabel)}
         onPress={onNew}
         style={({ pressed }) => [styles.projectNew, pressed ? styles.projectNewPressed : null]}
       >

@@ -7,6 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
+import { commandText } from '../../../broadcast/drawnRegistry';
 import { NestedVerticalScroll } from '../../../components/common/HorizontalSwipe';
 
 import { useTranscriptEnv } from './context';
@@ -26,12 +27,15 @@ export function ToolBody({
   failed,
   copyText,
   copyPending = false,
+  command = false,
 }: {
   label: string | null;
   content: string;
   failed: boolean;
   copyText: string;
   copyPending?: boolean;
+  /** A shell command: masked as text a shell runs (src/broadcast/shellWords.ts). */
+  command?: boolean;
 }) {
   // Tool call lines cut a long output at 12 lines instead of capping its box (`ToolCard.tsx`).
   const { theme, toolLines } = useTranscriptEnv();
@@ -43,7 +47,11 @@ export function ToolBody({
         style={[styles.bodyBox, toolLines === true && styles.bodyBoxUncapped, { backgroundColor: theme.input }]}
         contentContainerStyle={styles.bodyContent}
       >
-        <Text selectable style={[styles.bodyText, { color: failed ? theme.error : theme.muted }]}>
+        <Text
+          {...commandText(command)}
+          selectable
+          style={[styles.bodyText, { color: failed ? theme.error : theme.muted }]}
+        >
           {content}
         </Text>
       </NestedVerticalScroll>

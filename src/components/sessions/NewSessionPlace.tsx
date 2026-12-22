@@ -9,6 +9,7 @@
 
 import { useMemo } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 
@@ -25,19 +26,21 @@ export function NewSessionProjectRow({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  // Project names are masked in Broadcast mode (its tile letter too).
+  const shownLabel = useWasmMaskedText(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Project: ${label}${machineLabel === null ? '' : ` on ${machineLabel}`}. Tap to change`}
+      accessibilityLabel={`Project: ${shownLabel}${machineLabel === null ? '' : ` on ${machineLabel}`}. Tap to change`}
       onPress={onPress}
       style={({ pressed }) => [styles.project, pressed ? styles.pressed : null]}
     >
       <View style={styles.tile}>
-        <Text style={styles.tileText}>{label.slice(0, 1).toUpperCase()}</Text>
+        <Text style={styles.tileText}>{Array.from(shownLabel).slice(0, 1).join('').toUpperCase()}</Text>
       </View>
       <View style={styles.projectText}>
         <Text style={styles.projectLabel} numberOfLines={1}>
-          {label}
+          {shownLabel}
           {machineLabel === null ? null : <Text style={styles.machine}>{` · ${machineLabel}`}</Text>}
         </Text>
         <Text style={styles.projectHint} numberOfLines={1}>

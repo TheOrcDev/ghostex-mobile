@@ -12,6 +12,8 @@
  * goes with Save. It shows only when the computer keeps the file for the time picked (`keepChoice`).
  */
 
+import { Masked } from '../../../broadcast/Masked';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import { createContext, useContext, type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
@@ -107,6 +109,10 @@ function SecretRequestCard({
   const P = useTranscriptTheme();
   const [name, setName] = useState('');
   const [visible, setVisible] = useState(false);
+  // CDXC:ScreenshotMode 2026-12-22 WHY: main's eye button draws the typed secret as it is, so Broadcast mode keeps the
+  // field hidden and takes the eye away; a secret shown before Broadcast mode came on is hidden at once.
+  const broadcastMode = useBroadcastMode();
+  const shown = visible && !broadcastMode;
   const [asText, setAsText] = useState<PrivatePaste['asText'] | null>(null);
   const attachment = isTrue(card, 'attachment');
   const [secret, setSecret] = useState('');
@@ -178,7 +184,12 @@ function SecretRequestCard({
       title={str(card, 'label')}
       detail={str(card, 'title')}
       body={[
-        <SecretReason key='reason' dispatch={chat.dispatch} reason={str(card, 'reason')} />,
+        <SecretReason
+          key='reason'
+          dispatch={chat.dispatch}
+          reason={str(card, 'reason')}
+          realReason={str(card, 'realReason') || undefined}
+        />,
         attachment ? (
           <TextInput
             key='name'
@@ -202,7 +213,7 @@ function SecretRequestCard({
             value={secret}
             onChangeText={(text) => { setSecret(text); setAsText(null); }}
             editable={!busy}
-            secureTextEntry={!visible}
+            secureTextEntry={!shown}
             textContentType='none'
             autoCapitalize='none'
             autoCorrect={false}
@@ -218,15 +229,17 @@ function SecretRequestCard({
             placeholderTextColor={P.placeholder}
             accessibilityLabel={str(card, 'label')}
           />
-          <Pressable
-            accessibilityRole='button'
-            accessibilityLabel={visible ? 'Hide secret' : 'Show secret'}
-            hitSlop={8}
-            onPress={() => setVisible(!visible)}
-            style={{ padding: 10 }}
-          >
-            <Glyph name={visible ? 'eye-off' : 'eye'} size={18} color={P.muted} />
-          </Pressable>
+          {broadcastMode ? null : (
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={visible ? 'Hide secret' : 'Show secret'}
+              hitSlop={8}
+              onPress={() => setVisible(!visible)}
+              style={{ padding: 10 }}
+            >
+              <Glyph name={visible ? 'eye-off' : 'eye'} size={18} color={P.muted} />
+            </Pressable>
+          )}
         </View>,
         asText && !busy ? (
           <ToneButton
@@ -244,7 +257,9 @@ function SecretRequestCard({
         error.length > 0 ? <ErrorLine key='error' message={error} /> : null,
         <View key='note' style={styles.note}>
           <Glyph name='shield-check' size={13} color={P.muted} />
-          <Text style={styles.noteText}>{str(card, 'note')}</Text>
+          <Text style={styles.noteText}>
+            <Masked text={str(card, 'note')} />
+          </Text>
         </View>,
       ]}
       footerStart={
@@ -297,7 +312,15 @@ function SecretRequestCard({
  * text view, the way the side question card draws its answer; the secure field is unchanged. Desktop:
  * `secret_request_card` in `apps/desktop/src/app/native_chat/secret_request.rs`.
  */
-function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; reason: string }) {
+function SecretReason({
+  dispatch,
+  reason,
+  realReason,
+}: {
+  dispatch: RustChat['dispatch'];
+  reason: string;
+  realReason?: string;
+}) {
   const P = useTranscriptTheme();
   const env = useMemo<TranscriptEnv>(
     () => ({
@@ -313,7 +336,7 @@ function SecretReason({ dispatch, reason }: { dispatch: RustChat['dispatch']; re
   );
   return (
     <TranscriptEnvProvider value={env}>
-      <Markdown text={reason} color={P.foreground} />
+      <Markdown text={reason} realText={realReason} color={P.foreground} />
     </TranscriptEnvProvider>
   );
 }

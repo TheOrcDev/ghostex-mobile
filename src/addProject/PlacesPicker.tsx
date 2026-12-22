@@ -19,6 +19,7 @@ import {
   ServerGlyph,
   XGlyph,
 } from '../components/sessions/icons';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { AddProjectCopy } from '../copy';
 import {
   colorWithOpacity,
@@ -136,6 +137,8 @@ export function QuickPlacesStrip({
     if (currentPath === undefined || currentPath.trim().length === 0) return '';
     return remotePathIdentity(expandHomePrefix(currentPath, places.home));
   }, [currentPath, places.home]);
+  // Place names can be folder names: masked in Broadcast mode.
+  const masked = useWasmMaskedTexts(items.flatMap((item) => [item.label, item.badge ?? '']));
 
   if (items.length === 0) return null;
 
@@ -153,7 +156,7 @@ export function QuickPlacesStrip({
           <Pressable
             key={item.id}
             accessibilityRole="button"
-            accessibilityLabel={item.label}
+            accessibilityLabel={masked(item.label)}
             accessibilityState={{ selected: active }}
             testID={`add-project-place-pill-${item.label}`}
             onPress={() => onSelectPlace(item.path)}
@@ -165,11 +168,11 @@ export function QuickPlacesStrip({
           >
             {quickPlaceIcon(item.kind, iconColor)}
             <Text numberOfLines={1} style={[styles.pillLabel, active && styles.pillLabelActive]}>
-              {item.label}
+              {masked(item.label)}
             </Text>
             {item.badge === undefined ? null : (
               <Text numberOfLines={1} style={[styles.pillBadge, active && styles.pillBadgeActive]}>
-                {item.badge}
+                {masked(item.badge)}
               </Text>
             )}
           </Pressable>
@@ -351,6 +354,7 @@ export function AllPlacesPanel({
 
     return out;
   }, [appearance.accent, appearance.muted, onUnpin, places]);
+  const maskedName = useWasmMaskedTexts(groups.flatMap((group) => group.items.map((item) => item.name)));
 
   if (groups.length === 0) return null;
 
@@ -378,7 +382,7 @@ export function AllPlacesPanel({
                     item.unpinnable === true && onUnpin !== undefined ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={AddProjectCopy.unpinAccessibilityLabel(item.name)}
+                        accessibilityLabel={AddProjectCopy.unpinAccessibilityLabel(maskedName(item.name))}
                         disabled={isBusyUnpin}
                         hitSlop={8}
                         onPress={() => onUnpin(item.path)}

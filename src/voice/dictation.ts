@@ -145,6 +145,26 @@ function deviceLanguage(): string | undefined {
   }
 }
 
+/** The device's language ("en-US"), for the phone's own recognizer. */
+function deviceLocale(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale || 'en-US';
+  } catch {
+    return 'en-US';
+  }
+}
+
+/** The language the phone's live words need, while its download is not on the phone yet ("en-US"); null otherwise. */
+export async function liveWordsMissingLanguage(): Promise<string | null> {
+  const found = await GhostexNative.dictationLiveWordsLanguage?.(deviceLocale(), false).catch(() => null);
+  return found?.state === 'missing' ? found.language : null;
+}
+
+/** Android's own page asks to download the language the phone's live words need. */
+export async function downloadLiveWordsLanguage(): Promise<void> {
+  await GhostexNative.dictationLiveWordsLanguage?.(deviceLocale(), true).catch(() => null);
+}
+
 async function rpc(
   machine: MachineConnectionTarget,
   method: string,
@@ -188,9 +208,10 @@ const sentWhileRecording = new Map<string, { machineId: string; bytes: number }>
  * `repair_wav_header` in server/src/voice_agent/recordings.rs, since 10.29.0), so the header's
  * early sizes do not matter. A failed piece ends this sending and nothing else: the upload after
  * Stop goes on from what the computer said it holds, and the phone's file stays until its words
- * are in a draft.
+ * are in a draft. A computer whose engine hears the recording while it is made (Hex, on
+ * Ghostex newer than 14.0.0) answers each piece with the words so far (`partialText`), which `onHeard` gets.
  */
-function sendWhileRecording(machine: MachineConnectionTarget, id: string): void {
+function sendWhileRecording(machine: MachineConnectionTarget, id: string, onHeard: (words: string) => void): void {
   const path = recordingPath(id);
   if (path === null) return;
   const send: LiveSend = { machineId: machine.id, sent: 0, stopped: false, wake: () => undefined, running: Promise.resolve() };
@@ -222,6 +243,8 @@ function sendWhileRecording(machine: MachineConnectionTarget, id: string): void 
       const received = answer.result.received;
       if (typeof received !== 'number') return;
       send.sent = received;
+      const words = answer.result.partialText;
+      if (typeof words === 'string' && words.length > 0 && !send.stopped) onHeard(words);
       sentWhileRecording.set(id, { machineId: machine.id, bytes: received });
     }
   })();
@@ -245,12 +268,16 @@ async function sentSoFar(machine: MachineConnectionTarget, id: string): Promise<
 
 /**
  * Starts recording. `onMicError` hears about a microphone that stops later. With `machine`, the
- * recording is sent on to that computer while it records. Answers the recording's id, or a
- * sentence for why the microphone did not start.
+ * recording is sent on to that computer while it records, and `onHeard` hears the words so far when
+ * that computer's engine or the phone's own recognizer gives them. Answers the recording's id, or
+ * a sentence for why the microphone did not start.
+ *
+ * CDXC:Dictate 2026-12-22 WHY: The phone's recognizer (GhostexLiveWords.kt has the user's decision) is ahead of the computer's words and hears them differently, so the two are never mixed: the phone's words show from the first one until its recognizer ends, and the computer's before and after that. The text that goes into the draft is always the computer's.
  */
 export async function startRecording(
   onMicError: (message: string) => void,
   machine: MachineConnectionTarget | null = null,
+  onHeard: (words: string) => void = () => undefined,
 ): Promise<{ id: string } | { error: string }> {
   if (!(await microphoneAllowed())) return { error: microphoneDeniedMessage('dictate') };
   stopSending();
@@ -260,15 +287,26 @@ export async function startRecording(
   } catch {
     return { error: "Couldn't start the microphone." };
   }
+  let phoneGivesWords = false;
   const subscription = GhostexNative.addListener('onVoiceEvent', (event) => {
-    if (event.mode !== 'dictation' || event.sessionId !== id || event.kind !== 'status') return;
+    if (event.mode !== 'dictation' || event.sessionId !== id) return;
+    if (event.kind === 'words') {
+      phoneGivesWords = !event.ended;
+      if (event.text !== null) onHeard(event.text);
+      return;
+    }
+    if (event.kind !== 'status') return;
     if (event.status === 'micError') {
       subscription.remove();
       onMicError(event.message ?? 'The microphone stopped.');
     }
   });
   stopListening = () => subscription.remove();
-  if (machine !== null) sendWhileRecording(machine, id);
+  void GhostexNative.dictationLiveWords?.(id, deviceLocale()).catch(() => false);
+  if (machine !== null)
+    sendWhileRecording(machine, id, (words) => {
+      if (!phoneGivesWords) onHeard(words);
+    });
   return { id };
 }
 
@@ -296,12 +334,14 @@ export async function stopRecording(dismissed: boolean): Promise<LocalDictation 
  * Hands a phone recording to the computer in pieces and answers what the computer keeps. The first
  * ask carries no audio: a computer that already has the recording answers with it at once, so sending
  * again costs nothing. A recording sent while it was made goes on from what the computer holds
- * instead (that ask would empty the computer's unfinished copy). The phone's copy stays
- * (`forgetRecording` removes it).
+ * instead (that ask would empty the computer's unfinished copy). `transcribe` has the computer start
+ * on the words as soon as it has the last piece, not only when it is asked for them one round trip
+ * later (an older computer ignores it). The phone's copy stays (`forgetRecording` removes it).
  */
 async function upload(
   machine: MachineConnectionTarget,
   recording: LocalDictation,
+  transcribe = false,
 ): Promise<{ dictation: ServerDictation } | { error: string }> {
   const finished = {
     createdAt: recording.createdAt,
@@ -326,7 +366,7 @@ async function upload(
     }
     const end = offset + pieceBytes(chunk);
     const done = end >= recording.bytes;
-    const answer = await rpc(machine, 'saveDictationRecording', { id: recording.id, offset, chunk, done, ...finished }, UPLOAD_TIMEOUT_MS);
+    const answer = await rpc(machine, 'saveDictationRecording', { id: recording.id, offset, chunk, done, ...finished, ...(done && transcribe ? { transcribe } : {}) }, UPLOAD_TIMEOUT_MS);
     if ('error' in answer) return answer;
     const dictation = answer.result.dictation as ServerDictation | undefined;
     if (dictation) {
@@ -447,7 +487,7 @@ export async function saveAndTranscribe(
   try {
     if (kept.kind === 'local') {
       const recording = isCancelled() ? { ...kept.recording, dismissed: true } : kept.recording;
-      const saved = await upload(machine, recording);
+      const saved = await upload(machine, recording, !recording.dismissed);
       if ('error' in saved) {
         return {
           kind: 'failed',

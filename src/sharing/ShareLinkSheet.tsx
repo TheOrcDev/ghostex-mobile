@@ -23,9 +23,12 @@ import {
 } from 'react-native';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 
+import { MASK_DOTS, maskCode } from '../broadcast/mask';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useAppearance } from '../theme/useAppearance';
 import { useHoldAutoReload } from '../updates/reloadRestore';
 import {
@@ -60,6 +63,7 @@ export function ShareLinkSheet({
   onClose: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   useHoldAutoReload(visible && target !== null, 'share-link');
   const safe = useModalSafeArea();
   const [state, setState] = useState<SharingState | null>(null);
@@ -160,9 +164,12 @@ export function ShareLinkSheet({
     }
   };
 
+  const rawTitleLabel =
+    target !== null ? (target.kind === 'page' ? target.title : `${target.title} (:${target.port})`) : '';
+  const titleLabel = useWasmMaskedText(rawTitleLabel);
+  const shownError = useWasmMaskedText(error ?? '');
   if (!visible || !target) return null;
 
-  const titleLabel = target.kind === 'page' ? target.title : `${target.title} (:${target.port})`;
   const privacyNote =
     target.kind === 'page'
       ? 'Anyone with the link can view this Live page and answer its questions. Outside answers arrive in this chat labeled with their name.'
@@ -219,7 +226,7 @@ export function ShareLinkSheet({
 
           {error ? (
             <View style={[styles.errorBox, { borderColor: `${danger}55`, backgroundColor: `${danger}18` }]}>
-              <Text style={[styles.errorText, { color: danger }]}>{error}</Text>
+              <Text style={[styles.errorText, { color: danger }]}>{shownError}</Text>
             </View>
           ) : null}
 
@@ -254,8 +261,12 @@ export function ShareLinkSheet({
                 </Text>
               </View>
               <View style={[styles.urlBox, { backgroundColor: raisedBg, borderColor: hairline }]}>
-                <Text selectable numberOfLines={1} style={[styles.urlText, { color: appearance.foreground }]}>
-                  {activeShare.url}
+                <Text
+                  selectable={!broadcastMode}
+                  numberOfLines={1}
+                  style={[styles.urlText, { color: appearance.foreground }]}
+                >
+                  {broadcastMode ? `https://•••••.•••/${MASK_DOTS}` : activeShare.url}
                 </Text>
               </View>
 
@@ -263,8 +274,8 @@ export function ShareLinkSheet({
                 <View style={[styles.codeRow, { backgroundColor: panelBg, borderColor: hairline }]}>
                   <View style={styles.codeLeft}>
                     <Text style={[styles.codeLabel, { color: appearance.muted }]}>Passcode</Text>
-                    <Text selectable style={[styles.codeValue, { color: appearance.foreground }]}>
-                      {activeShare.passcode}
+                    <Text selectable={!broadcastMode} style={[styles.codeValue, { color: appearance.foreground }]}>
+                      {broadcastMode ? maskCode(activeShare.passcode) : activeShare.passcode}
                     </Text>
                   </View>
                   <Pressable

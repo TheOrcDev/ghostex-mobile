@@ -41,6 +41,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { useDiscoveredIconUri } from '../../inventory/projectIcons';
 import { ACTIVE_SPACE_COLOR, ACTIVE_SPACE_ICON, ACTIVE_SPACE_ID } from '../../spaces/activeProjects';
@@ -49,7 +50,14 @@ import { tileStatusLines, type TileStatusCounts } from '../../contract/grouping'
 import { SessionCopy } from '../../copy';
 import type { SpaceRowItem } from '../../spaces/spaceFilter';
 import { GhostexStrokeWidth } from '../../theme/palette';
-import { inkStyleSheets, SIDEBAR_BACKGROUND, useSidebarInk, type SidebarInk } from './rows';
+import {
+  inkStyleSheets,
+  ProjectPicture,
+  SIDEBAR_BACKGROUND,
+  useProjectPictureUri,
+  useSidebarInk,
+  type SidebarInk,
+} from './rows';
 import { StarGlyph } from './icons';
 import { TileCornerDot, tileStatusColor } from './StatusDotStack';
 
@@ -147,6 +155,8 @@ export default function SpaceTabs({
   style?: StyleProp<ViewStyle>;
 }) {
   const items = spacesShown ? spaceRowOrder(spaces, activeProjects) : [];
+  // Space and workspace names are the user's own: masked in Broadcast mode (they are read out only).
+  const maskName = useWasmMaskedTexts(items.flatMap((item) => [item.name, item.joinedWorkspaceName ?? '']));
   const ink = useSidebarInk();
   const styles = spaceStyles(ink);
   // When the row scrolls, a Space picked off screen (a swipe on the list) is scrolled into view.
@@ -192,10 +202,10 @@ export default function SpaceTabs({
         const counts = sessionCounts === undefined || selected ? undefined : sessionCounts;
         const hasStatus = counts !== undefined && tileStatusColor(counts) !== null;
         const name = star
-          ? item.name
+          ? maskName(item.name)
           : item.joinedWorkspaceName === undefined
-            ? `Space ${item.name}`
-            : `Space ${item.name}, ${item.joinedWorkspaceName} workspace`;
+            ? `Space ${maskName(item.name)}`
+            : `Space ${maskName(item.name)}, ${maskName(item.joinedWorkspaceName)} workspace`;
         const tile = (
           <Pressable
             accessibilityRole="tab"
@@ -304,15 +314,17 @@ const SPACE_ICON_SIZE = 20;
 const SPACE_LOGO_SIZE = 22;
 
 /**
- * A Space's uploaded logo in its own colours, or `fallback` (its icon) while it has none or the logo's ref is
- * still being fetched.
+ * The icon of the Space's first project while its tile follows it, else its uploaded logo in its own colours, else
+ * `fallback` (its icon): also while a picture's ref is still being fetched.
  *
  * CDXC:Spaces 2026-12-07 SEE-ALSO: the DECISION at `is_space_logo` in packages/gx-protocol/src/side_state.rs.
  */
 function SpaceGlyph({ item, fallback }: { item: SpaceRowItem; fallback: ReactElement }): ReactElement {
   const uri = useDiscoveredIconUri({ discoveredIconDataUrl: item.logo ?? '', discoveredIconRef: item.logoRef ?? '' });
-  if (uri.length === 0) return fallback;
-  return <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+  const projectUri = useProjectPictureUri(item.projectIcon);
+  const own =
+    uri.length === 0 ? fallback : <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+  return <ProjectPicture uri={projectUri} size={SPACE_LOGO_SIZE} fallback={own} />;
 }
 
 const logoStyles = StyleSheet.create({

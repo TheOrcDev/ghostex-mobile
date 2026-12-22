@@ -9,6 +9,7 @@
 
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { Glyph } from './icons';
 import { useTranscriptTheme } from '../transcript/theme';
 
@@ -19,13 +20,14 @@ export function errorHue(light: boolean): string {
 
 export function ErrorLine({ message, style }: { message: string; style?: StyleProp<ViewStyle> }) {
   const P = useTranscriptTheme();
+  const shown = useWasmMaskedText(message);
   return (
     <View style={[styles.row, style]} accessibilityRole="alert">
       <View style={styles.mark}>
         <Glyph name="alert-circle" size={14} color={errorHue(P.light)} />
       </View>
       <Text selectable style={[styles.text, { color: P.foreground }]}>
-        {message}
+        {shown}
       </Text>
     </View>
   );

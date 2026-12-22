@@ -30,6 +30,13 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
+import { isBroadcastModeOn } from '../../settingsSync/broadcastMode';
+import {
+  currentMaskAck,
+  isWasmScreenMaskUnsupported,
+  subscribeKnownValuesApplied,
+  subscribeMaskGeneration,
+} from '../../broadcast/wasmMask';
 import { useSettingsStore } from '../../settings/store';
 import { queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { readComposerBoot, type ComposerBootRead } from './boot';
@@ -141,6 +148,11 @@ export type RustChatState = {
    * asked for it draws again.
    */
   queryRevision: number;
+  /**
+   * Broadcast mode's private values changed and the transcript was masked with the old ones: it draws nothing until a
+   * frame masked with the new ones is in (`masksStale` in host.ts).
+   */
+  masksStale?: boolean;
 };
 
 /** What a chat whose core failed draws. A constant sentence: a panic payload can hold chat text. */
@@ -319,6 +331,19 @@ export class RustChatHost {
   private unsubscribeToolCards: (() => void) | null = null;
   private unsubscribeQueuePreference: (() => void) | null = null;
   private unsubscribeStatusLine: (() => void) | null = null;
+  private unsubscribeBroadcastMode: (() => void) | null = null;
+  private unsubscribeKnownValues: (() => void) | null = null;
+  private unsubscribeMaskGeneration: (() => void) | null = null;
+  /** Each Broadcast mode `settingsChanged` sent to the core, with the acknowledgement it was sent under (`remask`). */
+  private remaskEvents = new WeakMap<ChatCoreEvent, number | null>();
+  /** The acknowledgement (`currentMaskAck`) of the last Broadcast mode `settingsChanged` the core handled. */
+  private maskedAck: number | null = null;
+  /** Whether the last `visibility` the core handled hid it. */
+  private handledHidden = false;
+  /** A Broadcast mode `settingsChanged` the core handled while hidden: it counts once the core handles a show. */
+  private hiddenMaskAck: number | undefined = undefined;
+  /** `getState`'s held copy of `state`, kept so its identity holds while `state` does. */
+  private heldState: { from: RustChatState; held: RustChatState } | null = null;
   private unregisterReadAloud: (() => void) | null = null;
   /** Session-open timing (`terminal/openTiming.ts`): the phone tab's `${machineId}:${sessionId}`. */
   private openTraceKey: string;
@@ -360,6 +385,7 @@ export class RustChatHost {
       error: null,
       stats: emptyStats(),
       queryRevision: 0,
+      masksStale: false,
     };
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
       onFrame: (frame, rawJson) => {
@@ -470,10 +496,12 @@ export class RustChatHost {
       detailedDefault = nextDetailed;
       composerRow = nextRow;
       quietView = nextQuiet;
+      const broadcastMode = isBroadcastModeOn();
       this.enqueue({
         type: 'settingsChanged',
         settings: {
-          hideAccountEmails: false,
+          hideAccountEmails: broadcastMode,
+          screenshotMode: broadcastMode,
           title: this.title,
           toolCards: next,
           detailedDefault: nextDetailed,
@@ -485,16 +513,49 @@ export class RustChatHost {
     this.unsubscribeQueuePreference = useSyncedEntriesStore.subscribe((store, previous) => {
       const on = queueWhileWorking(store);
       if (on === queueWhileWorking(previous)) return;
+      const broadcastMode = isBroadcastModeOn();
       this.enqueue({
         type: 'settingsChanged',
-        settings: { hideAccountEmails: false, title: this.title, queueWhileWorking: on },
+        settings: {
+          hideAccountEmails: broadcastMode,
+          screenshotMode: broadcastMode,
+          title: this.title,
+          queueWhileWorking: on,
+        },
       });
     });
     // The computer's Chat Status Line extension (`statusLineSwitch.ts`): the boot read carries the
     // answer in, and a flip while the chat is open goes in here.
-    this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) =>
-      this.enqueue({ type: 'settingsChanged', settings: { hideAccountEmails: false, title: this.title, statusLine } }),
-    );
+    this.unsubscribeStatusLine = subscribeChatStatusLine(machineId, (statusLine) => {
+      const broadcastMode = isBroadcastModeOn();
+      this.enqueue({
+        type: 'settingsChanged',
+        settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title, statusLine },
+      });
+    });
+    // CDXC:ScreenshotMode 2026-12-16 WHY: Push synced Broadcast mode flips live into open chat cores so transcripts update without reopening.
+    let lastBroadcastMode = isBroadcastModeOn();
+    this.unsubscribeBroadcastMode = useSyncedEntriesStore.subscribe(() => {
+      const nextBroadcast = isBroadcastModeOn();
+      if (nextBroadcast === lastBroadcastMode) return;
+      lastBroadcastMode = nextBroadcast;
+      // Turned on, the document drawn while it was off is unmasked: held until the core masked it.
+      this.maskedAck = null;
+      this.holdMasks();
+      this.remask(nextBroadcast);
+    });
+    // CDXC:ScreenshotMode 2026-12-18 WHY: After `setKnownValues`, open chat cores only re-mask on
+    // their next event; re-send `settingsChanged` so new private values apply immediately.
+    this.unsubscribeKnownValues = subscribeKnownValuesApplied(() => {
+      if (isBroadcastModeOn()) this.remask(true);
+    });
+    this.unsubscribeMaskGeneration = subscribeMaskGeneration(() => this.holdMasks());
+    // A new core masks with what the page holds when it starts: held until a re-mask under the current values.
+    this.maskedAck = null;
+    this.handledHidden = false;
+    this.hiddenMaskAck = undefined;
+    this.holdMasks();
+    this.remask(isBroadcastModeOn());
     // This computer's model lineup, pushed on its chat socket; the `subscribe` effect hands over
     // the one already known.
     this.unsubscribeModelCatalog = chatMachineLink(this.target.machine).onModelCatalog((catalog) =>
@@ -567,6 +628,12 @@ export class RustChatHost {
     this.unsubscribeQueuePreference = null;
     this.unsubscribeStatusLine?.();
     this.unsubscribeStatusLine = null;
+    this.unsubscribeBroadcastMode?.();
+    this.unsubscribeBroadcastMode = null;
+    this.unsubscribeKnownValues?.();
+    this.unsubscribeKnownValues = null;
+    this.unsubscribeMaskGeneration?.();
+    this.unsubscribeMaskGeneration = null;
     this.unregisterReadAloud?.();
     this.unregisterReadAloud = null;
     this.poll.stop();
@@ -597,6 +664,72 @@ export class RustChatHost {
    * this chat starts over on a fresh core, the way it does when it opens, keeping the screen and
    * its subscribers. The retained transcript and a resnapshot from the computer refill it.
    */
+  /*
+   * CDXC:ScreenshotMode 2026-12-19 WHY: an open chat stayed masked with the old private values until the page took the
+   * new ones, and for good if `setKnownValues` failed, so a newly paired computer's SSH user stayed readable; a reopened
+   * chat or Broadcast mode turned off and on again showed it too (Astra sixth and seventh checks). While Broadcast mode
+   * is on, the chat is shown (`masksStale` false) only once its core handled a `settingsChanged` sent while the page held
+   * the current private values (`currentMaskAck`): from a new core, a Broadcast mode flip, and every change of the
+   * values, it draws nothing until then, and a failed `setKnownValues` keeps it that way. `useRustChat` hands every
+   * surface the held state, so the transcript, subagents and History all wait. A page without `screenMask` masks
+   * nothing in the core, so it is never held.
+   */
+
+  /** Whether the chat must not be drawn now: Broadcast mode is on and its core has not masked with the current values. */
+  private masksHeld(): boolean {
+    if (!isBroadcastModeOn() || isWasmScreenMaskUnsupported()) return false;
+    const ack = currentMaskAck();
+    return ack === null || this.maskedAck !== ack;
+  }
+
+  /**
+   * Hides the chat at once when its masks are no longer current, and shows it at once when nothing is masked (Broadcast
+   * mode off, or a page without `screenMask`). Otherwise only a frame shows it again (`publish`).
+   */
+  private holdMasks(): void {
+    const stale = this.state.masksStale === true;
+    if (this.masksHeld()) {
+      if (!stale) this.update({ masksStale: true });
+    } else if (stale && (!isBroadcastModeOn() || isWasmScreenMaskUnsupported())) {
+      this.update({ masksStale: false });
+    }
+  }
+
+  /**
+   * Notes an event the core handled. A Broadcast mode `settingsChanged` masks the chat when the core handles it, unless
+   * the core was hidden: a hidden chat holds its rebuild back for up to five seconds (gx-chat-core `holds_rebuild`), so
+   * the frame after it can still carry the unmasked document, and showing a parked tab within those seconds drew it
+   * (Astra ninth check). Its acknowledgement then counts when the core handles a show, whose turn always rebuilds.
+   */
+  private maskHandled(event: ChatCoreEvent): void {
+    if (event.type === 'visibility') {
+      this.handledHidden = !event.shown;
+      if (event.shown && this.hiddenMaskAck !== undefined) {
+        this.maskedAck = this.hiddenMaskAck;
+        this.hiddenMaskAck = undefined;
+      }
+      return;
+    }
+    if (!this.remaskEvents.has(event)) return;
+    const ack = this.remaskEvents.get(event) ?? null;
+    if (this.handledHidden && ack !== null) {
+      this.hiddenMaskAck = ack;
+      return;
+    }
+    this.maskedAck = ack;
+    this.hiddenMaskAck = undefined;
+  }
+
+  /** Sends Broadcast mode to the core, tagged with the acknowledgement it goes under. */
+  private remask(broadcastMode: boolean): void {
+    const event: ChatCoreEvent = {
+      type: 'settingsChanged',
+      settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title },
+    };
+    this.remaskEvents.set(event, broadcastMode ? currentMaskAck() : null);
+    this.enqueue(event);
+  }
+
   private restartCore(lost: ChatCoreBackend): void {
     if (this.disposed || this.core !== lost) return;
     this.teardownCore();
@@ -645,8 +778,19 @@ export class RustChatHost {
 
   // ---- what the screen calls ---------------------------------------------------------------------
 
+  /**
+   * The state every surface draws from. While the masks are held (`masksStale`) it carries no chat text: no document,
+   * rows, subagent rows, minimap or row details.
+   */
   getState(): RustChatState {
-    return this.state;
+    if (this.state.masksStale !== true) return this.state;
+    if (this.heldState?.from !== this.state) {
+      this.heldState = {
+        from: this.state,
+        held: { ...this.state, document: null, items: [], subagentItems: [], minimap: [], rowDetails: {} },
+      };
+    }
+    return this.heldState.held;
   }
 
   subscribe(listener: () => void): () => void {
@@ -702,7 +846,11 @@ export class RustChatHost {
   setTitle(title: string | null): void {
     if (title === this.title) return;
     this.title = title;
-    this.enqueue({ type: 'settingsChanged', settings: { hideAccountEmails: false, title } });
+    const broadcastMode = isBroadcastModeOn();
+    this.enqueue({
+      type: 'settingsChanged',
+      settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title },
+    });
   }
 
   private title: string | null = null;
@@ -1070,6 +1218,7 @@ export class RustChatHost {
           // events are already built, so the effects are performed in the same order as before.
           const handled = await this.handleRound(core, pending);
           if (handled === null) return;
+          for (const entry of pending) this.maskHandled(entry.event);
           if (this.core !== core) break;
           // Every request the round answered is settled now, before any effect is performed: a
           // stored write can take its time, and a chat that ends meanwhile ends the requests it
@@ -1259,7 +1408,11 @@ export class RustChatHost {
         // The boot read clears the core's title, and a retried read comes after `setTitle` already
         // pushed it, so the known title goes back in behind every read.
         if (this.title !== null) {
-          answers.push({ type: 'settingsChanged', settings: { hideAccountEmails: false, title: this.title } });
+          const broadcastMode = isBroadcastModeOn();
+          answers.push({
+            type: 'settingsChanged',
+            settings: { hideAccountEmails: broadcastMode, screenshotMode: broadcastMode, title: this.title },
+          });
         }
         return;
       }
@@ -1447,11 +1600,12 @@ export class RustChatHost {
           .catch(() => undefined);
         return;
       // The compact card's pick, kept app-wide on this chat's computer for the card's countdown
-      // (CDXC:SessionChat 2026-12-07 in packages/gx-chat-core/src/composer/compact_prompt.rs). An
-      // older computer refuses the key, and the countdown then keeps Compact, then send.
+      // (CDXC:SessionChat 2026-12-22 at `PICKED_COMPACT` in
+      // packages/gx-chat-core/src/composer/compact_prompt.rs). A computer with an older Ghostex does
+      // not give a picked Compact back, and the countdown there sends.
       case 'rememberCompactBeforeSendingChoice': {
         const choice = fields.choice;
-        if (choice !== 'compact' && choice !== 'send') return;
+        if (choice !== 'compact-picked' && choice !== 'send') return;
         void chatMachineLink(this.target.machine)
           .rpc(
             'dispatchRendererCommand',
@@ -1861,6 +2015,8 @@ export class RustChatHost {
 
   /** Drains one frame and publishes whatever it changed. */
   private async publish(core: ChatCoreBackend): Promise<void> {
+    // Judged before the frame is asked for: a frame asked for after the core's re-mask is masked with those values.
+    const held = this.masksHeld();
     let frame: ChatFrame;
     try {
       frame = await core.frame(this.lastRevision, Date.now());
@@ -1883,6 +2039,9 @@ export class RustChatHost {
       next.document = frame.snapshot;
       next.status = 'running';
     }
+    // Values that changed while the frame was made hold it too.
+    const stale = held || this.masksHeld();
+    if (stale !== (this.state.masksStale === true)) next.masksStale = stale;
     if (Object.keys(next).length === 0) return;
     if (this.liveReadArrived) markSessionOpen(this.openTraceKey, 'livePaint');
     else if (this.retainedTranscriptLoaded && (next.items?.length ?? 0) > 0)

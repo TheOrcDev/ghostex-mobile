@@ -43,6 +43,7 @@ export function EmptyTranscript({ chat, document }: { chat: RustChat; document: 
             title={notice.title}
             detail={notice.detail || null}
             action={{ label: notice.action, onPress: retry }}
+            alreadyMasked
           />
         ) : null}
       </View>
@@ -86,6 +87,7 @@ export function EmptyTranscript({ chat, document }: { chat: RustChat; document: 
         action={
           document.status === 'error' ? { label: document.emptyState?.action ?? 'Try again', onPress: retry } : null
         }
+        alreadyMasked
       />
     </View>
   );

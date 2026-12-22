@@ -19,6 +19,7 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, type ListRenderItem } from 'react-native';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { PlusGlyph, TerminalGlyph } from '../components/sessions/icons';
 import { rowActivityIndicator } from '../components/sessions/sessionStatus';
 import { CloseIcon } from '../components/terminal/icons';
@@ -112,20 +113,22 @@ export const PaneSessionRow = memo(function PaneSessionRow({
     .filter((part) => part.length > 0)
     .concat(PanesCopy.status[paneSessionStatus(session, capabilities)])
     .join(' · ');
+  // Titles and project names are masked as in the session list (SessionRow.tsx) in Broadcast mode.
+  const masked = useWasmMaskedTexts([title, detail]);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${detail}`}
+      accessibilityLabel={`${masked(title)}, ${masked(detail)}`}
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
       onPress={() => onPick(session)}
     >
       <Icon size={20} color={agentIconTint(iconId)} />
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>
-          {title}
+          {masked(title)}
         </Text>
         <Text style={styles.detail} numberOfLines={1}>
-          {detail}
+          {masked(detail)}
         </Text>
       </View>
     </Pressable>
@@ -187,6 +190,7 @@ export default function SessionChooser({
   // A new terminal goes into the project of the session beside the chooser, where it has one.
   const beside = summary?.sessions.find((session) => session.sessionId === besideSessionId) ?? null;
   const besideProject = beside !== null && beside.projectId.length > 0 && beside.projectName.length > 0 ? beside : null;
+  const shownBesideProjectName = useWasmMaskedText(besideProject?.projectName ?? '');
   // The sessions of the project of the session beside the chooser first, then the rest, each part in the summary's
   // order: by the project's id alone, also where the summary names no project (the row above needs the name).
   const besideProjectId = beside !== null && beside.projectId.length > 0 ? beside.projectId : null;
@@ -252,7 +256,7 @@ export default function SessionChooser({
           </Text>
           {besideProject !== null ? (
             <ActionRow
-              label={PanesCopy.newTerminalIn(besideProject.projectName)}
+              label={PanesCopy.newTerminalIn(shownBesideProjectName)}
               icon={<TerminalGlyph size={20} color={appearance.accent} />}
               styles={rowStyles}
               onPress={() => onNewTerminal(besideProject)}

@@ -16,7 +16,15 @@
 
 import type { AgentArtId } from '../contract/mobileSummary';
 import type { UsageBar } from '../usage/usageMeters';
-import { candidateFor, compareShown, dataTimeOf, leadingName, type ActivitySource, type Shown } from './contentState';
+import {
+  candidateFor,
+  compareShown,
+  cutRowNames,
+  dataTimeOf,
+  leadingName,
+  type ActivitySource,
+  type Shown,
+} from './contentState';
 
 /** The snapshot's format; the widget shows its empty state for any other version. */
 export const WIDGET_SNAPSHOT_VERSION = 2;
@@ -58,6 +66,8 @@ export function buildSnapshot(
   now: number,
   usageBars: readonly UsageBar[] = [],
   showSessionNames = false,
+  /** False in Broadcast mode: the agents keep their full names for the mask, and are cut after it (`cutRowNames`). */
+  cutNames = true,
 ): WidgetSnapshot {
   const counts = { working: 0, waiting: 0 };
   const shown: Shown[] = [];
@@ -79,7 +89,7 @@ export function buildSnapshot(
       if (candidate.shown !== null) shown.push(candidate.shown);
     }
   }
-  const agents = shown
+  const rows = shown
     .sort(compareShown)
     .slice(0, MAX_WIDGET_AGENTS)
     .map((entry): WidgetAgent => ({
@@ -90,6 +100,7 @@ export function buildSnapshot(
       state: entry.row.state === 'waiting' ? 'waiting' : 'working',
       sinceAt: entry.row.startedAt,
     }));
+  const agents = cutNames ? cutRowNames(rows) : rows;
   return {
     schemaVersion: WIDGET_SNAPSHOT_VERSION,
     writtenAt: new Date(dataTimeOf(readAt, machinesShown, now)).toISOString(),

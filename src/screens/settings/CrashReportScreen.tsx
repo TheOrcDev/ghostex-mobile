@@ -32,6 +32,7 @@ import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { SettingsColumnsFrame } from './SettingsColumns';
 import { Caption, NoticeCard, SettingsScreenLayout } from './SettingsControls';
+import { Masked } from '../../broadcast/Masked';
 
 /** As long as the Logs sheet shows "Copied" and "Couldn't export". */
 const COPIED_MS = 2000;
@@ -169,7 +170,7 @@ export default function CrashReportScreen({
         <Caption>{Copy.privacy}</Caption>
         <View style={styles.textBox}>
           <Text selectable style={styles.text}>
-            {text}
+            <Masked text={text} />
           </Text>
         </View>
       </SettingsScreenLayout>

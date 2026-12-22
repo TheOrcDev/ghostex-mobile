@@ -9,6 +9,7 @@
 import { memo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useTranscriptEnv } from './context';
 import { Glyph } from './icons';
 import { arr, num, str, type JsonRecord } from './json';
@@ -67,6 +68,7 @@ const WebResultRow = memo(function WebResultRow({ item }: { item: JsonRecord }) 
   const title = str(item, 'title');
   const site = str(item, 'site');
   const url = str(item, 'url');
+  const shownUrl = useWasmMaskedText(url);
   const snippet = str(item, 'snippet');
   return (
     <View style={styles.entry}>
@@ -97,11 +99,11 @@ const WebResultRow = memo(function WebResultRow({ item }: { item: JsonRecord }) 
           <Text
             numberOfLines={1}
             accessibilityRole="link"
-            accessibilityLabel={`Open ${url}`}
+            accessibilityLabel={`Open ${shownUrl}`}
             onPress={() => dispatch({ type: 'openMarkdownLink', href: url, external: false })}
             style={[styles.snippet, { color: theme.link.url }]}
           >
-            {url}
+            {shownUrl}
           </Text>
         </View>
       ) : null}

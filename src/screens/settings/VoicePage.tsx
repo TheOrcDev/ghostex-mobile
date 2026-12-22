@@ -11,7 +11,7 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Linking, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import ActionSheet from '../../components/common/ActionSheet';
 import { PlusGlyph, XGlyph } from '../../components/sessions/icons';
@@ -97,6 +97,7 @@ import {
   setPhoneDictation,
   usePhoneDictationStore,
 } from '../../voice/phoneDictation';
+import { downloadLiveWordsLanguage, liveWordsMissingLanguage } from '../../voice/dictation';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
 import { SettingsSection } from './SectionBoundary';
 import {
@@ -1350,6 +1351,17 @@ function PhoneSection() {
     void PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO).then(setAllowed, () => setAllowed(null));
   }, []);
 
+  // Read again when the app is back in front: the download's page is Android's own.
+  const [missingLanguage, setMissingLanguage] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => void liveWordsMissingLanguage().then(setMissingLanguage);
+    read();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') read();
+    });
+    return () => subscription.remove();
+  }, []);
+
   const phone = Platform.OS === 'ios' ? 'iPhone' : 'phone';
   const state = allowed === null ? '' : allowed ? 'Allowed. ' : 'Not allowed. ';
   return (
@@ -1361,6 +1373,13 @@ function PhoneSection() {
           detail={`Faster but less accurate than Hex or Superwhisper on your computer.${phoneRecognizesOffline() ? ' Works offline.' : ''}`}
           value={onPhone}
           onValueChange={(enabled) => void setPhoneDictation(enabled)}
+        />
+      ) : null}
+      {missingLanguage !== null && !onPhone ? (
+        <LinkRow
+          title="Show words while you talk"
+          description={`This phone needs a language download first (${missingLanguage}). Your computer still writes the final text.`}
+          onPress={() => void downloadLiveWordsLanguage()}
         />
       ) : null}
       <LinkRow

@@ -5,9 +5,15 @@
 
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import type { RustChat } from '../../rust/useRustChat';
 import { MONO_FONT, themedStyles } from '../transcript/theme';
 import { arr, isTrue, num, str, type JsonRecord } from './json';
+
+/** Terminal dialog kv key: kept real by the document (`kept_key("key")`), so mask at draw time. */
+function MaskedTableKey({ text, style }: { text: string; style: object }) {
+  return <Text style={style}>{useWasmMaskedText(text)}</Text>;
+}
 
 export function PanelBlocks({ chat, dialog, blocks }: { chat: RustChat; dialog: JsonRecord; blocks: unknown[] }) {
   const styles = useStyles();
@@ -57,7 +63,7 @@ export function PanelBlocks({ chat, dialog, blocks }: { chat: RustChat; dialog: 
             <View key={index} style={styles.table}>
               {arr((block as JsonRecord).rows).map((row, rowIndex) => (
                 <View key={rowIndex} style={[styles.tableRow, rowIndex > 0 && styles.tableRowRule]}>
-                  <Text style={styles.tableKey}>{str(row, 'key')}</Text>
+                  <MaskedTableKey text={str(row, 'key')} style={styles.tableKey} />
                   <Text style={styles.tableValue}>{str(row, 'value')}</Text>
                 </View>
               ))}

@@ -197,6 +197,20 @@ export function machineDisplayLabel(machine: MachineRecord): string {
 }
 
 /**
+ * `machineDisplayLabel` for text that leaves the app (the Live Activity) while Broadcast mode is on: a chosen name
+ * stays (OrcDev: computer names stay readable); the `user@host` or Easy Connect user it falls back to is dots, as
+ * `MASK_TARGET` and `MASK_SHORT_DOTS` in src/broadcast/mask.ts.
+ *
+ * CDXC:ScreenshotMode 2026-12-17 WHY: a computer saved without a name put `alice@buildbox` on the lock screen, where
+ * no screen mask reaches (Astra fifteenth check).
+ */
+export function machineDisplayLabelForBroadcast(machine: MachineRecord): string {
+  if (machine.name.length > 0 || machine.transport === 'demo') return machineDisplayLabel(machine);
+  if (machine.transport === 'tailcat') return `•••• · ${EASY_CONNECT_LABEL}`;
+  return '•••@•••';
+}
+
+/**
  * The computer's plain name for a sentence about it ("Remove <name>?", "Update Ghostex on <name>…"): its
  * chosen name, else the name it paired with, else what `machineDisplayLabel` shows without the Easy
  * Connect tag. Ghostex never calls a computer "this computer" (CDXC:RemoteMachines 2026-11-19).

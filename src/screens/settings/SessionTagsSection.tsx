@@ -44,6 +44,7 @@ import { useAppearance } from '../../theme/useAppearance';
 import { SettingsSection } from './SectionBoundary';
 import { Caption, SectionHeader, ToggleRow, useSettingsStyles } from './SettingsControls';
 import { cancelTagDrag, dropTag, liftTag, type RowFrame, type TagDragDeps, type TagDragState } from './sessionTagDrag';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 const BUILTIN_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
   SESSION_TAG_SECTIONS.flatMap((section) => section.options.map((option) => [option.value, option.label])),
@@ -113,12 +114,15 @@ export function SessionTagsSection({
   const dragState = useRef<TagDragState>({ lifted: null });
   const [menuFor, setMenuFor] = useState<string | null>(null);
 
-  const label = (item: TagListItem): string =>
+  const realLabel = (item: TagListItem): string =>
     isStatusTagId(item.id)
       ? SessionGroupsCopy.status[item.id]
       : item.kind === 'untagged'
         ? SessionGroupsCopy.noTag
         : (BUILTIN_LABELS[item.id] ?? catalog.tags[item.id]?.name ?? item.id);
+  // Tags the user named are masked like any drawn name in Broadcast mode.
+  const maskedLabel = useWasmMaskedTexts(listed.map(realLabel));
+  const label = (item: TagListItem): string => maskedLabel(realLabel(item));
   const setShown = (id: string, shown: boolean) =>
     setSidebarSetting('sidebarSessionTagListItems', switchHeldTagItem(items, known, id, shown));
   const move = (item: TagListItem, to: TagListMove): void => {

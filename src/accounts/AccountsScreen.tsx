@@ -18,7 +18,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { MASK_DOTS, maskAccountSlot, maskCode, maskEmail } from '../broadcast/mask';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { CornerDot } from '../components/sessions/StatusDotStack';
@@ -521,7 +525,9 @@ export default function AccountsScreen({ navigation, route }: Props) {
               onClose={onAntigravityClose}
             />
           ) : agyError !== null ? (
-            <Text style={{ color: appearance.muted, fontSize: 13, lineHeight: 18 }}>{agyError}</Text>
+            <Text style={{ color: appearance.muted, fontSize: 13, lineHeight: 18 }}>
+              <Masked text={agyError} />
+            </Text>
           ) : null
         }
         antigravityBusy={agy !== null}
@@ -638,6 +644,23 @@ export function AccountsBody({
     reading.kind === 'accounts'
       ? reading.accounts.find((a) => a.id === managedId && (a.usageOnly || !signInsDenied))
       : undefined;
+  const broadcastMode = useBroadcastMode();
+  const listed = reading.kind === 'accounts' ? reading.accounts : [];
+  const selectedName =
+    selected === undefined
+      ? ''
+      : broadcastMode
+        ? maskAccountSlot(Math.max(0, listed.findIndex((entry) => entry.id === selected.id)))
+        : selected.name;
+  const selectedDefault =
+    selected === undefined
+      ? ''
+      : broadcastMode
+        ? broadcastDefaultLabel(
+            listed.filter((entry) => entry.provider === selected.provider),
+            selected.defaultLabel ?? '',
+          )
+        : (selected.defaultLabel ?? '');
   const focus = opening || activeJob || antigravityBusy;
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const screen = privacy ? 'privacy' : focus ? 'sign-in' : (selected?.id ?? 'overview');
@@ -783,7 +806,11 @@ export function AccountsBody({
                 : null}
             </>
           ) : null}
-          {job === null && jobError !== null ? <Text style={styles.paragraph}>{jobError}</Text> : null}
+          {job === null && jobError !== null ? (
+            <Text style={styles.paragraph}>
+              <Masked text={jobError} />
+            </Text>
+          ) : null}
           {reading.kind !== 'unreachable' ? antigravity : null}
 
           {!focus && job !== null && !signInsDenied ? button('Resume sign-in', () => setLater(null)) : null}
@@ -800,6 +827,11 @@ export function AccountsBody({
               )}
               <AccountRow
                 account={selected}
+                slotIndex={
+                  reading.kind === 'accounts'
+                    ? Math.max(0, reading.accounts.findIndex((entry) => entry.id === selected.id))
+                    : 0
+                }
                 computer={computer}
                 busy={saving}
                 onReconnect={() => onReconnect(selected)}
@@ -834,7 +866,7 @@ export function AccountsBody({
                           <>
                             <Text style={styles.strong}>New {usageProviderLabel(selected.provider)} chats</Text>
                             <Text style={styles.paragraph}>
-                              Current choice · {selected.defaultLabel}. Open chats keep their accounts.
+                              Current choice · {selectedDefault}. Open chats keep their accounts.
                             </Text>
                             {selected.status === 'ready'
                               ? button(
@@ -851,7 +883,7 @@ export function AccountsBody({
                   </View>
                   {remove ? (
                     <View style={styles.card}>
-                      <Text style={styles.strong}>Remove {selected.name} from Ghostex?</Text>
+                      <Text style={styles.strong}>Remove {selectedName} from Ghostex?</Text>
                       <Text style={styles.paragraph}>
                         {selected.usageOnly
                           ? `This deletes its saved sign-in from ${computer}. You can add it again later.`
@@ -866,7 +898,11 @@ export function AccountsBody({
                   ) : (
                     button('Remove account…', () => setRemove(true), saving)
                   )}
-                  {issue ? <Text style={styles.paragraph}>{issue}</Text> : null}
+                  {issue ? (
+                    <Text style={styles.paragraph}>
+                      <Masked text={issue} />
+                    </Text>
+                  ) : null}
                 </>
               ) : null}
             </>
@@ -904,6 +940,18 @@ export function AccountsBody({
   );
 }
 
+/**
+ * An account as Broadcast mode names it: its slot (`Account 2`), as the account rows do (`maskAccountSlot`).
+ * CDXC:ScreenshotMode 2026-12-20 WHY: the Remove confirmation and the "New chats" line named the account itself
+ * (Astra review). A pinned account that isn't listed is only "the pinned account".
+ */
+function broadcastDefaultLabel(accounts: readonly ManagedAccount[], label: string): string {
+  const index = accounts.findIndex((account) => account.startsHere === true);
+  if (index < 0) return label === 'Auto' || label === 'Custom rule' || label === 'Pinned' ? label : 'The pinned account';
+  const slot = maskAccountSlot(index);
+  return label.startsWith('Auto while ') ? `Auto while ${slot} is paused` : slot;
+}
+
 function AccountsListSection({
   onManage,
   signInsDenied,
@@ -928,6 +976,7 @@ function AccountsListSection({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const managedAccounts = signInsDenied ? [] : accounts.filter((account) => !account.usageOnly);
+  const broadcastMode = useBroadcastMode();
   const usageOnlyAccounts = accounts.filter((account) => account.usageOnly);
   return (
     <>
@@ -937,12 +986,14 @@ function AccountsListSection({
         return (
           <View style={styles.foot} key={provider}>
             <Text style={styles.sectionHeading} accessibilityRole="header">
-              {AccountsCopy.provider[provider]} · New chats · {rows[0]?.defaultLabel ?? 'Auto'}
+              {AccountsCopy.provider[provider]} · New chats ·{' '}
+              {broadcastMode ? broadcastDefaultLabel(rows, rows[0]?.defaultLabel ?? 'Auto') : (rows[0]?.defaultLabel ?? 'Auto')}
             </Text>
-            {rows.map((account) => (
+            {rows.map((account, index) => (
               <AccountRow
                 key={account.id}
                 account={account}
+                slotIndex={index}
                 computer={computer}
                 busy={signingIn}
                 onManage={() => onManage(account.id)}
@@ -957,10 +1008,11 @@ function AccountsListSection({
           <Text style={styles.sectionHeading} accessibilityRole="header">
             {AccountsCopy.usageOnlyHeading}
           </Text>
-          {usageOnlyAccounts.map((account) => (
+          {usageOnlyAccounts.map((account, index) => (
             <AccountRow
               key={`${account.provider}:${account.id}`}
               account={account}
+              slotIndex={index}
               computer={computer}
               busy={signingIn}
               onManage={() => onManage(account.id)}
@@ -1126,17 +1178,20 @@ function AddAccountFoot({
 function AccountRow({
   onManage,
   account,
+  slotIndex,
   computer,
   busy,
   onReconnect,
 }: {
   onManage?: () => void;
   account: ManagedAccount;
+  slotIndex: number;
   computer: string;
   busy: boolean;
   onReconnect: (() => void) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const meterAppearance = useMemo(
     () => ({
@@ -1156,12 +1211,20 @@ function AccountRow({
         ? NEEDS_SIGN_IN_AMBER.light
         : NEEDS_SIGN_IN_AMBER.dark
       : null;
-  const displayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
-  const subtitle = [account.email, account.plan, account.stale ? 'Last known usage' : '']
+  const rawDisplayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
+  const displayName = broadcastMode ? maskAccountSlot(slotIndex) : rawDisplayName;
+  const subtitle = (
+    broadcastMode
+      ? [account.email.length > 0 ? maskEmail(account.email) : '', account.stale ? 'Last known usage' : '']
+      : [account.email, account.plan, account.stale ? 'Last known usage' : '']
+  )
     .filter((part) => part.length > 0)
     .join(' · ');
   const detailLine =
-    account.details.length > 0 ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ') : '';
+    !broadcastMode && account.details.length > 0
+      ? account.details.map((entry) => `${entry.label} ${entry.value}`).join(' · ')
+      : '';
+  const shownUsageError = useWasmMaskedText(account.usageError);
   return (
     <View style={styles.account}>
       <View style={styles.nameLine}>
@@ -1223,7 +1286,7 @@ function AccountRow({
         </Text>
       ) : null}
       {!account.disabled && account.usageError.length > 0 ? (
-        <Text style={styles.paragraph}>{account.usageError}</Text>
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
       ) : null}
       {!account.disabled && account.usageError.length === 0 && account.needsSignIn ? (
         <Text style={styles.paragraph}>
@@ -1234,7 +1297,10 @@ function AccountRow({
               : AccountsCopy.reconnectOnComputer(computer)}
         </Text>
       ) : null}
-      {!account.disabled && account.usageOnly ? (
+      {!account.disabled && broadcastMode ? (
+        <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
+      ) : null}
+      {!account.disabled && !broadcastMode && account.usageOnly ? (
         <>
           {account.meters.length > 0 ? (
             <UsageRow columns={account.meters} resets appearance={meterAppearance} />
@@ -1249,10 +1315,10 @@ function AccountRow({
       {account.usageOnly && account.provider === 'antigravity' ? (
         <Text style={styles.paragraph}>{AccountsCopy.antigravityOneAccount}</Text>
       ) : null}
-      {!account.disabled && !account.usageOnly && !account.needsSignIn && account.meters.length > 0 ? (
+      {!account.disabled && !broadcastMode && !account.usageOnly && !account.needsSignIn && account.meters.length > 0 ? (
         <UsageRow columns={account.meters} resets appearance={meterAppearance} />
       ) : null}
-      {!account.disabled && !account.usageOnly && !account.needsSignIn && account.resets !== null ? (
+      {!account.disabled && !broadcastMode && !account.usageOnly && !account.needsSignIn && account.resets !== null ? (
         <Text style={styles.paragraph}>{UsageCopy.resetsLeft(account.resets)}</Text>
       ) : null}
     </View>
@@ -1279,6 +1345,7 @@ function SignInCard({
   onDone: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [code, setCode] = useState('');
   const [copied, setCopied] = useState(false);
@@ -1323,8 +1390,12 @@ function SignInCard({
             <View style={styles.codeBlock}>
               <Text style={styles.paragraph}>{AccountsCopy.codeLabel}</Text>
               <View style={styles.codeLine}>
-                <Text style={styles.userCode} selectable accessibilityLabel={job.userCode.split('').join(' ')}>
-                  {job.userCode}
+                <Text
+                  style={styles.userCode}
+                  selectable={!broadcastMode}
+                  accessibilityLabel={broadcastMode ? 'Sign-in code hidden' : job.userCode.split('').join(' ')}
+                >
+                  {broadcastMode ? maskCode(job.userCode) : job.userCode}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
@@ -1350,16 +1421,37 @@ function SignInCard({
           ) : null}
           {askCode ? (
             <View style={styles.codeLine}>
-              <TextInput
-                value={code}
-                onChangeText={setCode}
-                placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
-                placeholderTextColor={appearance.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                {...(address ? { keyboardType: 'url' as const } : {})}
-                style={styles.input}
-              />
+              {broadcastMode ? (
+                <>
+                  <View style={[styles.input, { justifyContent: 'center' }]}>
+                    <Text style={{ color: appearance.muted, fontSize: 14 }}>
+                      {code.trim().length > 0 ? MASK_DOTS : 'Hidden in Broadcast mode'}
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      void Clipboard.getStringAsync().then((clip) => {
+                        if (typeof clip === 'string' && clip.trim().length > 0) setCode(clip);
+                      });
+                    }}
+                    style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed]}
+                  >
+                    <Text style={styles.neutralLabel}>Paste</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <TextInput
+                  value={code}
+                  onChangeText={setCode}
+                  placeholder={address ? AccountsCopy.pasteAddress : AccountsCopy.pasteCode}
+                  placeholderTextColor={appearance.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  {...(address ? { keyboardType: 'url' as const } : {})}
+                  style={styles.input}
+                />
+              )}
               <Pressable
                 accessibilityRole="button"
                 disabled={code.trim().length === 0}
@@ -1390,9 +1482,13 @@ function SignInCard({
         </Text>
       ) : null}
       {job.status === 'failed' ? (
-        <Text style={styles.body}>{job.error.length > 0 ? job.error : AccountsCopy.failed}</Text>
+        <Text style={styles.body}>{job.error.length > 0 ? <Masked text={job.error} /> : AccountsCopy.failed}</Text>
       ) : null}
-      {error !== null ? <Text style={styles.paragraph}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.paragraph}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
       <View style={styles.actions}>
         {running ? (
           <Pressable accessibilityRole="button" hitSlop={6} onPress={onCancel} style={styles.quietButton}>

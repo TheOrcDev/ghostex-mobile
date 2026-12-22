@@ -50,6 +50,10 @@ class TerminalRuntimeSettingsRecord : Record {
   @Field var cursorBlink: Boolean = false
   @Field var softKeyboardEnabled: Boolean = true
   @Field var openUrlsOnTap: Boolean = false
+  @Field var broadcastMode: Boolean = false
+  @Field var broadcastKnownHosts: List<String> = emptyList()
+  @Field var broadcastKnownUsernames: List<String> = emptyList()
+  @Field var broadcastKnownEmails: List<String> = emptyList()
 }
 
 /** Mirrors `KeyModifiers` in GhostexNative.types.ts. */

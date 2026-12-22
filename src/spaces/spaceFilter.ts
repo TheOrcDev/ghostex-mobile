@@ -7,7 +7,12 @@
  * can never disagree about what a Space — or the built-in Other — contains.
  */
 
-import type { GhostexMobileSummary, GhostexSidebarSpace, GhostexSidebarSpaces } from '../contract/mobileSummary';
+import type {
+  GhostexMobileSummary,
+  GhostexProjectIcon,
+  GhostexSidebarSpace,
+  GhostexSidebarSpaces,
+} from '../contract/mobileSummary';
 import { isAutopilotProject, withoutGbots } from '../contract/gbotsFilter';
 import { countTileStatus, isAutopilotRowOf, type TileStatusCounts } from '../contract/grouping';
 import { ACTIVE_SPACE_ID, filterSummaryForActiveProjects, type ActiveProjectsContext } from './activeProjects';
@@ -23,6 +28,8 @@ export type SpaceRowItem = {
   /** The Space's uploaded logo, or its ref (GhostexSidebarSpace), drawn in place of the icon. */
   logo?: string;
   logoRef?: string;
+  /** The first project's icon, drawn before the logo and the icon (./firstProjectIcon.ts). */
+  projectIcon?: GhostexProjectIcon;
   /** Another workspace's Space this workspace shows (`showSpacesFrom`): that workspace's name. */
   joinedWorkspaceName?: string;
 };
@@ -180,7 +187,10 @@ export function filterSummaryForSpace(
  * A Space hidden on the desktop is left off the phone's row; the phone has no Show hidden, so it is unhidden there.
  * Its projects stay its members, so they do not move to Other (`filterSummaryForSpace` still reads every Space).
  */
-export function spaceRowItems(spaces: GhostexSidebarSpaces): SpaceRowItem[] {
+export function spaceRowItems(
+  spaces: GhostexSidebarSpaces,
+  projectIcons: Readonly<Record<string, GhostexProjectIcon>> = {},
+): SpaceRowItem[] {
   return orderedSpaces(spaces).filter((space) => space.hidden !== true).map((space) => ({
     spaceId: space.spaceId,
     name: space.name,
@@ -188,6 +198,7 @@ export function spaceRowItems(spaces: GhostexSidebarSpaces): SpaceRowItem[] {
     color: space.color,
     ...(space.logo === undefined ? {} : { logo: space.logo }),
     ...(space.logoRef === undefined ? {} : { logoRef: space.logoRef }),
+    ...(projectIcons[space.spaceId] === undefined ? {} : { projectIcon: projectIcons[space.spaceId] }),
     ...(space.joinedWorkspaceName === undefined ? {} : { joinedWorkspaceName: space.joinedWorkspaceName }),
   }));
 }

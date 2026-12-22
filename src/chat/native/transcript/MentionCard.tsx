@@ -9,6 +9,7 @@
 
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import { SidebarPalette } from '../../../theme/palette';
 import { mentionMeta, useMentionedSession, type MentionState, type MentionTarget } from './mentionedSession';
 import { useTranscriptTheme, type TranscriptTheme } from './theme';
@@ -42,15 +43,17 @@ export function MentionStateDot({
 export function MentionCard({ target, homeMachineId }: { target: MentionTarget; homeMachineId: string | null }) {
   const theme = useTranscriptTheme();
   const session = useMentionedSession(target, homeMachineId);
+  // Session titles and project names come from the phone's session list, not the masked chat document.
+  const masked = useWasmMaskedTexts(session === null ? [] : [session.title, mentionMeta(session)]);
   if (session === null) return null;
   return (
     <View
       style={[styles.card, { borderBottomColor: theme.ink(0.1) }]}
-      accessibilityLabel={`${session.title}, ${session.state}`}
+      accessibilityLabel={`${masked(session.title)}, ${session.state}`}
     >
       <View style={styles.titleLine}>
         <Text style={[styles.title, { color: theme.foreground }]} numberOfLines={2}>
-          {session.title}
+          {masked(session.title)}
         </Text>
         <View style={styles.state}>
           <MentionStateDot state={session.state} theme={theme} size={7} />
@@ -58,7 +61,7 @@ export function MentionCard({ target, homeMachineId }: { target: MentionTarget; 
         </View>
       </View>
       <Text style={[styles.small, { color: theme.cardMuted }]} numberOfLines={2}>
-        {mentionMeta(session)}
+        {masked(mentionMeta(session))}
       </Text>
     </View>
   );

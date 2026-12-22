@@ -34,6 +34,13 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
+import {
+  broadcastAutoOriginLabel,
+  setBroadcastModeByHand,
+  useBroadcastAutoOn,
+  useBroadcastMode,
+  useBroadcastModeAuto,
+} from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
@@ -47,6 +54,13 @@ import {
   useSettingsStyles,
 } from './SettingsControls';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
+import { Masked } from '../../broadcast/Masked';
+
+/** Android tells apps about a screen recording from version 15 on; before that only a mirrored screen is seen. */
+const BROADCAST_AUTO_CAPTION =
+  Platform.OS === 'android' && Number(Platform.Version) < 35
+    ? 'Turns on automatically while this phone mirrors its screen. Turn it on yourself before you record: this Android version does not tell apps about a recording.'
+    : 'Turns on automatically while this phone records or mirrors its screen.';
 
 type SyncedSettingState = { kind: 'loading' } | ReadAnalyticsSettingResult;
 type PreviewState = { kind: 'idle' } | { kind: 'loading' } | TelemetryPreviewResult;
@@ -91,7 +105,12 @@ export default function PrivacyAnalyticsPage() {
   const [pickedId, setPickedId] = useState<string | null>(null);
   const { machine, machines } = useAnalyticsComputer(pickedId);
   const localEnabled = useSettingsStore((state) => state.settings.analyticsEnabled);
+  const settingsSyncThroughPhone = useSettingsStore((state) => state.settings.settingsSyncThroughPhone);
   const setSetting = useSettingsStore((state) => state.setSetting);
+  const broadcastMode = useBroadcastMode();
+  const broadcastModeAuto = useBroadcastModeAuto();
+  const broadcastAutoOn = useBroadcastAutoOn();
+  const broadcastAutoLabel = broadcastAutoOriginLabel(broadcastModeAuto);
 
   const [remoteState, setRemoteState] = useState<SyncedSettingState>({ kind: 'loading' });
   const [syncNotice, setSyncNotice] = useState<{ tone: 'info' | 'error'; title: string; detail: string } | null>(null);
@@ -213,6 +232,26 @@ export default function PrivacyAnalyticsPage() {
 
   return (
     <SettingsScreenLayout>
+      {/* CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts */}
+      <SettingsSection name="settings:privacy:broadcast">
+        <SectionHeader title="Broadcast mode" />
+        <ToggleRow
+          label="Broadcast mode"
+          detail="Hide account emails and names, computer hosts and user names, keys, IPs, pairing and sharing codes, Find results, terminals, and non-local web previews while streaming or recording. Syncs across your computers and this phone."
+          value={broadcastMode}
+          onValueChange={(next) => void setBroadcastModeByHand(next)}
+        />
+        {broadcastAutoOn ? <Caption>{BROADCAST_AUTO_CAPTION}</Caption> : null}
+        {broadcastMode && broadcastAutoLabel !== null ? <Caption>{broadcastAutoLabel}</Caption> : null}
+        {!settingsSyncThroughPhone ? (
+          <Caption>Settings Sync through this phone is off, so this switch applies to this phone only.</Caption>
+        ) : null}
+        <Caption>
+          Passwords that look like words, text inside pictures, and other apps can still show. To see a hidden value,
+          turn Broadcast mode off.
+        </Caption>
+      </SettingsSection>
+
       <SettingsSection name="settings:privacy:analytics">
         <SectionHeader title="Usage analytics" />
         {machine !== null && machines.length > 1 ? (
@@ -259,7 +298,11 @@ export default function PrivacyAnalyticsPage() {
         {computerLabel !== null && remoteState.kind === 'value' ? (
           <Caption>Synced with {computerLabel}'s analyticsEnabled setting.</Caption>
         ) : null}
-        {remoteState.kind === 'offline' ? <Caption>{remoteState.message}</Caption> : null}
+        {remoteState.kind === 'offline' ? (
+          <Caption>
+            <Masked text={remoteState.message} />
+          </Caption>
+        ) : null}
 
         <View style={[settingsStyles.card, styles.disclosureCard]}>
           <View style={styles.disclosureHead}>
@@ -360,7 +403,7 @@ export default function PrivacyAnalyticsPage() {
                 >
                   <ScrollView horizontal showsHorizontalScrollIndicator>
                     <Text selectable style={[styles.jsonText, { color: appearance.foreground }]}>
-                      {previewState.formattedJson}
+                      <Masked text={previewState.formattedJson} />
                     </Text>
                   </ScrollView>
                 </View>
@@ -400,7 +443,9 @@ export default function PrivacyAnalyticsPage() {
             {previewState.kind === 'unsupported' || previewState.kind === 'offline' ? (
               <>
                 <Text style={settingsStyles.linkTitle}>Plain-English summary</Text>
-                <Text style={[styles.disclosureBody, { color: appearance.muted }]}>{previewState.message}</Text>
+                <Text style={[styles.disclosureBody, { color: appearance.muted }]}>
+                  <Masked text={previewState.message} />
+                </Text>
                 <Text style={[styles.disclosureBody, { color: appearance.muted }]}>
                   When analytics is on, your computer sends a random per-install UUIDv4, OS and architecture, Ghostex
                   version, and anonymous feature and screen counts (never prompts, code, file paths, emails, login

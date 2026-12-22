@@ -15,6 +15,8 @@ import { gbotRoutineRunStatus, type GbotRoutine } from '../../contract/gbotRouti
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useGbotFormStyles } from './GbotFormParts';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
+import { Masked } from '../../broadcast/Masked';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 export type GbotRoutineVerb = 'pause' | 'resume' | 'run-now' | 'remove';
 
@@ -134,19 +136,22 @@ export default function GbotRoutinesView(props: GbotRoutinesViewProps): ReactEle
     },
     [busy, confirm, run],
   );
+  const maskedName = useWasmMaskedTexts((routines ?? []).map((routine) => routine.name));
 
   if (routines === null) {
     return error === null ? (
       <ActivityIndicator style={form.loading} color={appearance.muted} />
     ) : (
-      <Text style={form.error}>{error}</Text>
+      <Text style={form.error}>
+        <Masked text={error} />
+      </Text>
     );
   }
   const button = (routine: GbotRoutine, verb: GbotRoutineVerb, label: string) => (
     <Pressable
       key={verb}
       accessibilityRole="button"
-      accessibilityLabel={`${label} ${routine.name}`}
+      accessibilityLabel={`${label} ${maskedName(routine.name)}`}
       disabled={busy}
       onPress={() => act(verb, routine.id)}
       style={[styles.button, verb === 'remove' ? styles.danger : null, busy ? styles.disabled : null]}
@@ -156,20 +161,30 @@ export default function GbotRoutinesView(props: GbotRoutinesViewProps): ReactEle
   );
   return (
     <View>
-      {error !== null ? <Text style={form.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={form.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
       {routines.length === 0 ? (
         <Text style={styles.empty}>
-          {`No routines yet. Ask ${props.name} in its chat, for example "every weekday at 8, check my inbox folder and tell me what's new".`}
+          <Masked
+            text={`No routines yet. Ask ${props.name} in its chat, for example "every weekday at 8, check my inbox folder and tell me what's new".`}
+          />
         </Text>
       ) : (
         <View style={styles.list}>
           {routines.map((routine) => (
             <View key={routine.id} style={styles.box}>
-              <Text style={styles.name}>{routine.name}</Text>
-              <Text style={styles.schedule}>{routine.scheduleSentence}</Text>
+              <Text style={styles.name}>
+                <Masked text={routine.name} />
+              </Text>
+              <Text style={styles.schedule}>
+                <Masked text={routine.scheduleSentence} />
+              </Text>
               {lines(routine).map((line, index) => (
                 <Text key={index} style={styles.small}>
-                  {line}
+                  <Masked text={line} />
                 </Text>
               ))}
               <View style={styles.buttons}>

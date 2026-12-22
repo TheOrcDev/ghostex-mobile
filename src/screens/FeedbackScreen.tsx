@@ -69,6 +69,7 @@ import { GhostexPalette, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { Caption, SettingsScreenLayout, ToggleRow, useSettingsStyles } from './settings/SettingsControls';
+import { Masked } from '../broadcast/Masked';
 
 /** The GitHub username the last feedback named. */
 const GITHUB_USERNAME_KEY = 'feedback.githubUsername.v1';
@@ -449,7 +450,11 @@ export default function FeedbackScreen() {
         />
       </View>
       <Caption>{FeedbackCopy.imagesHint}</Caption>
-      {imageError !== null ? <Text style={[styles.caption, local.error]}>{imageError}</Text> : null}
+      {imageError !== null ? (
+        <Text style={[styles.caption, local.error]}>
+          <Masked text={imageError} />
+        </Text>
+      ) : null}
 
       {crash !== null ? (
         <View style={local.spaced}>
@@ -463,7 +468,7 @@ export default function FeedbackScreen() {
               accessibilityLabel={FeedbackCopy.crashAttached}
             >
               <Text style={[local.crashText, { color: appearance.muted }]} selectable>
-                {crash.text}
+                <Masked text={crash.text} />
               </Text>
             </ScrollView>
           ) : null}

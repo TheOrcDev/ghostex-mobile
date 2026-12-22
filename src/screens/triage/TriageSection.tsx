@@ -39,6 +39,7 @@ import {
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { RECONNECTING_NOTE, questionOptionAnswer } from '../../chat/native/cards/answers';
 import { Glyph } from '../../chat/native/cards/icons';
 import { askColor, tint } from '../../chat/native/cards/askCard';
@@ -516,13 +517,18 @@ function TriageCard({
       if (mounted.current) setReplying((current) => (current === sent ? null : current));
     });
   };
+  const title = sessionTitle(session);
+  const maskInputs = useMemo(() => [title, session.projectName, ...tail], [session.projectName, tail, title]);
+  const maskText = useWasmMaskedTexts(maskInputs);
 
   const iconId = resolveAgentIconId(
     session.agentIcon,
     session.agentName.length > 0 ? session.agentName : session.agent,
   );
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
-  const title = sessionTitle(session);
+  const shownTitle = maskText(title);
+  const shownProject = maskText(session.projectName);
+  const shownTail = tail.map((line) => maskText(line));
   const dots = statusBadge(session, capabilities)?.dots ?? [];
   // The appearance's neutral fill.
   const fills = neutralButtonFills(ink.light);
@@ -531,12 +537,12 @@ function TriageCard({
 
   return (
     <View
-      accessibilityLabel={title}
+      accessibilityLabel={shownTitle}
       style={[styles.card, { width, backgroundColor: appearance.card, borderColor: appearance.border }]}
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={TriageCopy.open(title, waited)}
+        accessibilityLabel={TriageCopy.open(shownTitle, waited)}
         disabled={gone}
         onPress={onOpen}
         style={({ pressed }) => [styles.head, pressed ? { backgroundColor: appearance.cardActive } : null]}
@@ -544,11 +550,11 @@ function TriageCard({
         <Icon size={18} color={agentIconTint(iconId)} />
         <View style={styles.name}>
           <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
-            {title}
+            {shownTitle}
           </Text>
-          {session.projectName.length > 0 ? (
+          {shownProject.length > 0 ? (
             <Text style={[styles.project, { color: appearance.muted }]} numberOfLines={1}>
-              {session.projectName}
+              {shownProject}
             </Text>
           ) : null}
         </View>
@@ -670,13 +676,13 @@ function TriageCard({
           </>
         ) : (
           <>
-            {tail.length > 0 ? (
+            {shownTail.length > 0 ? (
               <View
                 accessible
-                accessibilityLabel={`${TriageCopy.lastOutput}: ${tail.join('\n')}`}
+                accessibilityLabel={`${TriageCopy.lastOutput}: ${shownTail.join('\n')}`}
                 style={[styles.tail, { borderColor: appearance.border }]}
               >
-                {tail.map((line, index) => (
+                {shownTail.map((line, index) => (
                   <Text key={index} style={[styles.tailLine, { color: appearance.foreground }]} numberOfLines={1}>
                     {line}
                   </Text>

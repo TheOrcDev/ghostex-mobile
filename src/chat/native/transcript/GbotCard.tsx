@@ -22,6 +22,7 @@
  * pc". The desktop and web builds keep the card.
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { memo, useEffect } from 'react';
 import { Text, View } from 'react-native';
 
@@ -134,7 +135,8 @@ const GbotCard = memo(function GbotCard({ card }: { card: JsonRecord }) {
         ) : null,
         note.length > 0 ? (
           <Text key="note" style={styles.note}>
-            {note}
+            {/* `note` is a key the chat core keeps real: masked where drawn. */}
+            <Masked text={note} />
           </Text>
         ) : null,
         error.length > 0 ? <ErrorLine key="error" message={error} /> : null,

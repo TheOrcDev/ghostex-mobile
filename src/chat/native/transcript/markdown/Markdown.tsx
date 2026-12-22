@@ -6,8 +6,14 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { memo, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// CDXC:ScreenshotMode 2026-12-17 WHY: the transcript draws through the masked `Text` too, although the chat core already
+// masked its Markdown: the core masks the source, where `**` splits a value (`**Password:** abc123`, `10.20.**30**.40`),
+// and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
 import { Pressable, Text, View, type TextStyle } from 'react-native';
+
+import { CODE_BLOCK, CODE_SPAN, commandText, RUNNABLE_CODE } from '../../../../broadcast/drawnRegistry';
+import { runnableLanguage } from '../../../../broadcast/markup';
 
 import { NestedHorizontalScroll, NestedVerticalScroll } from '../../../../components/common/HorizontalSwipe';
 
@@ -25,7 +31,16 @@ import { InlineAnswers } from './InlineAnswers';
 import { QUESTION_TAGS, type QuestionTagState } from '../OpenQuestions';
 import { openTranscriptMenu } from '../transcriptMenuStore';
 import { highlightText, useOwnFind, useRowFind, type RowFind } from '../searchHighlight';
-import { inlineText, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
+import {
+  isWasmScreenMaskUnsupported,
+  screenMaskViaWasm,
+  useWasmMaskEpoch,
+  useWasmMaskedText,
+  wasmMaskGeneration,
+  wasmSpanReplacement,
+  type WasmScreenMaskSpan,
+} from '../../../../broadcast/wasmMask';
+import { inlineText, isMetadataLine, parseMarkdown, type Block, type FenceHeader, type Inline } from './parse';
 import { BlockLongPress } from './blockLongPress';
 import { isRunCommandHref } from './runCommands';
 import { fitTableColumns } from './tableLayout';
@@ -64,7 +79,295 @@ type InlineContext = {
   body: string;
   /** Where a `ghostex-issue:<n>` link goes, its number appended; null keeps it the `#<n>` text. */
   issueLinkBase: string | null;
+  /** Real-text twins for copyable blocks paired by index from `realText` while Broadcast mode masks `text`; never drawn. */
+  realPieces: WeakMap<Block, string> | null;
+  /** Real fence header `href`s paired by code-block index from `realText`; never drawn. */
+  realCodeHrefs: WeakMap<Block, string> | null;
+  /** Real link addresses mapped by position from `realText` for Open, Copy URL, and pill lookup; never drawn. */
+  realLinks: WeakMap<Inline, string> | null;
 };
+
+type BlockBuckets = {
+  code: Extract<Block, { t: 'code' }>[];
+  table: Extract<Block, { t: 'table' }>[];
+  visual: Extract<Block, { t: 'visual' }>[];
+  math: Extract<Block, { t: 'math' }>[];
+  /** Each link written in the Markdown, once. */
+  links: Extract<Inline, { t: 'link' }>[];
+  /** A second parse of links already in `links` (a marked section's `rest`, `first` and `label`): mapped, not counted. */
+  copies: Extract<Inline, { t: 'link' }>[];
+};
+
+type RealPairs = {
+  blocks: WeakMap<Block, string>;
+  codeHrefs: WeakMap<Block, string>;
+  links: WeakMap<Inline, string>;
+};
+
+/** Whether `inlines` hold a code span, at any depth. */
+function holdsCode(inlines: readonly Inline[]): boolean {
+  const stack = [...inlines];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (next.t === 'code') return true;
+    if ('c' in next) stack.push(...next.c);
+  }
+  return false;
+}
+
+function collectLinks(inlines: readonly Inline[], out: Extract<Inline, { t: 'link' }>[]): void {
+  for (const inline of inlines) {
+    if (inline.t === 'link') {
+      out.push(inline);
+      collectLinks(inline.c, out);
+    } else if (inline.t === 'strong' || inline.t === 'em' || inline.t === 'del') {
+      collectLinks(inline.c, out);
+    }
+  }
+}
+
+function collectBlocks(blocks: readonly Block[], out: BlockBuckets): void {
+  for (const block of blocks) {
+    switch (block.t) {
+      case 'p':
+      case 'h':
+        collectLinks(block.c, out.links);
+        break;
+      case 'code':
+        out.code.push(block);
+        break;
+      case 'table':
+        out.table.push(block);
+        for (const cell of block.head) collectLinks(cell, out.links);
+        for (const row of block.rows) for (const cell of row) collectLinks(cell, out.links);
+        break;
+      case 'visual':
+        out.visual.push(block);
+        break;
+      case 'math':
+        out.math.push(block);
+        break;
+      case 'list':
+        for (const item of block.items) collectBlocks(item.c, out);
+        break;
+      case 'quote':
+      case 'alert':
+        collectBlocks(block.c, out);
+        break;
+      case 'section': {
+        /*
+         * CDXC:ScreenshotMode 2026-12-19 WHY: `rest` and `first` parse lines `all` already holds, so their links were
+         * counted twice although each source is written once, and the position mapping refused them (Astra
+         * re-review). They are collected as copies: mapped like the link they repeat, never counted.
+         */
+        collectBlocks(block.all, out);
+        const again: BlockBuckets = { ...out, links: out.copies };
+        collectBlocks(block.rest, again);
+        collectLinks(block.label, out.copies);
+        collectBlocks(block.first, again);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+type MaskRange = {
+  shownStart: number;
+  shownEnd: number;
+  realStart: number;
+  realEnd: number;
+};
+
+/**
+ * Rebuilds the `(shown, real)` mask table from `gx_screen_mask(..., { chat: true })` spans; returns
+ * `null` unless `shown` is `real` with each span either masked or drawn as it is, every other
+ * character equal (Rust's `masks_of` in `packages/gx-chat-core/src/transcript/real_selection.rs`).
+ * A value drawn as it is where the twin holds it is no mask (text added to both after masking).
+ */
+function buildMaskRanges(shown: string, real: string, spans: readonly WasmScreenMaskSpan[]): MaskRange[] | null {
+  const masks: MaskRange[] = [];
+  let at = 0;
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor || span.end < span.start || span.end > real.length) return null;
+    const plain = real.slice(cursor, span.start);
+    if (!shown.startsWith(plain, at)) return null;
+    at += plain.length;
+    const secret = real.slice(span.start, span.end);
+    const masked = wasmSpanReplacement(real, span);
+    if (shown.startsWith(masked, at)) {
+      masks.push({ shownStart: at, shownEnd: at + masked.length, realStart: span.start, realEnd: span.end });
+      at += masked.length;
+    } else if (shown.startsWith(secret, at)) {
+      at += secret.length;
+    } else {
+      return null;
+    }
+    cursor = span.end;
+  }
+  return shown.slice(at) === real.slice(cursor) ? masks : null;
+}
+
+/** Maps a UTF-16 offset in `shown` back to its offset in `real`, or `null` if it falls inside a mask. */
+function realAt(masks: readonly MaskRange[], at: number): number | null {
+  let shift = 0;
+  for (const mask of masks) {
+    if (at <= mask.shownStart) break;
+    if (at < mask.shownEnd) return null;
+    shift += mask.realEnd - mask.realStart - (mask.shownEnd - mask.shownStart);
+  }
+  const mapped = at + shift;
+  return mapped >= 0 ? mapped : null;
+}
+
+/**
+ * Every place `source` (a link's Markdown as the inline parser saw it) sits in the whole `markdown`.
+ * The block parser strips each quoted or indented line's `>` markers and indentation before the
+ * inline parser runs, so a line break in `source` also matches the break plus what was stripped:
+ * a link wrapped over `> ` lines is found where it is written.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a link in a marked heading is also written in the section mark's metadata
+ * (`label`, `labelMarkdown`, `plain`), so it was counted twice and refused (Astra re-review). Only text the parser
+ * draws counts: a place on a metadata line (`isMetadataLine`) is not one.
+ */
+function sourceRanges(markdown: string, source: string): { start: number; end: number }[] {
+  const pattern = new RegExp(
+    source
+      .split('\n')
+      .map((line) => line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('\\n[ \\t>]*'),
+    'g',
+  );
+  const out: { start: number; end: number }[] = [];
+  for (let match = pattern.exec(markdown); match !== null; match = pattern.exec(markdown)) {
+    const lineStart = markdown.lastIndexOf('\n', match.index - 1) + 1;
+    const lineEnd = markdown.indexOf('\n', lineStart);
+    const line = markdown.slice(lineStart, lineEnd < 0 ? markdown.length : lineEnd).replace(/^[ \t>]*/, '');
+    if (!isMetadataLine(line)) out.push({ start: match.index, end: match.index + match[0].length });
+    pattern.lastIndex = match.index + 1;
+  }
+  return out;
+}
+
+/**
+ * Maps each drawn link in `shownLinks` to its real address by source position (Rust's `real_link`
+ * in `packages/gx-chat-core/src/transcript/real_selection.rs`): every place a drawn link's source
+ * sits in `shownText` is mapped into `realText`, and the link of `realLinks` (the twin parsed whole)
+ * whose source sits exactly there gives the address. A source written more than once that maps to
+ * different real addresses, or a place no real link sits at, stays unmapped.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 WHY: the ninth-review version re-parsed the mapped piece of the
+ * twin on its own, which lost links wrapped over quoted lines (tenth review); the twin is parsed
+ * whole, as the desktop does. The phone's parser has no reference links (`[label][ref]` draws as
+ * text), so there is nothing of theirs to map.
+ * CDXC:ScreenshotMode 2026-12-19 WHY: a source written more often than it was parsed as a link (the
+ * same text inside a code span or fence) makes its positions ambiguous (Astra review), so such a
+ * source maps nothing on either side and its links open as drawn.
+ */
+function mapLinksByPosition(
+  shownText: string,
+  realText: string,
+  shownLinks: readonly Extract<Inline, { t: 'link' }>[],
+  shownCopies: readonly Extract<Inline, { t: 'link' }>[],
+  realLinks: readonly Extract<Inline, { t: 'link' }>[],
+  spans: readonly WasmScreenMaskSpan[] | undefined,
+): WeakMap<Inline, string> {
+  const out = new WeakMap<Inline, string>();
+  if (shownLinks.length === 0 || spans === undefined) return out;
+  const masks = buildMaskRanges(shownText, realText, spans);
+  if (masks === null) return out;
+  const linkCount = (links: readonly Extract<Inline, { t: 'link' }>[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const link of links) {
+      if (typeof link.source === 'string' && link.source.length > 0) {
+        counts.set(link.source, (counts.get(link.source) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+  const shownCounts = linkCount(shownLinks);
+  const twins = new Map<string, string>();
+  for (const [source, count] of linkCount(realLinks)) {
+    const ranges = sourceRanges(realText, source);
+    if (ranges.length !== count) continue;
+    const href = realLinks.find((link) => link.source === source)!.href;
+    for (const range of ranges) twins.set(`${range.start}:${range.end}`, href);
+  }
+  // Each link resolves from its own source, so two links whose addresses differ only in a masked value
+  // (`?token=abc` and `?token=xyz`, both drawn `?token=••••••••`) each open their own (CodeRabbit review).
+  const bySource = new Map<string, Extract<Inline, { t: 'link' }>[]>();
+  for (const link of [...shownLinks, ...shownCopies]) {
+    if (typeof link.source !== 'string' || link.source.length === 0) continue;
+    const list = bySource.get(link.source);
+    if (list !== undefined) list.push(link);
+    else bySource.set(link.source, [link]);
+  }
+  for (const [source, group] of bySource) {
+    const ranges = sourceRanges(shownText, source);
+    if (ranges.length === 0 || ranges.length !== shownCounts.get(source)) continue;
+    let resolved: string | null = null;
+    let unsure = false;
+    for (const range of ranges) {
+      const start = realAt(masks, range.start);
+      const end = realAt(masks, range.end);
+      const twin = start === null || end === null ? undefined : twins.get(`${start}:${end}`);
+      if (twin === undefined || (resolved !== null && resolved !== twin)) {
+        unsure = true;
+        break;
+      }
+      resolved = twin;
+    }
+    if (unsure || resolved === null) continue;
+    for (const link of group) if (resolved !== link.href) out.set(link, resolved);
+  }
+  return out;
+}
+
+/**
+ * Pairs each copyable block (code, table, visual, math) in `shown` with the item at the same index
+ * in `real` (parsed with the same `parseMarkdown`), and maps inline links by position against
+ * `realText` using `chat`-mode `screenMask` spans.
+ */
+function pairRealPieces(
+  shownText: string,
+  realText: string,
+  shown: readonly Block[],
+  real: readonly Block[],
+  spans: readonly WasmScreenMaskSpan[] | undefined,
+): RealPairs {
+  const shownBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
+  const realBuckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
+  collectBlocks(shown, shownBuckets);
+  collectBlocks(real, realBuckets);
+  const blocks = new WeakMap<Block, string>();
+  const codeHrefs = new WeakMap<Block, string>();
+  if (shownBuckets.code.length === realBuckets.code.length) {
+    shownBuckets.code.forEach((block, index) => {
+      const realBlock = realBuckets.code[index]!;
+      blocks.set(block, realBlock.text);
+      if (realBlock.header?.href !== undefined) codeHrefs.set(block, realBlock.header.href);
+    });
+  }
+  if (shownBuckets.table.length === realBuckets.table.length) {
+    shownBuckets.table.forEach((block, index) => blocks.set(block, realBuckets.table[index]!.source));
+  }
+  if (shownBuckets.visual.length === realBuckets.visual.length) {
+    shownBuckets.visual.forEach((block, index) => blocks.set(block, realBuckets.visual[index]!.source));
+  }
+  if (shownBuckets.math.length === realBuckets.math.length) {
+    shownBuckets.math.forEach((block, index) => blocks.set(block, realBuckets.math[index]!.latex));
+  }
+  const links = mapLinksByPosition(
+    shownText,
+    realText,
+    shownBuckets.links,
+    shownBuckets.copies,
+    realBuckets.links,
+    spans,
+  );
+  return { blocks, codeHrefs, links };
+}
 
 /**
  * The core writes each `#123` in prose as a link to `ghostex-issue:123` (gx-chat-core
@@ -170,7 +473,7 @@ function renderInlines(
             ]}
           >
             {'\u00a0'}
-            {highlightText(inline.v, context.find, `${key}.code`)}
+            <Text {...CODE_SPAN}>{highlightText(inline.v, context.find, `${key}.code`)}</Text>
             {'\u00a0'}
           </Text>
         );
@@ -237,16 +540,25 @@ function renderInlines(
         }
         // An inline command stays the code it was written as; the phone runs it from the message's
         // long-press menu (`runCommands.ts`), never from a button on the message.
+        // Its plain label is the command Run executes, masked as one (a label holding a code span is read through it).
         if (isRunCommandHref(inline.href)) {
           return (
-            <Text key={key} style={style}>
+            <Text key={key} style={style} {...commandText(!holdsCode(inline.c))}>
               {renderInlines(inline.c, context, key)}
             </Text>
           );
         }
-        const reference = context.references.get(`${inline.href}\u0000${inline.label}`);
+        const realHref = context.realLinks?.get(inline);
+        // CDXC:ScreenshotMode 2026-12-19 WHY: a drawn address holding a mask is not where the link goes, and Open,
+        // the long press and Copy acted on it before (or without) the real address (CodeRabbit review): until the
+        // real address is known such a link does nothing.
+        const withheld = realHref === undefined && inline.href.includes('\u2022');
+        const actionHref = realHref ?? inline.href;
+        const reference =
+          context.references.get(`${actionHref}\u0000${inline.label}`) ??
+          context.references.get(`${inline.href}\u0000${inline.label}`);
         if (reference?.kind === 'question')
-          return <QuestionTagPill key={key} reference={reference} href={inline.href} context={context} />;
+          return <QuestionTagPill key={key} reference={reference} href={actionHref} context={context} />;
         // A mention of another session (`[<title>](<Global Ref>)`) is its underlined name; a tap goes
         // to the core as any link does, which switches to it (`session_mentions.rs`). A board item
         // (`[<title>](board:B4)`) is the same pill with the board's icon, and a tap opens the
@@ -260,21 +572,21 @@ function renderInlines(
                 {...(reference.kind === 'session'
                   ? { textStyle: [{ fontSize: scaledSize(PROSE_SIZE), lineHeight: scaledSize(PROSE_LINE) }, style, { color: context.theme.foreground }] }
                   : {})}
-                onOpen={() => context.openLink(inline.href)}
+                onOpen={() => context.openLink(actionHref)}
                 {...(context.longPressLink !== undefined
                   ? {
                       // A session's pill shows its card above the link's rows (CDXC:SessionChat 2026-11-13 in MentionCard.tsx).
                       onLongPress: () =>
                         context.longPressLink?.(
-                          inline.href,
-                          reference.kind === 'session' ? { globalRef: inline.href } : undefined,
+                          actionHref,
+                          reference.kind === 'session' ? { globalRef: actionHref } : undefined,
                         ),
                     }
                   : {})}
               />
             </Text>
           );
-        const kind = reference?.kind ?? (isExternal(inline.href) ? 'url' : 'file');
+        const kind = reference?.kind ?? (isExternal(actionHref) ? 'url' : 'file');
         const color = linkColor(context.theme, kind);
         const glyph = reference !== undefined ? REFERENCE_GLYPHS[kind] : undefined;
         return (
@@ -282,9 +594,9 @@ function renderInlines(
             key={key}
             style={[style, { color }]}
             suppressHighlighting={false}
-            onPress={() => context.openLink(inline.href)}
-            {...(context.longPressLink !== undefined
-              ? { onLongPress: () => context.longPressLink?.(inline.href) }
+            {...(withheld ? {} : { onPress: () => context.openLink(actionHref) })}
+            {...(context.longPressLink !== undefined && !withheld
+              ? { onLongPress: () => context.longPressLink?.(actionHref) }
               : {})}
             accessibilityRole="link"
             // The pill's hover on the desktop (`title`: "Q4933: <label>" and its state, "Live page: <label>").
@@ -297,9 +609,13 @@ function renderInlines(
                 </View>{' '}
               </Text>
             ) : null}
-            {reference !== undefined && reference.label.length > 0
-              ? reference.label
-              : renderInlines(inline.c, context, key)}
+            {reference !== undefined && reference.label.length > 0 ? (
+              // Part of this `Text`'s own string, so the masked `Text` reads it with the words before it
+              // (`**Password:** [abc123](…)`); a separately masked label was read alone and kept the value.
+              reference.label
+            ) : (
+              renderInlines(inline.c, context, key)
+            )}
           </Text>
         );
       }
@@ -321,11 +637,12 @@ function QuestionTagPill({ reference, href, context }: { reference: Reference; h
   const here = reference.record.here === true ? str(reference.record, 'tag') : '';
   // Its Reply opens in the chat this tag is drawn in.
   const owner = useQuestionReplyOwner();
+  const shownTitle = useWasmMaskedText(reference.title);
   return (
     <Text>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={reference.title}
+        accessibilityLabel={shownTitle}
         onPress={() => (here.length > 0 ? openQuestionReply({ form: null, tag: here }, owner) : context.openLink(href))}
         {...(context.longPressLink !== undefined ? { onLongPress: () => context.longPressLink?.(href) } : {})}
         style={({ pressed }) => [
@@ -466,11 +783,17 @@ const HEADING_LINE = 1.3;
 
 function CodeBlock({
   block,
+  realText,
+  realHref,
   blockKey,
   wrapCode,
   selectable,
 }: {
   block: Extract<Block, { t: 'code' }>;
+  /** Real code from the same-index block in the field's twin while Broadcast mode masks `text`; never drawn. */
+  realText?: string;
+  /** Real fence header `href` from the same-index block in the field's twin; never drawn. */
+  realHref?: string;
   blockKey: string;
   selectable: boolean;
   wrapCode: boolean;
@@ -483,14 +806,18 @@ function CodeBlock({
   const long = useMemo(() => block.text.split('\n').length > CODE_COLLAPSE_AFTER_LINES, [block.text]);
   const header: FenceHeader | null = block.header;
   const copy = useCallback(() => {
-    void Clipboard.setStringAsync(block.text);
+    void Clipboard.setStringAsync(realText ?? block.text);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
-  }, [block.text]);
-  const openHeader = header?.href;
+  }, [block.text, realText]);
+  const openHeader = realHref ?? header?.href;
   const separator = header === null ? -1 : Math.max(header.label.lastIndexOf('/'), header.label.lastIndexOf('\\'));
   const body = (
-    <Text selectable={selectable} style={[styles.codeText, { color: theme.primary }]}>
+    <Text
+      {...(runnableLanguage(block.lang) ? RUNNABLE_CODE : CODE_BLOCK)}
+      selectable={selectable}
+      style={[styles.codeText, { color: theme.primary }]}
+    >
       {highlightText(block.text, find, `${blockKey}.code`)}
     </Text>
   );
@@ -566,7 +893,9 @@ function CodeBlock({
             <Pressable
               hitSlop={6}
               style={styles.codeAction}
-              onPress={() => block.run !== null && dispatch({ type: 'runInTerminal', command: block.run })}
+              onPress={() => {
+                if (block.run !== null) dispatch({ type: 'runInTerminal', command: block.run });
+              }}
               accessibilityRole="button"
               accessibilityLabel="Run in terminal"
             >
@@ -596,7 +925,16 @@ function CodeBlock({
   );
 }
 
-function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'table' }>; context: InlineContext }) {
+function Table({
+  block,
+  realSource,
+  context: rowContext,
+}: {
+  block: Extract<Block, { t: 'table' }>;
+  /** Real table source from the same-index table in the field's twin while Broadcast mode masks `text`; never drawn. */
+  realSource?: string;
+  context: InlineContext;
+}) {
   const { theme } = useTranscriptEnv();
   // The table renders again on its own once its columns are measured; its occurrences keep their
   // numbers then (`useOwnFind`), and the invisible measuring copy marks none.
@@ -767,7 +1105,7 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
           label="Open table"
           glyph="maximize"
           theme={theme}
-          onPress={() => openChatTablePreview(block.source)}
+          onPress={() => openChatTablePreview(block.source, realSource)}
         />
         <TableAction
           label={collapsed ? 'Expand cells' : 'Collapse cells'}
@@ -779,13 +1117,13 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
           label="Copy as Markdown"
           text="MD"
           theme={theme}
-          onPress={() => void Clipboard.setStringAsync(block.source)}
+          onPress={() => void Clipboard.setStringAsync(realSource ?? block.source)}
         />
         <TableAction
           label="Copy as CSV"
           text="CSV"
           theme={theme}
-          onPress={() => void Clipboard.setStringAsync(tableCsv(block.source))}
+          onPress={() => void Clipboard.setStringAsync(tableCsv(realSource ?? block.source))}
         />
         <TableAction label="More ways to copy" glyph="dots" theme={theme} onPress={() => setMenuOpen(true)} />
       </View>
@@ -794,8 +1132,9 @@ function Table({ block, context: rowContext }: { block: Extract<Block, { t: 'tab
         onClose={() => setMenuOpen(false)}
         onCommand={(row) => {
           const command = obj(row.command)?.local;
-          if (command === 'copyForChatApps') void Clipboard.setStringAsync(tableChatText(block.source));
-          else if (command === 'copyAsPicture') setPicture(true);
+          if (command === 'copyForChatApps') {
+            void Clipboard.setStringAsync(tableChatText(realSource ?? block.source));
+          } else if (command === 'copyAsPicture') setPicture(true);
           setMenuOpen(false);
         }}
       />
@@ -996,19 +1335,31 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
           case 'code':
             return (
               <View key={key} style={spacing}>
-                <CodeBlock block={block} blockKey={key} wrapCode={context.wrapCode} selectable={context.selectable} />
+                <CodeBlock
+                  block={block}
+                  realText={context.realPieces?.get(block)}
+                  realHref={context.realCodeHrefs?.get(block)}
+                  blockKey={key}
+                  wrapCode={context.wrapCode}
+                  selectable={context.selectable}
+                />
               </View>
             );
           case 'visual':
             return (
               <View key={key} style={spacing}>
-                <VisualBlock source={block.source} />
+                <VisualBlock source={block.source} realSource={context.realPieces?.get(block)} />
               </View>
             );
           case 'math':
             return (
               <View key={key} style={spacing}>
-                <MathBlock latex={block.latex} theme={theme} color={context.body} />
+                <MathBlock
+                  latex={block.latex}
+                  realLatex={context.realPieces?.get(block)}
+                  theme={theme}
+                  color={context.body}
+                />
               </View>
             );
           case 'questions':
@@ -1107,7 +1458,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
           case 'table':
             return (
               <View key={key} style={spacing}>
-                <Table block={block} context={context} />
+                <Table block={block} realSource={context.realPieces?.get(block)} context={context} />
               </View>
             );
           case 'list': {
@@ -1207,6 +1558,8 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
 
 export type MarkdownProps = {
   text: string;
+  /** Real-text twin of `text` while Broadcast mode masks it (for Copy of code, tables, visuals, math); never drawn. */
+  realText?: string;
   /** The message's `markdownReferences`: the pill label and kind of each link, by href and source label. */
   references?: unknown;
   /** The running text colour; defaults to the answer's prose tone. */
@@ -1226,6 +1579,7 @@ export type MarkdownProps = {
 
 export const Markdown = memo(function Markdown({
   text,
+  realText,
   references,
   color,
   headingColor,
@@ -1239,6 +1593,45 @@ export const Markdown = memo(function Markdown({
   const find = useRowFind();
   const issueLinkBase = useIssueLinkBase();
   const blocks = useMemo(() => parseMarkdown(text, { breaks }), [breaks, text]);
+  const hasRealTwin = typeof realText === 'string' && realText.length > 0 && realText !== text;
+  const hasLinks = useMemo(() => {
+    if (!hasRealTwin) return false;
+    const buckets: BlockBuckets = { code: [], table: [], visual: [], math: [], links: [], copies: [] };
+    collectBlocks(blocks, buckets);
+    return buckets.links.length > 0;
+  }, [blocks, hasRealTwin]);
+  // CDXC:ScreenshotMode 2026-12-19 WHY: the link spans were read from the shared mask cache, so a message whose entry
+  // was evicted lost its real links until something else asked again (Astra review). The message keeps its own answer,
+  // valid only for the same real text and private values, and asks again when the page or values change.
+  const maskEpoch = useWasmMaskEpoch();
+  const [linkMask, setLinkMask] = useState<{
+    source: string;
+    generation: number;
+    spans: readonly WasmScreenMaskSpan[];
+  } | null>(null);
+  const generation = wasmMaskGeneration();
+  const linkSpans =
+    hasRealTwin && hasLinks && linkMask !== null && linkMask.source === realText && linkMask.generation === generation
+      ? linkMask.spans
+      : undefined;
+  const haveLinkSpans = linkSpans !== undefined;
+  useEffect(() => {
+    if (!hasRealTwin || !hasLinks || haveLinkSpans || isWasmScreenMaskUnsupported()) return;
+    let cancelled = false;
+    void screenMaskViaWasm([realText], 'fixed', { chat: true, remember: false }).then((result) => {
+      const spans = result?.spans[0];
+      if (cancelled || spans === undefined || generation !== wasmMaskGeneration()) return;
+      setLinkMask({ source: realText, generation, spans });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [generation, hasLinks, hasRealTwin, haveLinkSpans, maskEpoch, realText]);
+  const realPairs = useMemo(
+    () =>
+      hasRealTwin ? pairRealPieces(text, realText, blocks, parseMarkdown(realText, { breaks }), linkSpans) : null,
+    [blocks, breaks, hasRealTwin, linkSpans, realText, text],
+  );
   const referencesMap = useMemo(() => referenceMap(references), [references]);
   const openLink = useCallback(
     (href: string) => dispatch({ type: 'openMarkdownLink', href, external: false }),
@@ -1260,8 +1653,11 @@ export const Markdown = memo(function Markdown({
       inlineCode: codeColor ?? theme.primary,
       body: color ?? theme.prose,
       issueLinkBase,
+      realPieces: realPairs?.blocks ?? null,
+      realCodeHrefs: realPairs?.codeHrefs ?? null,
+      realLinks: realPairs?.links ?? null,
     }),
-    [codeColor, color, find, headingColor, issueLinkBase, openLink, referencesMap, selectable, strips, theme, wrapCode],
+    [codeColor, color, find, headingColor, issueLinkBase, openLink, realPairs, referencesMap, selectable, strips, theme, wrapCode],
   );
   return (
     <View style={styles.root}>
