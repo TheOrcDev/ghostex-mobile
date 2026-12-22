@@ -9,10 +9,13 @@
 import { useMemo, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
+import * as Clipboard from 'expo-clipboard';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { MASK_DOTS, maskUsername } from '../../broadcast/mask';
 import { ScanCopy } from '../../copy';
 import { isGhostexPairingPayload, readPairingCode, type ReadPairingCodeResult } from '../../machines/pairingCodes';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import BottomSheet from '../common/BottomSheet';
 import { CheckGlyph } from './SetupIcons';
@@ -27,13 +30,15 @@ export type PasteCodeSheetProps = {
   onCode: (code: Exclude<ReadPairingCodeResult, null>) => void;
 };
 
-function validityLine(parsed: ReadPairingCodeResult, text: string): string {
+function validityLine(parsed: ReadPairingCodeResult, text: string, broadcastMode: boolean): string {
   if (parsed === null) return isGhostexPairingPayload(text) ? ScanCopy.paste.outdated : ScanCopy.paste.invalid;
   if (parsed.kind === 'easyConnect') {
-    return ScanCopy.paste.validEasyConnect(parsed.code.user, parsed.code.name);
+    const user = broadcastMode ? maskUsername(parsed.code.user) : parsed.code.user;
+    return ScanCopy.paste.validEasyConnect(user, parsed.code.name);
   }
   if (parsed.kind === 'tailscale') {
-    return ScanCopy.paste.validTailscale(parsed.code.user, parsed.code.name);
+    const user = broadcastMode ? maskUsername(parsed.code.user) : parsed.code.user;
+    return ScanCopy.paste.validTailscale(user, parsed.code.name);
   }
   return ScanCopy.paste.validLegacy;
 }
@@ -41,6 +46,7 @@ function validityLine(parsed: ReadPairingCodeResult, text: string): string {
 export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode }: PasteCodeSheetProps) {
   const setupText = useSetupText();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [text, setText] = useState('');
   const parsed = useMemo(() => (text.trim().length === 0 ? null : readPairingCode(text)), [text]);
@@ -69,24 +75,43 @@ export default function PasteCodeSheet({ visible, cameraDenied, onClose, onCode 
         {ScanCopy.paste.ledeSuffix}
       </Text>
       <View style={styles.field}>
-        <TextInput
-          keyboardAppearance={appearance.light ? 'light' : 'dark'}
-          style={styles.input}
-          placeholder={ScanCopy.paste.placeholder}
-          placeholderTextColor={appearance.muted}
-          multiline
-          autoCapitalize="none"
-          autoCorrect={false}
-          spellCheck={false}
-          autoFocus
-          value={text}
-          onChangeText={setText}
-        />
+        {broadcastMode ? (
+          <>
+            <View style={[styles.input, { minHeight: 52, justifyContent: 'center' }]}>
+              <Text style={{ color: appearance.muted, fontFamily: SETUP_MONOSPACE, fontSize: 13 }}>
+                {text.trim().length > 0 ? MASK_DOTS : 'Code hidden while Broadcast mode is on.'}
+              </Text>
+            </View>
+            <SetupButton
+              small
+              label="Paste from clipboard"
+              onPress={() => {
+                void Clipboard.getStringAsync().then((clip) => {
+                  if (typeof clip === 'string' && clip.trim().length > 0) setText(clip);
+                });
+              }}
+            />
+          </>
+        ) : (
+          <TextInput
+            keyboardAppearance={appearance.light ? 'light' : 'dark'}
+            style={styles.input}
+            placeholder={ScanCopy.paste.placeholder}
+            placeholderTextColor={appearance.muted}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            autoFocus
+            value={text}
+            onChangeText={setText}
+          />
+        )}
         {showHint ? (
           <View style={styles.hintRow}>
             {parsed !== null ? <CheckGlyph size={14} color={appearance.connected} /> : null}
             <Text style={[styles.hint, parsed !== null ? styles.hintOk : styles.hintError]}>
-              {validityLine(parsed, text)}
+              {validityLine(parsed, text, broadcastMode)}
             </Text>
           </View>
         ) : null}

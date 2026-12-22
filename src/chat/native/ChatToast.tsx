@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import {
   TOAST_DOT_SIZE,
   toastCardColors,
@@ -51,6 +52,8 @@ export function ChatToast({ toast }: { toast: Toast }) {
     }, toast.durationMs ?? 2600);
     return () => clearTimeout(timer);
   }, [opacity, toast]);
+  const shownTitle = useWasmMaskedText(shown?.title ?? '');
+  const shownMessage = useWasmMaskedText(shown?.message ?? '');
   if (shown === null) return null;
   const action = shown.action;
   const colors = toastCardColors(theme.light);
@@ -72,7 +75,7 @@ export function ChatToast({ toast }: { toast: Toast }) {
         <View style={styles.words}>
           {shown.title !== undefined ? (
             <Text style={[styles.toastTitle, { color: colors.title }]} numberOfLines={1}>
-              {shown.title}
+              {shownTitle}
             </Text>
           ) : null}
           <Text
@@ -82,7 +85,7 @@ export function ChatToast({ toast }: { toast: Toast }) {
             ]}
             numberOfLines={shown.title === undefined ? 1 : 2}
           >
-            {shown.message}
+            {shownMessage}
           </Text>
         </View>
         {action !== undefined ? (

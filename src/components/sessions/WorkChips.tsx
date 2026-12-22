@@ -9,9 +9,11 @@
  * MergedPrSheet, whose Keep and Clean up call `WorkChipActions.answerCleanup`.
  */
 
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Path } from 'react-native-svg';
+
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 import { linkChipsThatFit } from '../../chat/native/sessionLinks';
 import { SidebarPalette } from '../../theme/palette';
@@ -260,6 +262,8 @@ export default function WorkChips({
   fitLinks?: { neverShown: number };
 }) {
   const styles = chipStyles(useSidebarInk());
+  const maskInputs = useMemo(() => chips.flatMap((chip) => [chip.label, chip.description]), [chips]);
+  const maskText = useWasmMaskedTexts(maskInputs);
   const [lineWidth, setLineWidth] = useState(0);
   const [chipWidths, setChipWidths] = useState<Record<string, number>>({});
   const [pillWidth, setPillWidth] = useState(0);
@@ -291,7 +295,7 @@ export default function WorkChips({
           <Pressable
             key={chip.key}
             accessibilityRole={answer !== undefined ? 'button' : 'link'}
-            accessibilityLabel={chip.description}
+            accessibilityLabel={maskText(chip.description)}
             accessibilityHint={url.length > 0 ? 'Touch and hold to copy the link' : undefined}
             disabled={!pressable}
             hitSlop={{ top: ds(4), bottom: ds(4), left: ds(4), right: ds(4) }}
@@ -316,7 +320,7 @@ export default function WorkChips({
               <>
                 <ChipGlyph glyph={chip.glyph} color={chip.glyphColor} size={ds(GLYPH_SIZE)} />
                 <Text numberOfLines={1} style={[styles.label, pressed ? styles.labelPressed : null]}>
-                  {chip.label}
+                  {maskText(chip.label)}
                 </Text>
                 {chip.trailing !== undefined ? (
                   <ChipGlyph glyph={chip.trailing.glyph} color={chip.trailing.color} size={ds(GLYPH_SIZE)} />

@@ -33,6 +33,17 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
+import { markdownSpans } from '../../../broadcast/markup';
+import {
+  fixedMaskWithin,
+  readingSpans,
+  screenSpans,
+  tokenSpans,
+  useScreenKnownValues,
+  type ScreenKnownValue,
+} from '../../../broadcast/screenSpans';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
@@ -97,8 +108,15 @@ function withPictures(reply: string, pictures: readonly Picture[]): string {
   return `${reply.trim()}${reply.trim().length > 0 ? '\n' : ''}${references.join(' ')}`;
 }
 
+/** A Reply title cut with … past 60 characters (gx-chat-core `reply_name`); a title already cut stays as it is. */
+export function cutReplyName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length <= 60 ? name : `${chars.slice(0, 59).join('').trimEnd()}…`;
+}
+
 export function ReplySheet({
   quote,
+  quoteSource,
   question,
   placeholder,
   chat,
@@ -110,6 +128,8 @@ export function ReplySheet({
 }: {
   /** The Reply row's `quote` (Add to Chat's text); null closes the sheet. */
   quote: string | null;
+  /** The real message the quote's words were selected from, so Broadcast mode masks them as they read there. */
+  quoteSource?: string;
   /**
    * Set when it answers a question, form, page or work item instead: what it is about, by its
    * title or the question's words (gx-chat-core `reply_name`), never its Q tags; empty when the
@@ -131,6 +151,7 @@ export function ReplySheet({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const broadcastMode = useBroadcastMode();
   const [text, setText] = useState('');
   const [caret, setCaret] = useState(0);
   const [mentionPopup, setMentionPopup] = useState<JsonRecord | null>(null);
@@ -336,12 +357,38 @@ export function ReplySheet({
   };
 
   // The quoted words as the reader selected them, without the `> ` markers.
-  const preview = (quote ?? '')
-    .trim()
-    .split('\n')
-    .map((line) => line.replace(/^> ?/u, ''))
-    .join('\n')
-    .trim();
+  // While Broadcast mode is on, mask `preview` through Rust's `screenMask` so real text never shows; `onReply` still
+  // receives the real `quote`.
+  /*
+   * CDXC:ScreenshotMode 2026-12-17 WHY: a sheet opened before Broadcast mode came on (or before new private values
+   * came in) kept the quote and question it was opened with, so the title, the quote and the answer field's
+   * accessibility label stayed readable (Astra ninth check). While Broadcast mode is on, both are masked from their
+   * real text with the current values at every render, and draw nothing while the chat's masks are held
+   * (`masksStale`). Words selected out of a message are masked as they read in it (`abc123` of `password: abc123`,
+   * Astra eleventh check), and hidden when they cannot be placed in it. The `+` picker's rows and the sheet's errors
+   * are masked as the session list and other errors are.
+   */
+  const stripQuote = (value: string) =>
+    value
+      .trim()
+      .split('\n')
+      .map((line) => line.replace(/^> ?/u, ''))
+      .join('\n')
+      .trim();
+  const preview = stripQuote(quote ?? '');
+  const masksHeld = chat?.state?.masksStale === true;
+  const known = useScreenKnownValues();
+  const shownPreview = !broadcastMode
+    ? preview
+    : masksHeld
+      ? ''
+      : quoteSource !== undefined
+        ? maskedQuote(quoteSource, preview, known, true)
+        : maskedQuote(preview, preview, known, false);
+  const maskedQuestion = useWasmMaskedText(broadcastMode ? (question ?? '') : '', { chat: true });
+  // Masked whole, then cut (`cutReplyName`), so a cut never splits a value before the mask sees it.
+  const shownQuestion =
+    question === undefined ? question : cutReplyName(!broadcastMode ? question : masksHeld ? '' : maskedQuestion);
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
@@ -424,7 +471,9 @@ export function ReplySheet({
       autoFocus
       placeholder={placeholder ?? (question !== undefined ? 'Your answer…' : 'Reply…')}
       placeholderTextColor={P.placeholder}
-      accessibilityLabel={question === undefined ? 'Reply' : question.length > 0 ? `Your answer about ${question}` : 'Your answer'}
+      accessibilityLabel={
+        shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? `Your answer about ${shownQuestion}` : 'Your answer'
+      }
       style={styles.input}
     />
   );
@@ -433,12 +482,18 @@ export function ReplySheet({
   const mentionHeading = mentionPopup !== null ? str(mentionPopup, 'heading') : '';
   const mentionStatus = mentionPopup !== null ? str(mentionPopup, 'status') : '';
   const mentionVisible = mentionPopup !== null && (mentionRows.length > 0 || mentionStatus.length > 0);
+  // Broadcast mode: sessions' titles and projects, as the session list masks them.
+  const maskMention = useWasmMaskedTexts([
+    mentionStatus,
+    ...mentionRows.flatMap((row) => [str(row, 'label'), str(row, 'detail'), str(row, 'section')]),
+  ]);
+  const shownStatus = useWasmMaskedText(status?.text ?? '');
   return (
-    <Sheet visible={quote !== null} onClose={onClose} title={question === undefined ? 'Reply' : question.length > 0 ? question : 'Your answer'}>
+    <Sheet visible={quote !== null} onClose={onClose} title={shownQuestion === undefined ? 'Reply' : shownQuestion.length > 0 ? shownQuestion : 'Your answer'}>
       <View style={styles.body}>
-        {preview.length > 0 ? (
+        {shownPreview.length > 0 ? (
           <Text style={styles.quote} numberOfLines={3}>
-            {preview}
+            {shownPreview}
           </Text>
         ) : null}
         {extras !== undefined ? (
@@ -478,13 +533,13 @@ export function ReplySheet({
             </View>
             <ScrollView keyboardShouldPersistTaps="always" style={styles.mentionScroll} contentContainerStyle={styles.mentionContent}>
               {mentionStatus.length > 0 && mentionRows.length === 0 ? (
-                <Text style={styles.mentionStatus}>{mentionStatus}</Text>
+                <Text style={styles.mentionStatus}>{maskMention(mentionStatus)}</Text>
               ) : null}
               {mentionRows.map((row, index) => (
                 <Fragment key={`${index}:${str(row, 'label')}`}>
                   {str(row, 'section').length > 0 ? (
                     <Text style={styles.mentionSection} accessibilityRole="header">
-                      {str(row, 'section').toUpperCase()}
+                      {maskMention(str(row, 'section')).toUpperCase()}
                     </Text>
                   ) : null}
                   <Pressable
@@ -512,7 +567,7 @@ export function ReplySheet({
                       )
                     ) : null}
                     <Text style={styles.mentionLabel} numberOfLines={1}>
-                      {str(row, 'label')}
+                      {maskMention(str(row, 'label'))}
                     </Text>
                     <Text
                       style={[
@@ -521,7 +576,7 @@ export function ReplySheet({
                       ]}
                       numberOfLines={1}
                     >
-                      {str(row, 'detail')}
+                      {maskMention(str(row, 'detail'))}
                     </Text>
                   </Pressable>
                 </Fragment>
@@ -555,7 +610,7 @@ export function ReplySheet({
         ) : null}
         {status !== null || voice !== 'idle' ? (
           <Text style={[styles.status, status?.error === true ? { color: P.error } : null]} numberOfLines={2}>
-            {voice === 'recording' ? 'Listening…' : voice === 'transcribing' ? 'Transcribing…' : status?.text}
+            {voice === 'recording' ? 'Listening…' : voice === 'transcribing' ? 'Transcribing…' : shownStatus}
           </Text>
         ) : null}
         <View style={[styles.footer, question !== undefined ? styles.footerOneRow : null]}>
@@ -735,3 +790,19 @@ const useStyles = themedStyles((P) => ({
   mentionLabel: { color: P.foreground, fontSize: 13, fontWeight: '500' as const, flexShrink: 0, maxWidth: '58%' },
   mentionDetail: { color: P.muted, fontSize: 12, flex: 1 },
 }));
+
+/**
+ * The quoted words as they read in their message: its Markdown source read as Markdown (`markdownSpans`), since the
+ * plain reader left `abc123` of `password: **abc123**` readable (CodeRabbit review), or plain text read as prose
+ * (`screenSpans`, each mask held to one shell word).
+ */
+function maskedQuote(source: string, words: string, known: readonly ScreenKnownValue[], markdown: boolean): string {
+  if (!markdown) return fixedMaskWithin(source, words, screenSpans(source, known));
+  // Other spaces read as spaces, as the drawn mask reads them (src/broadcast/drawnMask.ts `OTHER_SPACES`).
+  const spaced = (text: string) => text.replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g, ' ');
+  const spans = markdownSpans(source, {
+    reading: (text, runnable) => readingSpans(spaced(text), known, true, runnable),
+    tokens: (text) => tokenSpans(spaced(text), known),
+  });
+  return fixedMaskWithin(source, words, spans);
+}

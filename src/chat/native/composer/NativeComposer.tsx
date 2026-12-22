@@ -29,7 +29,6 @@ import {
   type LayoutChangeEvent,
   type ViewInstance,
 } from 'react-native';
-import Animated from 'react-native-reanimated';
 
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
@@ -38,7 +37,8 @@ import type { RustChat } from '../../rust/useRustChat';
 import { AttachmentPreviews } from './AttachmentPreviews';
 import { FirstMessageCard } from './FirstMessageCard';
 import { clipboardHasImage, pickAttachments, savePastedImage, type AttachSource } from './attachments';
-import { COLLAPSED_INPUT_HEIGHT, ComposerInput, type ComposerInputHandle } from './ComposerInput';
+import { projectDraft } from './chipText';
+import { ComposerInput, type ComposerInputHandle } from './ComposerInput';
 import { ContextEditorSheet } from './ContextEditorSheet';
 import { PasteImageRow, pasteControlAvailable } from './PasteImageRow';
 import { Glyph, type GlyphName } from './icons';
@@ -47,6 +47,7 @@ import { attachIntakeImages } from './imageIntake';
 import { isTrue, obj, str, type JsonRecord } from './json';
 import { useInventoryStore } from '../../../inventory/store';
 import { useChatAutoList } from '../../../settingsSync/chatAutoList';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useChatEnterSends } from '../../../settingsSync/chatEnterSends';
 import { sessionMenuLayoutNow } from '../../../session-menu/layout';
 import { sessionMenuInputFromSummary, sessionMenuPlaces } from '../../../screens/sessions-screen/sidebar-menus';
@@ -113,7 +114,15 @@ import { createDraftReferenceParser, type ComposerReference } from './references
 import { SendControl } from './SendControl';
 import { StatusLine, statusLineReserved } from './StatusLine';
 import { Suggestions } from './Suggestions';
-import { useComposerMotion } from './useComposerMotion';
+import {
+  EXPAND_SHOWS_FROM_LINES,
+  fieldMaxHeight,
+  fitRow,
+  INBOX_FOLDS_PAST_LINES,
+  linesOf,
+  measuredText,
+  ONE_ROW_TEXT_ROOM,
+} from './composerRows';
 import { DictationBar, DictationCard, unavailableProblem } from './DictationBar';
 import { PhoneDictationSheet } from './PhoneDictationSheet';
 import { toneLook } from '../cards/ToneCard';
@@ -153,6 +162,8 @@ export type NativeComposerProps = {
   focusRequestId?: number;
   /** Called when the chat box takes or loses the caret (the dock folds while it has it, `WorkDock`). */
   onFocusChange?: (focused: boolean) => void;
+  /** Called when the text grows past, or back under, the lines the dock folds for (`composerRows.ts`). */
+  onLongTextChange?: (long: boolean) => void;
   /**
    * Bumped by the screen when something outside the composer asks for the model sheet (the
    * held-messages card's Pick model). Each new value opens what a tap on the model pill opens; 0 opens nothing.
@@ -165,7 +176,7 @@ export type NativeComposerProps = {
   /**
    * The most height the composer may take, measured by the screen (`NativeChatScreen`). The field
    * gives up lines to stay inside it, so the footer row with Send never ends up under the keyboard;
-   * absent, the field grows to `INPUT_MAX_HEIGHT`.
+   * absent, the field grows to its share of a usual chat's height.
    */
   room?: number;
   /** The chat's pill strip (`PillsStrip.tsx`), drawn along the box's top edge inside its border; not in a pane. */
@@ -202,17 +213,17 @@ const ACTION_GAP = 4;
 const COPY_REPORT_PILL_WIDTH = 104;
 /** The not-ready readiness colour, which the Copy Report pill shares with the Terminal View glyph. */
 const NOT_READY_TINT = '#f0a3a3';
-const SEND_WIDTH = 30;
+const SEND_WIDTH = 32;
 const FOOTER_GAP = 8;
+/** The box's inset on either side, up to the leading icon and to Send. */
+const CARD_PADDING = 14;
 const CLEARANCE = 8;
-const INPUT_MAX_HEIGHT = 168;
+/** The chat's height before the screen has measured it, for the field's share of it. */
+const CHAT_HEIGHT_ESTIMATE = 640;
 /** The fewest the field shrinks to when the room is short: two lines, which scroll inside it. */
 const INPUT_MIN_HEIGHT = 44;
 /** The box's one border: a hairline along its top edge (`styles.dock`). */
 const CARD_BORDER = StyleSheet.hairlineWidth;
-/** The collapsed inner body before its first collapse is measured: under `styles.dock`'s top border. */
-const COLLAPSED_CARD_ESTIMATE = 6 + Math.max(COLLAPSED_INPUT_HEIGHT, CONTROL_WIDTH, SEND_WIDTH) + 6;
-
 /** How often a composer focus may re-read the agent's screen for the readiness light. */
 const TAIL_READ_INTERVAL_MS = 15_000;
 
@@ -304,7 +315,6 @@ export function dictationMenuRows({
 
 const CONTROL_GLYPHS: Record<ComposerControlId, GlyphName> = {
   note: 'note',
-  attach: 'paperclip',
   terminal: 'terminal-2',
 };
 
@@ -322,6 +332,7 @@ export function NativeComposer({
   openAccountsRequestId = 0,
   focusRequestId = 0,
   onFocusChange,
+  onLongTextChange,
   openModelRequestId = 0,
   voiceCallTitle = '',
   voiceCallGbotName = '',
@@ -542,9 +553,6 @@ export function NativeComposer({
       now.content === content && now.field === fieldHeight ? now : { ...now, content, field: fieldHeight }
     );
   }, []);
-  const requestedCollapsed = document?.composerCollapsed === true;
-  // `styles.cardInner` sits inside `styles.card`'s border, so the animated container has no border.
-  const motion = useComposerMotion(requestedCollapsed, 0, COLLAPSED_CARD_ESTIMATE);
   const field = useRef<ComposerInputHandle>(null);
   const chatEnterSends = useChatEnterSends();
   const chatAutoList = useChatAutoList();
@@ -559,6 +567,8 @@ export function NativeComposer({
    * in the chat.
    */
   const [attachError, setAttachError] = useState<string | null>(null);
+  // Broadcast mode: an attach error can name a path with the computer's user in it.
+  const shownAttachError = useWasmMaskedText(attachError ?? '');
   const [focused, setFocused] = useState(false);
   const pendingPick = useRef<AttachSource | null>(null);
   /** A `/`, `@` or `+` the send menu chose, typed into the draft when the menu has closed. */
@@ -668,6 +678,25 @@ export function NativeComposer({
   const terminalFixed = !compact && available('terminal') && !(document !== null && rowFolded(document, 'terminal'));
   const [footerWidth, setFooterWidth] = useState(0);
   const [optionsWidth, setOptionsWidth] = useState(0);
+  const [iconOptionsWidth, setIconOptionsWidth] = useState(0);
+  // More actions, Terminal View, the headset and Dictate never fold, so their width is fixed with Send's.
+  const fixedToolbarWidth =
+    (1 +
+      (terminalFixed ? 1 : 0) +
+      (voiceShown ? 1 : 0) +
+      (available('dictate') ? 1 : 0)) *
+      (CONTROL_WIDTH + ACTION_GAP) +
+    SEND_WIDTH +
+    (terminalFixed && document?.terminalTail?.readiness === 'notReady' ? COPY_REPORT_PILL_WIDTH + ACTION_GAP : 0);
+  // The draft as the field shows it, its chips as their labels, measured by the hidden texts under the row.
+  const shownText = useMemo(() => measuredText(projectDraft(text, references).shown), [text, references]);
+  const [textWidth, setTextWidth] = useState(0);
+  const [textHeight, setTextHeight] = useState(0);
+  const lines = shownText.length === 0 ? 1 : linesOf(textHeight);
+  const longText = lines > INBOX_FOLDS_PAST_LINES;
+  useEffect(() => {
+    onLongTextChange?.(longText);
+  }, [longText, onLongTextChange]);
   const sentMeasurement = useRef('');
   const composerReady = model?.ready === true;
   useEffect(() => {
@@ -679,19 +708,16 @@ export function NativeComposer({
         width: CONTROL_WIDTH,
       }),
     );
-    // More actions, Terminal View, the headset and Dictate never fold, so they are part of the fixed width with Send.
-    const fixed = 1 + (terminalFixed ? 1 : 0) + (voiceShown ? 1 : 0) + (available('dictate') ? 1 : 0);
     const labels = obj(document.optionLabels);
     const measurements = {
       available: footerWidth,
       options: optionsWidth,
       actions:
-        (fixed + controls.length) * (CONTROL_WIDTH + ACTION_GAP) +
-        SEND_WIDTH +
-        (terminalFixed && document.terminalTail?.readiness === 'notReady' ? COPY_REPORT_PILL_WIDTH + ACTION_GAP : 0),
+        controls.length * (CONTROL_WIDTH + ACTION_GAP) + fixedToolbarWidth,
       footerGap: FOOTER_GAP,
       actionGap: ACTION_GAP,
       clearance: CLEARANCE,
+      textRoom: ONE_ROW_TEXT_ROOM,
       // The context meter folds into More actions only where Session details does not carry it (`menus.ts`).
       hasOverflowOptions:
         (isTrue(labels, 'showOptions') && obj(document.modelMenu) === null) ||
@@ -702,7 +728,7 @@ export function NativeComposer({
     if (key === sentMeasurement.current) return;
     sentMeasurement.current = key;
     dispatch({ type: 'measureComposer', measurements });
-  }, [compact, document, composerReady, footerWidth, optionsWidth, available, dispatch, terminalFixed, voiceShown]);
+  }, [compact, document, composerReady, footerWidth, optionsWidth, available, dispatch, fixedToolbarWidth]);
 
   // ---- menus and host actions --------------------------------------------------------------------
 
@@ -787,8 +813,6 @@ export function NativeComposer({
             onExpandedChange?.(false);
             return;
           }
-          // A box closed to one line by a scroll opens first, then takes the room.
-          if (document?.composerCollapsed === true) dispatch({ type: 'composerExpand', editor: true });
           onExpandedChange?.(true);
           field.current?.focus();
           return;
@@ -814,7 +838,6 @@ export function NativeComposer({
     [
       dictation,
       dispatch,
-      document?.composerCollapsed,
       document?.nonCliMode,
       expanded,
       host,
@@ -1308,7 +1331,6 @@ export function NativeComposer({
           rows: optionMenuRows(document, 'mode'),
         }
       : null;
-  const collapsed = motion.collapsed;
   // A picture whose upload failed counts as a draft: Send uploads it again (`RustChatHost.retryFailedPictures`).
   const hasDraft = text.trim().length > 0 || (model?.failedPictures.length ?? 0) > 0;
   const placeholder = phonePlaceholder(document?.composerPlaceholder ?? '', available('dictate'));
@@ -1320,7 +1342,7 @@ export function NativeComposer({
    * keyboard open, an attachment and a long draft, the field grew until the footer (model, Send)
    * sat under the keyboard on Android. The field now takes only the room the screen has left
    * (`room`, which keeps a strip of the transcript) after the composer's other rows, the card's
-   * attachments and footer and the keyboard's padding, between two lines and `INPUT_MAX_HEIGHT`,
+   * attachments and footer and the keyboard's padding, between two lines and its share of the chat (`fieldMaxHeight`),
    * and scrolls the rest of the draft inside itself.
    */
   const measured = frame.cardTop >= 0 && frame.content >= 0 && frame.field >= 0;
@@ -1328,10 +1350,11 @@ export function NativeComposer({
   // KeyboardLiftedView hands to its child in the very render it changes, so the field is never sized for
   // the previous keyboard.
   // Expanded (More actions' Expand), the field takes all of that room, so the box fills the chat.
-  const fillsRoom = expanded === true && room !== undefined && measured && !collapsed;
+  const fillsRoom = expanded === true && room !== undefined && measured;
+  const shareOfChat = fieldMaxHeight(room ?? CHAT_HEIGHT_ESTIMATE);
   const roomForField = (bottom: number): number =>
     room === undefined || !measured
-      ? INPUT_MAX_HEIGHT
+      ? shareOfChat
       : room -
         (frame.cardTop +
           (compact ? 0 : stripHeight) +
@@ -1340,8 +1363,14 @@ export function NativeComposer({
           (statusLineShown ? statusLineHeight : 0) +
           bottom);
   const inputMaxHeightFor = (bottom: number): number =>
-    Math.max(INPUT_MIN_HEIGHT, fillsRoom ? roomForField(bottom) : Math.min(INPUT_MAX_HEIGHT, roomForField(bottom)));
+    Math.max(INPUT_MIN_HEIGHT, fillsRoom ? roomForField(bottom) : Math.min(shareOfChat, roomForField(bottom)));
 
+  const boostHint =
+    !compact &&
+    document?.boosts?.hint != null &&
+    (Boolean(document.boosts.hint.title?.trim()) || Boolean(document.boosts.hint.text?.trim()))
+      ? document.boosts.hint
+      : null;
   const draftToggles: DraftStripToggles | null =
     document?.worktreeTray != null && document.worktreeTray.status == null
       ? {
@@ -1355,7 +1384,7 @@ export function NativeComposer({
         }
       : null;
   const controlPanel =
-    !collapsed && controlMachine && (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
+    controlMachine && (document?.coordinatorControl || document?.firstMessageCard || draftCoordinatorMode) ? (
       <CoordinatorControl
         key={sessionId + controlMachine.id}
         machine={controlMachine}
@@ -1374,6 +1403,124 @@ export function NativeComposer({
         }
       />
     ) : null;
+  const toolbarPanel = compact || !renderStrip ? controlPanel : null;
+  const leadIn = document !== null ? optionPillsLeadIn(document, compact) : 0;
+  const rowFit = fitRow({
+    width: footerWidth,
+    pills: Math.max(0, optionsWidth - leadIn),
+    iconPills: Math.max(0, iconOptionsWidth - leadIn),
+    toolbar: fixedToolbarWidth,
+    gap: FOOTER_GAP,
+    text: shownText,
+    textWidth,
+  });
+  // The expanded box and what only a new chat's box holds keep the text on a row of its own.
+  const fit =
+    expanded === true || boostHint !== null || toolbarPanel !== null ? { oneRow: false, iconOnly: false } : rowFit;
+  const bareRow =
+    fit.oneRow &&
+    document?.firstMessageCard == null &&
+    !draftCoordinatorMode &&
+    (document?.queue.prompts.length ?? 0) === 0 &&
+    (document?.pendingAttachments ?? 0) === 0 &&
+    (model?.failedPictures.length ?? 0) === 0 &&
+    !references.some((reference) => reference.kind === 'image');
+  const expandShown =
+    onExpandedChange !== undefined && !compact && (expanded === true || lines >= EXPAND_SHOWS_FROM_LINES);
+  const options = (
+                      <View
+                        style={[
+                          styles.options,
+                          fit.oneRow ? styles.optionsFixed : null,
+                          { marginLeft: document !== null ? -optionPillsLeadIn(document, compact) : 0 },
+                        ]}
+                      >
+                        {document !== null ? (
+                          <OptionPills document={document} onOpen={openPill} modelOnly={compact} iconOnly={fit.iconOnly} />
+                        ) : null}
+                      </View>
+  );
+  const toolbar = (
+                      <View style={styles.toolbar}>
+                        {toolbarPanel}
+                        <ToolbarButton
+                          glyph="dots"
+                          label={
+                            document !== null && terminalIssue(document) !== null
+                              ? `More actions. Terminal problem: ${terminalIssue(document)}`
+                              : 'More actions'
+                          }
+                          onPress={openMore}
+                          disabled={document === null}
+                          tint={document !== null && terminalIssue(document) !== null ? NOT_READY_TINT : null}
+                        />
+                        {document !== null && !compact
+                          ? COMPOSER_CONTROLS.filter(
+                              (control) =>
+                                available(control.id) &&
+                                (control.id === 'terminal' ? terminalFixed : !overflowed(document, control.id)),
+                            ).map((control) => {
+                              const glyph = CONTROL_GLYPHS[control.id];
+                              const pressed = control.id === 'note' && document.composerChrome.notePressed;
+                              const badge = control.id === 'note' && document.composerChrome.notePresence ? '' : null;
+                              // Copy Report sits right before the Terminal View glyph while it reads not ready
+                              // (desktop `toolbar.rs`, CDXC:SessionChat 2026-10-25).
+                              const report =
+                                control.id === 'terminal' && document.terminalTail?.readiness === 'notReady' ? (
+                                  <CopyReportPill key="copyReport" onPress={() => dispatch({ type: 'copyReport' })} />
+                                ) : null;
+                              return [
+                                report,
+                                <ToolbarButton
+                                  key={control.id}
+                                  glyph={glyph}
+                                  label={control.label}
+                                  pressed={pressed}
+                                  badge={badge}
+                                  tint={control.id === 'terminal' ? terminalReadinessTint(document) : null}
+                                  onPress={() => performComposerAction(control.action)}
+                                />,
+                              ];
+                            })
+                          : null}
+                        {voiceShown ? (
+                          <ToolbarButton
+                            glyph="headset"
+                            label={voiceLit ? 'Voice mode on: open the voice agent' : 'Talk to the voice agent'}
+                            tint={voiceLit ? P.accent : null}
+                            onPress={() => host('voiceAgent')}
+                          />
+                        ) : null}
+                        {available('dictate') ? (
+                          <ToolbarButton
+                            glyph={dictation.listening ? 'player-stop' : 'microphone'}
+                            label={
+                              dictation.listening
+                                ? 'Stop dictating'
+                                : !dictation.ready
+                                  ? `Dictate isn't ready on ${machineLabel ?? 'your computer'}`
+                                  : dictation.onPhone
+                                    ? 'Dictate · This phone'
+                                    : dictation.engine !== null
+                                      ? `Dictate · ${dictation.engine.label}`
+                                      : 'Dictate'
+                            }
+                            dimmed={!dictation.ready && !dictation.listening}
+                            pressed={dictation.listening}
+                            onPress={() => performComposerAction('dictate')}
+                            onLongPress={openDictationMenu}
+                          />
+                        ) : null}
+                        <SendControl
+                          document={document}
+                          hasDraft={hasDraft || draftCoordinatorMode}
+                          ready={model.ready && !holdSend}
+                          submit={submitDraft}
+                          dispatch={dispatch}
+                          onHold={openSendMenu}
+                        />
+                      </View>
+  );
   const stripNode = renderStrip !== undefined ? renderStrip(draftToggles, controlPanel) : strip;
 
   return (
@@ -1396,7 +1543,7 @@ export function NativeComposer({
               icon="alert-circle"
               hue={toneLook('error', P.light).hue}
               title="Couldn't attach"
-              text={attachError}
+              text={shownAttachError}
               onDismiss={() => setAttachError(null)}
               dismissLabel="Dismiss"
             />
@@ -1544,6 +1691,9 @@ export function NativeComposer({
                     ? (document?.worktreeTray?.worktrees ?? []).map((worktree) => ({
                         projectId: '',
                         label: worktree.name,
+                        ...(worktree.realName !== undefined && worktree.realName.length > 0
+                          ? { matchLabel: worktree.realName }
+                          : {}),
                         branch: worktree.branch.length > 0 ? worktree.branch : null,
                         key: worktree.worktreeKey,
                       }))
@@ -1582,25 +1732,24 @@ export function NativeComposer({
                   {stripNode}
                 </View>
               ) : null}
-              <Animated.View style={[styles.cardInner, motion.cardStyle]}>
+              <View>
                 <Pressable
                   ref={contentRef}
                   accessible={false}
                   onPress={() => {
-                    if (requestedCollapsed) dispatch({ type: 'composerExpand', editor: true });
                     field.current?.focus();
                   }}
                   onLayout={(event: LayoutChangeEvent) => {
-                    motion.onContentLayout(event);
-                    if (!collapsed) measureContent();
+                    setFooterWidth(Math.round(event.nativeEvent.layout.width) - CARD_PADDING * 2);
+                    measureContent();
                   }}
-                  style={[styles.cardBody, collapsed ? styles.cardCollapsed : null]}
+                  style={[styles.cardBody, bareRow ? styles.cardOneRow : null]}
                 >
                   {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
-                  {!collapsed && document !== null ? (
+                  {document !== null ? (
                     <FirstMessageCard document={document} dispatch={dispatch} />
                   ) : null}
-                  {!collapsed && document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
+                  {document?.worktreeTray && document.firstMessageCard == null && draftCoordinatorMode ? (
                     /* CDXC:Coordinators 2026-12-08 DECISION: User (Coordinator start card options, Q2 "A"): one line, "Coordinator · you talk to it, it hands the work to threads", with an ⓘ that shows the four Recommended points (hover on the desktop, tap here). The hidden first line (FIRST_LINE) is still sent but no longer shown: "the user doesn't need to know about the 1st message we're attaching". SEE-ALSO: apps/desktop/src/app/native_chat/first_message_card.rs `render_draft_coordinator_card`. */
                     <View style={styles.coordinatorDraftLine} accessibilityLabel={`Coordinator ${DRAFT_COORDINATOR_LINE}`}>
                       <Glyph name="coordinator-crown-points" size={13} color={P.muted} />
@@ -1618,7 +1767,7 @@ export function NativeComposer({
                       </Pressable>
                     </View>
                   ) : null}
-                  {!collapsed && document !== null ? (
+                  {document !== null ? (
                     <AttachmentPreviews
                       references={references}
                       pending={document.pendingAttachments}
@@ -1632,30 +1781,12 @@ export function NativeComposer({
                     />
                   ) : null}
                   {document !== null ? <QueueList document={document} dispatch={dispatch} /> : null}
-                  {(() => {
-                    const boostHint =
-                      !collapsed &&
-                      !compact &&
-                      document?.boosts?.hint != null &&
-                      (Boolean(document.boosts.hint.title?.trim()) || Boolean(document.boosts.hint.text?.trim()))
-                        ? document.boosts.hint
-                        : null;
-                    return (
-                      <View
-                        style={
-                          collapsed
-                            ? styles.collapsedRow
-                            : boostHint !== null
-                              ? styles.editorWithChipRow
-                              : null
-                        }
-                      >
+                  <View style={[styles.editorRow, fit.oneRow ? styles.oneRow : null]}>
+                    {fit.oneRow ? options : null}
                         <View
                           ref={fieldRef}
-                          style={collapsed || boostHint !== null ? styles.grow : null}
-                          onLayout={() => {
-                            if (!collapsed) measureContent();
-                          }}
+                          style={styles.grow}
+                          onLayout={measureContent}
                         >
                           <ComposerInput
                             ref={field}
@@ -1679,7 +1810,6 @@ export function NativeComposer({
                             parseAnswered={parseAnswered}
                             parse={parseDraftReferences}
                             placeholder={placeholder}
-                            collapsed={collapsed}
                             maxHeight={inputMaxHeightFor(bottom)}
                             {...(fillsRoom ? { minHeight: inputMaxHeightFor(bottom) } : {})}
                             onTextChange={(next) => {
@@ -1737,162 +1867,82 @@ export function NativeComposer({
                             }}
                           />
                         </View>
-                        {boostHint !== null ? <BoostHintChip hint={boostHint} dispatch={dispatch} /> : null}
-                        {collapsed ? (
-                          // Collapsed, desktop's toolbar keeps More actions beside Send (`render_toolbar`).
-                          <ToolbarButton glyph="dots" label="More actions" onPress={openMore} disabled={document === null} />
-                        ) : null}
-                        {collapsed ? (
-                          <SendControl
-                            document={document}
-                            hasDraft={hasDraft || draftCoordinatorMode}
-                            ready={model.ready && !holdSend}
-                            submit={submitDraft}
-                            dispatch={dispatch}
-                            onHold={openSendMenu}
-                          />
-                        ) : null}
-                      </View>
-                    );
-                  })()}
-                  {/* Quiet lines about the box itself, under its text (`BoxNotes.tsx`). */}
-                  {!collapsed ? (
-                    <SecretSendWarning
-                      model={model}
-                      cardOpen={secretRequestOpen(document)}
-                    />
-                  ) : null}
-                  {!collapsed && document !== null ? <BoxNotes document={document} /> : null}
-                  {!collapsed ? (
-                    <Animated.View
-                      style={[styles.footer, motion.controlsStyle]}
-                      onLayout={(event: LayoutChangeEvent) => setFooterWidth(Math.round(event.nativeEvent.layout.width))}
-                    >
-                      <View
-                        style={[
-                          styles.options,
-                          { marginLeft: document !== null ? -optionPillsLeadIn(document, compact) : 0 },
-                        ]}
+                    {boostHint !== null ? <BoostHintChip hint={boostHint} dispatch={dispatch} /> : null}
+                    {expandShown ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={expanded === true ? 'Collapse' : 'Expand'}
+                        hitSlop={8}
+                        onPress={() => performComposerAction('toggleExpanded')}
+                        style={({ pressed }) => [styles.expand, pressed ? styles.controlPressed : null]}
                       >
-                        {document !== null ? (
-                          <OptionPills document={document} onOpen={openPill} modelOnly={compact} />
-                        ) : null}
-                      </View>
-                      <View style={styles.toolbar}>
-                        {compact || !renderStrip ? controlPanel : null}
-                        <ToolbarButton
-                          glyph="dots"
-                          label={
-                            document !== null && terminalIssue(document) !== null
-                              ? `More actions. Terminal problem: ${terminalIssue(document)}`
-                              : 'More actions'
-                          }
-                          onPress={openMore}
-                          disabled={document === null}
-                          tint={document !== null && terminalIssue(document) !== null ? NOT_READY_TINT : null}
-                        />
-                        {document !== null && !compact
-                          ? COMPOSER_CONTROLS.filter(
-                              (control) =>
-                                available(control.id) &&
-                                (control.id === 'terminal' ? terminalFixed : !overflowed(document, control.id)),
-                            ).map((control) => {
-                              const glyph = CONTROL_GLYPHS[control.id];
-                              const pressed = control.id === 'note' && document.composerChrome.notePressed;
-                              const badge = control.id === 'note' && document.composerChrome.notePresence ? '' : null;
-                              // Copy Report sits right before the Terminal View glyph while it reads not ready
-                              // (desktop `toolbar.rs`, CDXC:SessionChat 2026-10-25).
-                              const report =
-                                control.id === 'terminal' && document.terminalTail?.readiness === 'notReady' ? (
-                                  <CopyReportPill key="copyReport" onPress={() => dispatch({ type: 'copyReport' })} />
-                                ) : null;
-                              return [
-                                report,
-                                <ToolbarButton
-                                  key={control.id}
-                                  glyph={glyph}
-                                  label={control.label}
-                                  pressed={pressed}
-                                  badge={badge}
-                                  tint={control.id === 'terminal' ? terminalReadinessTint(document) : null}
-                                  onPress={() => performComposerAction(control.action)}
-                                />,
-                              ];
-                            })
-                          : null}
-                        {voiceShown ? (
-                          <ToolbarButton
-                            glyph="headset"
-                            label={voiceLit ? 'Voice mode on: open the voice agent' : 'Talk to the voice agent'}
-                            tint={voiceLit ? P.accent : null}
-                            onPress={() => host('voiceAgent')}
-                          />
-                        ) : null}
-                        {available('dictate') ? (
-                          <ToolbarButton
-                            glyph={dictation.listening ? 'player-stop' : 'microphone'}
-                            label={
-                              dictation.listening
-                                ? 'Stop dictating'
-                                : !dictation.ready
-                                  ? `Dictate isn't ready on ${machineLabel ?? 'your computer'}`
-                                  : dictation.onPhone
-                                    ? 'Dictate · This phone'
-                                    : dictation.engine !== null
-                                      ? `Dictate · ${dictation.engine.label}`
-                                      : 'Dictate'
-                            }
-                            dimmed={!dictation.ready && !dictation.listening}
-                            pressed={dictation.listening}
-                            onPress={() => performComposerAction('dictate')}
-                            onLongPress={openDictationMenu}
-                          />
-                        ) : null}
-                        <SendControl
-                          document={document}
-                          hasDraft={hasDraft || draftCoordinatorMode}
-                          ready={model.ready && !holdSend}
-                          submit={submitDraft}
-                          dispatch={dispatch}
-                          onHold={openSendMenu}
-                        />
-                      </View>
-                      {document !== null && !compact ? (
-                        <View
-                          style={styles.measure}
-                          pointerEvents="none"
-                          onLayout={(event) => setOptionsWidth(Math.round(event.nativeEvent.layout.width))}
-                        >
-                          <OptionPills
-                            document={
-                              {
-                                ...document,
-                                composerOverflow: { overflowed: [], optionsOverflowed: false },
-                              } as ChatDocument
-                            }
-                            onOpen={() => undefined}
-                          />
+                        <Glyph name={expanded === true ? 'minimize' : 'maximize'} size={16} color={P.muted} />
+                      </Pressable>
+                    ) : null}
+                    {fit.oneRow ? toolbar : null}
+                  </View>
+                  {/* Quiet lines about the box itself, under its text (`BoxNotes.tsx`). */}
+                  <SecretSendWarning model={model} cardOpen={secretRequestOpen(document)} />
+                  {document !== null ? <BoxNotes document={document} /> : null}
+                  {fit.oneRow ? null : (
+                    <View style={styles.footer}>
+                      {options}
+                      {toolbar}
+                    </View>
+                  )}
+                  {/* The text and the pills at their full size, unseen: what the row is fitted from (`composerRows.ts`). */}
+                  <View
+                    style={styles.measure}
+                    pointerEvents="none"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    {shownText.length > 0 ? (
+                      <>
+                        <View style={styles.measureLine}>
+                          <Text
+                            style={styles.measureText}
+                            onLayout={(event: LayoutChangeEvent) => setTextWidth(Math.ceil(event.nativeEvent.layout.width))}
+                          >
+                            {shownText}
+                          </Text>
                         </View>
-                      ) : null}
-                    </Animated.View>
-                  ) : null}
+                        <Text
+                          style={[styles.measureText, { width: Math.max(1, footerWidth) }]}
+                          onLayout={(event: LayoutChangeEvent) => setTextHeight(event.nativeEvent.layout.height)}
+                        >
+                          {shownText}
+                        </Text>
+                      </>
+                    ) : null}
+                    {document !== null
+                      ? ([false, true] as const).map((iconOnly) => (
+                          <View
+                            key={String(iconOnly)}
+                            style={styles.measurePills}
+                            onLayout={(event: LayoutChangeEvent) =>
+                              (iconOnly ? setIconOptionsWidth : setOptionsWidth)(
+                                Math.round(event.nativeEvent.layout.width),
+                              )
+                            }
+                          >
+                            <OptionPills
+                              document={
+                                {
+                                  ...document,
+                                  composerOverflow: { overflowed: [], optionsOverflowed: false },
+                                } as ChatDocument
+                              }
+                              onOpen={() => undefined}
+                              modelOnly={compact}
+                              iconOnly={iconOnly}
+                            />
+                          </View>
+                        ))
+                      : null}
+                  </View>
                 </Pressable>
-                {/* Non-interactive mirror of the collapsed `...` + Send slot that cross-fades cleanly
-                    during collapse/expand transitions so those controls never pop. */}
-                {!collapsed && motion.showCompactOverlay ? (
-                  <Animated.View pointerEvents="none" style={[styles.compactOverlay, motion.compactControlsStyle]}>
-                    <ToolbarButton glyph="dots" label="More actions" onPress={openMore} disabled={document === null} />
-                    <SendControl
-                      document={document}
-                      hasDraft={hasDraft || draftCoordinatorMode}
-                      ready={model.ready && !holdSend}
-                      submit={submitDraft}
-                      dispatch={dispatch}
-                      onHold={openSendMenu}
-                    />
-                  </Animated.View>
-                ) : null}
-              </Animated.View>
+              </View>
             </View>
             {statusLineShown && document !== null ? (
               <View
@@ -1981,7 +2031,10 @@ function ToolbarButton({
       hitSlop={4}
       onPress={onPress}
       {...(onLongPress !== undefined ? { onLongPress } : {})}
-      style={({ pressed: touching }) => [styles.control, pressed || touching ? styles.controlPressed : null]}
+      style={({ pressed: touching }) => [
+        styles.control,
+        pressed || touching ? styles.controlFilledPressed : styles.controlFilled,
+      ]}
     >
       <View style={dimmed ? styles.dimmed : null}>
         <Glyph name={glyph} size={18} color={tint ?? (pressed ? P.controlPrimary : P.primary)} />
@@ -2011,29 +2064,18 @@ const useStyles = themedStyles((P) => ({
   dockFocused: { borderTopColor: P.ring },
   card: { overflow: 'hidden' },
   statusLine: { paddingHorizontal: 10, paddingBottom: 4 },
-  /** The box's content under the strip; it clips it while its height tweens. */
-  cardInner: {
-    overflow: 'hidden',
-  },
-  /** The card's content at its natural height; the card clips it while its height tweens. */
+  /** The box's content under the strip. */
   cardBody: {
-    paddingHorizontal: 14,
+    paddingHorizontal: CARD_PADDING,
     paddingTop: 10,
     paddingBottom: 8,
     gap: 6,
   },
-  cardCollapsed: { paddingTop: 6, paddingBottom: 6 },
-  collapsedRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  editorWithChipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  compactOverlay: {
-    position: 'absolute',
-    top: 6,
-    right: 14,
-    height: CONTROL_WIDTH,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
+  /** One row and nothing over it: a 32pt button centred in 48. */
+  cardOneRow: { paddingTop: 8 },
+  editorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: FOOTER_GAP },
+  oneRow: { alignItems: 'center' },
+  expand: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1, minWidth: 0 },
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: FOOTER_GAP },
   /*
@@ -2044,6 +2086,7 @@ const useStyles = themedStyles((P) => ({
    * from the other one.
    */
   options: { flexShrink: 1, minWidth: 0, flexDirection: 'row' },
+  optionsFixed: { flexShrink: 0 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginLeft: 'auto' },
   control: {
     width: CONTROL_WIDTH,
@@ -2053,6 +2096,8 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   controlPressed: { backgroundColor: P.border },
+  controlFilled: { backgroundColor: P.neutralFill },
+  controlFilledPressed: { backgroundColor: P.neutralFillPressed },
   dimmed: { opacity: 0.38 },
   reportPill: {
     height: CONTROL_WIDTH,
@@ -2079,7 +2124,12 @@ const useStyles = themedStyles((P) => ({
     justifyContent: 'center',
   },
   badgeText: { color: P.background, fontSize: 11, lineHeight: 11, fontWeight: '600' },
-  measure: { position: 'absolute', left: 0, top: 0, opacity: 0, flexDirection: 'row' },
+  /** No size of its own and clipped, so what is measured in it never moves the box. */
+  measure: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, opacity: 0, overflow: 'hidden' },
+  measureLine: { position: 'absolute', width: 4_000, flexDirection: 'row' },
+  /** The field's own text (`ComposerInput`). */
+  measureText: { position: 'absolute', color: P.foreground, fontSize: 15, lineHeight: 21 },
+  measurePills: { position: 'absolute', left: 0, top: 0, width: 'auto', flexDirection: 'row' },
   coordinatorDraftLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4, paddingHorizontal: 4 },
   coordinatorDraftTitle: { color: P.foreground, fontSize: 12.5, lineHeight: 18, fontWeight: '600' },
   coordinatorDraftWords: { flexShrink: 1, color: P.muted, fontSize: 12.5, lineHeight: 18 },

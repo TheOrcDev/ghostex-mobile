@@ -14,6 +14,10 @@ import { Appearance } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import type { TerminalRuntimeSettings } from '../../modules/ghostex-native/src/GhostexNative.types';
+import { getKnownMaskValues } from '../broadcast/mask';
+import { useMachinesStore } from '../machines/store';
+import { isBroadcastModeOn } from '../settingsSync/broadcastMode';
+import { useSyncedEntriesStore } from '../settingsSync/syncedEntries';
 import { useTerminalStore } from '../terminal/sessions';
 import { systemIsLightNow, useSetupPreviewStore } from '../theme/setupPreview';
 import { terminalColours } from '../theme/terminalColours';
@@ -24,6 +28,8 @@ let lastRuntimeJson = '';
 let lastFontSize: number | null = null;
 
 function runtimeSettings(settings: GhostexSettings, systemIsLight: boolean): TerminalRuntimeSettings {
+  const broadcastMode = isBroadcastModeOn();
+  const known = broadcastMode ? getKnownMaskValues() : null;
   return {
     autoScroll: settings.autoScroll,
     cursorStyle: settings.cursorStyle,
@@ -31,6 +37,10 @@ function runtimeSettings(settings: GhostexSettings, systemIsLight: boolean): Ter
     softKeyboardEnabled: settings.softKeyboardEnabled,
     openUrlsOnTap: settings.openUrlsOnTap,
     colors: terminalColours(settings, systemIsLight),
+    broadcastMode,
+    broadcastKnownHosts: known ? [...(known.hosts ?? [])] : [],
+    broadcastKnownUsernames: known ? [...(known.usernames ?? [])] : [],
+    broadcastKnownEmails: known ? [...(known.emails ?? [])] : [],
   };
 }
 
@@ -69,6 +79,8 @@ export function initSettingsNativeSync(): void {
     syncDefaultFontSize(state.settings);
   };
   useSettingsStore.subscribe(apply);
+  useSyncedEntriesStore.subscribe(apply);
+  useMachinesStore.subscribe(apply);
   // The Themes page's preview of the other setup draws the terminals in it too (theme/setupPreview.ts).
   useSetupPreviewStore.subscribe(apply);
   Appearance.addChangeListener(apply);

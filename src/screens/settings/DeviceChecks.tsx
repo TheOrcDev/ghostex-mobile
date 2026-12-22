@@ -18,6 +18,7 @@ import { useSettingsStore } from '../../settings/store';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
 import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
+import { Masked } from '../../broadcast/Masked';
 
 // Settings follows the app’s light/dark choice even if chat has a separate override.
 // Resolve the chat box role for that surface so its text and background stay paired.
@@ -663,16 +664,24 @@ function Network({
         <View style={{ padding: 12, gap: 10 }}>
           <View style={{ borderTopWidth: 1, borderColor: a.border, paddingTop: 10, gap: 4 }}>
             <Text style={styles.linkTitle}>{chosen ? chosen.source + ' → ' + chosen.target : nodes.get(active)}</Text>
+            {/* The report's routes, reasons and fixes are the computers' words (addresses included): masked like any
+                drawn text in Broadcast mode. */}
             <Text style={styles.linkDescription}>
-              {chosen
-                ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
-                : entry
-                  ? entry.reason || entry.route || phoneState[entry.status]
-                  : 'No direct connection from this phone. Manage this connection on the computer where it was saved.'}
+              <Masked
+                text={
+                  chosen
+                    ? field(chosen.device, 'route') + ' · ' + status(chosen.device, stale)
+                    : entry
+                      ? entry.reason || entry.route || phoneState[entry.status]
+                      : 'No direct connection from this phone. Manage this connection on the computer where it was saved.'
+                }
+              />
             </Text>
           </View>
           {chosen?.device.fix && !stale ? (
-            <Text style={styles.linkDescription}>{field(chosen.device, 'fix')}</Text>
+            <Text style={styles.linkDescription}>
+              <Masked text={field(chosen.device, 'fix')} />
+            </Text>
           ) : null}
           {entry && chosen ? <Text style={styles.linkTitle}>{entry.name}</Text> : null}
           {entry ? (
@@ -1235,7 +1244,7 @@ export function DeviceChecks({
         {stale && trouble ? <Caption>Connection status needs a refresh.</Caption> : null}
         {progress ? (
           <Text accessibilityLiveRegion="polite" style={styles.linkDescription}>
-            {progress}
+            <Masked text={progress} />
           </Text>
         ) : null}
         {ready ? (
@@ -1335,7 +1344,11 @@ export function DeviceChecks({
             <View key={row.key}>{row.render(i === 0)}</View>
           ))}
         </View>
-        {details && trouble && phone ? <Caption>This phone · Tailscale {phone}</Caption> : null}
+        {details && trouble && phone ? (
+          <Caption>
+            This phone · Tailscale <Masked text={phone} />
+          </Caption>
+        ) : null}
         {details && trouble
           ? edges
               .filter((e) =>
@@ -1383,14 +1396,16 @@ export function DeviceChecks({
                       <Text
                         style={{ fontSize: 13, color: d.state === 'failed' ? appearance.danger : appearance.muted }}
                       >
-                        {status(d, old)}
+                        <Masked text={status(d, old)} />
                       </Text>
                     </View>
                     {d.kind === 'computer' ? (
                       <>
-                        <Text style={{ fontSize: 14, color: appearance.foreground }}>{adviceSentence(d, old)}</Text>
+                        <Text style={{ fontSize: 14, color: appearance.foreground }}>
+                          <Masked text={adviceSentence(d, old)} />
+                        </Text>
                         <Caption>
-                          Last contact: {seen} · Route: {field(d, 'route')}
+                          Last contact: {seen} · Route: <Masked text={field(d, 'route')} />
                         </Caption>
                         {open ? (
                           <View style={{ gap: 8 }}>
@@ -1437,7 +1452,7 @@ export function DeviceChecks({
                       </>
                     ) : (
                       <Caption>
-                        {field(d, 'route')} · {route(d)}
+                        <Masked text={field(d, 'route')} /> · <Masked text={route(d)} />
                       </Caption>
                     )}
                   </View>
@@ -1462,22 +1477,30 @@ export function DeviceChecks({
                 borderRadius: 12,
               }}
             >
-              <Text style={styles.linkTitle}>{local ? deviceName(local) : name}</Text>
-              <Caption>{report.summary}</Caption>
+              <Text style={styles.linkTitle}>{local ? <Masked text={deviceName(local)} /> : name}</Text>
+              <Caption>
+                <Masked text={report.summary} />
+              </Caption>
               {local ? (
                 <>
                   <Caption>
-                    Local only · Tailscale {field(local, 'tailscale')} · Easy Connect {field(local, 'easyConnect')} ·
-                    SSH {field(local, 'ssh')}
+                    Local only · Tailscale <Masked text={field(local, 'tailscale')} /> · Easy Connect{' '}
+                    <Masked text={field(local, 'easyConnect')} /> · SSH <Masked text={field(local, 'ssh')} />
                   </Caption>
-                  {local.fix ? <Caption>{field(local, 'fix')}</Caption> : null}
+                  {local.fix ? (
+                    <Caption>
+                      <Masked text={field(local, 'fix')} />
+                    </Caption>
+                  ) : null}
                   {!busy && !trial && !stale && confirm !== id
                     ? button('Recheck routes from here', () => void check(id))
                     : null}
                   {busy ? null : trial === id ? (
                     <Caption>Testing Codex…</Caption>
                   ) : outcomes[id] ? (
-                    <Caption>{outcomes[id]} Recheck before another test.</Caption>
+                    <Caption>
+                      <Masked text={outcomes[id]} /> Recheck before another test.
+                    </Caption>
                   ) : !report.confirmation || stale ? (
                     <Caption>
                       Real agent untested. A current owner connection and supported server are required.

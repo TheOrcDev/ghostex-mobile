@@ -24,9 +24,11 @@ export type CachedMachineSummary = {
   summary: GhostexMobileSummary;
 };
 
-function slimProject(project: GhostexProject): GhostexProject {
+function slimProject(project: GhostexProject, keepIcon: boolean): GhostexProject {
   const icon =
-    project.icon.imageDataUrl.length > 0 || project.icon.discoveredIconDataUrl.length > 0
+    keepIcon
+      ? project.icon
+      : project.icon.imageDataUrl.length > 0 || project.icon.discoveredIconDataUrl.length > 0
       ? { ...project.icon, imageDataUrl: '', discoveredIconDataUrl: '' }
       : project.icon;
   const gbotsBot =
@@ -70,12 +72,16 @@ function slimSession(session: GhostexSession): GhostexSession {
 /**
  * Produces a slim `GhostexMobileSummary` safe to persist on disk and hydrate on cold launch.
  * Never retains Global Quick Actions (those require a live connection).
+ * `tileProjectIds` are the projects whose icon a Space's tile draws (spaces/firstProjectIcon.ts): they keep it.
  */
-export function slimSummaryForCache(summary: GhostexMobileSummary): GhostexMobileSummary {
+export function slimSummaryForCache(
+  summary: GhostexMobileSummary,
+  tileProjectIds: ReadonlySet<string> = new Set(),
+): GhostexMobileSummary {
   return {
     ...summary,
     sessions: summary.sessions.map(slimSession),
-    projects: summary.projects.map(slimProject),
+    projects: summary.projects.map((project) => slimProject(project, tileProjectIds.has(project.projectId))),
     recentProjects: [],
     agents: [],
     quickActionsByProject: {},
@@ -95,12 +101,13 @@ export function encodeCachedSummary(
   machineId: string,
   summary: GhostexMobileSummary,
   savedAt: number,
+  tileProjectIds?: ReadonlySet<string>,
 ): string | null {
   const record: CachedMachineSummary = {
     v: INVENTORY_CACHE_VERSION,
     machineId,
     savedAt,
-    summary: slimSummaryForCache(summary),
+    summary: slimSummaryForCache(summary, tileProjectIds),
   };
   const json = JSON.stringify(record);
   if (json.length > MAX_SLIM_SUMMARY_BYTES) return null;

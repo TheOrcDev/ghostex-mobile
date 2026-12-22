@@ -12,6 +12,7 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { DocsCopy } from '../copy';
 import { measureInWindow } from '../components/common/measureInWindow';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
@@ -89,16 +90,18 @@ export function FileRowContent({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const shownName = useWasmMaskedText(file.name);
+  const shownLocation = useWasmMaskedText(location ?? '');
   return (
     <View style={[styles.row, { paddingLeft: 12 + depth * INDENT + (location === null ? CARET_SPACE : 0) }]}>
       <FileKindIcon name={file.name} size={ICON_SIZE} />
       <View style={styles.text}>
         <Text style={styles.fileName} numberOfLines={1}>
-          {file.name}
+          {shownName}
         </Text>
-        {location !== null && location.length > 0 ? (
+        {location !== null && shownLocation.length > 0 ? (
           <Text style={styles.location} numberOfLines={1}>
-            {location}
+            {shownLocation}
           </Text>
         ) : null}
       </View>
@@ -130,6 +133,8 @@ export function FolderRowContent({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const shownFolderName = useWasmMaskedText(folder.name);
+  const shownError = useWasmMaskedText(error ?? '');
   return (
     <View style={[styles.row, { paddingLeft: 12 + depth * INDENT }]}>
       <CaretRightGlyph size={12} color={appearance.muted} rotated={expanded} />
@@ -140,11 +145,11 @@ export function FolderRowContent({
       )}
       <View style={styles.text}>
         <Text style={styles.folderName} numberOfLines={1}>
-          {folder.name}
+          {shownFolderName}
         </Text>
         {error !== null ? (
           <Text style={styles.error} numberOfLines={2}>
-            {DocsCopy.folderFailed(error)}
+            {DocsCopy.folderFailed(shownError)}
           </Text>
         ) : null}
       </View>
@@ -204,11 +209,13 @@ export const FileRow = memo(function FileRow({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const rowRef = useRef<ViewInstance | null>(null);
+  const shownName = useWasmMaskedText(file.name);
+  const shownLocation = useWasmMaskedText(location ?? '');
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
-      accessibilityLabel={location !== null && location.length > 0 ? `${file.name}, ${location}` : file.name}
+      accessibilityLabel={location !== null && location.length > 0 ? `${shownName}, ${shownLocation}` : shownName}
       accessibilityActions={ROW_ACTIONS}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === COPY_PATH_ACTION) onCopyPath(file.path);
@@ -256,11 +263,13 @@ export const FolderRow = memo(function FolderRow({
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const rowRef = useRef<ViewInstance | null>(null);
+  const shownFolderName = useWasmMaskedText(folder.name);
+  const shownError = useWasmMaskedText(error ?? '');
   return (
     <Pressable
       ref={rowRef}
       accessibilityRole="button"
-      accessibilityLabel={error === null ? folder.name : `${folder.name}, ${DocsCopy.folderFailed(error)}`}
+      accessibilityLabel={error === null ? shownFolderName : `${shownFolderName}, ${DocsCopy.folderFailed(shownError)}`}
       accessibilityState={{ expanded, busy: loading }}
       accessibilityActions={ROW_ACTIONS}
       onAccessibilityAction={(event) => {

@@ -40,6 +40,8 @@ type Pending = { resolve: (value: unknown) => void; reject: (error: ChatCoreErro
 
 /** How long a chat waits for the page to start before it gives up on this brain. */
 const READY_TIMEOUT_MS = 20_000;
+/** How long `callOnPage` waits for its answer, a slow start included. */
+const PAGE_CALL_TIMEOUT_MS = READY_TIMEOUT_MS + 10_000;
 /**
  * WebAssembly memory only grows. When the last chat closes and the page holds more than this, it
  * reloads, so a phone that once opened a huge chat gets the memory back.
@@ -68,7 +70,10 @@ class WasmCoreBridge {
   private readyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly lostListeners = new Set<() => void>();
   private readonly viewListeners = new Set<() => void>();
+  private readonly readyListeners = new Set<() => void>();
   private reloadSequence = 0;
+  /** Goes up each time a page becomes ready: every page that answers has its own number, also one after a death. */
+  private pageGeneration = 0;
   private liveHandles = 0;
 
   // ---- the WebView's side (ChatCoreWebView.tsx) ----------------------------------------------
@@ -194,6 +199,9 @@ class WasmCoreBridge {
     this.settle(message as Reply);
   }
 
+  /** The generation of the page that is ready now (`callOnPage`), or null while none is. */
+  currentPage = (): number | null => (this.phase === 'ready' ? this.pageGeneration : null);
+
   /** The reload counter the WebView keys itself on. */
   reloadKey = (): number => this.reloadSequence;
 
@@ -204,6 +212,63 @@ class WasmCoreBridge {
       this.viewListeners.delete(listener);
     };
   };
+
+  /**
+   * Called each time a page becomes ready: the first load, and every load after a reload or a
+   * death. A page starts with none of the state set on the one before it (the private values).
+   */
+  subscribeReady = (listener: () => void): (() => void) => {
+    this.readyListeners.add(listener);
+    return () => {
+      this.readyListeners.delete(listener);
+    };
+  };
+
+  /**
+   * One request, with the generation of the page it was posted to (`pageGeneration`). State set on a page (the
+   * private values) holds only for that page, so a caller that relies on it checks the answer came from the same one.
+   */
+  async callOnPage(
+    request: WasmCoreRequest,
+    options: { timeoutMs?: number } = {},
+  ): Promise<{ value: unknown; page: number }> {
+    /*
+     * CDXC:ScreenshotMode 2026-12-19 WHY: a ready page that never answered kept the request, and every mask waiting on
+     * the private values it was to set, waiting for good (CodeRabbit review). Past the deadline the request is
+     * forgotten, as `call` forgets one, so a late reply is dropped and the next mask asks again.
+     */
+    const timeoutMs = options.timeoutMs ?? PAGE_CALL_TIMEOUT_MS;
+    return new Promise((resolve, reject) => {
+      let abandoned = false;
+      let sentIds: number[] = [];
+      const timer = setTimeout(() => {
+        abandoned = true;
+        for (const id of sentIds) this.pending.delete(id);
+        reject(new ChatCoreError('timeout', `The chat core did not answer ${request.op} in time.`));
+      }, timeoutMs);
+      this.send([request], () => abandoned)
+        .then(async (sent) => {
+          if (abandoned) return;
+          if (sent === null) {
+            clearTimeout(timer);
+            reject(new ChatCoreError('unavailable', 'The chat core page did not take the request.'));
+            return;
+          }
+          sentIds = sent.ids;
+          const [answer] = await Promise.all(sent.answers);
+          if (abandoned) return;
+          clearTimeout(timer);
+          if (answer === undefined) reject(new ChatCoreError('unavailable', 'The chat core page did not answer.'));
+          else if (!answer.ok) reject(answer.error);
+          else resolve({ value: answer.value, page: sent.page });
+        })
+        .catch((error: unknown) => {
+          if (abandoned) return;
+          clearTimeout(timer);
+          reject(error);
+        });
+    });
+  }
 
   // ---- the chats' side (wasmChatCore.ts) ------------------------------------------------------
 
@@ -298,10 +363,12 @@ class WasmCoreBridge {
     abandoned: () => boolean = () => false,
   ): Promise<{
     ids: number[];
+    page: number;
     answers: Promise<{ ok: true; value: unknown } | { ok: false; error: ChatCoreError }>[];
   } | null> {
     await this.ready();
     if (abandoned()) return null;
+    const page = this.pageGeneration;
     const tag = this.viewTag;
     if (tag === null) throw new ChatCoreError('unavailable', 'The chat core page has no view yet.');
     const ids: number[] = [];
@@ -320,7 +387,7 @@ class WasmCoreBridge {
         ? { id: ids[0], ...requests[0] }
         : { batch: requests.map((request, index) => ({ id: ids[index], ...request })) };
     GhostexNative.postToWebView(tag, formatBridgeScript(message));
-    return { ids, answers };
+    return { ids, page, answers };
   }
 
   /**
@@ -378,6 +445,7 @@ class WasmCoreBridge {
   private becomeReady(): void {
     if (this.phase !== 'loading' || !this.pageReady || this.viewTag === null) return;
     this.phase = 'ready';
+    this.pageGeneration += 1;
     this.restarts.onReady();
     this.lastError = null;
     if (this.readyTimer !== null) clearTimeout(this.readyTimer);
@@ -385,16 +453,24 @@ class WasmCoreBridge {
     const waiting = this.waiting;
     this.waiting = [];
     for (const waiter of waiting) waiter.resolve();
+    for (const listener of [...this.readyListeners]) listener();
   }
 
   private reload(): void {
     if (this.reloadTimer !== null) clearTimeout(this.reloadTimer);
     this.reloadTimer = null;
+    // CDXC:ScreenshotMode 2026-12-19 WHY: a request the old page still owed never settled: a `setKnownValues` cut off by
+    // the memory-limit reload kept Broadcast mode's labels blank, and a chat's `new` left that chat blank (Astra sixth
+    // and seventh checks). What it owed is lost as when the page dies, so the chats waiting on it rebuild and the new
+    // page is given the private values when it is ready. The old page stops being ready first: the chats restart inside
+    // `lose`, and a replacement `new` sent while it still read as ready found no view tag and failed for good (ninth check).
+    const owed = this.pending.size > 0;
     this.phase = 'loading';
     this.failure = null;
     this.failureRetryable = false;
     this.pageReady = false;
     this.viewTag = null;
+    if (owed) this.lose('The chat core page reloaded.');
     this.reloadSequence += 1;
     for (const listener of [...this.viewListeners]) listener();
   }

@@ -94,7 +94,7 @@ export function ResourceSheet({ chat, document }: { chat: RustChat; document: Ch
         ) : (
           <TranscriptEnvProvider value={env}>
             {modal.kind === 'chart' ? (
-              <VisualBlock source={modal.source} />
+              <VisualBlock source={modal.source} realSource={modal.realSource} />
             ) : (
               <QuestionFormsProvider value={forms}>
                 <QuestionFormCard id={modal.id} source="" />

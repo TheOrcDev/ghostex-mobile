@@ -44,6 +44,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 
+import { Masked } from '../../../broadcast/Masked';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument, ChatPill, QuestionListRow, QuestionListSection } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
@@ -658,10 +660,12 @@ export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPre
   // The badge's colour, muted to the project header's diff numbers (`linkBadgeColor`; desktop
   // link_chips.rs has the user's words), its edge at 45% of it.
   const color = pill.color;
+  // Links come from the session list, not the masked chat document.
+  const masked = useWasmMaskedTexts([pill.accessibilityLabel, pill.label]);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={pill.accessibilityLabel}
+      accessibilityLabel={masked(pill.accessibilityLabel)}
       onPress={onPress}
       hitSlop={4}
       style={({ pressed }) => [
@@ -676,7 +680,7 @@ export function LinksPill({ pill, onPress }: { pill: SessionLinksChatPill; onPre
       {/* A watched link here: the sheet's small eye before the number so it stays put (#1736; desktop links_pill.rs). */}
       {pill.watched ? <TranscriptGlyph name="eye" size={12} color={withAlpha(color.slice(0, 7), 0.8)} /> : null}
       <Text style={[styles.label, !pill.suggested && styles.linksId, { color }]}>
-        {pill.more > 0 ? `${pill.label}+` : pill.label}
+        {pill.more > 0 ? `${masked(pill.label)}+` : masked(pill.label)}
       </Text>
     </Pressable>
   );
@@ -709,6 +713,8 @@ export function PagePill({
   const P = useTranscriptTheme();
   const count = hiddenPageCount(page);
   const waiting = hiddenPageWaiting(page);
+  // A hidden page's title is kept on the phone (`hiddenPages.ts`), not drawn from the masked document.
+  const shownDescription = useWasmMaskedText(hiddenPageDescription(page));
   const dot = <View style={[styles.pageDot, { backgroundColor: SidebarPalette.ROW_QUESTION }]} />;
   const trailing =
     tier === 'icon' ? (
@@ -723,7 +729,7 @@ export function PagePill({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Show ${hiddenPageDescription(page)}`}
+      accessibilityLabel={`Show ${shownDescription}`}
       accessibilityHint="Long press to close the page"
       accessibilityActions={[{ name: 'longpress', label: 'Close page' }]}
       onAccessibilityAction={(event) => {
@@ -742,7 +748,7 @@ export function PagePill({
       <Glyph name="file-type-html" size={14} color={P.cardMuted} />
       {tier === 'full' ? (
         <Text style={styles.pageTitle} numberOfLines={1}>
-          {page.title.trim().length > 0 ? page.title.trim() : 'Live page'}
+          {page.title.trim().length > 0 ? <Masked text={page.title.trim()} /> : 'Live page'}
         </Text>
       ) : null}
       {trailing}
@@ -755,16 +761,17 @@ export function PageOverflowRow({ page, onPress }: { page: HiddenPage; onPress: 
   const styles = useStyles();
   const P = useTranscriptTheme();
   const count = hiddenPageCount(page);
+  const shownDescription = useWasmMaskedText(hiddenPageDescription(page));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Show ${hiddenPageDescription(page)}`}
+      accessibilityLabel={`Show ${shownDescription}`}
       onPress={onPress}
       style={({ pressed }) => [styles.overflowRow, pressed && styles.pillPressed]}
     >
       <Glyph name="file-type-html" size={16} color={P.cardMuted} />
       <Text style={styles.overflowName} numberOfLines={1}>
-        {page.title.trim().length > 0 ? page.title.trim() : 'Live page'}
+        {page.title.trim().length > 0 ? <Masked text={page.title.trim()} /> : 'Live page'}
       </Text>
       {count !== null ? (
         <Text style={[styles.count, styles.overflowCount]}>{count}</Text>

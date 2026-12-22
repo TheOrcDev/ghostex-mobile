@@ -19,6 +19,7 @@
  * Collab isn't installed on the one picked.
  */
 
+import { Masked } from '../../broadcast/Masked';
 import { plural } from '../../plural';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -32,6 +33,9 @@ import {
   useMachinesStore,
   type MachineRecord,
 } from '../../machines/store';
+import { MASK_SHORT_DOTS } from '../../broadcast/mask';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
 import { SettingsSection } from './SectionBoundary';
@@ -226,7 +230,11 @@ export default function CollabPage() {
           />
         </SettingsSection>
       ) : null}
-      {waiting !== null ? <Caption>{`Approve on your computer or this phone: ${waiting}.`}</Caption> : null}
+      {waiting !== null ? (
+        <Caption>
+          Approve on your computer or this phone: <Masked text={waiting} />.
+        </Caption>
+      ) : null}
       {error !== null ? (
         <NoticeCard
           tone="error"
@@ -235,7 +243,11 @@ export default function CollabPage() {
           action={view === null ? { label: 'Try again', onPress: () => void send({ op: 'read' }) } : null}
         />
       ) : null}
-      {view?.guestPage?.message ? <Caption>{view.guestPage.message}</Caption> : null}
+      {view?.guestPage?.message ? (
+        <Caption>
+          <Masked text={view.guestPage.message} />
+        </Caption>
+      ) : null}
       {view === null ? (
         error === null ? (
           <Caption>Reading Ghostex Collab…</Caption>
@@ -243,7 +255,9 @@ export default function CollabPage() {
       ) : view.installed === false || view.config === undefined ? (
         <SettingsSection name="settings:collab:install">
           <SectionHeader title="Install" />
-          <Caption>{installStatus(view.component, machineName(machine))}</Caption>
+          <Caption>
+            <Masked text={installStatus(view.component, machineName(machine))} />
+          </Caption>
           {view.component?.installed !== true && view.component?.canInstall !== false && waiting === null ? (
             <LinkRow title="Install Collab" onPress={() => void component('install')} />
           ) : null}
@@ -285,7 +299,13 @@ function CollabBody({
   send: (params: Record<string, unknown>) => Promise<void>;
   uninstall: () => void;
 }) {
+  const broadcastMode = useBroadcastMode();
   const shares = view.shares ?? [];
+  const shareTitles = useMemo(() => shares.map((share) => share.title), [shares]);
+  const maskShareTitle = useWasmMaskedTexts(shareTitles);
+  const latestLogText = useWasmMaskedText(log[0]?.text ?? '');
+  // The owner's name as guests see it: masked like any name in Broadcast mode.
+  const shownOwnerDisplayName = useWasmMaskedText(config.ownerDisplayName);
   const [logOpen, setLogOpen] = useState(false);
   return (
     <>
@@ -299,7 +319,7 @@ function CollabBody({
         />
         <NameRow
           value={config.ownerName}
-          placeholder={config.ownerDisplayName}
+          placeholder={shownOwnerDisplayName}
           computer={computerName}
           onSave={(ownerName) => set({ ownerName })}
         />
@@ -339,7 +359,7 @@ function CollabBody({
           {shares.map((share) => (
             <LinkRow
               key={share.shareId}
-              title={share.title}
+              title={maskShareTitle(share.title)}
               description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
               onPress={() => void send({ op: 'stop', shareId: share.shareId })}
             />
@@ -351,11 +371,11 @@ function CollabBody({
         <SectionHeader title="Guest messages log" />
         <LinkRow
           title="Open log"
-          description={log[0] !== undefined ? `Latest: ${logTitle(log[0])}` : 'Nothing yet'}
+          description={log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode, latestLogText)}` : 'Nothing yet'}
           onPress={() => setLogOpen(true)}
         />
       </SettingsSection>
-      <LogSheet visible={logOpen} log={log} onClose={() => setLogOpen(false)} />
+      <LogSheet visible={logOpen} log={log} broadcastMode={broadcastMode} onClose={() => setLogOpen(false)} />
     </>
   );
 }
@@ -374,6 +394,7 @@ function NameRow({
 }) {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setText(value), [value]);
@@ -387,31 +408,44 @@ function NameRow({
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 6 }}>
         <Text style={styles.rowLabel}>Your name</Text>
-        <TextInput
-          accessibilityLabel="Your name"
-          value={text}
-          placeholder={placeholder}
-          placeholderTextColor={appearance.muted}
-          maxLength={40}
-          autoCorrect={false}
-          style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4 }}
-          onChangeText={(next) => {
-            setText(next);
-            if (timer.current) clearTimeout(timer.current);
-            timer.current = setTimeout(() => onSave(next), 700);
-          }}
-        />
-        <Caption>{`What guests see for you. Empty uses your user name on ${computer}.`}</Caption>
+        {broadcastMode ? (
+          <>
+            <Text style={{ color: appearance.muted, fontSize: 15, paddingVertical: 4 }}>
+              {text.length > 0 || placeholder.length > 0 ? MASK_SHORT_DOTS : 'Hidden in Broadcast mode'}
+            </Text>
+            <Caption>Hidden in Broadcast mode. Turn Broadcast mode off to view or edit.</Caption>
+          </>
+        ) : (
+          <>
+            <TextInput
+              accessibilityLabel="Your name"
+              value={text}
+              placeholder={placeholder}
+              placeholderTextColor={appearance.muted}
+              maxLength={40}
+              autoCorrect={false}
+              style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4 }}
+              onChangeText={(next) => {
+                setText(next);
+                if (timer.current) clearTimeout(timer.current);
+                timer.current = setTimeout(() => onSave(next), 700);
+              }}
+            />
+            <Caption>{`What guests see for you. Empty uses your user name on ${computer}.`}</Caption>
+          </>
+        )}
       </View>
     </View>
   );
 }
 
 /** A log entry's title: the guest and what they sent, or that they joined, left or were removed. */
-function logTitle(entry: LogEntry): string {
+function logTitle(entry: LogEntry, broadcastMode = false, shownText = entry.text ?? ''): string {
+  const guest = broadcastMode ? MASK_SHORT_DOTS : entry.guest;
+  const text = entry.text && entry.text.length > 0 ? shownText : '';
   return entry.event === 'message'
-    ? `${entry.guest}: ${entry.text && entry.text.length > 0 ? entry.text : plural(entry.images ?? 0, 'picture', 'pictures')}`
-    : `${entry.guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
+    ? `${guest}: ${text.length > 0 ? text : plural(entry.images ?? 0, 'picture', 'pictures')}`
+    : `${guest} ${entry.event === 'removed' ? 'was removed' : entry.event}`;
 }
 
 /**
@@ -419,7 +453,17 @@ function logTitle(entry: LogEntry): string {
  *
  * CDXC:Settings 2026-12-09 DECISION: User, on the long Settings pages that show a log: "we can move those logs to a pop up modal btw would be fine with me". The page keeps one Open log row and the entries open over it (desktop: settings_modal/fields/log_dialog.rs).
  */
-function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]; onClose: () => void }) {
+function LogSheet({
+  visible,
+  log,
+  broadcastMode,
+  onClose,
+}: {
+  visible: boolean;
+  log: LogEntry[];
+  broadcastMode: boolean;
+  onClose: () => void;
+}) {
   const appearance = useAppearance();
   const safe = useModalSafeArea();
   return (
@@ -463,7 +507,7 @@ function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]
               </View>
             ) : null}
             {log.map((entry, index) => (
-              <LogRow key={`${entry.atMs}-${index}`} entry={entry} />
+              <LogRow key={`${entry.atMs}-${index}`} entry={entry} broadcastMode={broadcastMode} />
             ))}
           </ScrollView>
         </Pressable>
@@ -472,8 +516,10 @@ function LogSheet({ visible, log, onClose }: { visible: boolean; log: LogEntry[]
   );
 }
 
-function LogRow({ entry }: { entry: LogEntry }) {
+function LogRow({ entry, broadcastMode }: { entry: LogEntry; broadcastMode: boolean }) {
   const styles = useSettingsStyles();
+  const shownText = useWasmMaskedText(entry.text ?? '');
+  const chatTitle = useWasmMaskedText(entry.title);
   const what =
     entry.event === 'message'
       ? (OUTCOMES[entry.outcome ?? ''] ?? 'Not accepted')
@@ -482,14 +528,14 @@ function LogRow({ entry }: { entry: LogEntry }) {
         : entry.event === 'left'
           ? 'Left'
           : 'Removed and blocked';
-  const title = logTitle(entry);
+  const title = logTitle(entry, broadcastMode, shownText);
   return (
     <View style={styles.row}>
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={styles.rowLabel} numberOfLines={2}>
           {title}
         </Text>
-        <Caption>{`${what} · ${entry.title} · ${ago(entry.atMs)}`}</Caption>
+        <Caption>{`${what} · ${chatTitle} · ${ago(entry.atMs)}`}</Caption>
       </View>
     </View>
   );

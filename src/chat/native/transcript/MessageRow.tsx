@@ -18,6 +18,8 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { ProjectedMessage } from '../../rust/document';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
+import { spokenMessageText } from '../../../broadcast/markup';
 import { ApiErrorCard, ApiErrorNote, QuestionExchangeCards } from '../cards';
 import { GhostexUiScale } from '../../../theme/palette';
 import { cardStackMargin } from './cardSpacing';
@@ -39,6 +41,7 @@ import { messageMenuSelection } from './messageCopy';
 import { RAIL_ROW_GAP, quietLineLift, useCardStackGap, useInnerGap } from './messageSpacing';
 import { ignoreHold, MESSAGE_TEXT_SELECTABLE, MessageSelection, messageMenuAccessibility } from './messageSelection';
 import { Markdown } from './markdown/Markdown';
+import { inlineText, parseInline } from './markdown/parse';
 import {
   AttachingLine,
   DeliveryIndicator,
@@ -205,22 +208,38 @@ function useMessageMenu(
   message: ProjectedMessage,
   actions: MessageMenuAction[] = [],
   ownPrompt = false,
-): ((selectedWords?: string) => void) | undefined {
+): ((selectedWords?: string, drawnWords?: string) => void) | undefined {
   const selection = messageMenuSelection(message);
   return selection !== null
-    ? (selectedWords?: string) =>
+    ? (selectedWords?: string, drawnWords?: string) =>
         openTranscriptMenu({
           selection,
           actions,
           message: true,
           ownPrompt,
           ...(selectedWords !== undefined ? { selectedWords } : {}),
+          ...(drawnWords !== undefined ? { drawnSelection: drawnWords } : {}),
         })
     : undefined;
 }
 
+/**
+ * Plain text of a one-line slash command from the core's marked Markdown (`message.text`):
+ * `native_markdown_with_mentions` escapes skill `$` (`\$`), raw HTML (`<&#97;rg>`), and bare file
+ * paths (`[label](path)`). `parseInline` + `inlineText` reverses Markdown escapes while keeping
+ * only link labels (never unmasked link targets), and numeric entity decoding reverses
+ * `raw_html::as_literal_text`. Used while Broadcast mode is on so `copyText` is never drawn.
+ */
+function plainSlashCommand(marked: string): string {
+  return inlineText(parseInline(marked, false)).replace(/&#(\d+);/g, (match, code: string) => {
+    const point = Number.parseInt(code, 10);
+    return Number.isFinite(point) && point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : match;
+  });
+}
+
 function UserMessage({ message }: { message: ProjectedMessage }) {
   const { theme } = useTranscriptEnv();
+  const broadcastMode = useBroadcastMode();
   const fills = useChatGlassFills(theme);
   const { chatTextStrength, chatLook, attaching } = useTranscriptFlags();
   // Your messages Band: brighter text than the agent's prose (`userMessageLook.tsx`).
@@ -230,10 +249,14 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
       : strengthenedText(theme.primary, chatTextStrength, theme.light);
   const { disclosures } = useNativeChatUi();
   const body = typeof message.text === 'string' ? message.text : '';
+  const realBody = typeof message.realText === 'string' ? message.realText : undefined;
   // A long prompt shows its first lines until it is expanded (core `long_prompt.rs`, desktop `transcript.rs` `prompt_body`).
   const collapsed = typeof message.collapsedText === 'string' ? message.collapsedText : '';
+  const realCollapsed = typeof message.realCollapsedText === 'string' ? message.realCollapsedText : undefined;
   const [open, toggle] = useDisclosure(disclosures, `prompt:${message.id}`);
   const shortened = collapsed.length > 0 && !open;
+  const shownText = shortened ? collapsed : body;
+  const realText = shortened ? realCollapsed : realBody;
   // The user's own words keep Save as Boost; a reply's do not (CDXC:Boosts 2026-12-03).
   const openMenu = useMessageMenu(message, useUserMenuActions(message), true);
   // A slash command reads as one, in the chat's monospace (core `is_slash_command_line`).
@@ -243,11 +266,12 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
         selectable={openMenu === undefined || MESSAGE_TEXT_SELECTABLE}
         style={[styles.slashCommand, { color: textColor }]}
       >
-        {message.copyText ?? body}
+        {broadcastMode ? plainSlashCommand(body) : (message.copyText ?? body)}
       </Text>
     ) : (
       <Markdown
-        text={shortened ? collapsed : body}
+        text={shownText}
+        realText={realText}
         references={shortened ? message.collapsedReferences : message.markdownReferences}
         color={textColor}
         codeColor={strengthenedText(theme.primary, chatTextStrength, theme.light)}
@@ -302,7 +326,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
     );
   }
   return (
-    <View style={styles.message} accessibilityLabel={`user message: ${body.slice(0, 2000)}`}>
+    <View style={styles.message} accessibilityLabel={`user message: ${spokenMessageText(body, broadcastMode)}`}>
       <ImageRow images={message.images} user />
       <View style={styles.userColumn}>
         {you ? <YouSenderLine right theme={theme} /> : null}
@@ -312,7 +336,11 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
             openMenu === undefined ? (
               <View style={[styles.bubble, { backgroundColor: fills.userBubble }]}>{content}</View>
             ) : (
-              <MessageSelection openMenu={openMenu} style={[styles.bubble, { backgroundColor: fills.userBubble }]}>
+              <MessageSelection
+                openMenu={openMenu}
+                scope={message}
+                style={[styles.bubble, { backgroundColor: fills.userBubble }]}
+              >
                 <MessageLongPressContext.Provider value={openMenu}>{content}</MessageLongPressContext.Provider>
               </MessageSelection>
             )
@@ -331,6 +359,7 @@ function UserMessage({ message }: { message: ProjectedMessage }) {
 
 function AgentMessage({ message, proseColor }: { message: ProjectedMessage; proseColor: string }) {
   const { theme, workOpen, mutedThinking, simple } = useTranscriptEnv();
+  const broadcastMode = useBroadcastMode();
   const { disclosures } = useNativeChatUi();
   const flags = useTranscriptFlags();
   const cardGap = useCardStackGap();
@@ -340,6 +369,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const inWorkingLine = useContext(InWorkingLine);
   const id = message.id;
   const body = typeof message.text === 'string' ? message.text : '';
+  const realBody = typeof message.realText === 'string' ? message.realText : undefined;
   const reasoning = message.role === 'reasoning';
   // Inside a turn fold the text owns none of its calls: they follow it at the same level
   // (gx-chat-core `list_tools_in_work_fold`).
@@ -385,6 +415,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
               {detail.length > 0 ? (
                 <Markdown
                   text={detail}
+                  realText={str(message.reasoning, 'realBody') || undefined}
                   references={message.markdownReferences}
                   color={thought}
                   headingColor={thought}
@@ -400,12 +431,13 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
       );
       toolsRendered = true;
     } else if (reasoning) {
-      lead = <ThinkingRow id={id} body={body} references={message.markdownReferences} />;
+      lead = <ThinkingRow id={id} body={body} realBody={realBody} references={message.markdownReferences} />;
     } else {
       // An agent's own words are the heading its tool calls hang from (React's AgentToolsDisclosure).
       const words = (
         <Markdown
           text={body}
+          realText={realBody}
           references={message.markdownReferences}
           color={strengthened(proseColor)}
           codeColor={strengthened(theme.primary)}
@@ -436,6 +468,7 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
             // Without tools no press wraps the heading, so it keeps that press's room on the right.
             <MessageSelection
               openMenu={openMenu}
+              scope={message}
               style={[styles.heading, !hasTools && styles.headingPress]}
               accessible={!hasTools}
             >
@@ -497,7 +530,11 @@ function AgentMessage({ message, proseColor }: { message: ProjectedMessage; pros
   const lift = quietOrder && body.length > 0 && quietSteps !== true ? quietLineLift(flags.chatLook) : 0;
   const toolLine = quietOrder && hasVisibleTools(message, inWorkFold, flags.workflowCards);
   return (
-    <View style={styles.message} accessibilityLabel={`${message.role} message: ${body.slice(0, 2000)}`}>
+    <View
+      style={styles.message}
+      // The masked `View` masks its label; read without the markup, so a value Markdown splits is still found whole.
+      accessibilityLabel={`${message.role} message: ${spokenMessageText(body, broadcastMode)}`}
+    >
       <ImageRow images={message.images} user={false} />
       {lead}
       {quietOrder ? (
@@ -630,7 +667,17 @@ function MessageFiles({ message }: { message: ProjectedMessage }) {
 }
 
 /** A reasoning turn with no tool calls: the quiet lane, with a long thought capped (`thinking.rs`). */
-function ThinkingRow({ id, body, references }: { id: string; body: string; references: unknown }) {
+function ThinkingRow({
+  id,
+  body,
+  realBody,
+  references,
+}: {
+  id: string;
+  body: string;
+  realBody?: string;
+  references: unknown;
+}) {
   const { theme, mutedThinking } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const [open, toggle] = useDisclosure(disclosures, `thinking:${id}`);
@@ -643,7 +690,13 @@ function ThinkingRow({ id, body, references }: { id: string; body: string; refer
       <LaneMarker color={lane} />
       <View style={styles.thinkingColumn}>
         <View style={capped && !open ? styles.capped : null}>
-          <Markdown text={body} references={references} color={lane} headingColor={mutedThinking ? lane : undefined} />
+          <Markdown
+            text={body}
+            realText={realBody}
+            references={references}
+            color={lane}
+            headingColor={mutedThinking ? lane : undefined}
+          />
         </View>
         {capped ? (
           <Pressable onPress={toggle} style={styles.showMore} accessibilityRole="button">
@@ -721,7 +774,8 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
             accessibilityElementsHidden={open}
             style={[styles.boxedThoughtPreview, { color: theme.prose }, previewStyle]}
           >
-            {preview}
+            {/* Reanimated's Text is React Native's own: the words go through the masked `Text` (src/broadcast/reactNative.tsx). */}
+            <Text>{preview}</Text>
           </Animated.Text>
         </View>
         {calls !== undefined ? <SingleLinePill label={calls} color={theme.muted} /> : null}
@@ -744,6 +798,7 @@ function BoxedThinkingCard({ id, body, message }: { id: string; body: string; me
               >
                 <Markdown
                   text={body}
+                  realText={typeof message.realText === 'string' ? message.realText : undefined}
                   references={message.markdownReferences}
                   color={lane}
                   headingColor={mutedThinking ? lane : undefined}
@@ -829,6 +884,7 @@ function SlimThinkingLine({ id, body, message, onRail }: ThoughtProps) {
             >
               <Markdown
                 text={body}
+                realText={typeof message.realText === 'string' ? message.realText : undefined}
                 references={message.markdownReferences}
                 color={lane}
                 headingColor={mutedThinking ? lane : undefined}

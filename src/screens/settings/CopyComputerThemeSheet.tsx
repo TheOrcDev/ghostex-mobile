@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Glyph } from '../../chat/native/cards/icons';
+import { Masked } from '../../broadcast/Masked';
 import BottomSheet from '../../components/common/BottomSheet';
 import { isDemoMachine } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
@@ -17,6 +18,7 @@ import { useSettingsStore } from '../../settings/store';
 import { fetchComputerTheme, type ComputerThemePreview } from '../../theme/computerTheme';
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { ComputerNameText } from '../../broadcast/ComputerName';
 
 type FetchEntry =
   | { readonly status: 'loading' }
@@ -203,9 +205,9 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
                     <Glyph name="device-desktop" size={16} color={appearance.foreground} />
                   </View>
                   <View style={styles.machineInfo}>
-                    <Text style={styles.machineName} numberOfLines={1}>
+                    <ComputerNameText machineId={machine.id} style={styles.machineName} numberOfLines={1}>
                       {label}
-                    </Text>
+                    </ComputerNameText>
                     <View style={styles.metaRow}>
                       <View
                         style={[
@@ -243,7 +245,9 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
         {selectedMachine !== null && selectedEntry?.status === 'error' ? (
           <View style={styles.previewCard}>
             <Text style={styles.previewTitle}>Could not read theme</Text>
-            <Text style={styles.emptyDetail}>{selectedEntry.message}</Text>
+            <Text style={styles.emptyDetail}>
+              <Masked text={selectedEntry.message} />
+            </Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Retry reading theme"

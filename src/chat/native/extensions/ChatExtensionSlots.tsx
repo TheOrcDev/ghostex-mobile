@@ -16,11 +16,12 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
 import type { MachineConnectionTarget } from '../../../machines/credentials';
+import { useBroadcastMode } from '../../../settingsSync/broadcastMode';
 import type { ChatExtensionSlot } from '../../rust/document';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChat } from '../../rust/useRustChat';
@@ -148,6 +149,20 @@ function SlotView({
   // The page as last read, with the revision it was read for: the one shown keeps showing until the next arrives.
   const [page, setPage] = useState<{ revision: number; html: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  /*
+   * CDXC:ScreenshotMode 2026-12-17 WHY: a slot is the extension's own HTML in a WebView, which no mask reaches; an
+   * extension showing an email showed it whole (Astra sixteenth check). In Broadcast mode the slot is covered, its page
+   * not even loaded (a screen reader would read it under a cover), until Show; that lasts one broadcast, as the Docs
+   * viewer's Show this file.
+   */
+  const broadcastMode = useBroadcastMode();
+  const [shownInBroadcast, setShownInBroadcast] = useState(false);
+  const [shownBroadcastMode, setShownBroadcastMode] = useState(broadcastMode);
+  if (shownBroadcastMode !== broadcastMode) {
+    setShownBroadcastMode(broadcastMode);
+    setShownInBroadcast(false);
+  }
+  const covered = broadcastMode && (!shownInBroadcast || shownBroadcastMode !== broadcastMode);
   // A height the page asked for with `ghostex.resize`, for this revision.
   const [asked, setAsked] = useState<{ revision: number; height: number } | null>(null);
 
@@ -228,7 +243,18 @@ function SlotView({
       accessibilityLabel={slot.title}
       style={[styles.slot, { height, borderColor: P.border, backgroundColor: P.background }]}
     >
-      {page === null ? null : (
+      {covered ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Extension hidden in Broadcast mode. Show it"
+          onPress={() => setShownInBroadcast(true)}
+          style={styles.cover}
+        >
+          <Text numberOfLines={1} style={[styles.coverText, { color: P.muted }]}>
+            Hidden while broadcasting · Show
+          </Text>
+        </Pressable>
+      ) : page === null ? null : (
         <WebView<object>
           // A new revision is a new page.
           key={page.revision}
@@ -265,4 +291,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   page: { flex: 1, backgroundColor: 'transparent' },
+  cover: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+  coverText: { fontSize: 12 },
 });

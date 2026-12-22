@@ -10,10 +10,11 @@
  * timer, or its age), which the Unified list draws and hands over, so a tile says what its card says.
  */
 
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import { useWasmMaskedLines, useWasmMaskedText } from '../../broadcast/wasmMask';
 import type { MenuAnchor } from '../../components/sessions/ContextMenu';
 import { CoordinatorGlyph, CrownGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
@@ -153,13 +154,17 @@ function TileFrame({
   );
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const ink = useSidebarInk();
-  const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
+  const rawTitle = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
+  const title = useWasmMaskedText(rawTitle);
+  const shownWorktree = useWasmMaskedText(worktree ?? '');
+  const previewLines = useMemo(() => (preview?.kind === 'unavailable' ? [] : (preview?.lines ?? [])), [preview]);
+  const shownLines = useWasmMaskedLines(previewLines);
 
   return (
     <Pressable
       ref={tileRef}
       accessibilityRole="button"
-      accessibilityLabel={WallCopy.tile(title, statusWord, worktree)}
+      accessibilityLabel={WallCopy.tile(title, statusWord, worktree !== undefined ? shownWorktree : undefined)}
       style={({ pressed }) => [
         styles.tile,
         { backgroundColor: pressed ? appearance.cardActive : appearance.card, borderColor: appearance.border },
@@ -187,16 +192,18 @@ function TileFrame({
         {preview?.kind === 'unavailable' ? (
           <Text style={[styles.unavailable, { color: appearance.muted }]}>{WallCopy.previewUnavailable}</Text>
         ) : (
-          preview?.lines.map((line, index) => (
-            <Text
-              key={index}
-              style={[styles.line, { color: appearance.foreground }]}
-              numberOfLines={1}
-              ellipsizeMode="tail"
-            >
-              {line.length > 0 ? line : ' '}
-            </Text>
-          ))
+          shownLines.map((shownLine, index) => {
+            return (
+              <Text
+                key={index}
+                style={[styles.line, { color: appearance.foreground }]}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+              >
+                {shownLine.length > 0 ? shownLine : ' '}
+              </Text>
+            );
+          })
         )}
       </View>
       {ring !== null ? <View pointerEvents="none" style={[styles.ring, { borderColor: ring }]} /> : null}

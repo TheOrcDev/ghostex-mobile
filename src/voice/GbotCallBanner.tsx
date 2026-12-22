@@ -7,6 +7,7 @@
 import { useMemo, type ReactElement } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { Masked } from '../broadcast/Masked';
 import { GbotIcon } from '../components/sessions/gbotIcons';
 import { GBOT_DEFAULT_ICON, gbotColorHex } from '../contract/gbots';
 import { useInventoryStore } from '../inventory/store';
@@ -46,11 +47,11 @@ export function GbotCallBanner(): ReactElement | null {
       <GbotIcon icon={icon} color={color} size={22} />
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>
-          {`Call with ${name}`}
+          <Masked text={`Call with ${name}`} />
         </Text>
         {detail.length > 0 ? (
           <Text style={styles.detail} numberOfLines={1}>
-            {detail}
+            <Masked text={detail} />
           </Text>
         ) : null}
       </View>

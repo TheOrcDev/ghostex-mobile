@@ -16,6 +16,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <!-- Read aloud's Voice mode: Auto-read keeps speaking replies with the screen locked. -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- Broadcast mode auto-on (Android 15+ / API 35+): detect system screen recording without a runtime prompt. -->
+  <uses-permission android:name="android.permission.DETECT_SCREEN_RECORDING" />
 
   <!-- Android 11+ package visibility for opening the installed Tailscale app, and for Read aloud
        to bind the phone's text-to-speech engine (GhostexSpeech.kt), whichever app provides it. -->

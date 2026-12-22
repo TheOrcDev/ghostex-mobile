@@ -9,10 +9,13 @@
 import { useAppearance } from '../../theme/useAppearance';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { maskUsername } from '../../broadcast/mask';
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { SetupButton, StatusDot } from '../../components/onboarding/SetupPrimitives';
 import { EditMachineCopy } from '../../copy/machines';
 import { easyConnectRouteName, useEasyConnectPath } from '../../machines/easyConnectPath';
 import type { MachineRecord } from '../../machines/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 
 import { formatShortDate } from './dates';
 import { useFormStyles } from './styles';
@@ -27,13 +30,15 @@ export default function EasyConnectSummary({
   onRePair: () => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const formStyles = useFormStyles();
   const copy = EditMachineCopy.easyConnect;
-  const parts = [copy.pairedAs(machine.username)];
+  const parts = [copy.pairedAs(broadcastMode ? maskUsername(machine.username) : machine.username)];
   if (machine.pairedAt !== undefined) parts.push(formatShortDate(machine.pairedAt));
   parts.push(connectedNow ? copy.connectedNow : copy.notConnected);
   const path = useEasyConnectPath(machine.id, connectedNow);
-  if (path !== null) parts.push(easyConnectRouteName(path));
+  const route = useWasmMaskedText(path === null ? '' : easyConnectRouteName(path));
+  if (route.length > 0) parts.push(route);
   return (
     <View style={[formStyles.row, formStyles.rowFirst]}>
       <View style={formStyles.rowMain}>

@@ -38,7 +38,12 @@ export function HeldNotesLine({ message, end = true }: { message: ProjectedMessa
             return (
               <View key={index} style={styles.note}>
                 {from.length > 0 ? <Text style={[styles.from, { color: theme.muted }]}>From {from}</Text> : null}
-                <Markdown text={str(note, 'body')} color={theme.primary} breaks />
+                <Markdown
+                  text={str(note, 'body')}
+                  realText={str(note, 'realBody') || undefined}
+                  color={theme.primary}
+                  breaks
+                />
               </View>
             );
           })}

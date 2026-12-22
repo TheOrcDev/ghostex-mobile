@@ -8,9 +8,12 @@
 import { useMemo, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
+import { maskHomePath, useKnownMaskValues } from '../broadcast/mask';
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import BottomSheet from '../components/common/BottomSheet';
 import { CheckGlyph } from '../components/onboarding/SetupIcons';
 import { FindPromptsCopy } from '../copy';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useFindStyles } from './findStyles';
 import { FIND_PROMPT_AGENTS, type FindPromptAgent, type FindPromptProjectFacet } from './promptSearch';
 
@@ -100,6 +103,8 @@ export function FindProjectFilterSheet({
   onClose: () => void;
 }) {
   const { appearance, styles } = useFindStyles();
+  const broadcastMode = useBroadcastMode();
+  const known = useKnownMaskValues();
   const [filter, setFilter] = useState('');
   const close = () => {
     setFilter('');
@@ -116,6 +121,19 @@ export function FindProjectFilterSheet({
       (facet) => facet.name.toLowerCase().includes(needle) || facet.path.toLowerCase().includes(needle),
     );
   }, [filter, projects]);
+  // A saved host inside a project's path or name (`/srv/buildbox/repo`) is masked too, not only the home folder.
+  const homeMasked = (value: string) => maskHomePath(value, known.usernames);
+  const maskInputs = useMemo(
+    () =>
+      broadcastMode
+        ? shown.flatMap((facet) => [
+            maskHomePath(facet.path, known.usernames),
+            maskHomePath(facet.name, known.usernames),
+          ])
+        : [],
+    [broadcastMode, known.usernames, shown],
+  );
+  const maskText = useWasmMaskedTexts(maskInputs);
   return (
     <BottomSheet visible={visible} onClose={close}>
       <Text style={styles.sheetTitle}>{FindPromptsCopy.projectsTitle}</Text>
@@ -134,15 +152,20 @@ export function FindProjectFilterSheet({
       {filter.trim().length === 0 ? (
         <SheetRow checked={selected === null} label={FindPromptsCopy.allProjects} onPress={() => pick(null)} />
       ) : null}
-      {shown.map((facet) => (
-        <SheetRow
-          key={facet.path}
-          checked={selected === facet.path}
-          label={facet.name.length > 0 ? facet.name : facet.path}
-          detail={facet.path}
-          onPress={() => pick(facet.path)}
-        />
-      ))}
+      {shown.map((facet) => {
+        const maskedPath = broadcastMode ? maskText(homeMasked(facet.path)) : facet.path;
+        const maskedName =
+          facet.name.length > 0 ? (broadcastMode ? maskText(homeMasked(facet.name)) : facet.name) : maskedPath;
+        return (
+          <SheetRow
+            key={facet.path}
+            checked={selected === facet.path}
+            label={maskedName}
+            detail={maskedPath}
+            onPress={() => pick(facet.path)}
+          />
+        );
+      })}
       {shown.length === 0 ? <Text style={styles.empty}>{FindPromptsCopy.noProjects}</Text> : null}
     </BottomSheet>
   );

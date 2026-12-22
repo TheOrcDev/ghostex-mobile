@@ -8,6 +8,8 @@ import { groupPorts, type PortListRow, type PortSectionId } from '../../webPrevi
 import type { RemoteListeningPort } from '../../webPreview/ports';
 import { isPortShareBlocked } from '../../sharing/api';
 import { useWebPreviewStyles } from './styles';
+import { Masked } from '../../broadcast/Masked';
+import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
 export function PortSections({
   ports,
@@ -114,10 +116,12 @@ function PortRow({
     .filter(Boolean)
     .join(' · ');
   const green = appearance.light ? '#168049' : '#34d399';
+  // Page titles and addresses are the user's own; the labels carry them too.
+  const masked = useWasmMaskedTexts([row.title, row.address]);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open ${row.title}, ${row.address}`}
+      accessibilityLabel={`Open ${masked(row.title)}, ${masked(row.address)}`}
       onPress={() => onOpen(row.entry)}
       style={({ pressed }) => [styles.portRow, styles.portRowDivided, pressed && styles.portRowPressed]}
     >
@@ -132,24 +136,24 @@ function PortRow({
       </View>
       <View style={styles.portRowBody}>
         <Text numberOfLines={2} style={styles.portPageTitle}>
-          {row.title}
+          {masked(row.title)}
         </Text>
         <Text numberOfLines={1} style={styles.portAddress}>
-          {row.address}
+          {masked(row.address)}
         </Text>
         <Text numberOfLines={2} style={styles.portRowDescription}>
-          {row.description}
+          <Masked text={row.description} />
         </Text>
         {process ? (
           <Text numberOfLines={1} style={styles.portRowDescription}>
-            {process}
+            <Masked text={process} />
           </Text>
         ) : null}
       </View>
       {canShare && onShare && blocked === null ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={shared ? `Manage shared link for ${row.title}` : `Share ${row.title}`}
+          accessibilityLabel={shared ? `Manage shared link for ${masked(row.title)}` : `Share ${masked(row.title)}`}
           hitSlop={6}
           onPress={(event) => {
             event.stopPropagation();

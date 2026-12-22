@@ -11,6 +11,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import { ApprovalsCopy } from '../copy';
@@ -52,6 +53,20 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const maskInputs = useMemo(() => {
+    const values: string[] = [];
+    if (notice !== null && notice.length > 0) values.push(notice);
+    for (const request of requests) {
+      const ask = plainAsk(request, computer);
+      values.push(ask?.question ?? request.summary);
+      if (ask === null) values.push(request.requestedBy.label || request.requestedBy.kind);
+      else if (ask.body !== null) values.push(ask.body);
+      if (ask === null && request.detail) values.push(request.detail);
+      if (ask?.check) values.push(ask.check);
+    }
+    return values;
+  }, [computer, notice, requests]);
+  const maskText = useWasmMaskedTexts(maskInputs);
 
   useLayoutEffect(() => {
     navigation.setOptions({ title: ApprovalsCopy.title(computer) });
@@ -113,7 +128,7 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             }
           />
         ) : null}
-        {notice !== null ? <Text style={styles.notice}>{notice}</Text> : null}
+        {notice !== null ? <Text style={styles.notice}>{maskText(notice)}</Text> : null}
         {error !== null ? (
           <NoticeCard
             tone="error"
@@ -150,11 +165,13 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
                 : pairingWords(request.detail);
           return (
           <View key={request.id} style={styles.card}>
-            <Text style={styles.summary}>{ask?.question ?? request.summary}</Text>
+            <Text style={styles.summary}>{maskText(ask?.question ?? request.summary)}</Text>
             {ask === null ? (
-              <Text style={styles.meta}>{ApprovalsCopy.askedBy(request.requestedBy.label || request.requestedBy.kind)}</Text>
+              <Text style={styles.meta}>
+                {ApprovalsCopy.askedBy(maskText(request.requestedBy.label || request.requestedBy.kind))}
+              </Text>
             ) : ask.body !== null ? (
-              <Text style={styles.meta}>{ask.body}</Text>
+              <Text style={styles.meta}>{maskText(ask.body)}</Text>
             ) : null}
             {pinChars !== null ? (
               <View style={styles.pinRow}>
@@ -173,8 +190,8 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
                 ))}
               </View>
             ) : null}
-            {ask === null && request.detail ? <Text style={styles.meta}>{request.detail}</Text> : null}
-            {ask?.check ? <Text style={styles.meta}>{ask.check}</Text> : null}
+            {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
+            {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
             {/* Deny, then Approve, as on the computer (the approval cards page). */}
             <View style={styles.buttons}>
               <SetupButton

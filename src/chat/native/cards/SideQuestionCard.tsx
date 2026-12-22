@@ -33,6 +33,7 @@ export function SideQuestionCard({ chat, dialog }: { chat: RustChat; dialog: Jso
   const dialogId = str(dialog, 'id');
   const answering = isTrue(card, 'answering');
   const answer = str(card, 'answer');
+  const copyAnswer = str(card, 'realAnswer') || answer;
   const offered = (action: string) => arr(presentation?.actions).some((entry) => str(entry, 'action') === action);
   const send = (dialogAction: string) =>
     dispatch({ type: 'answer', answer: { kind: 'terminalDialog', dialogId, dialogAction } });
@@ -52,6 +53,7 @@ export function SideQuestionCard({ chat, dialog }: { chat: RustChat; dialog: Jso
       key={`answer:${dialogId}`}
       dispatch={dispatch}
       markdown={str(card, 'answerMarkdown')}
+      realMarkdown={str(card, 'realAnswerMarkdown') || undefined}
       references={card?.answerReferences as Json}
     />
   );
@@ -69,7 +71,7 @@ export function SideQuestionCard({ chat, dialog }: { chat: RustChat; dialog: Jso
       label="Copy"
       icon="copy"
       disabled={answering || answer.length === 0}
-      onPress={() => void Clipboard.setStringAsync(answer)}
+      onPress={() => void Clipboard.setStringAsync(copyAnswer)}
     />,
     offered('fork') ? <ChatButton key="fork" label="Fork" icon="git-fork" onPress={() => send('fork')} /> : null,
     offered('cancel') ? <ChatButton key="close" label="Close" onPress={() => send('cancel')} /> : null,
@@ -81,10 +83,13 @@ export function SideQuestionCard({ chat, dialog }: { chat: RustChat; dialog: Jso
 export function SideAnswer({
   dispatch,
   markdown,
+  realMarkdown,
   references,
 }: {
   dispatch: RustChat['dispatch'];
   markdown: string;
+  /** Real-text twin of `markdown` (`realAnswerMarkdown`) while Broadcast mode masks it; never drawn. */
+  realMarkdown?: string;
   references?: Json;
 }) {
   const styles = useStyles();
@@ -107,7 +112,7 @@ export function SideAnswer({
   return (
     <TranscriptEnvProvider value={env}>
       <View style={capped && !expanded ? { maxHeight: CAP_LINES * PROSE_LINE, overflow: 'hidden' } : undefined}>
-        <Markdown text={markdown} references={references} color={theme.prose} />
+        <Markdown text={markdown} realText={realMarkdown} references={references} color={theme.prose} />
       </View>
       {capped ? (
         <Pressable

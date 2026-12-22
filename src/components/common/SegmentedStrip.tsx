@@ -8,6 +8,7 @@
 import { useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 
+import { Masked } from '../../broadcast/Masked';
 import { themedStyles } from '../../chat/native/transcript/theme';
 
 export type SegmentedStripItem<K extends string> = { key: K; label: string; count?: number };
@@ -56,7 +57,9 @@ export default function SegmentedStrip<K extends string>({
                 pressed && !on && styles.pressed,
               ]}
             >
-              <Text style={[styles.label, on && styles.labelOn]}>{item.label}</Text>
+              <Text style={[styles.label, on && styles.labelOn]}>
+                <Masked text={item.label} />
+              </Text>
               {item.count !== undefined ? <Text style={styles.count}>{item.count}</Text> : null}
             </Pressable>
           );

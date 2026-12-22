@@ -69,6 +69,7 @@ const INFO_ICON_ROOM = 20;
 
 import { InfoHint } from './InfoHint';
 import { chatTextSheet } from './chatText';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 
 export { InfoHint };
 
@@ -512,6 +513,8 @@ function FormBox({
     textRef.current = content;
   }, []);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  // Broadcast mode: a save error can name a path with the computer's user in it.
+  const shownStatus = useWasmMaskedText(status?.text ?? '');
   // A recording started while this box has the keyboard is typed into its draft by the core, and
   // the box is marked until the words are in (`composer/dictationTarget.ts`). The box is known
   // there by its form and slot; this view is one drawn copy of it.
@@ -668,7 +671,7 @@ function FormBox({
         })}
       </GhostexImageIntakeView>
       {status !== null ? (
-        <Text style={[styles.hint, { color: status.error ? '#fb7185' : theme.muted }]}>{status.text}</Text>
+        <Text style={[styles.hint, { color: status.error ? '#fb7185' : theme.muted }]}>{shownStatus}</Text>
       ) : null}
       {dictatedInto ? (
         <View pointerEvents="none" accessible accessibilityLabel={DICTATED_INTO} style={styles.dictatedIntoMark}>
@@ -743,7 +746,8 @@ function FormQuestion({
   const skipped = draft?.skipped === true;
   const anchor = useQuestionAnchor(formId, tag);
   const title = str(question, 'title');
-  const references = useQuestionReferenceRows(title, tag, main);
+  const realTitle = str(question, 'realTitle') || title;
+  const references = useQuestionReferenceRows(realTitle, tag, main);
   const [menuOpen, setMenuOpen] = useState(false);
   const head = (
     <>

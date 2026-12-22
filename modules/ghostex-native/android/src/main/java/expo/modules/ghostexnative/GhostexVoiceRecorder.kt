@@ -1,6 +1,7 @@
 package expo.modules.ghostexnative
 
 import android.content.Context
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
@@ -42,6 +43,8 @@ internal object GhostexVoiceRecorder {
     var levelEnergy = 0.0
     var levelCount = 0
     var level = 0.0
+    /** The phone's recognizer, while it hears this recording ([liveWords]). */
+    var words: GhostexLiveWords? = null
   }
 
   private fun folder(context: Context): File = File(context.filesDir, "dictation-recordings").apply { mkdirs() }
@@ -66,12 +69,58 @@ internal object GhostexVoiceRecorder {
     return id
   }
 
+  /**
+   * Has the phone's own recognizer hear recording [id] too, from its beginning: `words` events carry
+   * what it heard so far, for the screen only ([GhostexLiveWords]). False when this phone can't.
+   */
+  fun liveWords(context: Context, id: String, language: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !GhostexLiveWords.available(context)) return false
+    val send = { event: Map<String, Any?> -> emitter?.invoke(mapOf<String, Any?>("sessionId" to id, "mode" to "dictation") + event) }
+    val words = GhostexLiveWords(
+      context.applicationContext,
+      language,
+      onWords = { text -> send(mapOf("kind" to "words", "text" to text, "ended" to false)) },
+      onEnded = { reason ->
+        send(mapOf("kind" to "words", "text" to null, "ended" to true))
+        send(mapOf("kind" to "log", "message" to "the phone's live words ended: $reason"))
+      },
+    )
+    synchronized(lock) {
+      val recording = active?.takeIf { it.id == id && it.words == null } ?: return false
+      val captured = try {
+        RandomAccessFile(recording.file, "r").use { file ->
+          file.seek(44)
+          ByteArray(recording.dataBytes.toInt()).also { file.readFully(it) }
+        }
+      } catch (error: Exception) {
+        Log.w(TAG, "live words start failed: ${error.message}")
+        return false
+      }
+      words.hear(captured)
+      recording.words = words
+    }
+    words.start()
+    return true
+  }
+
+  /**
+   * Whether the phone has the language [liveWords] needs (`installed`, `pending`, `missing`, `unsupported`), asking
+   * for a missing one with [download]; null when this phone can't give live words or doesn't say.
+   */
+  fun liveWordsLanguage(context: Context, language: String, download: Boolean, answer: (Map<String, Any?>?) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !GhostexLiveWords.available(context)) answer(null)
+    else GhostexLiveWordsLanguage.find(context.applicationContext, language, download) { found ->
+      answer(found?.let { mapOf("language" to it.language, "state" to it.state.word) })
+    }
+  }
+
   private fun append(recording: Active, chunk: ByteArray) {
     val levels = synchronized(lock) {
       if (active !== recording) return
       try {
         recording.output.write(chunk)
         recording.dataBytes += chunk.size
+        recording.words?.hear(chunk)
         val now = System.currentTimeMillis()
         if (now - recording.lastHeader >= HEADER_EVERY_MS) {
           recording.lastHeader = now
@@ -119,6 +168,7 @@ internal object GhostexVoiceRecorder {
   fun stop(dismissed: Boolean): Map<String, Any?>? {
     val recording = synchronized(lock) { active.also { active = null } } ?: return null
     recording.capture?.stop()
+    recording.words?.stop()
     try {
       writeSizes(recording.output, recording.dataBytes)
       recording.output.close()

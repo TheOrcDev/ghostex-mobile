@@ -877,6 +877,7 @@ export default function NativeChatScreen({
   // folds the dock to its bar.
   const keyboardUp = useKeyboardTop() !== null;
   const [composerFocused, setComposerFocused] = useState(false);
+  const [composerLong, setComposerLong] = useState(false);
   // A tap on the suggested prompt brings the keyboard up over the words it put in the chat box.
   const [promptFocusRequests, setPromptFocusRequests] = useState(0);
   const dockCap =
@@ -1021,7 +1022,7 @@ export default function NativeChatScreen({
                   onOpenWork={openWorkSheet}
                   onAskSettled={(title) => show(title, false)}
                   onUndoToast={showUndo}
-                  typing={composerShown && composerFocused && keyboardUp}
+                  typing={composerShown && ((composerFocused && keyboardUp) || composerLong)}
                   errorShown={errorBannerShown}
                   {...(dockCap !== undefined ? { maxHeight: dockCap } : {})}
                   gapBelow={
@@ -1053,6 +1054,7 @@ export default function NativeChatScreen({
                       openModelRequestId={modelRequestId}
                       focusRequestId={focusRequestId + promptFocusRequests}
                       onFocusChange={setComposerFocused}
+                      onLongTextChange={setComposerLong}
                       voiceCallTitle={title}
                       voiceCallGbotName={chatGbot?.name}
                       sleeping={sleeping}
@@ -1101,10 +1103,12 @@ export default function NativeChatScreen({
                 {composerShown || document === null ? null : (
                   <QuestionModelSheet chat={chat} document={document} openRequestId={modelRequestId} />
                 )}
-                {document !== null ? (
+                {/* The Work sheet stays up while the chat's masks are held, so an open Topic editor keeps its words
+                    (`CoordinatorBoardList`); it draws nothing of the chat until they are in. */}
+                {document !== null || (pillMenu === 'board' && chat.state?.masksStale === true) ? (
                   <PillMenuSheet
                     chat={chat}
-                    document={document}
+                    document={document ?? HELD_DOCUMENT}
                     open={pillMenu}
                     onClose={closePillMenu}
                     onHost={hostAction}
@@ -1211,6 +1215,8 @@ export default function NativeChatScreen({
 }
 
 const NO_HOST_ACTIONS: readonly string[] = [];
+/** The Work sheet's document while the chat's masks are held: nothing of the chat. */
+const HELD_DOCUMENT = {} as ChatDocument;
 
 /** Longest a raised `switchingHostMode` is ignored after this phone's own switch answered (the list's push lag). */
 const OWN_SWITCH_SETTLE_MS = 8_000;

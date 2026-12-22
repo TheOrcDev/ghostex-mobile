@@ -178,6 +178,7 @@ export function NoticeCard({
         key={`plan:${key}`}
         dispatch={dispatch}
         markdown={str(plan, 'markdown')}
+        realMarkdown={str(plan, 'realMarkdown') || undefined}
         references={asJson(plan.references)}
       />,
     );
@@ -195,22 +196,24 @@ export function NoticeCard({
   // CDXC:AgentProviders 2026-12-01 DECISION in packages/gx-chat-core/src/questions/sign_in.rs (Q216, "On the
   // phone"): the owner's phone opens the sign-in page itself and pastes the code its last page shows into this box.
   // An older gxserver or core sends no `signInCode`, and the card stays as it was.
+  // Broadcast mode masks `signInLink` when drawn; opening uses `realSignInLink ?? signInLink` (never drawn here).
+  const signInLink = str(notice, 'signInLink');
+  const realSignInLink = str(notice, 'realSignInLink') || signInLink;
   const signInCode = obj(notice.signInCode);
   if (!collapsed && signInCode !== null) {
     body.push(
       <SignInCodeBox
         key={`sign-in-code:${str(signInCode, 'signInId')}`}
         box={signInCode}
-        link={str(notice, 'signInLink')}
+        link={realSignInLink}
         dispatch={dispatch}
       />,
     );
   }
   // CDXC:AgentProviders 2026-12-12 DECISION in packages/gx-chat-core/src/questions/sign_in.rs (Q1436): Codex's code
   // sign-in has no box: the card's words carry its one-time code, and its page opens from here.
-  const signInLink = str(notice, 'signInLink');
-  if (!collapsed && signInCode === null && signInLink.startsWith('https://')) {
-    body.push(<SignInPageButton key="sign-in-page" link={signInLink} />);
+  if (!collapsed && signInCode === null && realSignInLink.startsWith('https://')) {
+    body.push(<SignInPageButton key="sign-in-page" link={realSignInLink} />);
   }
   // CDXC:AgentProviders 2026-11-14 DECISION in server/src/carry_on_compaction.rs (GitHub #608, Q3238): a card
   // Ghostex makes itself can carry checkboxes (Compact first; one per thread on the stopped-threads card, Q68) with an

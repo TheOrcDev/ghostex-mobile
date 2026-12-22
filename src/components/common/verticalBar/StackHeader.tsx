@@ -19,6 +19,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { DuoChromeCopy } from '../../../copy';
 import { useAppearance } from '../../../theme/useAppearance';
 import { HeaderBackdrop } from '../../../theme/HeaderBackdrop';
@@ -70,7 +71,8 @@ export function StackHeader({ navigation, route, options, back }: NativeStackHea
   const tint = options.headerTintColor ?? appearance.foreground;
   // A transparent header floats over the artwork its screen paints (`useAppearanceHeader({ overArt })`), so it adds none.
   const overArt = options.headerTransparent === true;
-  const title = typeof options.title === 'string' ? options.title : route.name;
+  // Screen titles carry session titles and project names (the Terminal and chat screens): masked in Broadcast mode.
+  const title = useWasmMaskedText(typeof options.title === 'string' ? options.title : route.name);
   const canGoBack = back !== undefined && options.headerBackVisible !== false;
 
   // The "…" menu while open: the button it opened from and the entries it held then. It stays open

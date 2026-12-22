@@ -10,8 +10,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
+import { maskAccountSlot, maskHost, maskUrlForDisplay } from '../broadcast/mask';
+import { Masked } from '../broadcast/Masked';
+import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
+import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { CliProxyCopy } from '../copy';
@@ -237,7 +241,9 @@ export function CliProxyStatusBody({
 
       {actionError !== null ? (
         <View style={styles.alertCard} accessibilityRole="alert">
-          <Text style={styles.body}>{actionError}</Text>
+          <Text style={styles.body}>
+            <Masked text={actionError} />
+          </Text>
         </View>
       ) : null}
 
@@ -317,6 +323,7 @@ function HubStatusCard({
   onResetCooldown: (accountId: string) => void;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const goodColor = appearance.light ? STATUS_GOOD.light : STATUS_GOOD.dark;
   const amberColor = appearance.light ? STATUS_AMBER.light : STATUS_AMBER.dark;
@@ -353,10 +360,14 @@ function HubStatusCard({
         <COMMAND_ICONS.server size={18} color={appearance.foreground} />
         <View style={styles.hubHeadText}>
           <Text style={styles.strong} numberOfLines={1}>
-            {hub.label}
+            <Masked text={hub.label} />
           </Text>
           <Text style={styles.metaText} numberOfLines={1}>
-            {hub.host || hub.url}
+            {broadcastMode
+              ? hub.host
+                ? maskHost(hub.host)
+                : maskUrlForDisplay(hub.url, { hideHost: true })
+              : hub.host || hub.url}
           </Text>
         </View>
         <View style={[styles.pill, { borderColor: statusMeta.color }]}>
@@ -371,7 +382,9 @@ function HubStatusCard({
 
       {hub.error.length > 0 ? (
         <View style={[styles.warningBox, { borderColor: amberColor }]}>
-          <Text style={styles.paragraph}>{hub.error}</Text>
+          <Text style={styles.paragraph}>
+            <Masked text={hub.error} />
+          </Text>
         </View>
       ) : null}
 
@@ -381,10 +394,11 @@ function HubStatusCard({
         <Text style={styles.paragraph}>{CliProxyCopy.noAccountsOnHub}</Text>
       ) : (
         <View style={styles.accountList}>
-          {hub.accounts.map((account) => (
+          {hub.accounts.map((account, index) => (
             <HubAccountRow
               key={account.id}
               account={account}
+              slotIndex={index}
               resetting={resettingAccountId === account.id}
               onResetCooldown={
                 account.status === 'coolingDown' && account.canManage
@@ -401,14 +415,17 @@ function HubStatusCard({
 
 function HubAccountRow({
   account,
+  slotIndex,
   resetting,
   onResetCooldown,
 }: {
   account: CliProxyHubAccount;
+  slotIndex: number;
   resetting: boolean;
   onResetCooldown: (() => void) | null;
 }) {
   const appearance = useAppearance();
+  const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const amberColor = appearance.light ? STATUS_AMBER.light : STATUS_AMBER.dark;
   const goodColor = appearance.light ? STATUS_GOOD.light : STATUS_GOOD.dark;
@@ -443,16 +460,20 @@ function HubAccountRow({
             }
           : { label: CliProxyCopy.accountReady, color: goodColor };
 
+  const shownUsageError = useWasmMaskedText(account.usageError);
+  const shownStatusMessage = useWasmMaskedText(account.statusMessage);
   return (
     <View style={[styles.accountRow, account.status === 'disabled' && styles.dim]}>
       <View style={styles.accountLine}>
         {Icon !== undefined ? <Icon size={16} color={iconColor} /> : null}
         <View style={styles.accountNameCol}>
           <Text style={styles.accountName} numberOfLines={1}>
-            {account.name}
+            {broadcastMode ? maskAccountSlot(slotIndex) : account.name}
           </Text>
           <Text style={styles.metaText} numberOfLines={1}>
-            {[usageProviderLabel(account.provider), account.plan].filter((p) => p.length > 0).join(' · ')}
+            {(broadcastMode ? [usageProviderLabel(account.provider)] : [usageProviderLabel(account.provider), account.plan])
+              .filter((p) => p.length > 0)
+              .join(' · ')}
           </Text>
         </View>
         <Text style={[styles.statusLabel, { color: badge.color }]} numberOfLines={1}>
@@ -460,13 +481,17 @@ function HubAccountRow({
         </Text>
       </View>
 
-      {account.meters.length > 0 ? (
+      {broadcastMode ? (
+        <Text style={styles.paragraph}>Usage hidden in Broadcast mode.</Text>
+      ) : account.meters.length > 0 ? (
         <UsageRow columns={account.meters} resets appearance={meterAppearance} />
       ) : null}
 
-      {account.usageError.length > 0 ? <Text style={styles.paragraph}>{account.usageError}</Text> : null}
+      {account.usageError.length > 0 ? (
+        <Text style={styles.paragraph}>{shownUsageError}</Text>
+      ) : null}
       {account.status !== 'ready' && account.statusMessage.length > 0 ? (
-        <Text style={styles.paragraph}>{account.statusMessage}</Text>
+        <Text style={styles.paragraph}>{shownStatusMessage}</Text>
       ) : null}
 
       {onResetCooldown !== null ? (

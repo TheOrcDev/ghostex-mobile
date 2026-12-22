@@ -11,6 +11,7 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { resolveGitHostProvider, type GitHostProvider } from '../../contract/gitProvider';
 import { SessionCopy } from '../../copy';
 import { SidebarPalette } from '../../theme/palette';
@@ -47,6 +48,8 @@ export default function MergedPrSheet({
   onClose,
 }: MergedPrSheetProps) {
   const appearance = useAppearance();
+  // Branch names are the user's own text: masked in Broadcast mode.
+  const shownBranch = useWasmMaskedText(branch);
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const provider = resolveGitHostProvider({ provider: prProvider, prUrl });
   const button = (label: string, onPress: () => void, look: 'quiet' | 'neutral') => (
@@ -80,10 +83,10 @@ export default function MergedPrSheet({
           </Text>
         </View>
         {branch.length > 0 ? (
-          <View style={styles.branchRow} accessible accessibilityLabel={SessionCopy.inWorktree(branch)}>
+          <View style={styles.branchRow} accessible accessibilityLabel={SessionCopy.inWorktree(shownBranch)}>
             <BranchGlyph size={14} color={appearance.muted} />
             <Text style={styles.branch} numberOfLines={1} ellipsizeMode="middle">
-              {branch}
+              {shownBranch}
             </Text>
           </View>
         ) : null}

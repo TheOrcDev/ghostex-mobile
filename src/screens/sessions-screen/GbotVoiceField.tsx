@@ -9,6 +9,7 @@ import { Text, View } from 'react-native';
 
 import { gbotVoiceLabel, type GbotVoiceState } from '../../contract/gbotVoice';
 import { GbotChoiceChips, useGbotFormStyles } from './GbotFormParts';
+import { Masked } from '../../broadcast/Masked';
 
 export type GbotVoiceFieldProps = {
   initial: GbotVoiceState;
@@ -56,7 +57,11 @@ export default function GbotVoiceField({ initial, save }: GbotVoiceFieldProps): 
           {`${gbotVoiceLabel(picked)} isn't a ${choices.providerLabel} voice, so calls use ${gbotVoiceLabel(choices.defaultVoice)}.`}
         </Text>
       ) : null}
-      {error !== null ? <Text style={styles.error}>{error}</Text> : null}
+      {error !== null ? (
+        <Text style={styles.error}>
+          <Masked text={error} />
+        </Text>
+      ) : null}
     </View>
   );
 }

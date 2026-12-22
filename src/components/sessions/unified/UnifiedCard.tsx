@@ -15,10 +15,11 @@
  * menu.
  */
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
+import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import type { UnifiedRow, UnifiedShelf, UnifiedStatus } from '../../../contract/unified/build';
 import {
   agentIconTint,
@@ -327,11 +328,6 @@ export function UnifiedCard({
   );
   // A card that waits on nobody recedes, so the ones that need you stand out.
   const recede = !active && !needsYou && (row.status === null || row.status === 'Working' || row.status === 'Waiting');
-  const project = inGroup
-    ? (row.machineLabel ?? '')
-    : row.machineLabel === null
-      ? row.repo.label
-      : `${row.repo.label} · ${row.machineLabel}`;
   // With no computer to name either, the status moves up beside the title (cards.rs).
   const titleLineOnly = oneLine || (inGroup && row.machineLabel === null);
   const computerIcon = useSessionComputerIcon(row.machine);
@@ -356,7 +352,18 @@ export function UnifiedCard({
   // CDXC:Sidebar 2026-11-27 DECISION: User picked "The phone gets the same" (Q5270): a session of a
   // project that spans several repos names them after its branch ("add-order-refunds · api, web"),
   // as the desktop's worktree line does (gx-core `RowWorktree::line`).
-  const shownBranch = row.repos !== undefined && row.repos.length > 0 ? `${knownBranch} · ${row.repos.join(', ')}` : knownBranch;
+  const rawBranch = row.repos !== undefined && row.repos.length > 0 ? `${knownBranch} · ${row.repos.join(', ')}` : knownBranch;
+  const maskInputs = useMemo(() => [row.repo.label, title, rawBranch], [rawBranch, row.repo.label, title]);
+  const maskText = useWasmMaskedTexts(maskInputs);
+  const shownRepoLabel = maskText(row.repo.label);
+  const shownTitle = maskText(title);
+  const shownBranch = maskText(rawBranch);
+  // Computer names (`row.machineLabel`) stay real; only the repository label masks.
+  const project = inGroup
+    ? (row.machineLabel ?? '')
+    : row.machineLabel === null
+      ? shownRepoLabel
+      : `${shownRepoLabel} · ${row.machineLabel}`;
   const hasScreenArt = useHasScreenArtBackdrop(ink.light);
   // Its computer's icon while more than one computer is connected (the desktop card's, cards.rs).
   const computerBadge =
@@ -393,7 +400,7 @@ export function UnifiedCard({
         <Pressable
           ref={cardRef}
           accessibilityRole="button"
-          accessibilityLabel={title}
+          accessibilityLabel={shownTitle}
           accessibilityState={{ selected: active }}
           onPress={onPress}
           onLongPress={openMenu}
@@ -413,7 +420,7 @@ export function UnifiedCard({
           {active ? <SelectedCardOutline /> : null}
           {titleLineOnly ? null : (
             <View style={styles.lineOne}>
-              {inGroup ? null : <RepoTile icon={repoIcon} label={row.repo.label} />}
+              {inGroup ? null : <RepoTile icon={repoIcon} label={shownRepoLabel} />}
               {session.isPinned ? <PinFilledGlyph size={ds(13)} color={ink.muted} /> : null}
               <Text numberOfLines={1} style={styles.project}>
                 {project}
@@ -438,7 +445,7 @@ export function UnifiedCard({
                 boldCoordinatorTitle && session.isCoordinator === true ? styles.titleBold : null,
               ]}
             >
-              {title}
+              {shownTitle}
             </Text>
             {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
             {/* What the card holds (CDXC:Coordinators 2026-11-11 in the desktop's native_sidebar/threads.rs). */}
@@ -514,6 +521,8 @@ export function UnifiedSlimRow({
   const session = row.session.source!;
   const wake = shelf === 'snoozed' ? row.session.snoozedUntilMs : null;
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
+  const shownTitle = useWasmMaskedText(title);
+  const shownRepoLabel = useWasmMaskedText(row.repo.label);
   const restore = (
     <View style={styles.actions}>
       <Pressable
@@ -533,7 +542,7 @@ export function UnifiedSlimRow({
         <Pressable
           ref={rowRef}
           accessibilityRole="button"
-          accessibilityLabel={title}
+          accessibilityLabel={shownTitle}
           accessibilityState={{ selected: active }}
           onPress={onPress}
           onLongPress={() => rowRef.current?.measureInWindow((x, y, width, height) => onMenu({ x, y, width, height }))}
@@ -552,9 +561,9 @@ export function UnifiedSlimRow({
         >
           {active ? <SelectedCardOutline /> : null}
           <CardHat row={row} onToggleCrew={onToggleCrew} />
-          <RepoTile icon={repoIcon} label={row.repo.label} dim />
+          <RepoTile icon={repoIcon} label={shownRepoLabel} dim />
           <Text numberOfLines={1} style={[styles.title, styles.slimTitle]}>
-            {title}
+            {shownTitle}
           </Text>
           <UnifiedCrewCount row={row} />
           <UnifiedFoldedStatus
@@ -630,22 +639,23 @@ export function UnifiedGroupHeader({
   const Chevron = open ? ChevronDownGlyph : ChevronRightGlyph;
   const ink = useSidebarInk();
   const styles = unifiedStyles(ink);
+  const shownLabel = useWasmMaskedText(label);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${label}, ${count}`}
+      accessibilityLabel={`${shownLabel}, ${count}`}
       accessibilityState={{ expanded: open }}
       onPress={onToggle}
       onLongPress={onMenu}
       style={({ pressed }) => [styles.shelfHeader, pressed ? styles.shelfPressed : null]}
     >
       <Chevron size={ds(13)} color={ink.muted} />
-      <RepoTile icon={icon} label={label} />
+      <RepoTile icon={icon} label={shownLabel} />
       <Text numberOfLines={1} style={styles.groupLabel}>
-        {label}
+        {shownLabel}
       </Text>
       {!open && urgent !== null ? <UrgentGlyph status={urgent} /> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`New session in ${label}`} hitSlop={8} onPress={onNew} style={styles.groupNew}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`New session in ${shownLabel}`} hitSlop={8} onPress={onNew} style={styles.groupNew}>
         <PlusGlyph size={ds(14)} color={ink.muted} />
       </Pressable>
       <Text style={styles.shelfCount}>{count}</Text>

@@ -62,6 +62,11 @@ struct TerminalRuntimeSettingsRecord: Record {
     @Field var openUrlsOnTap: Bool = true
     /// The resolved terminal colours (`TerminalColors` in GhostexNative.types.ts); absent keeps the unthemed look.
     @Field var colors: TerminalColorsRecord?
+    /// Broadcast mode flag (accepted for cross-platform TerminalRuntimeSettings parity; iOS covers Ghostty views in JS).
+    @Field var broadcastMode: Bool = false
+    @Field var broadcastKnownHosts: [String] = []
+    @Field var broadcastKnownUsernames: [String] = []
+    @Field var broadcastKnownEmails: [String] = []
 }
 
 struct TerminalColorsRecord: Record {
@@ -148,6 +153,8 @@ public class GhostexNativeModule: Module {
     private let shareSheets = GhostexShareSheets()
     /// Sends `onNetworkChanged` while JS listens to it (OnStartObserving / OnStopObserving).
     private var networkObserver: GhostexNetworkObserver?
+    /// Sends `onScreenCaptureChange` while JS listens to it (OnStartObserving / OnStopObserving).
+    private var screenCaptureObserver: GhostexScreenCaptureObserver?
     /// Which terminals may show the not-sent sign (main actor); this instance's own, so a reload starts without one.
     private let notSent = GhostexTerminalNotSent()
 
@@ -214,6 +221,7 @@ public class GhostexNativeModule: Module {
             "onTerminalGridChange",
             "onConnectionState",
             "onNetworkChanged",
+            "onScreenCaptureChange",
             "onBarLayoutChange",
             "onVoiceEvent",
             "onSpeechEvent"
@@ -330,6 +338,17 @@ public class GhostexNativeModule: Module {
             true
         }
 
+        // This build sends onScreenCaptureChange and exposes isScreenCaptured (src/settingsSync/broadcastMode.ts).
+        Function("emitsScreenCapture") { () -> Bool in
+            true
+        }
+
+        AsyncFunction("isScreenCaptured") { () async -> Bool in
+            await MainActor.run {
+                GhostexScreenCaptureObserver.isCapturedNow()
+            }
+        }
+
         // This build takes `dialTimeoutSec` on connect (an older build has no such function, so JS checks;
         // src/machines/routeChoice.ts).
         Function("supportsDialTimeout") { () -> Bool in
@@ -355,6 +374,22 @@ public class GhostexNativeModule: Module {
         OnStopObserving("onNetworkChanged") { [weak self] in
             self?.networkObserver?.close()
             self?.networkObserver = nil
+        }
+
+        OnStartObserving("onScreenCaptureChange") { [weak self] in
+            Task { @MainActor in
+                guard let self, self.screenCaptureObserver == nil else { return }
+                self.screenCaptureObserver = GhostexScreenCaptureObserver { [weak self] captured in
+                    self?.sendEvent("onScreenCaptureChange", ["captured": captured])
+                }
+            }
+        }
+
+        OnStopObserving("onScreenCaptureChange") { [weak self] in
+            Task { @MainActor in
+                self?.screenCaptureObserver?.close()
+                self?.screenCaptureObserver = nil
+            }
         }
 
         // How the machine's Easy Connect tunnel reaches it, as the bridge's JSON
@@ -1084,6 +1119,9 @@ public class GhostexNativeModule: Module {
             self.followBarWindows(false)
             self.networkObserver?.close()
             self.networkObserver = nil
+            let captureObserver = self.screenCaptureObserver
+            self.screenCaptureObserver = nil
+            Task { @MainActor in captureObserver?.close() }
             let shareSheets = self.shareSheets
             Task { @MainActor in shareSheets.endAll() }
             guard let id = self.barObservationID else { return }

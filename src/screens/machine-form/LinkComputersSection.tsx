@@ -11,6 +11,7 @@
  */
 
 import { useState } from 'react';
+import { Masked } from '../../broadcast/Masked';
 import { Text, View, Switch, Pressable } from 'react-native';
 
 import { SwitchRow } from '../../components/common/SwitchRow';
@@ -174,7 +175,7 @@ export default function LinkComputersSection({ machine, name }: { machine: Machi
               <Text style={formStyles.rowLabel}>{title}</Text>
               {detail ? (
                 <Text style={[formStyles.rowDetail, state?.kind === 'failed' ? formStyles.danger : null]}>
-                  {detail}
+                  <Masked text={detail} />
                 </Text>
               ) : null}
               {state?.kind !== 'done' ? (

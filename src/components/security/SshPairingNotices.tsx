@@ -15,6 +15,9 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { maskCode } from '../../broadcast/mask';
+import { Masked } from '../../broadcast/Masked';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { SshPairingCopy } from '../../copy';
 import { hideSshPairing, startSshPairing, useSshPairings, type SshPairing } from '../../machines/sshPairing';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
@@ -49,6 +52,11 @@ export default function SshPairingNotices() {
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  // CDXC:ScreenshotMode 2026-12-20 WHY: the pairing words work like a pairing code, which Broadcast mode hides (the
+  // desktop registers its pairing words as private values, app/broadcast_known_values.rs); they show as dots while
+  // Broadcast mode is on. Failure messages are masked like any drawn text.
+  const broadcastMode = useBroadcastMode();
+  const words = (list: readonly string[]) => (broadcastMode ? maskCode(list.join(' ')) : list.join(' · '));
   const shown = Object.values(pairings).filter(
     (pairing) => pairing.phase !== 'asking' && hidden[pairing.machineId] !== true && unreachable[pairing.machineId] !== true,
   );
@@ -101,14 +109,18 @@ export default function SshPairingNotices() {
                     : SshPairingCopy.pendingSteps(single.computer)}
                 </Text>
                 <Text style={styles.words} testID="ssh-pairing-words">
-                  {single.pin !== undefined ? `PIN: ${single.pin}` : single.words.join(' · ')}
+                  {single.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(single.pin) : single.pin}` : words(single.words)}
                 </Text>
               </>
             )}
             {single.phase === 'lapsed' && <Text style={styles.body}>{SshPairingCopy.lapsedSteps(single.computer)}</Text>}
             {single.phase === 'paired' && <Text style={styles.body}>{SshPairingCopy.pairedBody}</Text>}
             {single.phase === 'denied' && <Text style={styles.body}>{SshPairingCopy.deniedBody}</Text>}
-            {single.phase === 'failed' && single.message !== undefined && <Text style={styles.body}>{single.message}</Text>}
+            {single.phase === 'failed' && single.message !== undefined && (
+              <Text style={styles.body}>
+                <Masked text={single.message} />
+              </Text>
+            )}
             {canAskAgain(single) && <View style={styles.askAgain}>{askAgainButton(single.machineId)}</View>}
           </>
         ) : (
@@ -121,7 +133,7 @@ export default function SshPairingNotices() {
                 </Text>
                 {pairing.phase === 'pending' ? (
                   <Text style={styles.rowWords} testID="ssh-pairing-words">
-                    {pairing.pin !== undefined ? `PIN: ${pairing.pin}` : pairing.words.join(' · ')}
+                    {pairing.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(pairing.pin) : pairing.pin}` : words(pairing.words)}
                   </Text>
                 ) : (
                   <View style={styles.rowStatus}>
@@ -132,7 +144,9 @@ export default function SshPairingNotices() {
                           ? SshPairingCopy.pairedRow
                           : pairing.phase === 'denied'
                             ? SshPairingCopy.deniedRow
-                            : (pairing.message ?? SshPairingCopy.failedTitle)}
+                            : pairing.message !== undefined
+                              ? <Masked text={pairing.message} />
+                              : SshPairingCopy.failedTitle}
                     </Text>
                     {canAskAgain(pairing) && askAgainButton(pairing.machineId)}
                   </View>

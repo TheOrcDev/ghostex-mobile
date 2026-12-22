@@ -31,6 +31,7 @@ import {
 } from 'react-native';
 import { ScrollView as GestureScrollView } from 'react-native-gesture-handler';
 
+import { Masked } from '../broadcast/Masked';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { createAgentCommand } from '../commands/ghostexCli';
 import { addToChatDraftWhenReady } from './coordinatorDraft';
@@ -594,7 +595,7 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
         <View style={styles.modeTitle}>
           <ModeIcon machineId={machine.id} entry={active} size={ds(15)} color={ink.muted} />
           <Text style={[styles.modeTitleText, { color: ink.selectedText }]} numberOfLines={1}>
-            {sidebar.document.title ?? sidebar.mode!.title}
+            <Masked text={sidebar.document.title ?? sidebar.mode!.title} />
           </Text>
         </View>
         {sidebar.document.tabs.length > 1 && tab !== null ? (

@@ -6,6 +6,7 @@
  * (`packages/gx-chat-core/src/transcript/api_errors.rs`, the 2026-10-15 decision there).
  */
 
+import { Masked } from '../../../broadcast/Masked';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -74,7 +75,12 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
                 <Text style={[styles.statusLabel, { color: P.foreground }]} numberOfLines={1}>
                   {label}
                 </Text>
-                {note !== '' ? <Text style={[styles.statusLabel, { color: P.muted }]}>{`· ${note}`}</Text> : null}
+                {note !== '' ? (
+                  <Text style={[styles.statusLabel, { color: P.muted }]}>
+                    {'· '}
+                    <Masked text={note} />
+                  </Text>
+                ) : null}
               </View>,
             ]),
         <DetailsToggle key="details" lines={[value.detail]} />,
