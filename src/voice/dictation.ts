@@ -145,6 +145,26 @@ function deviceLanguage(): string | undefined {
   }
 }
 
+/** The device's language ("en-US"), for the phone's own recognizer. */
+function deviceLocale(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale || 'en-US';
+  } catch {
+    return 'en-US';
+  }
+}
+
+/** The language the phone's live words need, while its download is not on the phone yet ("en-US"); null otherwise. */
+export async function liveWordsMissingLanguage(): Promise<string | null> {
+  const found = await GhostexNative.dictationLiveWordsLanguage?.(deviceLocale(), false).catch(() => null);
+  return found?.state === 'missing' ? found.language : null;
+}
+
+/** Android's own page asks to download the language the phone's live words need. */
+export async function downloadLiveWordsLanguage(): Promise<void> {
+  await GhostexNative.dictationLiveWordsLanguage?.(deviceLocale(), true).catch(() => null);
+}
+
 async function rpc(
   machine: MachineConnectionTarget,
   method: string,
@@ -249,8 +269,10 @@ async function sentSoFar(machine: MachineConnectionTarget, id: string): Promise<
 /**
  * Starts recording. `onMicError` hears about a microphone that stops later. With `machine`, the
  * recording is sent on to that computer while it records, and `onHeard` hears the words so far when
- * that computer's engine gives them. Answers the recording's id, or a sentence for why the
- * microphone did not start.
+ * that computer's engine or the phone's own recognizer gives them. Answers the recording's id, or
+ * a sentence for why the microphone did not start.
+ *
+ * CDXC:Dictate 2026-12-22 WHY: The phone's recognizer (GhostexLiveWords.kt has the user's decision) is ahead of the computer's words and hears them differently, so the two are never mixed: the phone's words show from the first one until its recognizer ends, and the computer's before and after that. The text that goes into the draft is always the computer's.
  */
 export async function startRecording(
   onMicError: (message: string) => void,
@@ -265,15 +287,26 @@ export async function startRecording(
   } catch {
     return { error: "Couldn't start the microphone." };
   }
+  let phoneGivesWords = false;
   const subscription = GhostexNative.addListener('onVoiceEvent', (event) => {
-    if (event.mode !== 'dictation' || event.sessionId !== id || event.kind !== 'status') return;
+    if (event.mode !== 'dictation' || event.sessionId !== id) return;
+    if (event.kind === 'words') {
+      phoneGivesWords = !event.ended;
+      if (event.text !== null) onHeard(event.text);
+      return;
+    }
+    if (event.kind !== 'status') return;
     if (event.status === 'micError') {
       subscription.remove();
       onMicError(event.message ?? 'The microphone stopped.');
     }
   });
   stopListening = () => subscription.remove();
-  if (machine !== null) sendWhileRecording(machine, id, onHeard);
+  void GhostexNative.dictationLiveWords?.(id, deviceLocale()).catch(() => false);
+  if (machine !== null)
+    sendWhileRecording(machine, id, (words) => {
+      if (!phoneGivesWords) onHeard(words);
+    });
   return { id };
 }
 

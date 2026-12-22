@@ -858,6 +858,14 @@ class GhostexNativeModule : Module() {
       GhostexVoiceRecorder.start(requireAndroidContext())
     }
 
+    AsyncFunction("dictationLiveWords") { id: String, language: String ->
+      GhostexVoiceRecorder.liveWords(requireAndroidContext(), id, language)
+    }
+
+    AsyncFunction("dictationLiveWordsLanguage") { language: String, download: Boolean, promise: Promise ->
+      GhostexVoiceRecorder.liveWordsLanguage(requireAndroidContext(), language, download) { promise.resolve(it) }
+    }
+
     AsyncFunction("dictationRecordStop") { dismissed: Boolean ->
       GhostexVoiceRecorder.stop(dismissed)
     }

@@ -377,6 +377,22 @@ declare class GhostexNativeModule extends NativeModule<GhostexNativeEvents> {
   // Dictate's recordings (GhostexVoiceRecorder.kt / .swift): the microphone to a WAV file first.
   /** Starts recording; answers the recording's id. A microphone failure arrives as a `micError` status. */
   dictationRecordStart(): Promise<string>;
+  /**
+   * Has the phone's own recognizer hear recording `id` too, from its beginning: `words` events carry what it heard so
+   * far, for the screen only (`language` as "en-US"). It hears the sound the recorder captured, never the microphone,
+   * and works on the phone only. False when this phone can't (older than Android 13, no recognizer that works on it).
+   * Absent on the iPhone and in app builds from before it.
+   */
+  dictationLiveWords?(id: string, language: string): Promise<boolean>;
+  /**
+   * The language `dictationLiveWords` would hear for `language` ("en-AE" takes the English the phone's recognizer has)
+   * and whether its download is on the phone. `download` asks Android for a `missing` one, which opens Android's own
+   * page over the app. Null when this phone can't give live words, or its recognizer doesn't say.
+   */
+  dictationLiveWordsLanguage?(
+    language: string,
+    download: boolean,
+  ): Promise<{ language: string; state: 'installed' | 'pending' | 'missing' | 'unsupported' } | null>;
   /** Stops recording and closes the file; null when none ran. */
   dictationRecordStop(dismissed: boolean): Promise<LocalDictation | null>;
   /** Recordings the computer never confirmed, oldest first. */
