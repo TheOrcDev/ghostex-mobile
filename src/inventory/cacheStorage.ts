@@ -11,6 +11,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import type { GhostexMobileSummary } from '../contract/mobileSummary';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import { isDemoMachineId } from '../demo/identity';
+import { firstProjectIds } from '../spaces/firstProjectIcon';
 import {
   decodeCachedSummary,
   encodeCachedSummary,
@@ -150,7 +151,7 @@ function writeCachedInventoryNow(
       if ((writeGen.get(machineId) ?? 0) !== gen) return;
       try {
         const now = Date.now();
-        const encoded = encodeCachedSummary(machineId, summary, now);
+        const encoded = encodeCachedSummary(machineId, summary, now, firstProjectIds(summary));
         const directory = cacheDirectory();
         if (directory === null) return;
         const file = new File(directory, cacheFileName(machineId));
