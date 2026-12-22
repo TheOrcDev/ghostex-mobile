@@ -70,19 +70,21 @@ import { sessionTitle } from '../sessions-screen/session-actions';
 import { statusBadge } from '../wall/badge';
 import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
 import { sendShortReply } from './actions';
-import { foldInSection, nearestStop, stopAfterChange, triageRow } from './layout';
+import { foldInSection, frontAfterChange, nearestStop, stopAfterChange, triageRow } from './layout';
 import { triageEntry, waitSignature, type TriageEntry, type TriageWait } from './model';
 import { useTriageChats, useTriageTails, type TriageChat } from './useTriageData';
 
 /** How often the cards' "waiting 5m" moves on while the triage is shown. */
 const CLOCK_TICK_MS = 30_000;
+/** Longer than the row takes to run on to a stop after a swipe. */
+const COAST_LIMIT_MS = 1_500;
 const MONOSPACE = Platform.select({ ios: 'Menlo', default: 'monospace' });
 const APPROVAL_HUE = toneLook('approval', false).hue ?? SetupPalette.WARN;
 
 export type TriageSectionProps = {
   /**
-   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): the classic list's
-   * one computer (its workspace and Space) or every computer of the Unified list.
+   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): the selected computer's
+   * above the classic list, every computer's above the Unified list, as the list's own filter leaves them.
    */
   waiting: readonly TriageWait<MachineRecord>[];
   appearance: SidebarAppearance;
@@ -149,8 +151,15 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
     });
   }, [waits]);
 
+  /**
+   * The cards as a sideways swipe found them, until the row stands again: one that came, left or was answered meanwhile
+   * would move the row under the finger. Null while the row stands.
+   */
+  const [held, setHeld] = useState<typeof shown | null>(null);
+  const drawn = held ?? shown;
+
   const tails = useTriageTails(
-    shown
+    drawn
       .filter(({ entry }) => entry.kind === 'reply')
       .map(({ key, machine, session, signature }) => ({
         key,
@@ -221,21 +230,54 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
       setLeft(x);
     });
   }, [windowSize.width, windowSize.height]);
-  const row = triageRow(width, shown.length, foldInSection(divisions, left, width));
+  const row = triageRow(width, drawn.length, foldInSection(divisions, left, width));
   const rowScroll = useRef<ScrollViewInstance>(null);
-  /** The card leading the row, by its stop. */
-  const lead = useRef(0);
+  /**
+   * Where the row stands: the card the user swiped to the front (null at the row's start, where the longest wait stays
+   * in front), the stop, and the cards it was put there with, by key. The card is kept when the row is too short to put
+   * it in front, so it is in front again once the phone folds back.
+   */
+  const stand = useRef<{ front: string | null; stop: number; keys: string }>({ front: null, stop: 0, keys: '' });
   const stops = row.stops.join(',');
+  const keys = drawn.map(({ key }) => key).join('\n');
   useLayoutEffect(() => {
-    // Which visible jump does this prevent? The row standing past its end or between two cards for one frame after its
-    // stops changed (a card answered, the phone turned or unfolded): it stands on the stop of the card that led it, or
-    // at its end.
+    // Which visible jump does this prevent? Another card in front, or the row past its end or between two cards, for one
+    // frame after its cards or stops changed (a card answered or new, the phone turned or unfolded): it stands on the
+    // stop of the card that was in front, or at its end.
+    const at = stand.current;
+    const cardKeys = keys.split('\n');
+    if (at.keys !== keys) {
+      at.front = at.front === null || at.stop === 0 ? null : frontAfterChange(at.front, at.keys.split('\n'), cardKeys);
+      at.keys = keys;
+    }
+    const index = at.front === null ? 0 : cardKeys.indexOf(at.front);
     const now = stops.split(',').map(Number);
-    lead.current = Math.min(lead.current, now.length - 1);
-    rowScroll.current?.scrollTo({ x: stopAfterChange(lead.current, now), animated: false });
-  }, [stops]);
-  const settled = (event: NativeSyntheticEvent<NativeScrollEvent>): void => {
-    lead.current = nearestStop(event.nativeEvent.contentOffset.x, row.stops);
+    at.stop = Math.min(index, now.length - 1);
+    rowScroll.current?.scrollTo({ x: stopAfterChange(index, now), animated: false });
+  }, [stops, keys]);
+  const coast = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(coast.current), []);
+  /** The swipe is over, the row at `offset`: the card there is the one in front, and the row takes its cards as they are now. */
+  const stands = (offset: number): void => {
+    clearTimeout(coast.current);
+    const stop = nearestStop(offset, row.stops);
+    stand.current.front = stop === 0 ? null : drawn[stop].key;
+    stand.current.stop = stop;
+    setHeld(null);
+  };
+  const grabbed = (): void => {
+    clearTimeout(coast.current);
+    setHeld(drawn);
+  };
+  const letGo = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const offset = nativeEvent.contentOffset.x;
+    // Where iOS says the row will come to rest; Android gives the speed alone.
+    const target = nativeEvent.targetContentOffset?.x;
+    const end = target ?? offset;
+    const still = target !== undefined || !nativeEvent.velocity?.x;
+    if (still && Math.abs(row.stops[nearestStop(end, row.stops)] - offset) < 1) stands(offset);
+    // It runs on to a stop and says so (`onMomentumScrollEnd`); should it not, the cards are not held for good.
+    else coast.current = setTimeout(() => stands(end), COAST_LIMIT_MS);
   };
 
   return (
@@ -248,7 +290,7 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
       }}
       style={[styles.section, { borderBottomColor: appearance.border }]}
     >
-      {shown.length === 0 ? (
+      {drawn.length === 0 ? (
         <View style={styles.empty}>
           <CircleCheckGlyph size={18} color={SetupPalette.OK} />
           <Text style={[styles.emptyText, { color: appearance.muted }]}>{TriageCopy.nothingWaiting}</Text>
@@ -256,7 +298,7 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
       ) : (
         <>
           <Text accessibilityRole="header" style={[styles.heading, { color: appearance.muted }]}>
-            {TriageCopy.heading(shown.length)}
+            {TriageCopy.heading(drawn.length)}
           </Text>
           {width > 0 ? (
             // Sideways only while more wait than fit; it then takes the drag from the Space swipe around the list.
@@ -268,10 +310,11 @@ export default function TriageSection({ waiting, appearance, divisions, onOpen, 
               decelerationRate="fast"
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={[styles.row, { gap: row.gap }]}
-              onScrollEndDrag={settled}
-              onMomentumScrollEnd={settled}
+              onScrollBeginDrag={grabbed}
+              onScrollEndDrag={letGo}
+              onMomentumScrollEnd={({ nativeEvent }) => stands(nativeEvent.contentOffset.x)}
             >
-              {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
+              {drawn.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
                 <TriageCard
                   key={key}
                   width={row.cardWidth}
@@ -348,7 +391,9 @@ function TriageCard({
   );
   const answering = entry.kind === 'approval' || entry.kind === 'question';
   const busy = answering && entry.busy;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? The row one card further on for one frame: the answered card draws nothing
+    // at once, and the row stands on its front card again only when the triage has let the answered one go.
     if (pending === null) return;
     if (!answering) {
       setPending(null);

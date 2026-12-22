@@ -6,17 +6,9 @@
  * starts right below it. Half folded as a book the fold runs down the row: one card stands in each half, clear of the
  * fold, and the next comes card by card (`foldInSection`). Free of React Native, so it loads in a plain `bun test`.
  *
- * CDXC:Sessions 2026-12-07 DECISION: User liked the cards side by side on the open iPhone Duo "if it is consistent with
- * portrait and with normal iPhones too", then picked the one-row arrangement for every width and accepted the mockups
- * drawn with it (a card at least 300 pt wide, a 28 pt strip for the next card's edge, swipe card by card). It replaces
- * the stacked cards of the closed Duo.
- *
- * CDXC:Sessions 2026-12-07 DECISION: User wants "Waiting for you" with its answers on the open Duo in portrait and
- * landscape, on normal iPhones and on Android too. It was the closed Duo's outer display only. User wants it in every
- * pose with the same controls, the half-folded Duo too, after accepting its mockups: as a laptop at the top of the list above the fold, as a book "two cards, the count
- * shows more", one card in each half 8 pt from the fold and no next card's edge, "assuming it behaves the same with 3,
- * 4, 5 and more requests, where you swipe left to see the ones to the right". It supersedes the earlier decision that
- * kept the half-folded Duo without the section until its layout there was drawn and accepted.
+ * One rule for every width, so the row reads the same folded, open and on any other phone, and a stack of cards does
+ * not push the list off the screen. The book shows no edge of a next card, because it would lie on the fold; the count
+ * in the heading says that more wait.
  */
 
 import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
@@ -110,7 +102,17 @@ export function nearestStop(offset: number, stops: readonly number[]): number {
 }
 
 /**
- * Where the row stands once its stops changed under it (a card answered, the phone turned, unfolded or half folded):
+ * The card in front once the row's cards went from `before` to `now`: `front` while it is still there, else the next one
+ * after it that is, else the nearest one before it; null when none of them is left, and the row starts anew.
+ */
+export function frontAfterChange(front: string, before: readonly string[], now: readonly string[]): string | null {
+  const at = before.indexOf(front);
+  const heirs = [...before.slice(at), ...before.slice(0, at).reverse()];
+  return heirs.find((key) => now.includes(key)) ?? null;
+}
+
+/**
+ * Where the row stands once its cards or stops changed under it (a card answered, the phone turned, unfolded or half folded):
  * at the stop of the card that led it (`lead`), or at the row's end when that card can no longer lead, never past the
  * end or between two cards.
  */
