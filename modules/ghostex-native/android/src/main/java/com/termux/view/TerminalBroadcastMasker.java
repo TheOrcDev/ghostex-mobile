@@ -308,6 +308,7 @@ public final class TerminalBroadcastMasker {
         any |= markEnvSecrets(text, mask);
         any |= markHomePaths(text, mask);
         any |= markKnownValues(text, mask);
+        any |= TerminalPrivateText.mark(text, mask, sKnownHosts, sKnownUsernames);
         return any;
     }
 
@@ -680,7 +681,7 @@ public final class TerminalBroadcastMasker {
         return -1;
     }
 
-    private static int matchKeyPrefixLength(String token) {
+    static int matchKeyPrefixLength(String token) {
         for (KeyPrefix kp : KEY_PREFIXES) {
             if (!token.startsWith(kp.prefix)) continue;
             int pLen = kp.prefix.length();
@@ -974,7 +975,9 @@ public final class TerminalBroadcastMasker {
         return Character.isWhitespace(c) || c == '\u0085' || c == '\ufeff'
             || c == '"' || c == '\'' || c == '`' || c == '=' || c == ':'
             || c == ',' || c == ';' || c == '(' || c == ')' || c == '['
-            || c == ']' || c == '{' || c == '}' || c == '<' || c == '>';
+            || c == ']' || c == '{' || c == '}' || c == '<' || c == '>'
+            // A panel's border right beside a value (`│sk-ant-…│`).
+            || c == '|' || TerminalPrivateText.isBoxDrawing(c);
     }
 
     private static boolean isBearerChar(char c) {
