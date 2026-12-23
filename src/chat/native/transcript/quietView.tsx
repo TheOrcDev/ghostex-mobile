@@ -64,7 +64,9 @@ export function useQuietRow(index: number): QuietRowState | null {
   const { disclosures } = useNativeChatUi();
   const line = lines?.rows.get(index) ?? null;
   const after = lines?.after.get(index) ?? null;
-  const [open, toggle] = useDisclosure(disclosures, line?.key ?? '', line?.open === true);
+  const [openRaw, toggle] = useDisclosure(disclosures, line?.key ?? '', line?.open === true);
+  // A line with nothing inside stays shut whatever was pressed before (`QuietStretch.empty`).
+  const open = openRaw && line?.empty !== true;
   const [afterOpen, afterToggle] = useDisclosure(disclosures, after?.key ?? '', after?.open === true);
   if (line === null && after === null) return null;
   let hidden = false;
@@ -259,7 +261,7 @@ function StretchLine({ line, open, onPress }: { line: QuietStretch; open: boolea
       }
       segments={segments}
       open={open}
-      expandable
+      expandable={line.empty !== true}
       onPress={onPress}
     />
   );
@@ -290,7 +292,8 @@ function useElapsed(startedAt: number | null): string | null {
  */
 export function SummaryQuietRun({ line, rows }: { line: QuietStretch; rows: ProjectedMessage[] }) {
   const { disclosures } = useNativeChatUi();
-  const [open, toggle] = useDisclosure(disclosures, line.key, line.open === true);
+  const [openRaw, toggle] = useDisclosure(disclosures, line.key, line.open === true);
+  const open = openRaw && line.empty !== true;
   const onPress = () => {
     toggle();
     if (!open && line.openInner) disclosures.open(line.openInner);
