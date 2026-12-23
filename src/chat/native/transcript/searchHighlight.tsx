@@ -81,7 +81,7 @@ export function highlightText(
 }
 
 /** The labels the core searches, by the prefix of their key (core `visible_segments`). */
-const SEARCHED_LABELS = ['tool:', 'tool-preview:', 'reasoning:'];
+const SEARCHED_LABELS = ['tool:', 'tool-preview:', 'reasoning:', 'compaction:', 'compaction-note:'];
 
 /** A one-line label with each occurrence of the row's query highlighted; `key` is its fold key. */
 export function highlightLabel(text: string, find: RowFind | null, key: string): ReactNode {

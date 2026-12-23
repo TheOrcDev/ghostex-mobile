@@ -20,6 +20,7 @@ import { Glyph, type GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { useDisclosure } from './state';
 import { SubagentMessageCard, toneColor } from './AgentMessageCards';
+import { CompactionRow } from './CompactionRow';
 import { DeliveryCard } from './DeliveryCard';
 import { OWNS_HOLD } from './messageSelection';
 import { steadyHold } from './steadyHold';
@@ -558,8 +559,11 @@ export const SuppressedRow = memo(function SuppressedRow({ message }: { message:
   const suppressed = obj(message.suppressed);
   if (suppressed === null) return null;
   switch (str(suppressed, 'kind')) {
-    case 'status':
+    case 'status': {
+      const compaction = obj(suppressed.compaction);
+      if (compaction !== null) return <CompactionRow id={message.id} suppressed={suppressed} compaction={compaction} />;
       return <StatusRows id={message.id} suppressed={suppressed} />;
+    }
     case 'inline':
       return <InlineSuppressed suppressed={suppressed} />;
     default:

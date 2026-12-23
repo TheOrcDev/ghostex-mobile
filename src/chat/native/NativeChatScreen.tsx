@@ -65,6 +65,7 @@ import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
 import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
+import { pickCompactionComputer } from '../../settings/compactionComputer';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
@@ -77,7 +78,6 @@ import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedP
 import { useChatColumn } from './chatColumn';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
-import { COMPACT_SETTING_TITLE } from './cards/CompactPromptCard';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
 import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
@@ -129,6 +129,7 @@ import {
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import type { ToastKind } from '../../components/common/toastLook';
+import { extensionNotice } from './extensionNotice';
 import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
@@ -1341,7 +1342,10 @@ function useChatViewRequests(
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
+            {
+              const notice = extensionNotice(request.message);
+              show(notice.message, request.level === 'error', request.title ?? notice.title, toastKindOfLevel(request.level));
+            }
             return;
           case 'open':
             if (request.target.kind === 'url') {
@@ -1438,13 +1442,19 @@ function useChatViewRequests(
                 if (!done)
                   show('The chat now runs on its cloud box. Open it from your chat list.', false, 'Cloud box ready');
               });
-            } else if (request.action === 'openSettingsPage' && searchOf(request.params) === COMPACT_SETTING_TITLE) {
-              // The compact card's Settings: the row that says when it asks.
+            } else if (
+              request.action === 'openSettingsPage' &&
+              pageOf(request.params) === 'agents' &&
+              searchOf(request.params).length > 0
+            ) {
+              // The compact card's Settings (the row that says when it asks) and an automatic compaction's
+              // Open this setting: the row the core names, on this chat's computer.
+              pickCompactionComputer(machineId);
               navigation.navigate('SettingsPage', {
                 page: 'chat',
                 focus: {
                   section: 'settings:chat:claude-code',
-                  target: { kind: 'row', label: COMPACT_SETTING_TITLE },
+                  target: { kind: 'row', label: searchOf(request.params) },
                   at: Date.now(),
                 },
               });
@@ -1455,6 +1465,9 @@ function useChatViewRequests(
               // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
               pickConnectorsComputer(machineId);
               navigation.navigate('SettingsPage', { page: 'connectors' });
+            } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'extensions') {
+              // Quick Compact's switch is on the computer; the row's own ⋯ turns it off from here.
+              show('Open Settings › Extensions in Ghostex on your computer.', false, 'Quick Compact');
             } else if (request.action === 'openSettingsPage') {
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
