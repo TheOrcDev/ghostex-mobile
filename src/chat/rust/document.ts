@@ -417,6 +417,9 @@ export type QuietStretch = {
   startedAt?: number;
   /** Starts open (Expand the last turn). */
   open?: boolean;
+  /** Opening it would show nothing: it has no arrow and stays shut (gx-chat-core `quiet_contents.rs`,
+   *  where the user's decision is). */
+  empty?: boolean;
   tail?: { row: number; turns: QuietTurnTail[] };
   /** The keys of the work item lines the line holds, drawn at the top of the opened line. */
   cards?: string[];
