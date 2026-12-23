@@ -210,6 +210,7 @@ export function closableProjects(
     ),
   );
   const picks = new Map<string, { rank: number; target: ActionTarget; closes: boolean }>();
+  // `inputs` and `identities` follow `computers` and their projects one to one, so every index below has its entry.
   for (const [index, input] of inputs.entries()) {
     const own = new Map(computers[index]!.summary.projects.map((project) => [project.projectId, project]));
     for (const [projectIndex, { projectId, parentProjectId }] of input.projects.entries()) {

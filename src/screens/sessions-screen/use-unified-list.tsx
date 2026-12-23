@@ -520,6 +520,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       selectedMachine?.id ?? '',
     );
   }, [on, computers, inventoriesByMachineId, lastMachines, recentRepos, selectedMachine]);
+  // Kept between draws: the list draws again with every tick of its clock, and this goes through every computer's summary.
   const closable = useMemo(
     () => closableProjects(computers, selectedMachine?.id ?? null),
     [computers, selectedMachine],
