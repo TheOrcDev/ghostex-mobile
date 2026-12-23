@@ -112,13 +112,16 @@ export async function readAccountUsage(machine: MachineConnectionTarget, refresh
   return projectLimits(answer);
 }
 
+/** The accounts whose limits may come from another computer's reading. */
+export const BORROWED_PROVIDERS: readonly string[] = ['claude', 'codex'];
+
 /** The same visible meters the desktop gets from a connected computer. */
-export async function readClaudeMeters(machine: MachineConnectionTarget): Promise<LimitsAccount[]> {
+export async function readAccountMeters(machine: MachineConnectionTarget): Promise<LimitsAccount[]> {
   const reply = await sessionChatRpc(machine, 'agentAccounts', { operation: 'titlebar' }, ACCOUNTS_TIMEOUT_MS);
   if (reply.error !== null) throw new Error(reply.error.message);
   const rows = await projectLimits(reply.result);
   return rows.accounts.filter((row) =>
-    row.provider === 'claude' && row.id.length > 0 && !row.hub && row.limits.length > 0
+    BORROWED_PROVIDERS.includes(row.provider) && row.id.length > 0 && !row.hub && row.limits.length > 0
   );
 }
 
