@@ -14,7 +14,7 @@ import type { Appearance } from '../../theme/useAppearance';
 import { REMOTE_SCREEN_COLORS, REMOTE_SCREEN_LAYOUT, RemoteScreenIcon, useRemoteScreenAppearance } from '../ui';
 import type { FreefallRemoteState } from './freefallApi';
 import { deriveFreefallOverlay, type FreefallOverlayModel } from './freefallOverlayModel';
-import { FreefallAppIcon } from './voiceIcons';
+import { FreefallIcon } from './voiceIcons';
 
 export { deriveFreefallOverlay, type FreefallOverlayModel };
 
@@ -67,7 +67,7 @@ export default function FreefallOverlay({
         {isConfirm ? (
           <RemoteScreenIcon name="shield-check" size={18} color={REMOTE_SCREEN_COLORS.confirm} />
         ) : (
-          <FreefallAppIcon size={20} />
+          <FreefallIcon size={18} color={appearance.foreground} />
         )}
         <Text
           style={[styles.label, isConfirm && styles.labelConfirm]}
