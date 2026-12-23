@@ -1467,6 +1467,8 @@ export type SentHistoryItem = {
   referenceLink?: string | null;
   /** Reference in chat's inline pill, for a numbered message of the main chat. */
   referencePill?: string | null;
+  /** From before the chat's agent, project or computer last changed: it can't be rewound to. */
+  beforeChange?: boolean;
 };
 
 export type SentHistoryState = {
