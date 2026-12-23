@@ -282,6 +282,8 @@ export class RustChatHost {
   private lastRevision: number | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly viewListeners = new Set<(request: ChatViewRequest) => void>();
+  /** Takes every view request in place of the chat's screens (`takeViewRequests`). */
+  private viewTaker: ((request: ChatViewRequest) => void) | null = null;
   private heldViewRequests: ChatViewRequest[] = [];
   private queue: { event: ChatCoreEvent; rawEventJson?: string }[] = [];
   private driving = false;
@@ -606,6 +608,7 @@ export class RustChatHost {
     if (this.draftRetryTimer !== null) clearTimeout(this.draftRetryTimer);
     this.listeners.clear();
     this.viewListeners.clear();
+    this.viewTaker = null;
   }
 
   /** Stops everything `start` began and frees the core; the host can `start` again. */
@@ -808,6 +811,17 @@ export class RustChatHost {
     for (const request of held) listener(request);
     return () => {
       this.viewListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Sends every view request to `taker` alone, for a Live page shown outside the chat (`screens/triage/WaitingPage.tsx`):
+   * a chat screen left mounted behind it must not open the page as well. What is held stays held for the chat's screen.
+   */
+  takeViewRequests(taker: (request: ChatViewRequest) => void): () => void {
+    this.viewTaker = taker;
+    return () => {
+      if (this.viewTaker === taker) this.viewTaker = null;
     };
   }
 
@@ -2061,6 +2075,10 @@ export class RustChatHost {
   }
 
   private view(request: ChatViewRequest): void {
+    if (this.viewTaker !== null) {
+      this.viewTaker(request);
+      return;
+    }
     if (this.viewListeners.size === 0) {
       if (this.heldViewRequests.length < MAX_HELD_VIEW_REQUESTS) this.heldViewRequests.push(request);
       return;

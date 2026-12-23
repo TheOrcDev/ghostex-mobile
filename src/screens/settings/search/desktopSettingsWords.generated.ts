@@ -832,9 +832,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "screenshotMode": {
     "title": "Broadcast mode",
-    "subtitle": "Hide emails, keys, IPs, hosts, pairing codes, account names and your home folder on screen while you stream, record or take screenshots, and cover web pages and the Code tab until you allow them. Agents still get the real text and Copy copies it. A Broadcasting pill shows while it is on. It syncs to your other computers and your phone. It can't catch everything: pictures, other apps and passwords that look like words still show. Find it in Accounts > Privacy.",
+    "subtitle": "Hide emails, keys, IPs, hosts, pairing codes, account names and your home folder on screen while you stream, record or take screenshots, and cover web pages and the Code tab until you allow them. Agents still get the real text and Copy copies it. A Broadcasting pill shows while it is on. It syncs to your other computers and your phone. It can't catch everything: pictures, other apps and passwords that look like words still show.",
     "options": [],
-    "keywords": []
+    "keywords": [
+      "privacy",
+      "broadcast privacy",
+      "screenshot mode",
+      "screen sharing",
+      "screen recording",
+      "live stream",
+      "streamer mode",
+      "streaming",
+      "obs"
+    ]
   },
   "sessionChatCustomTranscriptWidthEnabled": {
     "title": "Custom transcript width (set with Transcript width)",
