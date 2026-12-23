@@ -35,6 +35,7 @@ import type { TerminalChrome } from '../../theme/terminalColours';
 import type { RootStackParamList } from '../../navigation/types';
 import { forgetRecording, requestEnded, wordsAsked } from '../../voice/dictation';
 import { chooseVoiceComputer } from '../../voice/dictateSettings';
+import { openHexSetup } from '../../voice/hexSetup';
 import { VoiceButton } from '../../voice/VoiceButton';
 import { RemoteScreenIcon } from '../../remoteScreen/ui';
 import { KeyboardIcon, PanesIcon } from './icons';
@@ -204,6 +205,12 @@ export default function TerminalBottomBar({
         onCancel={() => void dictation.cancel()}
         onRetry={() => void dictation.retry()}
         onFix={openVoiceSettings}
+        onSetUpHex={() => {
+          if (machine === null) return;
+          void openHexSetup(machine).then((opened) => {
+            if (!opened) openVoiceSettings();
+          });
+        }}
       />
       {/* The bar's empty room is the keyboard's too; its buttons take their own taps. Not an accessibility element
           itself, so VoiceOver and TalkBack reach each button (the keyboard button is the bar's Show the keyboard). */}
