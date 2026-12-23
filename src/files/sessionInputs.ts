@@ -1,5 +1,5 @@
 /**
- * The app's session inputs for Add to Session Context: the chat the terminal screen keeps open
+ * The app's session inputs for Reference in Session: the chat the terminal screen keeps open
  * for the session under Files, and the session's native terminal. The rule for which of the two the session shows
  * is the terminal screen's own (`chatModeActive`): a session that can show its chat shows what its pane shows while it
  * stands in a session pane on screen (the panes' choice, `paneViews`), else its saved view (Chat View set for it or by

@@ -88,7 +88,7 @@ type PaneState = {
   /**
    * What each session pane shows while the terminal screen shows its panes, by session key: its terminal or its chat
    * view, the panes' choice rather than the session's saved view; null with one content area. Set by the pane host
-   * for what fills a session's input from outside the screen (Files' Add to Session Context). Not stored.
+   * for what fills a session's input from outside the screen (Files' Reference in Session). Not stored.
    */
   paneViews: Readonly<Record<string, 'chat' | 'terminal'>> | null;
   /** The session a pane opened last (a pick), until it comes into the panes as its terminal; not stored. */

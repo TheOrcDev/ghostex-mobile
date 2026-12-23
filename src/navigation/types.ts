@@ -95,7 +95,7 @@ export type RootStackParamList = {
   );
   /**
    * Files: a project's file browser, the whole project folder by folder with search, Recently changed on top.
-   * `session`: the agent session it was opened from (the terminal screen's menu), which Add to Session Context
+   * `session`: the agent session it was opened from (the terminal screen's menu), which Reference in Session
    * fills; absent when opened from a project's menu.
    */
   Docs: {
@@ -146,7 +146,7 @@ export type RootStackParamList = {
     entryPath?: string;
     /** Opened from Files: the listed size; null when unknown. Enables the browser's preview policy. */
     size?: number | null;
-    /** Opened from Files from an agent session: the session Add to Session Context fills. */
+    /** Opened from Files from an agent session: the session Reference in Session fills. */
     session?: ContextSession;
   };
   /**

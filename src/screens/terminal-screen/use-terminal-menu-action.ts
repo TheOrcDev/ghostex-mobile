@@ -53,7 +53,7 @@ export function useTerminalMenuAction({
       if (id === 'docs') {
         setMenuVisible(false);
         if (activeTab !== null && activeProject !== null && (activeProject.path ?? '').length > 0) {
-          // The agent session Files was opened from takes Add to Session Context.
+          // The agent session Files was opened from takes Reference in Session.
           const session = contextSessionFor(
             activeTab,
             activeAgentId,
