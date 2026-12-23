@@ -28,7 +28,6 @@ import ReadAloudVoicePage from './ReadAloudVoicePage';
 import { SettingsColumnsFrame } from './SettingsColumns';
 import { SettingsPageBadge, SettingsPageIntro } from './SettingsControls';
 import SessionsListPage from './SessionsListPage';
-import ShortRepliesPage from './ShortRepliesPage';
 import SyncPage from './SyncPage';
 import TerminalPage from './TerminalPage';
 import { SettingsPageBoundary } from './SectionBoundary';
@@ -91,8 +90,6 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <TerminalPage />;
     case 'keyboard':
       return <KeyboardPage />;
-    case 'shortReplies':
-      return <ShortRepliesPage />;
     case 'notifications':
       return <NotificationsPage />;
     case 'liveActivity':

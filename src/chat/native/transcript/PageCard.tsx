@@ -23,12 +23,8 @@ import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
 import { askColor } from '../cards/askCard';
 import { CardMoreMenu, pageMenuRows } from '../cards/CardMoreMenu';
-import {
-  askedPageThumbnail,
-  pageThumbnailKey,
-  usePageThumbnailStore,
-  type PageThumbnailTheme,
-} from './pageThumbnails';
+import { OPEN_PAGE_LABEL } from '../cards/workItemParts';
+import { askedPageThumbnail, pageThumbnailKey, usePageThumbnailStore, type PageThumbnailTheme } from './pageThumbnails';
 import { QuestionFlashFrame } from './OpenQuestions';
 import {
   SINGLE_LINE_CARD,
@@ -123,8 +119,7 @@ function PageCardBody({
   // reads Seen (gx-chat-core `questions/later.rs` `mark_seen`, desktop `page_card.rs`).
   const seenOnly = answer?.awaitsSeen === true && !Array.isArray(answer?.questions);
   const isReplaced = withdrawnEntry?.replaced === true;
-  const isUserWithdrawn =
-    !isReplaced && (withdrawnEntry?.withdrawnByUser === true || withdrawnEntry?.retired === true);
+  const isUserWithdrawn = !isReplaced && (withdrawnEntry?.withdrawnByUser === true || withdrawnEntry?.retired === true);
   const isUpdating = !isReplaced && !isUserWithdrawn && withdrawnEntry?.updating === true;
   const replacedByUrl =
     isReplaced && typeof withdrawnEntry?.replacedBy?.url === 'string' && withdrawnEntry.replacedBy.url.length > 0
@@ -189,10 +184,7 @@ function PageCardBody({
   const revision = entry?.revision ?? 0;
   useEffect(() => {
     if (collapsed || pageId.length === 0 || retryInMs === null) return undefined;
-    const timer = setTimeout(
-      () => dispatch({ type: 'loadPageThumbnail', pageId, theme: thumbnailTheme }),
-      retryInMs,
-    );
+    const timer = setTimeout(() => dispatch({ type: 'loadPageThumbnail', pageId, theme: thumbnailTheme }), retryInMs);
     return () => clearTimeout(timer);
   }, [collapsed, dispatch, pageId, retryInMs, revision, thumbnailTheme]);
 
@@ -211,24 +203,25 @@ function PageCardBody({
           onPress={toggleExpanded}
           style={({ pressed }) => [styles.compactHead, pressed ? singleLinePressed(theme) : null]}
         >
-          <SingleLineTile
-            glyph="file-type-html"
-            badge={openQuestions > 0 ? 'ask' : answered ? 'check' : undefined}
-          />
+          <SingleLineTile glyph="file-type-html" badge={openQuestions > 0 ? 'ask' : answered ? 'check' : undefined} />
           <Text numberOfLines={1} style={[SINGLE_LINE_TITLE, styles.compactTitle, { color: theme.foreground }]}>
             {title}
           </Text>
           {openQuestions > 0 ? <SingleLinePill label={countLabel} color={askColor(theme.light)} /> : null}
           <Pressable
-            style={({ pressed }) => [styles.open, { backgroundColor: theme.controlPrimary }, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [
+              styles.open,
+              { backgroundColor: theme.controlPrimary },
+              pressed && { opacity: 0.8 },
+            ]}
             onPress={(event) => {
               event.stopPropagation();
               open();
             }}
             accessibilityRole="button"
-            accessibilityLabel="Open"
+            accessibilityLabel={OPEN_PAGE_LABEL}
           >
-            <Text style={[styles.openText, { color: theme.background }]}>Open</Text>
+            <Text style={[styles.openText, { color: theme.background }]}>{OPEN_PAGE_LABEL}</Text>
             <Glyph name="arrow-up-right" size={13} color={theme.background} />
           </Pressable>
         </Pressable>
@@ -448,9 +441,9 @@ function PageCardBody({
           style={({ pressed }) => [styles.open, { backgroundColor: theme.controlPrimary }, pressed && { opacity: 0.8 }]}
           onPress={open}
           accessibilityRole="button"
-          accessibilityLabel="Open"
+          accessibilityLabel={OPEN_PAGE_LABEL}
         >
-          <Text style={[styles.openText, { color: theme.background }]}>Open</Text>
+          <Text style={[styles.openText, { color: theme.background }]}>{OPEN_PAGE_LABEL}</Text>
           <Glyph name="arrow-up-right" size={13} color={theme.background} />
         </Pressable>
       </View>
