@@ -95,6 +95,7 @@ import type { MachineInventory } from '../../inventory/store';
 import { agentMenuNotice, type NewSessionNotice } from './new-session-button';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import { attachSessionKey } from '../../terminal/sessions';
+import { entryDanger, entryLabel, useSessionMenuLayout } from '../../session-menu/layout';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { resolveWorkspaceId } from '../../workspaces/workspaceFilter';
 import { tileRunsOf } from '../wall/layout';
@@ -294,6 +295,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   );
   const ink = useSidebarInk();
   const styles = unifiedListStyles(ink);
+  const sessionMenuLayout = useSessionMenuLayout();
   const filter = useUnifiedListStore((state) => state.filter);
   const setFilter = useUnifiedListStore((state) => state.setFilter);
   const toggledShelves = useUnifiedListStore((state) => state.toggledShelves);
@@ -1123,15 +1125,18 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     ];
   };
 
-  /** A project header's Close Project, last in its menu as in the project menu; none for a project that never closes. */
+  /**
+   * A project header's Close Project, last in its menu as in the project menu and with that row's name and colour from
+   * the shared layout; no icon, since Move Up and Move Down have none. None for a project that never closes.
+   */
   const groupCloseItems = (copy: ActionTarget | null): ContextMenuItem[] => {
     if (copy === null) return [];
     return [
       {
         kind: 'item',
         key: 'close',
-        label: 'Close Project',
-        destructive: true,
+        label: entryLabel(sessionMenuLayout, 'closeProject'),
+        destructive: entryDanger(sessionMenuLayout, 'closeProject'),
         confirm: true,
         onPress: () => {
           setGroupMenuFor(null);
