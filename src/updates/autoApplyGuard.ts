@@ -69,9 +69,28 @@ export type AutoApplyDeps = {
 
 let editGeneration = 0;
 
+/** Active surfaces (open Live page sheets, bottom sheets, Remote Screen, Snapshot, form modals) that block auto-reload. */
+const autoReloadHolds = new Map<string, string>();
+
 /** Bumps the global edit counter whenever user input or an overlay changes. */
 export function noteAutoReloadEdit(): void {
   editGeneration += 1;
+}
+
+/** Blocks automatic OTA reload until the returned release function is called. */
+export function holdAutoReload(token: string, reason: string): () => void {
+  noteAutoReloadEdit();
+  autoReloadHolds.set(token, reason);
+  return () => {
+    autoReloadHolds.delete(token);
+  };
+}
+
+/** Returns the first active auto-reload hold reason, or `null` when no surface holds a lock. */
+export function activeAutoReloadHoldReason(): string | null {
+  if (autoReloadHolds.size === 0) return null;
+  const first = autoReloadHolds.values().next().value;
+  return first ?? 'open-overlay';
 }
 
 /** Current monotonic edit generation; compared before and after every await during auto-apply. */

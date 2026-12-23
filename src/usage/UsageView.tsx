@@ -41,7 +41,6 @@ import { unreachableMessage } from '../chat/rust/machine-link';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ChevronDownGlyph } from '../components/sessions/icons';
-import { CornerDot } from '../components/sessions/StatusDotStack';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
@@ -55,7 +54,7 @@ import { GhostexRadii } from '../theme/palette';
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
 import { readAccountUsage, readAccountUsageNow, redeemLimitReset, setLimitsOrder, setSignInIgnored } from './client';
-import { useClaudeReadings } from './useClaudeReadings';
+import { useAccountReadings } from './useAccountReadings';
 import { onMeterChange } from './meterChanges';
 import { cardUnderFinger, orderAfterDrop, type CardFrame } from './limitsDrag';
 import CostView from './CostView';
@@ -228,7 +227,7 @@ export default function UsageView({
   const inset = inPane ? placement.controlInset : NO_BAR_INSETS;
   const error = known ? reading.error : unreachableMessage(record === null ? 'the computer' : machineName(record));
   const { busy } = reading;
-  const { accounts, others, refreshPeers } = useClaudeReadings(
+  const { accounts, others, refreshPeers } = useAccountReadings(
     machineId,
     limits && known,
     reading.accounts,
@@ -488,10 +487,10 @@ function AccountSection({
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  // CDXC:AgentProviders 2026-11-21 DECISION: User: "change how we indicate that an account has issues: instead of the
-  // text name of the account becoming yellow, add a small dot top right of the account's icon". A signed-out account
-  // keeps its name and numbers in their usual colours and its icon wears the Space tile's dot in the amber its name
-  // and numbers turned on 2026-11-19 (Q4198 A), the amber the computer's Settings > Accounts gives "Needs sign-in".
+  // CDXC:AgentProviders 2026-12-23 DECISION: User, of the accounts' yellow dots: "It's not an issue if I'm not signed
+  // on all of the accounts" (the calmer accounts list, Q2389 A). The icon wears no dot; a signed-out account's section
+  // still opens with where it is signed out and Sign in again. Supersedes the dot of 2026-11-21. The amber is the one
+  // the computer's Settings > Accounts gives "Needs sign-in".
   const amber = account.signedOut ? (appearance.light ? NEEDS_SIGN_IN_AMBER.light : NEEDS_SIGN_IN_AMBER.dark) : null;
   // CDXC:AgentProviders 2026-12-04 DECISION: User (Q445): an account whose limits could not be read gets Try again,
   // which reads that account again (its Refresh now); the card then shows no refresh icon of its own, so the action
@@ -577,7 +576,6 @@ function AccountSection({
         {Icon !== undefined ? (
           <View style={styles.icon}>
             <Icon size={16} color={iconColor} />
-            {amber !== null ? <CornerDot color={amber} ringColor={appearance.card} border={0} unit={(value) => value} /> : null}
           </View>
         ) : null}
         <Text style={styles.name} numberOfLines={1}>

@@ -91,6 +91,11 @@ import {
 } from './feedClient';
 import { ACCOUNT_SESSION_PREFIX, COMPUTER_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
 import { metersChanged } from '../usage/meterChanges';
+import {
+  noteNotificationStreamOpen,
+  notifyRemoteScreenStateEvent,
+  registerNotificationStreamEnsurer,
+} from '../remoteScreen/stateStream';
 import { NOTIFICATION_STREAM_CAPABILITY, openFeedStream } from './feedStream';
 import { noteSwitchRequestFrame } from './switchRequestStore';
 import { catchUpApprovalAlerts, noteApprovalFrame } from '../security/approvalAlerts';
@@ -108,6 +113,7 @@ import {
 import { announcedEvents, provenAttention, type AnnouncedEventsStorage, type EventIdentity } from './eventIdentity';
 import { processHostEvents, type NotificationData, type NotificationOutcome, type NotifyDeps } from './notify';
 import { pushEventFromData, pushMachineId, type PushEvent } from './pushMessage';
+import { isRemoteScreenLink, resolveTappedNotificationScreenTarget } from './screenTarget';
 import { alertChoiceFor } from './settings';
 
 const FEED_REQUEST_TIMEOUT_MS = 10_000;
@@ -764,6 +770,7 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
       ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((entry) => entry.id === push.notificationId)
       : undefined;
   const openSessionId = push.openSessionId ?? row?.openSessionId;
+  const screenTarget = row?.screenTarget ?? push.screenTarget;
   return {
     machineId,
     sessionId: push.sessionId,
@@ -772,6 +779,7 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
     occurredAt: row?.createdAt ?? new Date().toISOString(),
     ...(row?.awaitingApproval === true ? { awaitingApproval: true } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
+    ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
 }
 
@@ -923,15 +931,19 @@ function ensureStream(machineId: string): void {
         () => {
           if (streams.get(machineId) === close) streams.delete(machineId);
           source.setStreamed(machineId, false);
+          noteNotificationStreamOpen(machineId, false);
         },
         () => redialAfterServerStop(machineId),
         () => {
           logAppEvent(`gxserver: ${machineId} says it started`);
           catchUpApprovals(machineId);
+          notifyRemoteScreenStateEvent(machineId);
         },
         (frame) => noteApprovalFrame(machineId, frame),
         (frame) => noteSwitchRequestFrame(machineId, frame),
         () => metersChanged(machineId),
+        (frame) => notifyRemoteScreenStateEvent(machineId, frame),
+        () => noteNotificationStreamOpen(machineId, true),
       );
       streams.set(machineId, close);
       source.setStreamed(machineId, true);
@@ -939,6 +951,8 @@ function ensureStream(machineId: string): void {
     })
     .catch(reservation);
 }
+
+registerNotificationStreamEnsurer(ensureStream);
 
 /**
  * The requests waiting on `machineId` as its live channel opens, as cards (CDXC:Security 2026-12-03 in
@@ -1522,14 +1536,33 @@ function openTapped(data: Partial<NotificationData>): void {
   // A computer short of disk or memory (`ghostex://computer-load`): the fix chat on the computer that pushed it.
   const computerLoad =
     sessionId.startsWith(COMPUTER_SESSION_PREFIX) || (typeof data.url === 'string' && parseComputerLoadLink(data.url) !== null);
+  // A waiting desktop window notification (CDXC:Security 2026-12-05 in app/deepLinkHandler.ts): always pin
+  // `machineId` to the computer that pushed it, never one `data.url` names; enrich from or clear by the
+  // cached feed row when present, and never let a rejected `ghostex://remote-screen` URL fall through raw.
+  const hasRemoteScreenUrl = typeof data.url === 'string' && isRemoteScreenLink(data.url);
+  const cachedRow =
+    notificationId !== undefined && notificationId.length > 0
+      ? useAttentionFeedStore.getState().feeds[machineId]?.rows.find((entry) => entry.id === notificationId)
+      : undefined;
+  const screenTargetUrl = resolveTappedNotificationScreenTarget({
+    machineId,
+    sessionId,
+    notificationId,
+    url: hasRemoteScreenUrl ? data.url : undefined,
+    screenTarget: data.screenTarget,
+    cachedRow,
+  });
   const opening =
-    isAccount || accountsLink !== null || approvalsLink || computerLoad ? undefined : tapOpens(machineId, sessionId);
+    isAccount || accountsLink !== null || approvalsLink || computerLoad || screenTargetUrl !== null
+      ? undefined
+      : tapOpens(machineId, sessionId);
   const navigations = personNavigations();
   const current = (): boolean => tap === taps && personNavigations() === navigations;
   if (computerLoad) openDeepLink(computerLoadDeepLink(machineId), current);
   else if (approvalsLink) openDeepLink(approvalsDeepLink(machineId), current);
   else if (accountsLink !== null) openDeepLink(accountsDeepLink(accountsLink.machineId ?? machineId), current);
-  else if (typeof data.url === 'string') openDeepLink(data.url, current, opening);
+  else if (screenTargetUrl !== null) openDeepLink(screenTargetUrl, current);
+  else if (typeof data.url === 'string' && !hasRemoteScreenUrl) openDeepLink(data.url, current, opening);
   else if (isAccount) openDeepLink(accountsDeepLink(machineId), current);
   else if (data.kind === 'needsInput' && opening !== undefined) {
     whenComputersLoaded(() => void openWaitingPush(machineId, sessionId, current, opening));

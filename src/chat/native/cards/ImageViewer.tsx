@@ -227,6 +227,11 @@ export function ImageViewerModal({
                   failure={failure}
                   copied={completed === 'Path copied'}
                   onCopied={() => setCompleted('Path copied')}
+                  onTryAgain={
+                    image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
+                      ? () => chat.dispatch({ type: 'loadImage', path: image.path as string })
+                      : undefined
+                  }
                 />
               </View>
             ) : (
@@ -268,7 +273,7 @@ export function ImageViewerModal({
 }
 
 /** The picture's zoom: scale and offset of its centre from the stage's centre, in stage points. */
-type Zoom = { scale: SharedValue<number>; offsetX: SharedValue<number>; offsetY: SharedValue<number> };
+export type Zoom = { scale: SharedValue<number>; offsetX: SharedValue<number>; offsetY: SharedValue<number> };
 
 /**
  * The surface over the whole stage that pinches, pans and double taps the picture it holds, steps on a
@@ -283,10 +288,10 @@ type Zoom = { scale: SharedValue<number>; offsetX: SharedValue<number>; offsetY:
  * surface also takes the tap outside the picture that closes the viewer, because it sits over the
  * backdrop.
  */
-function ZoomSurface({
+export function ZoomSurface({
   zoom,
   fitted,
-  several,
+  several = false,
   label,
   onStep,
   onClose,
@@ -294,9 +299,9 @@ function ZoomSurface({
 }: {
   zoom: Zoom;
   fitted: { width: number; height: number };
-  several: boolean;
+  several?: boolean;
   label: string;
-  onStep: (delta: number) => void;
+  onStep?: (delta: number) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -361,6 +366,7 @@ function ZoomSurface({
       // A sideways swipe over a picture that is not zoomed steps to the next or previous one.
       if (
         several &&
+        onStep !== undefined &&
         scale.value <= 1.01 &&
         Math.abs(event.translationX) > SWIPE_STEP &&
         Math.abs(event.translationX) > Math.abs(event.translationY)

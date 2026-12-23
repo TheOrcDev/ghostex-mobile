@@ -65,10 +65,12 @@ import { sessionNotesOnIn } from '../../sessions/sessionNotesSwitch';
 import { offersSwitchToTerminalBased } from '../../settings/experience';
 import { useSettingsStore } from '../../settings/store';
 import { agentsHubProjectPath, openAgentsHubAt } from '../../settings/agentsHub';
+import { pickCompactionComputer } from '../../settings/compactionComputer';
 import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
+import { sessionOfLinkText } from '../../screens/sessions-screen/sessionMention';
 import { useArmedActions } from './armedActions';
 import { NativeChatCards, NativeChatOverlays, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { ErrorLine } from './cards/ErrorLine';
@@ -77,7 +79,6 @@ import { SuggestedPromptPill, suggestedPromptGapBelow } from './cards/SuggestedP
 import { useChatColumn } from './chatColumn';
 import { ChatPlacementProvider, type ChatPlacement } from './chatPlacement';
 import { PillMenuSheet } from './cards/ChatPills';
-import { COMPACT_SETTING_TITLE } from './cards/CompactPromptCard';
 import { SessionDetailsSheet } from './cards/SessionDetailsSheet';
 import { readExportedPage, shareExportedPage } from './cards/pageExport';
 import { keepReplyDraft, SESSION_REPLY_ROW } from './cards/replyDrafts';
@@ -101,7 +102,9 @@ import {
 } from './cards/NativeChatCards';
 import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
-import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
+import type { UserAction } from '../rust/actions';
+import { ChatMoveStopped, chatMoveRequest, moveChat } from './chatMove';
+import { ExportSheet } from './composer/ExportSheet';
 import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
 import { ModelMenuSheet } from './composer/ModelMenuSheet';
 import type { MenuRow } from './composer/MenuSheet';
@@ -127,6 +130,7 @@ import {
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import type { ToastKind } from '../../components/common/toastLook';
+import { extensionNotice } from './extensionNotice';
 import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
@@ -218,16 +222,17 @@ export default function NativeChatScreen({
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
   const document = chat.state?.document ?? null;
-  const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
-  // Both ways in (More actions, the model menu) arrive as their own sheet is still sliding away, and
-  // iOS drops a modal presented during another's dismissal; Android's dialogs have no such wait.
-  const openHandoff = useCallback((next: HandoffRequest) => {
-    if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), HANDOFF_OPEN_DELAY_MS);
-    else setHandoff(next);
+  const [exporting, setExporting] = useState(false);
+  const place = useMemo(() => ({ machineId: machine.id, projectId }), [machine.id, projectId]);
+  // More actions is still sliding away as this arrives, and iOS drops a modal presented during another's dismissal;
+  // Android's dialogs have no such wait.
+  const openExport = useCallback(() => {
+    if (Platform.OS === 'ios') setTimeout(() => setExporting(true), SHEET_OPEN_DELAY_MS);
+    else setExporting(true);
   }, []);
   const [chiefPick, setChiefPick] = useState<ChiefAgentPick | null>(null);
   const openChiefAgentChange = useCallback((next: ChiefAgentPick) => {
-    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), HANDOFF_OPEN_DELAY_MS);
+    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), SHEET_OPEN_DELAY_MS);
     else setChiefPick(next);
   }, []);
   // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
@@ -258,7 +263,6 @@ export default function NativeChatScreen({
     sessionId,
     onSwitchToTerminal,
     requestSwitchToTerminal,
-    openHandoff,
     openChiefAgentChange,
     setPage,
     setGbotSettings,
@@ -268,14 +272,21 @@ export default function NativeChatScreen({
   const openMachineLink = useOpenMachineLink();
   /**
    * A link the page followed: another page replaces it, a web address goes to the phone's browser
-   * with the page left open, and an address or file on the computer closes the sheet and opens
-   * where the chat would open it (the desktop's page window does the same).
+   * with the page left open, and a thread, or an address or file on the computer, closes the sheet and
+   * opens where the chat would open it (the desktop's page window does the same).
    */
   const openPageLink = useCallback(
     (url: string) => {
       const next = visualPageAddress(url);
       if (next !== null) {
         setPage(next);
+        return;
+      }
+      // The thread that works on a card the reader sent on its own: its chat opens here, not through the website.
+      const thread = sessionOfLinkText(url);
+      if (thread !== null) {
+        setPage(null);
+        openNamedSession(machine, thread, show);
         return;
       }
       if (classifyMachineLink(url).kind === 'web') {
@@ -285,7 +296,7 @@ export default function NativeChatScreen({
       setPage(null);
       openMachineLink(machine.id, url, { projectId, notify: show });
     },
-    [machine.id, openMachineLink, projectId, setPage, show],
+    [machine, openMachineLink, projectId, setPage, show],
   );
   const closePage = useCallback(() => setPage(null), [setPage]);
   /** Hide in the sheet: the page waits as a pill, which asks its computer how much is answered. */
@@ -391,7 +402,7 @@ export default function NativeChatScreen({
     (offer: NativeSwitchOffer, fromSheet = false, source: 'pill' | 'more_menu' = 'pill') => {
       setSwitchToNativeSource(source);
       if (fromSheet && Platform.OS === 'ios') {
-        setTimeout(() => setSwitchToNativeOffer(offer), HANDOFF_OPEN_DELAY_MS);
+        setTimeout(() => setSwitchToNativeOffer(offer), SHEET_OPEN_DELAY_MS);
       } else {
         setSwitchToNativeOffer(offer);
       }
@@ -561,7 +572,7 @@ export default function NativeChatScreen({
       if (switchingHostMode) return;
       // Regular offers no Switch to Terminal-based (src/settings/experience.ts); the core already drops its rows.
       if (!offersSwitchToTerminalBased(useSettingsStore.getState().settings)) return;
-      if (fromSheet && Platform.OS === 'ios') setTimeout(() => setSwitchToTerminalAsked(true), HANDOFF_OPEN_DELAY_MS);
+      if (fromSheet && Platform.OS === 'ios') setTimeout(() => setSwitchToTerminalAsked(true), SHEET_OPEN_DELAY_MS);
       else setSwitchToTerminalAsked(true);
     },
     [switchingHostMode],
@@ -594,8 +605,6 @@ export default function NativeChatScreen({
     else onSwitchToTerminal();
   }, [nativeNow, onSwitchToTerminal, openSwitchToTerminal]);
   coreSwitchToTerminal.current = askOrShowTerminal;
-  // More actions > Handoff / Export opens the chat's own dialog, the one the model menu's handoff opens.
-  const exportCount = useRef(0);
   const hostAction = useCallback(
     (action: string, params: Record<string, unknown> = {}) => {
       if (action === 'terminalView') onSwitchToTerminal();
@@ -650,11 +659,10 @@ export default function NativeChatScreen({
         }
         voiceNavigation.navigate('Voice');
       } else if (action === 'exportTranscript') {
-        exportCount.current += 1;
-        openHandoff({ id: -exportCount.current, target: null });
+        openExport();
       } else if (action === 'stashedPrompts') {
         // Stash folded into More actions opens this from that sheet, which iOS must finish closing first.
-        if (Platform.OS === 'ios') setTimeout(() => setSavedPromptsOpen(true), HANDOFF_OPEN_DELAY_MS);
+        if (Platform.OS === 'ios') setTimeout(() => setSavedPromptsOpen(true), SHEET_OPEN_DELAY_MS);
         else setSavedPromptsOpen(true);
       } else if (action === 'switchToNative') {
         const offer: NativeSwitchOffer = document?.nativeSwitch ?? {
@@ -670,9 +678,9 @@ export default function NativeChatScreen({
         cancelSwitchToNative();
       } else if (hostActions.includes(action)) {
         // A dialog or an alert from a More actions row waits for that sheet to finish closing on iOS, which drops a
-        // presentation made during another's dismissal (the Handoff sheet's wait).
+        // presentation made during another's dismissal (Export's wait).
         if (Platform.OS === 'ios' && OPENS_OVER_SHEET.has(action))
-          setTimeout(() => onHostAction?.(action, params), HANDOFF_OPEN_DELAY_MS);
+          setTimeout(() => onHostAction?.(action, params), SHEET_OPEN_DELAY_MS);
         else onHostAction?.(action, params);
       }
     },
@@ -684,7 +692,7 @@ export default function NativeChatScreen({
       onHostAction,
       onSwitchToTerminal,
       askOrShowTerminal,
-      openHandoff,
+      openExport,
       openSwitchToNative,
       openSwitchToTerminal,
       cancelSwitchToNative,
@@ -793,7 +801,7 @@ export default function NativeChatScreen({
     if (!parked) return undefined;
     setDetailsOpen(false);
     setShownPage(null);
-    setHandoff(null);
+    setExporting(false);
     setChiefPick(null);
     setGbotSettings(null);
     setSavedPromptsOpen(false);
@@ -1080,6 +1088,7 @@ export default function NativeChatScreen({
                                 onShowPage={showHiddenPage}
                                 onClosePage={closeHiddenPage}
                                 onSessionDetailsPress={openDetails}
+                                place={place}
                                 onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
                                 onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
                                 onCancelSwitchToNative={cancelSwitchToNative}
@@ -1140,13 +1149,12 @@ export default function NativeChatScreen({
                   onCancel={() => setSwitchToTerminalAsked(false)}
                   onConfirm={confirmSwitchToTerminal}
                 />
-                <HandoffSheet
-                  request={handoff}
+                <ExportSheet
+                  visible={exporting}
                   machine={machine}
                   projectId={projectId}
                   sessionId={sessionId}
-                  onClose={() => setHandoff(null)}
-                  onFailure={(failure, message) => show(message, true, failure)}
+                  onClose={() => setExporting(false)}
                 />
                 <ChiefAgentChange
                   pick={chiefPick}
@@ -1276,6 +1284,33 @@ function QuestionModelSheet({
 }
 
 /**
+ * Opens a session as its tab: the one an agent message card or a mention names, or a page's thread link. One on
+ * another computer (`serverId`) opens on that computer when the phone polls it too.
+ */
+function openNamedSession(
+  machine: MachineConnectionTarget,
+  params: unknown,
+  show: (message: string, failed: boolean, title: string) => void,
+): void {
+  const fields = (params ?? {}) as { serverId?: unknown; projectId?: unknown; sessionId?: unknown };
+  let target = machine;
+  if (typeof fields.serverId === 'string' && fields.serverId.length > 0) {
+    const otherId = machineIdOfGlobalRef(
+      `${fields.serverId}:${String(fields.projectId)}:${String(fields.sessionId)}`,
+    );
+    const other = otherId !== null ? machineTargetFor(otherId) : null;
+    if (other === null) {
+      show("It's on a computer this phone isn't connected to.", false, "Couldn't open that chat");
+      return;
+    }
+    target = other;
+  }
+  void openForkBranch(target, params).catch(() =>
+    show('Open it from your chat list.', true, "Couldn't open that chat"),
+  );
+}
+
+/**
  * Performs what the core asks of the screen (`ChatViewRequest`): the clipboard, a toast, opening a
  * link through the machine-aware opener (loopback links go to the Web preview), Save to Markdown's
  * result, and the app-shell actions this screen can serve. `focusComposer` is the composer's.
@@ -1288,7 +1323,6 @@ function useChatViewRequests(
   onSwitchToTerminal: () => void,
   /** The core's `switchToTerminal`: the switch, asked first, on a Native chat (`askOrShowTerminal`). */
   onCoreSwitchToTerminal: () => void,
-  onHandoff: (request: HandoffRequest) => void,
   onChangeChiefAgent: (pick: ChiefAgentPick) => void,
   onOpenPage: (page: ComputerAddress) => void,
   onOpenGbotSettings: (settings: { botId: string; tab?: GbotSettingsTab }) => void,
@@ -1299,7 +1333,6 @@ function useChatViewRequests(
 } {
   const machineId = machine.id;
   const openMachineLink = useOpenMachineLink();
-  const handoffs = useRef(0);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [toast, setToast] = useState<Toast>(null);
   const counter = useRef(0);
@@ -1344,7 +1377,10 @@ function useChatViewRequests(
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
+            {
+              const notice = extensionNotice(request.message);
+              show(notice.message, request.level === 'error', request.title ?? notice.title, toastKindOfLevel(request.level));
+            }
             return;
           case 'open':
             if (request.target.kind === 'url') {
@@ -1441,13 +1477,19 @@ function useChatViewRequests(
                 if (!done)
                   show('The chat now runs on its cloud box. Open it from your chat list.', false, 'Cloud box ready');
               });
-            } else if (request.action === 'openSettingsPage' && searchOf(request.params) === COMPACT_SETTING_TITLE) {
-              // The compact card's Settings: the row that says when it asks.
+            } else if (
+              request.action === 'openSettingsPage' &&
+              pageOf(request.params) === 'agents' &&
+              searchOf(request.params).length > 0
+            ) {
+              // The compact card's Settings (the row that says when it asks) and an automatic compaction's
+              // Open this setting: the row the core names, on this chat's computer.
+              pickCompactionComputer(machineId);
               navigation.navigate('SettingsPage', {
                 page: 'chat',
                 focus: {
                   section: 'settings:chat:claude-code',
-                  target: { kind: 'row', label: COMPACT_SETTING_TITLE },
+                  target: { kind: 'row', label: searchOf(request.params) },
                   at: Date.now(),
                 },
               });
@@ -1458,6 +1500,9 @@ function useChatViewRequests(
               // The Session details panel's Connectors Manage: Settings › Connectors at this chat's computer.
               pickConnectorsComputer(machineId);
               navigation.navigate('SettingsPage', { page: 'connectors' });
+            } else if (request.action === 'openSettingsPage' && pageOf(request.params) === 'extensions') {
+              // Quick Compact's switch is on the computer; the row's own ⋯ turns it off from here.
+              show('Open Settings › Extensions in Ghostex on your computer.', false, 'Quick Compact');
             } else if (request.action === 'openSettingsPage') {
               // Connecting a provider and managing snapshots stay on the computer (D7).
               show('Open Settings › Cloud Boxes in Ghostex on your computer.', false, 'Cloud Boxes');
@@ -1484,33 +1529,8 @@ function useChatViewRequests(
                 navigation.navigate('Changes', { machineId, projectId, projectName: project?.name ?? '' });
               }
             } else if (request.action === 'openAgentSession') {
-              // An agent message card's Go to session: the other session, as its tab. A mention of a
-              // session on another computer (`serverId`, a `+` pick) opens on that computer when the
-              // phone polls it too.
-              const fields = (request.params ?? {}) as { serverId?: unknown; projectId?: unknown; sessionId?: unknown };
-              let target = machine;
-              if (typeof fields.serverId === 'string' && fields.serverId.length > 0) {
-                const otherId = machineIdOfGlobalRef(
-                  `${fields.serverId}:${String(fields.projectId)}:${String(fields.sessionId)}`,
-                );
-                const other = otherId !== null ? machineTargetFor(otherId) : null;
-                if (other === null) {
-                  show(
-                    "It's on a computer this phone isn't connected to.",
-                    false,
-                    "Couldn't open that chat",
-                  );
-                  return;
-                }
-                target = other;
-              }
-              void openForkBranch(target, request.params).catch(() =>
-                show(
-                  'Open it from your chat list.',
-                  true,
-                  "Couldn't open that chat",
-                ),
-              );
+              // An agent message card's Go to session, or a mention.
+              openNamedSession(machine, request.params, show);
             } else if (request.action === 'openCoordinatorThread') {
               // A worker on another computer (`serverId`) cannot be opened from here: say where it runs
               // (cards/remoteWorker.ts). The sheet's row says so before asking; this covers any other way in.
@@ -1567,23 +1587,26 @@ function useChatViewRequests(
                   'Could not run the command',
                 ),
               );
-            } else if (request.action === 'handoffToModel' || request.action === 'changeChiefAgent') {
+            } else if (request.action === 'changeChiefAgent') {
               const params = (
                 typeof request.params === 'object' && request.params !== null ? request.params : {}
               ) as Record<string, unknown>;
               const text = (key: string): string =>
                 typeof params[key] === 'string' ? (params[key] as string).trim() : '';
               if (text('provider').length === 0 || text('model').length === 0) return;
-              if (request.action === 'changeChiefAgent') {
-                onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
-                return;
-              }
-              handoffs.current += 1;
-              const next: HandoffRequest = {
-                id: handoffs.current,
-                target: { provider: text('provider'), model: text('model'), effort: text('effort') },
-              };
-              onHandoff(next);
+              onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
+            } else if (request.action === 'moveChat') {
+              // The where pill's project or computer list (chatMove.ts). The core says why when it did not go.
+              const go = chatMoveRequest(request.params);
+              if (go === null) return;
+              void moveChat(machine, { projectId, sessionId }, go).catch((error: unknown) =>
+                chat.dispatch({
+                  type: 'wherePill',
+                  do: 'moveStopped',
+                  code: error instanceof ChatMoveStopped ? error.code : '',
+                  message: error instanceof Error ? error.message : '',
+                } as unknown as UserAction),
+              );
             }
             return;
           }
@@ -1597,7 +1620,6 @@ function useChatViewRequests(
       machineId,
       navigation,
       onChangeChiefAgent,
-      onHandoff,
       onOpenGbotSettings,
       onOpenPage,
       onCoreSwitchToTerminal,
@@ -1611,8 +1633,8 @@ function useChatViewRequests(
   return { toast, show, showUndo };
 }
 
-/** How long the Handoff sheet waits on iOS for the sheet it was opened from to finish going away. */
-const HANDOFF_OPEN_DELAY_MS = 450;
+/** How long a sheet waits on iOS for the sheet it was opened from to finish going away. */
+const SHEET_OPEN_DELAY_MS = 450;
 
 /** A GBot's name on a computer, from the sessions list it last read; "GBot" until it has one. */
 function gbotNameOn(machineId: string, botId: string): string {

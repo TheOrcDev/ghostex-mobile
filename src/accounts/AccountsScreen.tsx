@@ -25,7 +25,6 @@ import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
-import { CornerDot } from '../components/sessions/StatusDotStack';
 import { AccountsCopy, UsageCopy } from '../copy';
 import { readComputerIcon, useComputerIconsStore } from '../machines/computerIcons';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
@@ -60,7 +59,7 @@ import {
   type SignInJob,
 } from './client';
 import { AgentReadsSection } from './AgentReadsSection';
-import { AntigravitySignInCard, NEEDS_SIGN_IN_AMBER, type AntigravityCardState } from './AntigravitySignInCard';
+import { AntigravitySignInCard, type AntigravityCardState } from './AntigravitySignInCard';
 
 /** How often a running sign-in is asked for its progress, as desktop Settings › Accounts does. */
 const POLL_MS = 2_000;
@@ -1205,12 +1204,6 @@ function AccountRow({
   const iconId = usageProviderIconId(account.provider);
   const Icon = AGENT_ICONS[iconId];
   const iconColor = usageProviderIconColor(iconId, appearance.light, appearance.foreground);
-  const amber =
-    !account.disabled && account.signedOut
-      ? appearance.light
-        ? NEEDS_SIGN_IN_AMBER.light
-        : NEEDS_SIGN_IN_AMBER.dark
-      : null;
   const rawDisplayName = account.name.length > 0 ? account.name : usageProviderLabel(account.provider);
   const displayName = broadcastMode ? maskAccountSlot(slotIndex) : rawDisplayName;
   const subtitle = (
@@ -1231,9 +1224,6 @@ function AccountRow({
         {Icon !== undefined ? (
           <View style={styles.icon}>
             <Icon size={16} color={iconColor} />
-            {amber !== null ? (
-              <CornerDot color={amber} ringColor={appearance.card} border={0} unit={(value) => value} />
-            ) : null}
           </View>
         ) : null}
         <Text style={styles.name} numberOfLines={1}>
