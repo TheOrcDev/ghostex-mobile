@@ -52,6 +52,7 @@ import { SessionPill } from '../SessionPill';
 import type { MentionTarget } from '../mentionedSession';
 import { openQuestionReply, useQuestionReplyOwner } from '../QuestionReply';
 import { chatTextSheet, scaledSize } from '../chatText';
+import { steadyHold } from '../steadyHold';
 
 /** One `markdownReferences` entry; `record` is the whole entry (a `session` pill reads its logo and state). */
 type Reference = { label: string; kind: string; state: string; title: string; record: JsonRecord };
@@ -530,7 +531,7 @@ function renderInlines(
               suppressHighlighting={false}
               onPress={() => context.openLink(href)}
               {...(context.longPressLink !== undefined
-                ? { onLongPress: () => context.longPressLink?.(href) }
+                ? steadyHold(() => context.longPressLink?.(href))
                 : {})}
               accessibilityRole="link"
             >
@@ -596,7 +597,7 @@ function renderInlines(
             suppressHighlighting={false}
             {...(withheld ? {} : { onPress: () => context.openLink(actionHref) })}
             {...(context.longPressLink !== undefined && !withheld
-              ? { onLongPress: () => context.longPressLink?.(actionHref) }
+              ? steadyHold(() => context.longPressLink?.(actionHref))
               : {})}
             accessibilityRole="link"
             // The pill's hover on the desktop (`title`: "Q4933: <label>" and its state, "Live page: <label>").
@@ -644,7 +645,7 @@ function QuestionTagPill({ reference, href, context }: { reference: Reference; h
         accessibilityRole="link"
         accessibilityLabel={shownTitle}
         onPress={() => (here.length > 0 ? openQuestionReply({ form: null, tag: here }, owner) : context.openLink(href))}
-        {...(context.longPressLink !== undefined ? { onLongPress: () => context.longPressLink?.(href) } : {})}
+        {...(context.longPressLink !== undefined ? steadyHold(() => context.longPressLink?.(href)) : {})}
         style={({ pressed }) => [
           styles.questionTag,
           { borderColor: tone.border, backgroundColor: pressed ? tone.border : 'transparent' },

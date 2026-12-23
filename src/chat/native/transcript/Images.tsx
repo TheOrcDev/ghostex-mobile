@@ -18,6 +18,7 @@ import { useImageDisplay, useOptionalNativeChatUi, useTranscriptEnv, type ChatIm
 import { Glyph } from './icons';
 import { arr, obj, str } from './json';
 import { OWNS_HOLD } from './messageSelection';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { HorizontalFade } from './verticalFade';
 import { chatTextSheet } from './chatText';
@@ -34,10 +35,10 @@ function imageFilePath(image: ChatImageSource): string {
  * phone's share of the desktop's Copy Path and folder row (CDXC:SessionChat 2026-10-17 in desktop
  * `native_chat/file_actions.rs`; the phone cannot show a folder on the computer).
  */
-function fileMenuProps(image: ChatImageSource): { onLongPress?: () => void; nativeID?: string } {
+function fileMenuProps(image: ChatImageSource): Partial<ReturnType<typeof steadyHold>> & { nativeID?: string } {
   const path = imageFilePath(image);
   // `OWNS_HOLD`: inside a message's text on Android the hold stays this picture's, not the message's menu.
-  return path.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: path }), nativeID: OWNS_HOLD } : {};
+  return path.length > 0 ? { ...steadyHold(() => openTranscriptMenu({ href: path })), nativeID: OWNS_HOLD } : {};
 }
 
 /**

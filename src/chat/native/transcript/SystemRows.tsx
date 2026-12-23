@@ -22,6 +22,7 @@ import { useDisclosure } from './state';
 import { SubagentMessageCard, toneColor } from './AgentMessageCards';
 import { DeliveryCard } from './DeliveryCard';
 import { OWNS_HOLD } from './messageSelection';
+import { steadyHold } from './steadyHold';
 import { Markdown } from './markdown/Markdown';
 import {
   SINGLE_LINE_CARD,
@@ -466,7 +467,7 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
     <View style={[styles.advisorCard, singleLineShell(theme)]}>
       <Pressable
         onPress={toggle}
-        {...(menuRows.length > 0 ? { onLongPress: () => setMenu(true), nativeID: OWNS_HOLD } : {})}
+        {...(menuRows.length > 0 ? { ...steadyHold(() => setMenu(true)), nativeID: OWNS_HOLD } : {})}
         accessibilityRole="button"
         accessibilityLabel={str(card, 'title')}
         accessibilityHint={menuRows.length > 0 ? 'Hold for Autopilot actions' : undefined}
