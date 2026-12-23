@@ -19,6 +19,7 @@ import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { AlertTriangleGlyph } from '../onboarding/SetupIcons';
 import { useFoldCardPlacement } from './foldAvoidance';
+import SheetBackdrop from './SheetBackdrop';
 import { barPadding, type HorizontalInsets } from './verticalBar/layout';
 
 const WARNING_ICON_DARK = '#fbbf24';
@@ -51,14 +52,11 @@ export default function MissingAgentNotice({ bar }: { bar: HorizontalInsets }) {
       accessibilityRole="alert"
       testID="missing-agent-notice"
     >
-      <Pressable
-        style={[styles.backdrop, barPadding(bar, 24), placement.style]}
-        onPress={dismissMissingAgentNotice}
-      >
-        <Pressable
+      <View style={[styles.backdrop, barPadding(bar, 24), placement.style]}>
+        <SheetBackdrop onPress={dismissMissingAgentNotice} hasCloseButton />
+        <View
           style={[styles.card, placement.maxHeight !== null && { maxHeight: placement.maxHeight }]}
           onLayout={placement.onCardLayout}
-          onPress={(event) => event.stopPropagation()}
         >
           <View style={styles.header}>
             <View style={styles.iconTile}>
@@ -100,8 +98,8 @@ export default function MissingAgentNotice({ bar }: { bar: HorizontalInsets }) {
               </Pressable>
             )}
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </View>
   );
 }

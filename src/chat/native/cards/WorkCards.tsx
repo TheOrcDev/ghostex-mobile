@@ -129,6 +129,7 @@ import {
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
+import { useChatViewSize } from '../chatPlacement';
 import { IdleLine, WorkingLine } from './WorkingCard';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import {
@@ -270,8 +271,10 @@ const DOCK_MAX_HEIGHT = 420;
 const DOCK_LEAD = 23;
 const DOCK_INSETS = 12 * 2 + 4 * 2 + 8 * 2 + 2;
 
-/** The header bar's height with the surface's borders: what the cap leaves the rows is the rest. */
-const DOCK_HEAD_HEIGHT = 36 + 3;
+/** The header bar's height on one line of standard type; larger type and more lines make it taller. */
+const DOCK_HEAD_HEIGHT = 36;
+/** The surface's borders around the header and the rows: what the cap leaves the rows is the rest of both. */
+const DOCK_BORDERS = 3;
 /** The least room the rows keep under the bar when the cap is tight: about one closed row. */
 const DOCK_MIN_ROWS = 44;
 
@@ -582,6 +585,8 @@ export function WorkDock({
   // Catch up stays in the Inbox bar (Q1146 A).
   const catchUpButton = dockCatchUpButton(document);
   const [headMenu, setHeadMenu] = useState(false);
+  // The bar's height as drawn: the rows give up what it takes, so the dock stays within its cap.
+  const [headHeight, setHeadHeight] = useState(DOCK_HEAD_HEIGHT);
   const board = obj(boardValue);
   // CDXC:Coordinators 2026-11-25 DECISION:
   // User (Q4931): undo with a toast, not the full-width "Archived N · Undo" row ("it's too big").
@@ -660,7 +665,7 @@ export function WorkDock({
     shownCollapsed.current = null;
     return null;
   }
-  // With nothing docked the bar is one line: no chevron, nothing to open.
+  // With nothing docked the bar has no chevron and nothing to open.
   const collapsible =
     rows.length > 0 || statuses !== null || snoozed.length > 0 || recent.length > 0 || beingBuilt !== null;
   const hiddenInCore = dockHiddenOverride?.toggle.target ?? coreHidden;
@@ -773,6 +778,7 @@ export function WorkDock({
               catchUp={catchUpButton}
               onCatchUp={(command) => dispatch(command as never)}
               onMore={clearInbox !== null ? () => setHeadMenu(true) : undefined}
+              onHeight={setHeadHeight}
               onOpenWork={
                 onOpenWork ?? (() => dispatch({ type: 'showCoordinatorBoardGroup', group: 'needs' } as never))
               }
@@ -800,7 +806,7 @@ export function WorkDock({
                     maxHeight:
                       maxHeight === undefined
                         ? DOCK_MAX_HEIGHT
-                        : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - DOCK_HEAD_HEIGHT)),
+                        : Math.max(DOCK_MIN_ROWS, Math.min(DOCK_MAX_HEIGHT, maxHeight - headHeight - DOCK_BORDERS)),
                   }}
                   ref={dockScroll}
                   contentContainerStyle={styles.dockRows}
@@ -1368,6 +1374,7 @@ function DockHeader({
   onOpenWork,
   onToggle,
   onMore,
+  onHeight,
   catchUp = null,
   onCatchUp,
 }: {
@@ -1387,13 +1394,21 @@ function DockHeader({
   onToggle: () => void;
   /** Hold the Inbox bar for Clear Inbox when available. */
   onMore?: (() => void) | undefined;
+  /** Told the bar's height each time it is laid out at another one. */
+  onHeight: (height: number) => void;
   /** The Catch up ▶ (`workDock.catchUpButton`), there whether the Inbox is open or folded. */
   catchUp?: JsonRecord | null;
   onCatchUp?: (command: JsonRecord) => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const { width } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  // The chat's own width in a split. One of the iPhone Duo's panes knows it. Two tabs side by side do not, but they
+  // meet in the middle of the window, so there a bar in half the window or less tells it.
+  const viewWidth = useChatViewSize().width;
+  const [barWidth, setBarWidth] = useState<number | null>(null);
+  const besideBar = 2 * (styles.dockColumn.paddingHorizontal + styles.dockSurface.borderWidth);
+  const width = barWidth !== null && barWidth + besideBar <= windowWidth / 2 + 1 ? barWidth + besideBar : viewWidth;
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
   // CDXC:Coordinators 2026-12-08 DECISION: User, of the Inbox bar overflowing on the phone and
@@ -1444,9 +1459,16 @@ function DockHeader({
   const counts = allCounts.filter((entry) => showMoving || entry.group.id !== 'moving');
   const shownStatusCount = showStatuses ? allStatuses : 0;
   const jump = !collapsible && awayFromBottom && jumpToBottom !== null ? () => jumpToBottom() : undefined;
+  // The room the status keeps beside the keys: its mark and "Idle" at the text size. With less left it stands on a line
+  // of its own. Never the status's own words, so the keys stay where they are as it changes.
+  const leastStatus = 24 + 'Idle'.length * 7.4 * fontScale;
   return (
     <Pressable
       accessible={false}
+      onLayout={(event) => {
+        setBarWidth(event.nativeEvent.layout.width);
+        onHeight(event.nativeEvent.layout.height);
+      }}
       onLongPress={onMore}
       onPress={collapsible ? onToggle : jump}
       style={({ pressed }) => [
@@ -1455,10 +1477,13 @@ function DockHeader({
         pressed && (collapsible || jump !== undefined) && { backgroundColor: P.ink(0.055) },
       ]}
     >
-      <View accessibilityLabel={status?.ariaLabel ?? (working ? undefined : 'Idle')} style={styles.dockStatus}>
+      <View
+        accessibilityLabel={status?.ariaLabel ?? (working ? undefined : 'Idle')}
+        style={[styles.dockStatus, { flexBasis: leastStatus }]}
+      >
         {status !== null ? <WorkingLine card={status} /> : working ? null : <IdleLine />}
       </View>
-      <View style={styles.dockCountsBeside}>
+      <View style={styles.dockKeys}>
         <Pressable
           {...(collapsible
             ? {
@@ -1466,7 +1491,7 @@ function DockHeader({
                 accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
                 accessibilityState: { expanded: open },
               }
-            : { accessibilityRole: 'summary' as const })}
+            : { accessibilityRole: 'summary' as const, accessibilityLabel: INBOX_NAME })}
           {...workActions(onMore)}
           onPress={collapsible ? onToggle : (jump ?? onMore)}
           style={styles.inboxTitleSlot}
@@ -1523,27 +1548,27 @@ function DockHeader({
           );
         })}
         <StatusCount count={shownStatusCount} named={named && counts.length === 0} />
+        {catchUp !== null && onCatchUp !== undefined ? (
+          <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
+        ) : null}
+        {board !== null ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Work items"
+            hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+            onPress={onOpenWork}
+            style={({ pressed }) => [styles.dockHeadButton, pressed && { backgroundColor: P.neutralFillPressed }]}
+          >
+            <Glyph name="layout-board-split" size={14} color={P.cardMuted} />
+          </Pressable>
+        ) : null}
+        {collapsible ? (
+          <View style={styles.dockHeadButton}>
+            {/* Down while open, up while shut, turning with the dock's fold. */}
+            <FoldChevron open={!open} half size={14} color={P.muted} />
+          </View>
+        ) : null}
       </View>
-      {catchUp !== null && onCatchUp !== undefined ? (
-        <CatchUpButton value={catchUp} dispatch={(command) => onCatchUp(command as unknown as JsonRecord)} />
-      ) : null}
-      {board !== null ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Work items"
-          hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
-          onPress={onOpenWork}
-          style={({ pressed }) => [styles.dockHeadButton, pressed && { backgroundColor: P.neutralFillPressed }]}
-        >
-          <Glyph name="layout-board-split" size={14} color={P.cardMuted} />
-        </Pressable>
-      ) : null}
-      {collapsible ? (
-        <View style={styles.dockHeadButton}>
-          {/* Down while open, up while shut, turning with the dock's fold. */}
-          <FoldChevron open={!open} half size={14} color={P.muted} />
-        </View>
-      ) : null}
     </Pressable>
   );
 }
@@ -1661,7 +1686,7 @@ function DockRow({
   // Why the agent flagged an approval ("Dangerous rm operation …"), on the row itself.
   const note = obj(row.note);
   // `note` is a key the chat core keeps real: its words are masked where drawn.
-  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'));
+  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'), { chat: true });
   const rawButtons = arr(row.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
@@ -3098,8 +3123,17 @@ const useStyles = themedStyles((P) => ({
   whoText: { flexShrink: 1, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   // In the rows' column, as the working card under it (the desktop stack's 768), 8 under the
   // transcript (the desktop stack's own gap, `composer.rs` footer `pt`).
-  dockColumn: { width: '100%', maxWidth: 768, alignSelf: 'center', paddingHorizontal: 12, paddingTop: STACK_GAP },
+  // It and its list shrink where the bar leaves no room for them, before the chat box would leave the screen.
+  dockColumn: {
+    flexShrink: 1,
+    width: '100%',
+    maxWidth: 768,
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingTop: STACK_GAP,
+  },
   dockSurface: {
+    flexShrink: 1,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: P.inputBorder,
@@ -3121,8 +3155,20 @@ const useStyles = themedStyles((P) => ({
   dockSnoozedMain: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dockSnoozedLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.muted },
   dockSnoozedRow: { opacity: 0.72 },
-  // The header: the band over the rows while open, as the desktop's (`work_dock_header`).
-  dockHead: { flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP, height: 36, paddingLeft: 12, paddingRight: 6 },
+  // The header: the band over the rows while open, as the desktop's (`work_dock_header`). One line where the keys fit
+  // beside the status, else the status's line with the keys under it.
+  dockHead: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    alignContent: 'center',
+    columnGap: HEAD_GAP,
+    rowGap: 4,
+    minHeight: DOCK_HEAD_HEIGHT,
+    paddingVertical: 3,
+    paddingLeft: 12,
+    paddingRight: 6,
+  },
   dockHeadOpen: {
     borderBottomWidth: 1,
     borderBottomColor: P.inputBorder,
@@ -3131,7 +3177,23 @@ const useStyles = themedStyles((P) => ({
     borderTopRightRadius: 11,
   },
   dockHeadShut: { borderRadius: 11 },
-  dockCountsBeside: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: HEAD_GAP },
+  // Everything right of the status, wrapped at the right end and kept on the bar's bottom edge, so a status that comes
+  // or goes moves nothing.
+  dockKeys: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    alignContent: 'center',
+    alignSelf: 'flex-end',
+    justifyContent: 'flex-end',
+    columnGap: HEAD_GAP,
+    rowGap: 10,
+    minHeight: 29,
+    maxWidth: '100%',
+    // A thousandth of the room the status leaves: at exactly their own width a rounding rest would wrap the last key.
+    flexGrow: 1,
+    flexShrink: 0,
+  },
   inboxTitleSlot: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3140,7 +3202,14 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: HEAD_CHIP_PAD,
   },
   inboxTitleText: { fontSize: WORKING_VISUAL.fontSize, fontWeight: '600', color: P.foreground },
-  dockStatus: { flex: 1, minWidth: 8, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' },
+  dockStatus: {
+    flexGrow: 1000,
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    overflow: 'hidden',
+  },
   dockCount: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingHorizontal: HEAD_CHIP_PAD },
   dockCountChip: {
     flexDirection: 'row',

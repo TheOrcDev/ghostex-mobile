@@ -89,6 +89,7 @@ export type SidebarMenuMessage =
   | { type: 'sleepInactiveProjectSessions'; groupId: string }
   | { type: 'fullReloadProjectZmxSessions'; groupId: string }
   | { type: 'closeInactiveProjectSessions'; groupId: string }
+  | { type: 'closeWorkspaceProjectForGroup'; groupId: string }
   /** Copy Path on one of a project's folders: its path, with the Path copied notice. */
   | { type: 'copyProjectFolderPath'; path: string }
   /** A project's extra folder becomes its main folder (`ghostex project-folder main`). */
@@ -122,7 +123,7 @@ export type SidebarMenuCommand =
   | { type: 'beads'; sessionId: string }
   /**
    * The Unified list's own row: the Actions… list of the session's computer and project, which the Project list
-   * opens from the project menu (the Unified list has no project menu).
+   * opens from the project menu (the Unified list's has no Actions…).
    */
   | { type: 'projectActions'; sessionId: string }
   /**
@@ -1336,6 +1337,8 @@ export type ProjectMenuInput = {
   /** '' for a project the summary gave no stable id. */
   projectId: string;
   isWorktree: boolean;
+  /** Ghostex AI's project, which never closes: no Close Project. */
+  isHome: boolean;
   /** The rows the project draws. */
   sessions: readonly GhostexSession[];
   /** The collection the project belongs to, or null. */
@@ -1454,12 +1457,12 @@ function projectMembershipMenu(input: ProjectMenuInput, layout: SessionMenuLayou
  * user's Q4313 A), filled for this project. A worktree keeps its own short menu (Copy Path, Remove Worktree).
  *
  * Left out: Open Folder (opens Finder on the computer), Rename Project, Rename Worktree, Delete Worktree, New
- * Group and Copy Remote URL (no `ghostex` verb, and the summary carries no git remote), Hide (the desktop's own list
- * state), and Close Project.
+ * Group and Copy Remote URL (no `ghostex` verb, and the summary carries no git remote), and Hide (the desktop's own
+ * list state).
  *
  * CDXC:ContextMenus 2026-09-25 WHY:
- * Close Project parks the project in Recent Projects through gxserver's `/api/closeProjectToRecent`,
- * which no `ghostex` verb reaches. Do not map it to `ghostex remove-project`: that is
+ * Close Project parks the project in Recent Projects through gxserver's `/api/closeProjectToRecent`
+ * (`closeProject` in ./use-sessions-screen-actions.ts). Do not map it to `ghostex remove-project`: that is
  * `/api/removeProject`, the hard delete the desktop uses only for Remove Worktree, and the phone's
  * old Close Project did exactly that while its confirmation promised a park.
  */
@@ -1547,6 +1550,11 @@ export function buildProjectMenu(input: ProjectMenuInput, layout: SessionMenuLay
             disabled: !hasInactive,
           },
         ];
+      case 'closeProject':
+        // Never greyed: closing ends no session, so none has to be idle first.
+        return input.isHome || input.projectId.length === 0
+          ? []
+          : [layoutRow(layout, 'closeProject', command({ type: 'closeWorkspaceProjectForGroup', groupId }))];
       default:
         return [];
     }

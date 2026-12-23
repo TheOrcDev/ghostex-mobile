@@ -12,6 +12,7 @@ export function commandConfirmsInPlace(command: SidebarMenuCommand): boolean {
     case 'closeSession':
     case 'closeSessions':
     case 'closeInactiveProjectSessions':
+    case 'closeWorkspaceProjectForGroup':
     case 'removeWorkspaceProjectForGroup':
     case 'makeCoordinator':
       return true;

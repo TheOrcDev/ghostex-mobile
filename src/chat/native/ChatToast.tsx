@@ -52,8 +52,9 @@ export function ChatToast({ toast }: { toast: Toast }) {
     }, toast.durationMs ?? 2600);
     return () => clearTimeout(timer);
   }, [opacity, toast]);
-  const shownTitle = useWasmMaskedText(shown?.title ?? '');
-  const shownMessage = useWasmMaskedText(shown?.message ?? '');
+  // A notice can quote agent text (a tapped answer, a session's title), so it is read as Markdown.
+  const shownTitle = useWasmMaskedText(shown?.title ?? '', { chat: true });
+  const shownMessage = useWasmMaskedText(shown?.message ?? '', { chat: true });
   if (shown === null) return null;
   const action = shown.action;
   const colors = toastCardColors(theme.light);

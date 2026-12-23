@@ -35,6 +35,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type StyleProp,
   type ViewInstance,
   type ViewStyle,
@@ -76,6 +77,7 @@ import {
   twoColumnWindow,
   verticalBarInsets,
   windowSizeKey,
+  withStandingSideBar,
   type BandButtons,
   type HeaderPlacement,
   type HorizontalInsets,
@@ -259,6 +261,25 @@ export function useBandOverflow(buttons: RailButtons, room: number, fit: BandBut
   }, [active, buttons, room, size, gap]);
 }
 
+/**
+ * For an item of a header row that shows itself (`shown`) and has no fixed width: tells `onWidth` the room it takes,
+ * `margins` included, for `useBandOverflow`'s room, and 0 once it has gone. Measured already when it appears, so the
+ * buttons beside it need not wait for its `onLayout`. Returns that `onLayout`, for later changes.
+ */
+export function useReportedWidth(
+  item: RefObject<ViewInstance | null>,
+  shown: boolean,
+  margins: number,
+  onWidth?: (width: number) => void,
+): ((event: LayoutChangeEvent) => void) | undefined {
+  useLayoutEffect(() => {
+    if (!shown || onWidth === undefined) return undefined;
+    measureInWindow(item, ({ width }) => onWidth(width + margins));
+    return () => onWidth(0);
+  }, [item, shown, margins, onWidth]);
+  return onWidth === undefined ? undefined : (event) => onWidth(event.nativeEvent.layout.width + margins);
+}
+
 /** An open menu: the key of the header button it opened from and that button's frame when pressed. */
 export type OpenMenu = { readonly key: string; readonly pressed?: WindowRect };
 
@@ -411,7 +432,8 @@ export default function VerticalBarArea({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!canObserveBarLayout()) return undefined;
-    const report = (next: BarLayout): void => {
+    const report = (reportedLayout: BarLayout): void => {
+      const next = withStandingSideBar(reportedLayout);
       setObservation({ kind: 'live', live: { layout: next, seenAt: sizeKeyRef.current } });
       recordLayout(next);
     };

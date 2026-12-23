@@ -27,7 +27,7 @@ import {
 import { CHIEF_LABEL } from '../../contract/chief';
 import { computerShortName } from '../../machines/computerShortNames';
 import { coordinatorRowKey } from '../../contract/coordinatorTree';
-import { creatingCopy, mergeComputers, type MergedComputers } from '../../contract/mergedComputers';
+import { creatingCopy, mergeComputers, type MergedComputers, type SessionOrigin } from '../../contract/mergedComputers';
 import { matchesTagFilters } from '../../contract/sessionTagList';
 import { effectiveSessionTag } from '../../contract/sessionTags';
 import { visibleSessions, type GhostexMobileSummary } from '../../contract/mobileSummary';
@@ -95,7 +95,10 @@ export type DrawerListInput = {
  * The tag filter (gx-core sidebar_view/tags.rs `matches_session_filters`, applied in groups.rs): only the sessions
  * carrying a picked tag (or no tag, for No tag), and no project the filter leaves empty, Main Hub included.
  */
-function withTagFilter(summary: GhostexMobileSummary, filters: readonly string[] | undefined): GhostexMobileSummary {
+export function withTagFilter(
+  summary: GhostexMobileSummary,
+  filters: readonly string[] | undefined,
+): GhostexMobileSummary {
   if (filters === undefined || filters.length === 0) return summary;
   const sessions = summary.sessions.filter((session) => matchesTagFilters(effectiveSessionTag(session), filters));
   const withSessions = new Set(sessions.map((session) => session.projectId));
@@ -539,6 +542,7 @@ function withOrigins(items: DrawerItem[], merged: MergedComputers, listMachineId
       return {
         ...withMachines,
         actionTarget: copy,
+        closeTarget: merged.copies.get(item.projectId)?.[0],
         agents: theirs?.agents ?? item.agents,
         quickActions: theirs?.quickActionsByProject[copy.projectId] ?? [],
       };
@@ -552,22 +556,59 @@ function withOrigins(items: DrawerItem[], merged: MergedComputers, listMachineId
   });
 }
 
+/** The open session's id in the one list's summary, on whichever computer it runs; null when the list has it not. */
+function focusedInMerged(merged: MergedComputers, focused: string | null): string | null {
+  if (focused === null) return null;
+  for (const [, origin] of merged.origins) {
+    if (focused === `${origin.machineId}:${origin.session.sessionId}`) return origin.session.sessionId;
+  }
+  return null;
+}
+
+/** The one list's summary as the shown Space and the tag filter leave it. */
+function shownOfMerged(
+  merged: MergedComputers,
+  shown: Pick<DrawerListInput, 'selectedSpaceId' | 'tagFilters'> & { nowMs: number; focusedSessionId: string | null },
+): GhostexMobileSummary {
+  const { nowMs, focusedSessionId } = shown;
+  return withTagFilter(
+    filterSummaryForSpace(merged.summary, shown.selectedSpaceId, { nowMs, focusedSessionId }),
+    shown.tagFilters,
+  );
+}
+
+/**
+ * The sessions the one list of every computer holds in the shown Space under the tag filter, each as its own computer
+ * lists it, for "Waiting for you" above that list (`mergedTriageWaits`). `null`: the list is the selected computer's
+ * alone.
+ */
+export function everyComputerSessions(
+  input: Parameters<typeof everyComputerList>[0] &
+    Pick<DrawerListInput, 'nowMs' | 'selectedSessionKey' | 'tagFilters'>,
+  selected: MachineRecord,
+): SessionOrigin[] | null {
+  const merged = everyComputerList(input, selected);
+  if (merged === null) return null;
+  const { sessions } = shownOfMerged(merged, {
+    selectedSpaceId: input.selectedSpaceId,
+    tagFilters: input.tagFilters,
+    nowMs: input.nowMs ?? Date.now(),
+    focusedSessionId: focusedInMerged(merged, input.selectedSessionKey ?? null),
+  });
+  return sessions.flatMap((session) => merged.origins.get(session) ?? []);
+}
+
 /** The one list of every computer, drawn with the selected computer's folds. */
 function mergedBlocks(input: DrawerListInput, selected: MachineRecord, merged: MergedComputers): DrawerBlock[] {
   const nowMs = input.nowMs ?? Date.now();
   const { collapse } = input;
-  const focused = input.selectedSessionKey ?? null;
-  const focusedSessionId = (() => {
-    if (focused === null) return null;
-    for (const [, origin] of merged.origins) {
-      if (focused === `${origin.machineId}:${origin.session.sessionId}`) return origin.session.sessionId;
-    }
-    return null;
-  })();
-  const summary = withTagFilter(
-    filterSummaryForSpace(merged.summary, input.selectedSpaceId, { nowMs, focusedSessionId }),
-    input.tagFilters,
-  );
+  const focusedSessionId = focusedInMerged(merged, input.selectedSessionKey ?? null);
+  const summary = shownOfMerged(merged, {
+    selectedSpaceId: input.selectedSpaceId,
+    tagFilters: input.tagFilters,
+    nowMs,
+    focusedSessionId,
+  });
   const items = withoutSectionLabels(
     buildDrawerItems({
       machineId: selected.id,

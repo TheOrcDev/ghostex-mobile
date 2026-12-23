@@ -25,8 +25,6 @@ import {
   Switch,
   Text,
   View,
-  type GestureResponderEvent,
-  type LayoutChangeEvent,
 } from 'react-native';
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
@@ -34,6 +32,7 @@ import { Masked, MaskedPath } from '../../../broadcast/Masked';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { SwitchRow } from '../../../components/common/SwitchRow';
+import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from '../../../components/common/useSliderTouch';
 import type { GhostexAgentLauncher } from '../../../contract/mobileSummary';
 import { resolveAgentArtId } from '../../../contract/mobileSummary';
 import {
@@ -727,7 +726,7 @@ function SelectRow({
 
 /**
  * History's slider row: the label and its value on one line, the slider under it, snapping to
- * `HANDOFF_HISTORY_STOPS`. The touch handling is `SteppedSlider`'s (components/common), over the
+ * `HANDOFF_HISTORY_STOPS`. The touch handling is `SteppedSlider`'s (`useSliderTouch`), over the
  * stops rather than a linear range and in this sheet's colors.
  */
 function HistorySlider({
@@ -740,7 +739,6 @@ function HistorySlider({
   onChange: (turns: number) => void;
 }) {
   const styles = useStyles();
-  const [trackWidth, setTrackWidth] = useState(0);
   const last = HANDOFF_HISTORY_STOPS.length - 1;
   const index = handoffHistoryStopIndex(history.turns);
   const progress = index / last;
@@ -749,10 +747,13 @@ function HistorySlider({
     const turns = HANDOFF_HISTORY_STOPS[Math.min(last, Math.max(0, next))];
     if (turns !== undefined && turns !== history.turns) onChange(turns);
   };
-  const handleTouch = (event: GestureResponderEvent): void => {
-    if (disabled || trackWidth <= 0) return;
-    moveTo(Math.round(Math.min(1, Math.max(0, event.nativeEvent.locationX / trackWidth)) * last));
-  };
+  const { touchTrack } = useSliderTouch({
+    value: history.turns,
+    progress,
+    disabled,
+    valueAt: (ratio) => HANDOFF_HISTORY_STOPS[Math.round(ratio * last)] ?? history.turns,
+    onChange,
+  });
   return (
     <View style={[styles.historyRow, disabled ? styles.dim : null]}>
       <View style={styles.historyHeader}>
@@ -771,17 +772,13 @@ function HistorySlider({
           if (event.nativeEvent.actionName === 'increment') moveTo(index + 1);
           if (event.nativeEvent.actionName === 'decrement') moveTo(index - 1);
         }}
-        onLayout={(event: LayoutChangeEvent) => setTrackWidth(event.nativeEvent.layout.width)}
-        onStartShouldSetResponder={() => !disabled}
-        onMoveShouldSetResponder={() => !disabled}
-        onResponderGrant={handleTouch}
-        onResponderMove={handleTouch}
+        {...touchTrack}
         style={styles.historyTouch}
       >
-        <View style={styles.historyTrack}>
+        <View pointerEvents="none" style={styles.historyTrack}>
           <View style={[styles.historyFill, { width: `${progress * 100}%` }]} />
         </View>
-        <View style={[styles.historyThumb, { left: `${progress * 100}%` }]} />
+        <View pointerEvents="none" style={[styles.historyThumb, { left: `${progress * 100}%` }]} />
       </View>
       <View style={styles.historyRange}>
         <Text style={styles.historyRangeText}>{HANDOFF_HISTORY_STOPS[0]}</Text>
@@ -866,15 +863,15 @@ const useStyles = themedStyles((P) => ({
   historyRow: { paddingHorizontal: 12, paddingTop: 6, borderTopWidth: 1, borderTopColor: P.menuBorder },
   historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   historyValue: { color: P.muted, fontSize: 14, fontVariant: ['tabular-nums'] },
-  historyTouch: { height: 36, marginHorizontal: 10, justifyContent: 'center' },
+  historyTouch: { height: SLIDER_TOUCH_HEIGHT, marginHorizontal: 10, justifyContent: 'center' },
   historyTrack: { height: 4, borderRadius: 2, backgroundColor: P.ring, overflow: 'hidden' },
   historyFill: { height: '100%', borderRadius: 2, backgroundColor: P.foreground },
   historyThumb: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
+    width: SLIDER_THUMB_SIZE,
+    height: SLIDER_THUMB_SIZE,
+    marginLeft: -SLIDER_THUMB_SIZE / 2,
+    borderRadius: SLIDER_THUMB_SIZE / 2,
     backgroundColor: P.send.ink,
     borderWidth: 2,
     borderColor: P.foreground,

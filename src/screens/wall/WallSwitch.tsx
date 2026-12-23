@@ -61,3 +61,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
+
+/** The room it takes in the header row. */
+export const WALL_SWITCH_WIDTH =
+  OPTIONS.length * styles.button.width + (OPTIONS.length - 1) * styles.segment.gap + 2 * styles.segment.padding;

@@ -1,8 +1,10 @@
 /**
- * The folded triage (the triage design): on the iPhone Duo's outer display the Sessions list starts with the
- * sessions that wait for the user, the one waiting longest first, each a card with the answer that fits it (rules in
- * `model.ts`). The full list stays below, where these sessions show a second time; a card's head opens its session
- * exactly as its list row does. When nothing waits, one quiet row says so.
+ * The triage (the triage design): the Sessions list starts with "Waiting for you", the sessions that wait for the
+ * user, the one waiting longest first, each a card with the answer that fits it (rules in `model.ts`), on every phone
+ * and in every pose of the iPhone Duo. The cards stand in one row that scrolls sideways card by card when more wait
+ * than fit (`layout.ts`); half folded as a book one card stands in each half, clear of the fold. The full list stays
+ * below, where these sessions show a second time; a card's head opens its session exactly as its list row does. When
+ * nothing waits, one quiet row says so.
  *
  * - Approval: the stored card's Deny and Allow (`approvalAnswer`) or the permission notice's folded rows, with their
  *   labels and answers from the chat core.
@@ -12,18 +14,32 @@
  * - Any other waiting session: the short replies of Settings › Short Replies, under the last lines of its screen
  *   (`actions.ts` sends them).
  *
- * A tap locks the card's buttons at once (no second send). An answer is out once the chat takes its card away, a
+ * A tap locks the card's buttons at once. An answer is out once the chat takes its card away, a
  * short reply once the computer confirms it; the card then leaves and a message at the bottom says what went to which
  * session. While the computer cannot be reached the card keeps its locked buttons and the chat's reconnecting note.
+ * An answer goes to the request the card showed when the finger came down (`AnswerButton`), and only once that
+ * request and its answers have stood there for a moment (`ANSWER_ARM_MS`).
  * Question text and screen lines stay on this screen: nothing here is logged or notified.
  */
 
 import { useAppearance } from '../../theme/useAppearance';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type PressableProps,
+  type ScrollViewInstance,
+  type ViewInstance,
+} from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useWasmMaskedTexts, wasmMaskGeneration } from '../../broadcast/wasmMask';
 import { RECONNECTING_NOTE, questionOptionAnswer } from '../../chat/native/cards/answers';
 import { Glyph } from '../../chat/native/cards/icons';
 import { askColor, tint } from '../../chat/native/cards/askCard';
@@ -34,6 +50,7 @@ import { sessionDeepLink } from '../../app/deepLinkHandler';
 import type { Notice } from '../../components/common/NoticeToast';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { sessionChatRpc } from '../../chat/rust/transport';
+import { NestedHorizontalScroll } from '../../components/common/HorizontalSwipe';
 import { ChevronRightGlyph, CircleCheckGlyph } from '../../components/sessions/icons';
 import { STATUS_DOT_SIZE, useSidebarInk } from '../../components/sessions/rows';
 import { elapsedLabel } from '../../components/sessions/sessionStatus';
@@ -48,6 +65,7 @@ import {
 import { TriageCopy, WallCopy } from '../../copy';
 import type { MachineRecord } from '../../machines/store';
 import { useSettingsStore } from '../../settings/store';
+import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { acknowledgeSessionAttention } from '../../terminal/attention';
 import { attachSessionKey } from '../../terminal/sessions';
 import { colorOver, GhostexRadii, neutralButtonFills, SetupPalette } from '../../theme/palette';
@@ -55,29 +73,51 @@ import { readableSecondaryText, type SidebarAppearance } from '../../theme/sideb
 import { sessionHasChatView, sessionOpensInChatView } from '../terminal-screen/session-lookups';
 import { sessionTitle } from '../sessions-screen/session-actions';
 import { statusBadge } from '../wall/badge';
+import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
 import { sendShortReply } from './actions';
+import { foldInSection, frontAfterChange, nearestStop, stopAfterChange, triageRow } from './layout';
 import { triageEntry, waitSignature, type TriageEntry, type TriageWait } from './model';
 import { useTriageChats, useTriageTails, type TriageChat } from './useTriageData';
 
 /** How often the cards' "waiting 5m" moves on while the triage is shown. */
 const CLOCK_TICK_MS = 30_000;
+/** Longer than the row takes to run on to a stop after a swipe. */
+const COAST_LIMIT_MS = 1_500;
+/** How long a request and its answers stand on a card before a tap counts, as for the approval rows of the chat's Inbox. */
+const ANSWER_ARM_MS = 400;
+const stoodLongEnough = (since: number): boolean => Date.now() - since >= ANSWER_ARM_MS;
 const MONOSPACE = Platform.select({ ios: 'Menlo', default: 'monospace' });
 const APPROVAL_HUE = toneLook('approval', false).hue ?? SetupPalette.WARN;
 
 export type TriageSectionProps = {
   /**
-   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): the classic list's
-   * one computer (its workspace and Space) or every computer of the Unified list.
+   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): every computer's above
+   * the one Project list and the Unified list, the selected computer's with a tab each, as the list's own filter leaves
+   * them.
    */
   waiting: readonly TriageWait<MachineRecord>[];
   appearance: SidebarAppearance;
+  /** The fold's divisions in window points (`useFoldDivisions`): half folded as a book the row splits at the fold. */
+  divisions?: readonly FoldDivision[];
   /** A card's head: the list row's own open. */
   onOpen: (machine: MachineRecord, session: GhostexSession) => void;
   /** The message at the bottom of the screen after a send. */
   onNotice: (notice: Omit<Notice, 'id'>) => void;
 };
 
-export default function TriageSection({ waiting, appearance, onOpen, onNotice }: TriageSectionProps) {
+/** One waiting session as the row draws it. */
+type RowCard = TriageWait<MachineRecord> & {
+  /** The session's key across computers (`attachSessionKey`). */
+  key: string;
+  /** Its wait (`waitSignature`). */
+  signature: string;
+  chat: TriageChat | undefined;
+  entry: TriageEntry;
+  /** What the card asks now: the chat's request, else the session's wait; null once it waits no longer. */
+  request: string | null;
+};
+
+export default function TriageSection({ waiting, appearance, divisions, onOpen, onNotice }: TriageSectionProps) {
   const shortReplies = useSettingsStore((state) => state.settings.shortReplies);
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
@@ -106,17 +146,13 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
 
   /** Sessions answered here, by key, with the wait they were answered in: hidden until the computer's list moves on. */
   const [answered, setAnswered] = useState<Readonly<Record<string, string>>>({});
-  const cards = waiting.map(({ machine, session, capabilities }) => {
+  const cards = waiting.map(({ machine, session, capabilities }): RowCard => {
     const key = attachSessionKey(machine.id, session.sessionId);
-    return {
-      key,
-      machine,
-      capabilities,
-      session,
-      signature: waitSignature(session, capabilities),
-      chat: chats[key],
-      entry: triageEntry(session, capabilities, chats[key]?.document ?? null),
-    };
+    const signature = waitSignature(session, capabilities);
+    const chat = chats[key];
+    const entry = triageEntry(session, capabilities, chat?.document ?? null);
+    const request = entry.kind === 'approval' || entry.kind === 'question' ? `${chat?.asked}` : signature;
+    return { key, machine, capabilities, session, signature, chat, entry, request };
   });
   // A card the chat still shows (a new approval or question) comes back even in the same wait.
   const shown = cards.filter(
@@ -132,8 +168,24 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
     });
   }, [waits]);
 
+  /**
+   * The places of the cards as a sideways swipe found them, until the row stands again: one that came or left meanwhile
+   * would move the row under the finger. Each place draws its card as it is now; one that waits no longer stays as it
+   * was last, with no request and its buttons locked. Null while the row stands.
+   */
+  const [held, setHeld] = useState<readonly RowCard[] | null>(null);
+  const drawn =
+    held === null ? shown : held.map((was) => shown.find(({ key }) => key === was.key) ?? { ...was, request: null });
+  // What a place shows once its session waits no longer: the session and the request it was last drawn with.
+  if (
+    held !== null &&
+    drawn.some(({ request, session }, index) => request !== held[index].request || session !== held[index].session)
+  ) {
+    setHeld(drawn);
+  }
+
   const tails = useTriageTails(
-    shown
+    drawn
       .filter(({ entry }) => entry.kind === 'reply')
       .map(({ key, machine, session, signature }) => ({
         key,
@@ -188,9 +240,113 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
   }, []);
 
+  // The row: its cards' width and stops from the section's measured width and, for the book's fold, its left edge in
+  // the window; until measured it draws no card.
+  const [width, setWidth] = useState(0);
+  const [left, setLeft] = useState(0);
+  const section = useRef<ViewInstance>(null);
+  const windowSize = useWindowDimensions();
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? The row drawn without its cards, or at the old width, for one frame when
+    // the section appears and when the phone turns or unfolds: the laid-out frame is read before the frame is shown.
+    // `onLayout` below still follows any other change of the section's frame.
+    section.current?.measureInWindow((x, _y, measured) => {
+      if (measured <= 0) return;
+      setWidth(measured);
+      setLeft(x);
+    });
+  }, [windowSize.width, windowSize.height]);
+  const row = triageRow(width, drawn.length, foldInSection(divisions, left, width));
+  const rowScroll = useRef<ScrollViewInstance>(null);
+  /**
+   * Where the row stands: the card the user swiped to the front (null at the row's start, where the longest wait stays
+   * in front), the stop and its offset `x`, and the cards it was put there with, by key. The card is kept when the row is
+   * too short to put it in front, so it is in front again once the phone folds back.
+   */
+  const stand = useRef<{ front: string | null; stop: number; x: number; keys: string }>({
+    front: null,
+    stop: 0,
+    x: 0,
+    keys: '',
+  });
+  const stops = row.stops.join(',');
+  const keys = drawn.map(({ key }) => key).join('\n');
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? Another card in front, or the row past its end or between two cards, for one
+    // frame after its cards or stops changed (a card answered or new, the phone turned or unfolded): it stands on the
+    // stop of the card that was in front, or at its end.
+    const at = stand.current;
+    const cardKeys = keys.split('\n');
+    if (at.keys !== keys) {
+      at.front = at.front === null || at.stop === 0 ? null : frontAfterChange(at.front, at.keys.split('\n'), cardKeys);
+      at.keys = keys;
+    }
+    const index = at.front === null ? 0 : cardKeys.indexOf(at.front);
+    const now = stops.split(',').map(Number);
+    at.stop = Math.min(index, now.length - 1);
+    at.x = stopAfterChange(index, now);
+    rowScroll.current?.scrollTo({ x: at.x, animated: false });
+  }, [stops, keys]);
+  const coast = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(coast.current), []);
+  /** The row is dragged: between the drag's begin and its end as the row reports them. */
+  const dragging = useRef(false);
+  /** The swipe is over, the row at `offset`: the card there is the one in front, and the row takes its cards as they are now. */
+  const stands = (offset: number): void => {
+    clearTimeout(coast.current);
+    const stop = nearestStop(offset, row.stops);
+    stand.current.front = stop === 0 ? null : drawn[stop].key;
+    stand.current.stop = stop;
+    stand.current.x = row.stops[stop];
+    setHeld(null);
+  };
+  const grabbed = (): void => {
+    clearTimeout(coast.current);
+    dragging.current = true;
+    setHeld(drawn);
+  };
+  /** The swipe counts for nothing: the row goes back to the card in front and takes its cards as they are now. */
+  const goesBack = (): void => {
+    dragging.current = false;
+    rowScroll.current?.scrollTo({ x: stand.current.x, animated: false });
+    setHeld(null);
+  };
+  /**
+   * The gesture on the row is over. The row says so itself (`letGo`), except when the system takes the touch (Android
+   * then ends the drag without a word) or the row stopped scrolling under the finger. iOS calls a finger that lifts
+   * `canceled` too, so there the row's own word is waited for, as after any other end.
+   */
+  const gestureOver = ({ canceled }: { canceled: boolean }): void => {
+    if (!dragging.current) return;
+    if (canceled && Platform.OS === 'android') goesBack();
+    else coast.current = setTimeout(goesBack, COAST_LIMIT_MS);
+  };
+  const letGo = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    // Late, after the system took the touch: the row stands already.
+    if (!dragging.current) return;
+    dragging.current = false;
+    clearTimeout(coast.current);
+    const offset = nativeEvent.contentOffset.x;
+    // Where iOS says the row will come to rest; Android gives the speed alone.
+    const target = nativeEvent.targetContentOffset?.x;
+    const end = target ?? offset;
+    const still = target !== undefined || !nativeEvent.velocity?.x;
+    if (still && Math.abs(row.stops[nearestStop(end, row.stops)] - offset) < 1) stands(offset);
+    // It runs on to a stop and says so (`onMomentumScrollEnd`); should it not, the cards are not held for good.
+    else coast.current = setTimeout(() => stands(end), COAST_LIMIT_MS);
+  };
+
   return (
-    <View accessibilityLabel={TriageCopy.section} style={[styles.section, { borderBottomColor: appearance.border }]}>
-      {shown.length === 0 ? (
+    <View
+      ref={section}
+      accessibilityLabel={TriageCopy.section}
+      onLayout={(event) => {
+        setWidth(event.nativeEvent.layout.width);
+        section.current?.measureInWindow((x) => setLeft(x));
+      }}
+      style={[styles.section, { borderBottomColor: appearance.border }]}
+    >
+      {drawn.length === 0 ? (
         <View style={styles.empty}>
           <CircleCheckGlyph size={18} color={SetupPalette.OK} />
           <Text style={[styles.emptyText, { color: appearance.muted }]}>{TriageCopy.nothingWaiting}</Text>
@@ -200,23 +356,42 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
           <Text accessibilityRole="header" style={[styles.heading, { color: appearance.muted }]}>
             {TriageCopy.heading(shown.length)}
           </Text>
-          {shown.map(({ key, machine, session, capabilities, signature, chat, entry }) => (
-            <TriageCard
-              key={key}
-              session={session}
-              capabilities={capabilities}
-              entry={entry}
-              chat={chat}
-              waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
-              tail={tails[key] ?? []}
-              replies={shortReplies}
-              appearance={appearance}
-              onOpen={() => onOpen(machine, session)}
-              onAnswered={(title) => sentTo(key, signature, session, title)}
-              onReply={(text) => reply(key, signature, machine, session, text)}
-              onOpenQuestion={() => openQuestion(machine, session)}
-            />
-          ))}
+          {width > 0 ? (
+            // Sideways only while more wait than fit; it then takes the drag from the Space swipe around the list.
+            <NestedHorizontalScroll
+              ref={rowScroll}
+              scrollEnabled={row.stops.length > 1}
+              snapToOffsets={row.stops}
+              disableIntervalMomentum
+              decelerationRate="fast"
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={[styles.row, { gap: row.gap }]}
+              onScrollBeginDrag={grabbed}
+              onScrollEndDrag={letGo}
+              onMomentumScrollEnd={({ nativeEvent }) => stands(nativeEvent.contentOffset.x)}
+              onFinalize={gestureOver}
+            >
+              {drawn.map(({ key, machine, session, capabilities, signature, chat, entry, request }) => (
+                <TriageCard
+                  key={key}
+                  width={row.cardWidth}
+                  session={session}
+                  capabilities={capabilities}
+                  request={request}
+                  entry={entry}
+                  chat={chat}
+                  waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
+                  tail={tails[key] ?? []}
+                  replies={shortReplies}
+                  appearance={appearance}
+                  onOpen={() => onOpen(machine, session)}
+                  onAnswered={(title) => sentTo(key, signature, session, title)}
+                  onReply={(text) => reply(key, signature, machine, session, text)}
+                  onOpenQuestion={() => openQuestion(machine, session)}
+                />
+              ))}
+            </NestedHorizontalScroll>
+          ) : null}
         </>
       )}
     </View>
@@ -224,9 +399,13 @@ export default function TriageSection({ waiting, appearance, onOpen, onNotice }:
 }
 
 type TriageCardProps = {
+  /** The card's width in the row (`layout.ts`). */
+  width: number;
   session: GhostexSession;
   /** The computer's summary capabilities, which the card's status dots read. */
   capabilities: GhostexSummaryCapabilities;
+  /** What the card asks now; null once it waits no longer and only keeps its place in the row. */
+  request: string | null;
   entry: TriageEntry;
   /** The session's chat, for the entries answered through it. */
   chat: TriageChat | undefined;
@@ -242,13 +421,26 @@ type TriageCardProps = {
   onOpenQuestion: () => void;
 };
 
-/** An answer handed to the chat: its label, its message once out, and whether the chat showed the card busy since. */
-type Pending = { label: string; title: string; busySeen: boolean };
+/**
+ * An answer handed to the chat: the request it is for, how often the chat had given that back, the card it was given on
+ * with the masks its words came under, its label, its message once out, and whether that was said.
+ */
+type Pending = {
+  request: string | null;
+  returned: number | undefined;
+  entry: TriageEntry;
+  masks: number | null;
+  label: string;
+  title: string;
+  out: boolean;
+};
 
 function TriageCard({
+  width,
   session,
   capabilities,
-  entry,
+  request,
+  entry: last,
   chat,
   waited,
   tail,
@@ -260,7 +452,7 @@ function TriageCard({
   onOpenQuestion,
 }: TriageCardProps) {
   const [pending, setPending] = useState<Pending | null>(null);
-  const [replying, setReplying] = useState<string | null>(null);
+  const [replying, setReplying] = useState<{ request: string | null; text: string } | null>(null);
   const ink = useSidebarInk();
   const mounted = useRef(true);
   useEffect(
@@ -269,40 +461,79 @@ function TriageCard({
     },
     [],
   );
-  const answering = entry.kind === 'approval' || entry.kind === 'question';
-  const busy = answering && entry.busy;
-  useEffect(() => {
-    if (pending === null) return;
-    if (!answering) {
-      setPending(null);
+  const gone = request === null;
+  // Read as the card is drawn: `useWasmMaskedTexts` below draws it again whenever the masks change.
+  const masks = useBroadcastMode() ? wasmMaskGeneration() : null;
+  /**
+   * Whether Broadcast mode went on, or another value became private, after words came: the chat core masks nothing on a
+   * card that waits no longer, and the phone's own read misses values that Markdown splits or a shortened command cuts.
+   */
+  const outdated = (cameUnder: number | null | undefined): boolean => masks !== null && cameUnder !== masks;
+  // Then the card says what a waiting one says while its chat is held back.
+  const asked = gone && outdated(chat?.masks) ? triageEntry(session, capabilities, null) : last;
+  const returned = chat?.returned;
+  const answering = asked.kind === 'approval' || asked.kind === 'question';
+  /** The answer on its way: no longer once the chat gave its request back, unanswered, or asks something else. */
+  const sending =
+    pending !== null && (gone || !answering || (pending.request === request && pending.returned === returned))
+      ? pending
+      : null;
+  // The answered card keeps its words until the triage lets it go, or they are outdated.
+  const entry = sending !== null && !answering && !outdated(sending.masks) ? sending.entry : asked;
+  const sendingLabel = sending === null || sending.out ? null : sending.label;
+  const sendingReply = replying !== null && replying.request === request ? replying.text : null;
+  const locked = gone || sending !== null || sendingReply !== null || (answering && asked.busy);
+  /** The request with the answers the card offers for it: what a tap means. */
+  const offer = asked.kind === 'reply' && !gone ? JSON.stringify([request, replies]) : request;
+  /** What a tap meets on this card now, and since when; read when it happens, not as the button was drawn. */
+  const now = useRef<{ offer: string | null; returned: number | undefined; locked: boolean; since: number }>({
+    offer: null,
+    returned: undefined,
+    locked: true,
+    since: 0,
+  });
+  useLayoutEffect(() => {
+    // No visible jump: it runs before the frame is shown, so that a tap on it is never judged by the frame before.
+    const since = now.current.offer === offer ? now.current.since : Date.now();
+    now.current = { offer, returned, locked, since };
+  });
+  useLayoutEffect(() => {
+    // Which visible jump does this prevent? The row one card further on for one frame: the answered card stands locked
+    // only until the triage lets it go, and the row stands on its front card again in the same frame.
+    if (pending === null || gone) return;
+    if (!answering && !pending.out) {
+      setPending({ ...pending, out: true });
       onAnswered(pending.title);
-    } else if (busy && !pending.busySeen) {
-      setPending({ ...pending, busySeen: true });
-    } else if (!busy && pending.busySeen) {
-      // The chat gave the card back without taking the answer: the buttons work again.
+    } else if (!answering || sending === null) {
       setPending(null);
     }
-  }, [answering, busy, pending, onAnswered]);
+  }, [answering, gone, pending, sending, onAnswered]);
 
+  /** Whether the card still offers what it did as the button was drawn, long enough to have been read, and takes a tap. */
+  const takes = (): boolean =>
+    now.current.offer === offer &&
+    now.current.returned === returned &&
+    !now.current.locked &&
+    stoodLongEnough(now.current.since);
   const answer = (label: string, title: string, action: Parameters<TriageChat['dispatch']>[0]): void => {
-    if (chat === undefined || pending !== null || busy) return;
-    setPending({ label, title, busySeen: false });
-    chat.dispatch(action);
+    if (chat === undefined || !takes() || chat.dispatch(action) === false) return;
+    now.current.locked = true;
+    setPending({ request, returned, entry, masks: chat.masks, label, title, out: false });
   };
   const sendReply = (text: string): void => {
-    if (replying !== null) return;
-    setReplying(text);
+    if (!takes()) return;
+    now.current.locked = true;
+    const sent = { request, text };
+    setReplying(sent);
     onReply(text).catch(() => {
-      if (mounted.current) setReplying(null);
+      if (mounted.current) setReplying((current) => (current === sent ? null : current));
     });
   };
   const title = sessionTitle(session);
+  // Quoted agent text, so read as Markdown: a value split by `**` or a link is still found whole.
   const maskInputs = useMemo(() => [title, session.projectName, ...tail], [session.projectName, tail, title]);
-  const maskText = useWasmMaskedTexts(maskInputs);
-  // The answered card leaves with the next draw; until the triage hides it, it shows nothing in between.
-  if (pending !== null && !answering) return null;
+  const maskText = useWasmMaskedTexts(maskInputs, { chat: true });
 
-  const locked = pending !== null || busy;
   const iconId = resolveAgentIconId(
     session.agentIcon,
     session.agentName.length > 0 ? session.agentName : session.agent,
@@ -320,11 +551,12 @@ function TriageCard({
   return (
     <View
       accessibilityLabel={shownTitle}
-      style={[styles.card, { backgroundColor: appearance.card, borderColor: appearance.border }]}
+      style={[styles.card, { width, backgroundColor: appearance.card, borderColor: appearance.border }]}
     >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={TriageCopy.open(shownTitle, waited)}
+        disabled={gone}
         onPress={onOpen}
         style={({ pressed }) => [styles.head, pressed ? { backgroundColor: appearance.cardActive } : null]}
       >
@@ -367,7 +599,7 @@ function TriageCard({
             )}
             <View style={styles.actions}>
               <CardButton
-                label={pending?.label === entry.deny.label ? TriageCopy.sending : entry.deny.label}
+                label={sendingLabel === entry.deny.label ? TriageCopy.sending : entry.deny.label}
                 appearance={appearance}
                 accessibilityLabel={entry.deny.label}
                 disabled={locked}
@@ -375,7 +607,7 @@ function TriageCard({
               />
               <CardButton
                 primary
-                label={pending?.label === entry.approve.label ? TriageCopy.sending : entry.approve.label}
+                label={sendingLabel === entry.approve.label ? TriageCopy.sending : entry.approve.label}
                 appearance={appearance}
                 accessibilityLabel={entry.approve.label}
                 disabled={locked}
@@ -396,22 +628,20 @@ function TriageCard({
             <QuestionText header={entry.header} text={entry.text} appearance={appearance} />
             <View accessibilityLabel={TriageCopy.answers} style={styles.options}>
               {entry.options.map((option, index) => (
-                <Pressable
+                <AnswerButton
                   key={index}
-                  accessibilityRole="button"
                   accessibilityLabel={option}
-                  accessibilityState={{ disabled: locked }}
                   disabled={locked}
                   onPress={() => answer(option, TriageCopy.answered(option), questionOptionAnswer(index))}
                   style={({ pressed }) => [
                     styles.option,
                     { backgroundColor: pressed ? fills.pressed : fills.rest },
-                    pending?.label === option ? { borderColor: askHue } : null,
-                    locked && pending?.label !== option ? styles.disabled : null,
+                    sendingLabel === option ? { borderColor: askHue } : null,
+                    locked && sendingLabel !== option ? styles.disabled : null,
                   ]}
                 >
                   <Text style={[styles.optionText, { color: appearance.foreground }]}>{option}</Text>
-                  {pending?.label === option ? (
+                  {sendingLabel === option ? (
                     // On the option's neutral fill (at rest, or pressed while the finger is still down).
                     <Text
                       style={[
@@ -427,7 +657,7 @@ function TriageCard({
                       {TriageCopy.sending}
                     </Text>
                   ) : null}
-                </Pressable>
+                </AnswerButton>
               ))}
             </View>
           </>
@@ -453,6 +683,7 @@ function TriageCard({
               label={TriageCopy.openQuestion}
               appearance={appearance}
               glyph={<Glyph name="help-circle" size={16} color={appearance.foreground} />}
+              disabled={gone}
               onPress={onOpenQuestion}
             />
           </>
@@ -473,32 +704,30 @@ function TriageCard({
             ) : null}
             <View accessibilityLabel={TriageCopy.shortReplies} style={styles.replies}>
               {replies.map((text, index) => (
-                <Pressable
+                <AnswerButton
                   key={`${index}:${text}`}
-                  accessibilityRole="button"
                   accessibilityLabel={text}
-                  accessibilityState={{ disabled: replying !== null }}
-                  disabled={replying !== null}
+                  disabled={locked}
                   onPress={() => sendReply(text)}
                   style={({ pressed }) => [
                     styles.reply,
                     {
                       backgroundColor: pressed ? fills.pressed : fills.rest,
-                      borderColor: replying === text ? askHue : appearance.border,
+                      borderColor: sendingReply === text ? askHue : appearance.border,
                     },
-                    replying !== null && replying !== text ? styles.disabled : null,
+                    locked && sendingReply !== text ? styles.disabled : null,
                   ]}
                 >
                   <Text style={[styles.replyText, { color: appearance.foreground }]}>
-                    {replying === text ? TriageCopy.sending : text}
+                    {sendingReply === text ? TriageCopy.sending : text}
                   </Text>
-                </Pressable>
+                </AnswerButton>
               ))}
             </View>
           </>
         )}
       </View>
-      {answering && entry.reconnecting ? (
+      {!gone && answering && asked.reconnecting ? (
         <Text
           accessibilityRole="alert"
           style={[styles.note, { color: appearance.muted, borderTopColor: appearance.border }]}
@@ -557,6 +786,37 @@ function QuestionText({ header, text, appearance }: { header: string; text: stri
 }
 
 /**
+ * A button that does what it said when one finger came down on it. `onPress` belongs to the card as it was drawn; React
+ * Native calls the newest one, also on a button locked or drawn anew under the finger, and reports the finger as down
+ * again when it leaves the button and comes back. An accessibility service presses without a finger: it gets the card as
+ * it is drawn now.
+ */
+function AnswerButton({ onPress, disabled, ...button }: Omit<PressableProps, 'onPress'> & { onPress: () => void }) {
+  const touched = useRef<(() => void) | null>(null);
+  const lifted = (): void => {
+    touched.current = null;
+  };
+  return (
+    <Pressable
+      {...button}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: disabled === true }}
+      disabled={disabled}
+      onPressIn={() => {
+        touched.current ??= onPress;
+      }}
+      onPress={() => {
+        const press = touched.current ?? onPress;
+        lifted();
+        press();
+      }}
+      onTouchEnd={lifted}
+      onTouchCancel={lifted}
+    />
+  );
+}
+
+/**
  * A card's button: the primary one in the model's accent, the others the neutral fill of the appearance (a wash of white
  * on dark cards, of black on light ones) with the ink that reads on it.
  */
@@ -580,10 +840,8 @@ function CardButton({
   const colors = useAppearance();
   const fills = neutralButtonFills(colors.light);
   return (
-    <Pressable
-      accessibilityRole="button"
+    <AnswerButton
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
@@ -611,7 +869,7 @@ function CardButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </AnswerButton>
   );
 }
 
@@ -624,6 +882,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   heading: { paddingHorizontal: 4, fontSize: 13, fontWeight: '600' },
+  // Cards of different heights stand top-aligned; the tallest sets the row's height. Their gap comes from the row.
+  row: { alignItems: 'flex-start' },
   empty: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 6 },
   emptyText: { fontSize: 14 },
   card: {

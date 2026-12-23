@@ -21,11 +21,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View, type FlatListProps, type ViewInstance } from 'react-native';
 
-import {
-  projectHeaderOf,
-  projectKeyForSession,
-  type SessionItem,
-} from '../../contract/grouping';
+import { projectHeaderOf, projectKeyForSession, type ActionTarget, type SessionItem } from '../../contract/grouping';
 import {
   NO_SUMMARY_CAPABILITIES,
   type GhostexMobileSummary,
@@ -43,7 +39,12 @@ import {
 } from '../../contract/unified/build';
 import { unifiedProjectChoices, type UnifiedProjectChoice } from '../../contract/unified/choices';
 import { toggleUnifiedFilter, unifiedFilterLabel, unifiedFilterMenu } from '../../contract/unified/filterMenu';
-import { unifiedListOf, unifiedMachineInput, type UnifiedComputer } from '../../contract/unified/fromSummary';
+import {
+  closableProjects,
+  unifiedListOf,
+  unifiedMachineInput,
+  type UnifiedComputer,
+} from '../../contract/unified/fromSummary';
 import {
   groupedUnifiedSettings,
   groupUnifiedBySessionTags,
@@ -89,6 +90,7 @@ import type { MachineInventory } from '../../inventory/store';
 import { agentMenuNotice, type NewSessionNotice } from './new-session-button';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import { attachSessionKey } from '../../terminal/sessions';
+import { entryDanger, entryLabel, useSessionMenuLayout } from '../../session-menu/layout';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { resolveWorkspaceId } from '../../workspaces/workspaceFilter';
 import { tileRunsOf } from '../wall/layout';
@@ -195,6 +197,8 @@ export type UnifiedListDeps = {
   attach: (target: MachineRecord, session: GhostexSession) => Promise<void>;
   runBulkSessionActions: (target: MachineRecord, actions: readonly BulkSessionAction[]) => Promise<void>;
   snoozeSession: (target: MachineRecord, session: GhostexSession, wakeAt: Date | null) => Promise<void>;
+  /** Parks a computer's project in Recent Projects (`closeProject` in ./use-sessions-screen-actions.ts). */
+  closeProject: (target: MachineRecord, projectId: string) => Promise<void>;
   openAddProject: (machineId: string) => void;
   /** The screen's New session (its title row's "+"), for the empty list's card. */
   openNewSession?: () => void;
@@ -253,6 +257,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     attach,
     runBulkSessionActions,
     snoozeSession,
+    closeProject,
     openAddProject,
     openNewSession,
     notify,
@@ -285,6 +290,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   );
   const ink = useSidebarInk();
   const styles = unifiedListStyles(ink);
+  const sessionMenuLayout = useSessionMenuLayout();
   const filter = useUnifiedListStore((state) => state.filter);
   const setFilter = useUnifiedListStore((state) => state.setFilter);
   const toggledShelves = useUnifiedListStore((state) => state.toggledShelves);
@@ -306,8 +312,18 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   /** What a filter row's "+" opens once the filter menu has gone (iOS presents one modal at a time). */
   const afterFilterMenu = useRef<(() => void) | null>(null);
-  /** The project group whose long-press menu is open (Move Up, Move Down). */
-  const [groupMenuFor, setGroupMenuFor] = useState<{ repoKey: string; label: string } | null>(null);
+  /**
+   * The project whose header's long-press menu is open. `moves` is a project group's header, which can move; a heading
+   * inside a status group keeps the place its group gives it, so its menu has Close Project alone. `close` is the
+   * project Close Project closes, null for none, held from the opening: the list can change under the open menu (a
+   * computer drops out, another one is selected), and the second tap must close the copy the first one asked about.
+   */
+  const [groupMenuFor, setGroupMenuFor] = useState<{
+    repoKey: string;
+    label: string;
+    moves: boolean;
+    close: ActionTarget | null;
+  } | null>(null);
   const [snoozeFor, setSnoozeFor] = useState<{ machine: MachineRecord; session: GhostexSession; anchor: MenuAnchor } | null>(
     null,
   );
@@ -499,6 +515,11 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       selectedMachine?.id ?? '',
     );
   }, [on, computers, inventoriesByMachineId, lastMachines, recentRepos, selectedMachine]);
+  // Kept between draws: the list draws again with every tick of its clock, and this reads every computer's summary.
+  const closable = useMemo(
+    () => closableProjects(computers, selectedMachine?.id ?? null),
+    [computers, selectedMachine],
+  );
   useEffect(() => setClockTicking(working), [working]);
 
   /** One icon per repository: the first of its projects, on any computer, that has one. */
@@ -817,6 +838,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     }
   };
 
+  const openGroupMenu = (repoKey: string, label: string, moves: boolean): void =>
+    setGroupMenuFor({ repoKey, label, moves, close: closable.get(repoKey) ?? null });
+
   const renderItem: FlatListProps<UnifiedListItem>['renderItem'] = ({ item }) => {
     if (item.kind === 'gap') return <View style={styles.gap} />;
     if (item.kind === 'divider') return <View style={styles.divider} />;
@@ -833,6 +857,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
           icon={repoIcons.get(item.repoKey) ?? null}
           count={item.count}
           onNew={() => openGroupNewSession(item.repoKey)}
+          onMenu={closable.has(item.repoKey) ? () => openGroupMenu(item.repoKey, item.label, false) : undefined}
         />
       );
     }
@@ -845,7 +870,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
           open={item.open}
           onToggle={() => toggleGroup(item.repoKey)}
           onNew={() => openGroupNewSession(item.repoKey)}
-          onMenu={() => setGroupMenuFor({ repoKey: item.repoKey, label: item.label })}
+          onMenu={() => openGroupMenu(item.repoKey, item.label, true)}
           urgent={item.urgent}
         />
       );
@@ -1073,7 +1098,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
    * `move_unified_project`): one step up or down among the groups drawn, the whole order written out so what is off
    * screen keeps its place, and synced with the computers (`unifiedProjectOrder`).
    */
-  const groupMenuItems = (repoKey: string): ContextMenuItem[] => {
+  const groupMoveItems = (repoKey: string): ContextMenuItem[] => {
     const drawn = groups.map((group) => group.repoKey);
     const at = drawn.indexOf(repoKey);
     const move = (target: string | undefined, after: boolean) => () => {
@@ -1094,6 +1119,35 @@ export function useUnifiedList(deps: UnifiedListDeps) {
         onPress: move(drawn[at + 1], true),
       },
     ];
+  };
+
+  /**
+   * A project header's Close Project, last in its menu as in the project menu and with that row's name and colour from
+   * the shared layout; no icon, since Move Up and Move Down have none. None for a project that never closes.
+   */
+  const groupCloseItems = (copy: ActionTarget | null): ContextMenuItem[] => {
+    if (copy === null) return [];
+    return [
+      {
+        kind: 'item',
+        key: 'close',
+        label: entryLabel(sessionMenuLayout, 'closeProject'),
+        destructive: entryDanger(sessionMenuLayout, 'closeProject'),
+        confirm: true,
+        onPress: () => {
+          setGroupMenuFor(null);
+          const target = machineById(copy.machineId);
+          if (target !== null) void closeProject(target, copy.projectId);
+        },
+      },
+    ];
+  };
+
+  const groupMenuItems = ({ repoKey, moves, close: copy }: NonNullable<typeof groupMenuFor>): ContextMenuItem[] => {
+    const close = groupCloseItems(copy);
+    if (!moves) return close;
+    if (close.length === 0) return groupMoveItems(repoKey);
+    return [...groupMoveItems(repoKey), { kind: 'separator', key: 'close-separator' }, ...close];
   };
 
   const overlays = (
@@ -1117,7 +1171,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
         <ContextMenu
           visible
           title={groupMenuFor.label}
-          items={groupMenuItems(groupMenuFor.repoKey)}
+          items={groupMenuItems(groupMenuFor)}
           onClose={() => setGroupMenuFor(null)}
         />
       ) : null}

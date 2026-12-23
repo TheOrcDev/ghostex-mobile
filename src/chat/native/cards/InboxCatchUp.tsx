@@ -643,7 +643,7 @@ function End({ end }: { end: JsonRecord | null }) {
       {note.length > 0 ? (
         // `note` is a key the chat core keeps real: masked where drawn.
         <Text style={styles.prose}>
-          <Masked text={note} />
+          <Masked text={note} chat />
         </Text>
       ) : null}
     </View>
@@ -721,7 +721,7 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 26,
+    minHeight: 26,
     paddingHorizontal: 4,
     borderRadius: 6,
     flexShrink: 0,

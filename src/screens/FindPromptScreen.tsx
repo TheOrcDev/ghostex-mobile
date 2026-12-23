@@ -143,7 +143,7 @@ export default function FindPromptScreen({ navigation, route }: Props) {
     () => [rawTitle, rawProject, text, rawStatusDetail],
     [rawProject, rawStatusDetail, rawTitle, text],
   );
-  const maskText = useWasmMaskedTexts(maskInputs);
+  const maskText = useWasmMaskedTexts(maskInputs, { chat: true });
 
   if (machine === undefined || row === undefined) {
     return (
