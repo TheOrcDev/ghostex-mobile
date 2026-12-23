@@ -612,7 +612,7 @@ export function useSessionsScreenActions({
   const closeProject = useCallback(
     async (target: MachineRecord, projectId: string): Promise<void> => {
       const answer = await sessionChatRpc(target, 'closeProjectToRecent', { projectId });
-      if (answer.error !== null) setTransientStatus(answer.error.message);
+      if (answer.error !== null) setTransientStatus(answer.error.message, { error: true });
       await useInventoryStore.getState().refreshMachineFresh(target);
     },
     [setTransientStatus],
