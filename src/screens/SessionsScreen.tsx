@@ -1712,8 +1712,8 @@ export default function SessionsScreen({ navigation }: Props) {
     machine,
   ]);
   useRailButtons(railButtons, sidebarAppearance.background, inRail && isFocused);
-  // The status band's row: the title gives way first, then the bell and New session move into the menu, so the menu
-  // stays whole beside the items that keep their place. The buttons may reach the band's end, past the row's padding.
+  // The status band's row: the title gives way first, then the bell and New session move into the menu, to leave the
+  // menu room beside the items that keep their place. The buttons may reach the band's end, past the row's padding.
   const inBand = headerPlacement.kind === 'band';
   const wallSwitchShown = wallOffered && !inRail && !gbotsShown;
   const modeButtons = extensionPanels.modeButtons(styles.headerButton, sidebarAppearance.foreground);

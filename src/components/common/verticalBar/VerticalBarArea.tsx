@@ -263,8 +263,8 @@ export function useBandOverflow(buttons: RailButtons, room: number, fit: BandBut
 
 /**
  * For an item of a header row that shows itself (`shown`) and has no fixed width: tells `onWidth` the room it takes,
- * `margins` included, for `useBandOverflow`'s room, and 0 once it has gone. Measured before paint when it appears, so
- * the button it leaves no room for never stands cut off for a frame. Returns the item's `onLayout`, for later changes.
+ * `margins` included, for `useBandOverflow`'s room, and 0 once it has gone. Measured already when it appears, so the
+ * buttons beside it need not wait for its `onLayout`. Returns that `onLayout`, for later changes.
  */
 export function useReportedWidth(
   item: RefObject<ViewInstance | null>,

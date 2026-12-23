@@ -201,7 +201,7 @@ export function GbotsMainPill({
   const onLayout = useReportedWidth(pillRef, shown, PILL_MARGIN, onWidth);
   // Not below 0: the layout ignores a negative greatest width.
   const maxWidth = Math.max(0, Math.min(PILL_MAX_WIDTH, room - PILL_MARGIN));
-  // Another greatest width can lay the pill out anew: told before paint too, so no button stands cut off for a frame.
+  // Another greatest width can lay the pill out anew: told here too, so the buttons need not wait for its `onLayout`.
   useLayoutEffect(() => {
     if (!shown || onWidth === undefined) return;
     measureInWindow(pillRef, ({ width }) => onWidth(width + PILL_MARGIN));
