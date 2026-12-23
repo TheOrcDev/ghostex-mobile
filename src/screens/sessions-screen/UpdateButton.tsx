@@ -14,10 +14,11 @@
  * SEE-ALSO: src/updates/updateNotice.ts, src/screens/settings/UpdatesPage.tsx.
  */
 
-import { useMemo } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { useMemo, useRef } from 'react';
+import { Pressable, StyleSheet, Text, type ViewInstance } from 'react-native';
 
 import ErrorBoundary from '../../components/common/ErrorBoundary';
+import { useReportedWidth } from '../../components/common/verticalBar/VerticalBarArea';
 import { DownloadGlyph, LoaderGlyph, RefreshGlyph } from '../../components/sessions/icons';
 import type { Appearance } from '../../theme/useAppearance';
 import { useAppearance } from '../../theme/useAppearance';
@@ -33,7 +34,10 @@ export function UpdateActionGlyph({ action, size, color }: { action: UpdateActio
   return <DownloadGlyph size={size} color={color} />;
 }
 
-function UpdatePill() {
+/** Told the room the button takes in its row, 0 while it does not show. */
+type UpdateButtonProps = { onWidth?: (width: number) => void };
+
+function UpdatePill({ onWidth }: UpdateButtonProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const action = useUpdateAction();
@@ -42,10 +46,15 @@ function UpdatePill() {
   // Routine over-the-air updates apply quietly on a break or next launch without showing the
   // header pill (Q2154 `return-after-break`); urgent OTAs (`--urgent`) and native store/APK
   // updates still surface the pill right away.
-  if (action === null || cardShown || (action.kind === 'restart' && !action.urgent)) return null;
+  const shown = action !== null && !cardShown && (action.kind !== 'restart' || action.urgent);
+  const pillRef = useRef<ViewInstance | null>(null);
+  const onLayout = useReportedWidth(pillRef, shown, 2 * PILL_MARGIN, onWidth);
+  if (!shown) return null;
   const downloading = action.kind === 'newApp' && action.downloadPercent !== null;
   return (
     <Pressable
+      ref={pillRef}
+      onLayout={onLayout}
       accessibilityRole="button"
       accessibilityLabel={updateActionLabel(action)}
       disabled={downloading}
@@ -62,13 +71,15 @@ function UpdatePill() {
 }
 
 /** Nothing shows when the update state cannot be read (expo-updates can throw while starting). */
-export function UpdateButton() {
+export function UpdateButton({ onWidth }: UpdateButtonProps) {
   return (
     <ErrorBoundary name="sessions:update-button" renderFallback={() => null}>
-      <UpdatePill />
+      <UpdatePill onWidth={onWidth} />
     </ErrorBoundary>
   );
 }
+
+const PILL_MARGIN = 4;
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
@@ -78,7 +89,7 @@ const createStyles = (appearance: Appearance) =>
       gap: 5,
       height: 30,
       paddingHorizontal: 10,
-      marginHorizontal: 4,
+      marginHorizontal: PILL_MARGIN,
       borderRadius: 15,
       backgroundColor: appearance.primaryFill,
     },

@@ -132,10 +132,10 @@ export type VerticalBarEdge = 'leading' | 'trailing';
 export type WindowRect = { x: number; y: number; width: number; height: number };
 
 /**
- * Where the system's bars sit in the app's window (iOS 27.1 `UIView.LayoutRegion.bar`): the side bar
- * while the status bar stands on a side (`edge`), the bar region along the top, the window's size and
- * its top, left and right safe-area insets, and the fold's division regions. Before iOS 27.1 only the
- * size and insets.
+ * Where the system's bars sit in the app's window (iOS 27.1 `UIView.LayoutRegion.bar`): the side bar's
+ * region on the side the system names for it (`edge`, which can be named while no bar stands there), the
+ * bar region along the top, the window's size and its top, left and right safe-area insets, and the
+ * fold's division regions. Before iOS 27.1 only the size and insets.
  */
 export type BarLayout = {
   edge?: VerticalBarEdge;

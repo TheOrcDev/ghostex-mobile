@@ -10,7 +10,9 @@
  * - top: where the top bar region lies below the safe area's top inset (every other iPhone, the Duo
  *   folded in the landscape that puts the camera at the bottom), the header stays where it was;
  * - rail: only where the system does stand a vertical bar on a side. The Duo no longer has it; the code
- *   stays for a system that reports one.
+ *   stays for a system that reports one. A reported side alone does not tell: iOS names the side it would
+ *   use also while no bar shows. A bar that stands has its whole region inside that side's safe-area inset
+ *   (`withStandingSideBar`).
  * Nothing here knows a device size: all frames come from the system.
  */
 
@@ -26,6 +28,18 @@ import type {
 export type HorizontalInsets = { readonly left: number; readonly right: number };
 
 export const NO_BAR_INSETS: HorizontalInsets = Object.freeze({ left: 0, right: 0 });
+
+/**
+ * `layout` as the rest of this file takes it: with its side only while a bar stands there, else the same
+ * layout without one. Every layout passes here once, a reported one before it is used or kept, a kept one
+ * when it is read back.
+ */
+export function withStandingSideBar(layout: BarLayout): BarLayout {
+  const { sideBar, windowWidth = Number.POSITIVE_INFINITY, safeLeft = 0, safeRight = 0 } = layout;
+  const stands =
+    sideBar !== undefined && (sideBar.x + sideBar.width <= safeLeft || sideBar.x >= windowWidth - safeRight);
+  return stands ? layout : { ...layout, edge: undefined, sideBar: undefined };
+}
 
 /**
  * How far content keeps off the window's sides: the window's safe area while the system stands a bar
@@ -792,13 +806,18 @@ function sizeClassField(value: unknown): SizeClass | undefined {
   return value === 'regular' || value === 'compact' ? value : undefined;
 }
 
-/** Stored bar layouts read back: those that are layouts and sit under their own `geometryKey`. */
+/**
+ * Stored bar layouts read back: those that are layouts and sit under their own `geometryKey`. One kept under a
+ * side where no bar stands is not under its own key and is dropped.
+ */
 export function sanitizeBarLayouts(raw: unknown): StoredBarLayouts {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
   const layouts: Record<string, BarLayout> = {};
   for (const [key, value] of Object.entries(raw)) {
-    const layout = sanitizeBarLayout(value);
-    if (layout !== null && layoutGeometryKey(layout) === key) layouts[key] = layout;
+    const stored = sanitizeBarLayout(value);
+    if (stored === null) continue;
+    const layout = withStandingSideBar(stored);
+    if (layoutGeometryKey(layout) === key) layouts[key] = layout;
   }
   return layouts;
 }
