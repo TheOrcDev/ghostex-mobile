@@ -27,13 +27,13 @@ export const EXPERIENCE_PRESETS: readonly { value: ExperiencePreset; label: stri
     value: 'chill',
     label: 'Chill',
     description:
-      'Minimal chat box in Auto mode, one-line status while agents work, and a clean sidebar with names only.',
+      'Minimal chat box, one-line status while agents work, and a clean sidebar with names only.',
   },
   {
     value: 'regular',
     label: 'Regular',
     description:
-      'Balanced default: mode picker in the chat box, live tool calls, and full sidebar icons without extra clutter.',
+      'Balanced default: live tool calls and full sidebar icons without extra clutter.',
   },
   {
     value: 'advanced',
@@ -67,11 +67,11 @@ export const EXPERIENCE_AREAS: readonly {
     id: 'chatBox',
     label: 'Chat box',
     description:
-      'Chill: the field, the model, the effort, •••, attach, the mic and Send. Regular adds the mode. Advanced adds the terminal button and the context ring.',
+      'Chill and Regular: the field, the model, the effort, •••, attach, the mic and Send. Advanced adds the terminal button and the context ring.',
     presets: {
-      chill: { chatComposerModePicker: false, chatComposerTerminalButton: false, chatComposerContextRing: false },
-      regular: { chatComposerModePicker: true, chatComposerTerminalButton: false, chatComposerContextRing: false },
-      advanced: { chatComposerModePicker: true, chatComposerTerminalButton: true, chatComposerContextRing: true },
+      chill: { chatComposerTerminalButton: false, chatComposerContextRing: false },
+      regular: { chatComposerTerminalButton: false, chatComposerContextRing: false },
+      advanced: { chatComposerTerminalButton: true, chatComposerContextRing: true },
     },
   },
   {
@@ -175,7 +175,6 @@ export function offersSwitchToTerminalBased(settings: GhostexSettings): boolean 
 /** The chat core's `composerRow` switches (gx-chat-core `composer/row.rs`); the phone has no Maximize. */
 export function composerRowSettings(settings: GhostexSettings) {
   return {
-    modePicker: settings.chatComposerModePicker,
     terminalButton: settings.chatComposerTerminalButton,
     contextRing: settings.chatComposerContextRing,
     maximize: true,

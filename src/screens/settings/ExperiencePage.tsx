@@ -101,12 +101,6 @@ export default function ExperiencePage() {
       <SettingsSection name="settings:experience:switches">
         <SectionHeader title="Switches" />
         <ToggleRow
-          label="Mode in the chat box"
-          detail="Off, the chat box shows no mode."
-          value={settings.chatComposerModePicker}
-          onValueChange={(next) => setSetting('chatComposerModePicker', next)}
-        />
-        <ToggleRow
           label="Terminal button in the chat box"
           detail="Off, Terminal View is in the ••• menu, and ••• turns red when the terminal has a problem."
           value={settings.chatComposerTerminalButton}

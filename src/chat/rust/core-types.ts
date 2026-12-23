@@ -84,7 +84,6 @@ export type ChatCoreEvent =
         toolCards?: boolean;
         detailedDefault?: boolean;
         composerRow?: {
-          modePicker: boolean;
           terminalButton: boolean;
           contextRing: boolean;
           maximize: boolean;

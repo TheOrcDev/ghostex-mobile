@@ -1433,13 +1433,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'experience',
     section: 'settings:experience:switches',
     group: 'Switches',
-    title: 'Mode in the chat box',
-    catalog: 'chatComposerModePicker',
-  },
-  {
-    page: 'experience',
-    section: 'settings:experience:switches',
-    group: 'Switches',
     title: 'Terminal button in the chat box',
     catalog: 'chatComposerTerminalButton',
   },
