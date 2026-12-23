@@ -2002,5 +2002,11 @@
  "Your theme": "Seu tema",
  "Your username on that computer": "Seu nome de usuário nesse computador",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "Zero dados pessoais. Nos ajuda a continuar a oferecer suporte e a construir o Ghostex. Desativar isto interrompe todo o rastreamento de uso e mantém só 1 contagem semanal anônima de ativos (interrompa tudo com DO_NOT_TRACK=1 ou --no-analytics).",
- "claude.ai Link": "Link do claude.ai"
+ "claude.ai Link": "Link do claude.ai",
+ "It needs the “Change your draft” permission to change your message.": "Precisa da permissão “Alterar o seu rascunho” para alterar a sua mensagem.",
+ "It needs the “Ask your Background model” permission to use that model.": "Precisa da permissão “Perguntar ao seu modelo em segundo plano” para usar esse modelo.",
+ "It needs the “Read your chats” permission to read this chat.": "Precisa da permissão “Ler os seus chats” para ler este chat.",
+ "This extension stopped.": "Esta extensão parou.",
+ "This extension took too long, so it was stopped.": "Esta extensão demorou demais e foi interrompida.",
+ "{extension} didn't finish": "{extension} não terminou"
 }

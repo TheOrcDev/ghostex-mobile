@@ -32,6 +32,8 @@ export type ActionFields = {
   toggleCoordinatorThreadsMore: { step: number };
   /** A coordinator board group's fold, and showing all of a group's rows. Desktop: `coordinator_board.rs`. */
   toggleCoordinatorBoardGroup: { group: string };
+  /** A new chat's Coordinator switch: on, the Reasoning list dims what a coordinator can't run on. Desktop: `worktree_tray.rs`. */
+  setDraftCoordinator: { on: boolean };
   coordinatorBoardMore: { group: string };
   /** A board card's reference put in the chat box at the caret, so the user can comment on it. */
   insertBoardReference: { reference: string; text: string; start?: number; end?: number };

@@ -2035,5 +2035,11 @@
  "Your theme": "Ваша тема",
  "Your username on that computer": "Ваше имя пользователя на том компьютере",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "Никаких личных данных. Помогает нам и дальше поддерживать и развивать Ghostex. Если выключить, отслеживание использования полностью прекращается и остаётся только 1 анонимный еженедельный счётчик активных (остановить всё можно через DO_NOT_TRACK=1 или --no-analytics).",
- "claude.ai Link": "Ссылка на claude.ai"
+ "claude.ai Link": "Ссылка на claude.ai",
+ "It needs the “Change your draft” permission to change your message.": "Нужно разрешение «Менять ваш черновик», чтобы изменить ваше сообщение.",
+ "It needs the “Ask your Background model” permission to use that model.": "Нужно разрешение «Обращаться к фоновой модели», чтобы использовать эту модель.",
+ "It needs the “Read your chats” permission to read this chat.": "Нужно разрешение «Читать ваши чаты», чтобы прочитать этот чат.",
+ "This extension stopped.": "Это расширение остановилось.",
+ "This extension took too long, so it was stopped.": "Это расширение работало слишком долго и было остановлено.",
+ "{extension} didn't finish": "{extension}: не удалось завершить"
 }

@@ -2040,5 +2040,11 @@
  "Your theme": "Temanız",
  "Your username on that computer": "O bilgisayardaki kullanıcı adınız",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "Sıfır kişisel veri. Ghostex'i desteklemeye ve geliştirmeye devam etmemize yardımcı olur. Bunu kapatmak tüm kullanım izlemesini durdurur ve yalnızca 1 anonim haftalık etkin sayısı tutar (hepsini DO_NOT_TRACK=1 veya --no-analytics ile durdurun).",
- "claude.ai Link": "claude.ai Bağlantısı"
+ "claude.ai Link": "claude.ai Bağlantısı",
+ "It needs the “Change your draft” permission to change your message.": "Mesajınızı değiştirmek için “Taslağını değiştir” izni gerekiyor.",
+ "It needs the “Ask your Background model” permission to use that model.": "O modeli kullanmak için “Arka plan modeline sor” izni gerekiyor.",
+ "It needs the “Read your chats” permission to read this chat.": "Bu sohbeti okumak için “Sohbetlerini oku” izni gerekiyor.",
+ "This extension stopped.": "Bu eklenti durdu.",
+ "This extension took too long, so it was stopped.": "Bu eklenti çok uzun sürdüğü için durduruldu.",
+ "{extension} didn't finish": "{extension} tamamlanmadı"
 }

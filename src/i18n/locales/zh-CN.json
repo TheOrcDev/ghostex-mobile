@@ -2050,5 +2050,11 @@
  "Your theme": "你的主题",
  "Your username on that computer": "你在那台电脑上的用户名",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "不含任何个人数据。帮助我们继续支持和构建 Ghostex。关闭后将停止所有用量跟踪，只保留 1 个匿名的每周活跃计数（可用 DO_NOT_TRACK=1 或 --no-analytics 全部停止）。",
- "claude.ai Link": "claude.ai 链接"
+ "claude.ai Link": "claude.ai 链接",
+ "It needs the “Change your draft” permission to change your message.": "需要“更改你的草稿”权限才能更改你的消息。",
+ "It needs the “Ask your Background model” permission to use that model.": "需要“询问你的后台模型”权限才能使用该模型。",
+ "It needs the “Read your chats” permission to read this chat.": "需要“读取你的聊天”权限才能读取此聊天。",
+ "This extension stopped.": "此扩展已停止。",
+ "This extension took too long, so it was stopped.": "此扩展耗时过长，已被停止。",
+ "{extension} didn't finish": "{extension} 未完成"
 }
