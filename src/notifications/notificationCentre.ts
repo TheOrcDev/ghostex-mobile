@@ -21,6 +21,7 @@ import type { PermissionAdapter, PermissionState } from './firstAsk';
 import { maskScreenTextsAsync } from '../broadcast/wasmMask';
 import { broadcastModeForOutsideText } from '../settingsSync/broadcastMode';
 import type { NotificationCentre, NotificationData } from './notify';
+import { parsePushScreenTarget } from './screenTarget';
 import { effectiveSound, notificationSoundName } from './sounds';
 
 export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios';
@@ -174,12 +175,14 @@ function tapData(response: Notifications.NotificationResponse): Partial<Notifica
   // A thread's approval opens its coordinator, where the card is relayed (`openSessionId`,
   // CDXC:Notifications 2026-11-14 in server/src/worker_alerts.rs).
   const opens = typeof data.openSessionId === 'string' && data.openSessionId.length > 0 ? data.openSessionId : null;
+  const screenTarget = parsePushScreenTarget(data.screenTarget);
   return {
     machineId: data.machineId,
     sessionId: opens ?? data.sessionId,
     ...(kind !== undefined ? { kind } : {}),
     ...(typeof data.url === 'string' ? { url: data.url } : {}),
     ...(typeof data.notificationId === 'string' ? { notificationId: data.notificationId } : {}),
+    ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
 }
 

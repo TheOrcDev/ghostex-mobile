@@ -36,6 +36,7 @@ import type { RootStackParamList } from '../../navigation/types';
 import { forgetRecording, requestEnded, wordsAsked } from '../../voice/dictation';
 import { chooseVoiceComputer } from '../../voice/dictateSettings';
 import { VoiceButton } from '../../voice/VoiceButton';
+import { RemoteScreenIcon } from '../../remoteScreen/ui';
 import { KeyboardIcon, PanesIcon } from './icons';
 import { TRACK_TINT_ALPHA } from './tabStrip';
 import { showToast } from '../common/appToast';
@@ -70,6 +71,9 @@ export type TerminalBottomBarProps = {
   onMore: () => void;
   onChatView: () => void;
   onUpload: () => void;
+  /** Optional terminal entry button shown before the headset while Remote screen is on. */
+  onOpenScreen?: () => void;
+  openScreenLabel?: string;
   /**
    * The iPhone's Panes button, which stood in its top bar: shown where the window has pane slots (`across`: side by
    * side, else stacked; `selected` while two panes show).
@@ -112,6 +116,8 @@ export default function TerminalBottomBar({
   onMore,
   onChatView,
   onUpload,
+  onOpenScreen,
+  openScreenLabel,
   panes = null,
   onHeightChange,
   covered = false,
@@ -247,6 +253,18 @@ export default function TerminalBottomBar({
             </Pressable>
           ) : null}
           {chatView ? control('message-circle', 'Chat View', onChatView) : null}
+          {onOpenScreen !== undefined ? (
+            <Pressable
+              testID="terminal-bar-open-screen"
+              accessibilityRole="button"
+              accessibilityLabel={openScreenLabel ?? 'Open screen'}
+              hitSlop={4}
+              onPress={onOpenScreen}
+              style={({ pressed }) => [styles.control, pressed ? { backgroundColor: pressedWash } : null]}
+            >
+              <RemoteScreenIcon name="device-desktop" size={GLYPH_SIZE} color={glyphColor} strokeWidth={1.9} />
+            </Pressable>
+          ) : null}
           <VoiceButton
             machine={machine}
             style={styles.control}

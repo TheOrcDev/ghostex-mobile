@@ -28,6 +28,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import PathCard from '../components/onboarding/PathCard';
 import { CameraGlyph, QrcodeGlyph, ShieldGlyph, SparklesGlyph } from '../components/onboarding/SetupIcons';
+import { RemoteScreenCopy } from '../copy';
 import { MachinesCopy } from '../copy/machines';
 import { DemoCopy } from '../demo/copy';
 import { isDemoMachine } from '../demo/identity';
@@ -48,8 +49,10 @@ import type { RootStackParamList } from '../navigation/types';
 import { useRemovalAsksComputer } from '../notifications/pushStore';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { resolveDevicesCardScreenActionKind } from '../remoteScreen/entryModel';
+import { useMachinesScreenEntries } from '../remoteScreen/useRemoteScreenHealthAndEntry';
 
-import MachineCard from './machines-screen/MachineCard';
+import MachineCard, { type MachineCardScreenAction } from './machines-screen/MachineCard';
 import { machineCardDetail, machineCardStatus, machineCardTitle } from './machines-screen/machineCardModel';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Machines'>;
@@ -117,6 +120,23 @@ export default function MachinesScreen({ navigation }: Props) {
     [navigation],
   );
 
+  const openRemoteScreen = useCallback(
+    (machine: MachineRecord): void => navigation.navigate('RemoteScreen', { machineId: machine.id }),
+    [navigation],
+  );
+
+  const isFocused = useIsFocused();
+  const connectedMachines = useMemo(
+    () =>
+      machines.filter(
+        (machine) =>
+          !isDemoMachine(machine) &&
+          machineCardStatus(machine, inventoriesByMachineId[machine.id]) === 'connected',
+      ),
+    [machines, inventoriesByMachineId],
+  );
+  const { entriesByMachineId } = useMachinesScreenEntries(connectedMachines, { live: isFocused });
+
   const deleteMachine = useCallback(async (machine: MachineRecord): Promise<void> => {
     setOverlay(NONE);
     await removeComputerFromPhone(machine.id);
@@ -139,6 +159,26 @@ export default function MachinesScreen({ navigation }: Props) {
               const view = appUpdate === undefined ? null : appUpdateView(appUpdate, title);
               const line = view === null ? null : appUpdateCardLine(view);
               const duplicate = duplicateNotices[machine.id];
+              const screenEntry = status === 'connected' ? entriesByMachineId[machine.id] : undefined;
+              const screenActionKind = resolveDevicesCardScreenActionKind(screenEntry);
+              let screenAction: MachineCardScreenAction | null = null;
+              if (screenActionKind === 'open' || screenActionKind === 'open_locked') {
+                screenAction = {
+                  label: RemoteScreenCopy.openScreen,
+                  primary: true,
+                  hint:
+                    screenActionKind === 'open_locked'
+                      ? `${RemoteScreenCopy.snapshot.lockedTitle}. ${RemoteScreenCopy.snapshot.lockedBody}`
+                      : null,
+                  onPress: () => openRemoteScreen(machine),
+                };
+              } else if (screenActionKind === 'setup') {
+                screenAction = {
+                  label: RemoteScreenCopy.setUpScreen,
+                  primary: false,
+                  onPress: () => editMachine(machine),
+                };
+              }
               return (
                 <MachineCard
                   key={machine.id}
@@ -155,6 +195,7 @@ export default function MachinesScreen({ navigation }: Props) {
                   note={
                     duplicate === undefined ? null : MachinesCopy.duplicate[duplicate.kind](duplicate.ids.length, title)
                   }
+                  screenAction={screenAction}
                   onPress={() => editMachine(machine)}
                   onRemove={() => setOverlay({ kind: 'remove', machine })}
                 />

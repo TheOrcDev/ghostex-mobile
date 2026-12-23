@@ -167,6 +167,7 @@ const appDeps: DeepLinkDeps = {
       else if (route.name === 'Voice') navigationRef.navigate('Voice');
       else if (route.name === 'Accounts') navigationRef.navigate('Accounts', route.params);
       else if (route.name === 'Approvals') navigationRef.navigate('Approvals', route.params);
+      else if (route.name === 'RemoteScreenSnapshot') navigationRef.navigate('RemoteScreenSnapshot', route.params);
       else if (route.name === 'SettingsPage') {
         // The page over the Settings list, as the list's own row opens it: two columns on a wide screen.
         const routes = settingsPageStack(
