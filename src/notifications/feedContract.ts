@@ -16,6 +16,8 @@
  * Kept free of React Native so it is testable under `bun test`.
  */
 
+import { parseScreenTarget, type ScreenTarget } from './screenTarget';
+
 export const FEED_KINDS = [
   'finished',
   'needsInput',
@@ -106,6 +108,8 @@ export type FeedRow = {
    * predates it never sends it.
    */
   openSessionId?: string;
+  /** Optional waiting-window target attached by newer computers (`server/src/notification_feed/screen_target.rs`). */
+  screenTarget?: ScreenTarget;
 };
 
 export type FeedSnapshot = {
@@ -132,6 +136,7 @@ export function parseFeedRow(value: unknown): FeedRow | null {
   if (kind === undefined) return null;
   const accountId = text(raw, 'accountId');
   const openSessionId = text(raw, 'openSessionId');
+  const screenTarget = parseScreenTarget(raw.screenTarget);
   const removeRaw = raw.removeDevice;
   const removeDevice =
     typeof removeRaw === 'object' && removeRaw !== null && !Array.isArray(removeRaw)
@@ -152,6 +157,7 @@ export function parseFeedRow(value: unknown): FeedRow | null {
     ...(accountId !== undefined && accountId.length > 0 ? { accountId } : {}),
     ...(raw.awaitingApproval === true ? { awaitingApproval: true } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
+    ...(screenTarget !== undefined ? { screenTarget } : {}),
     ...(removeDevice !== null && removeDevice.id.length > 0 ? { removeDevice } : {}),
   };
 }

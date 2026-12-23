@@ -69,9 +69,28 @@ export type AutoApplyDeps = {
 
 let editGeneration = 0;
 
+/** Active surfaces (open Live page sheets, bottom sheets, Remote Screen, Snapshot, form modals) that block auto-reload. */
+const autoReloadHolds = new Map<string, string>();
+
 /** Bumps the global edit counter whenever user input or an overlay changes. */
 export function noteAutoReloadEdit(): void {
   editGeneration += 1;
+}
+
+/** Blocks automatic OTA reload until the returned release function is called. */
+export function holdAutoReload(token: string, reason: string): () => void {
+  noteAutoReloadEdit();
+  autoReloadHolds.set(token, reason);
+  return () => {
+    autoReloadHolds.delete(token);
+  };
+}
+
+/** Returns the first active auto-reload hold reason, or `null` when no surface holds a lock. */
+export function activeAutoReloadHoldReason(): string | null {
+  if (autoReloadHolds.size === 0) return null;
+  const first = autoReloadHolds.values().next().value;
+  return first ?? 'open-overlay';
 }
 
 /** Current monotonic edit generation; compared before and after every await during auto-apply. */
@@ -134,6 +153,33 @@ export function chatHostsBlockReason(hosts: Iterable<ChatHostGuardSnapshot>): st
       }
     }
   }
+  return null;
+}
+
+export type RemoteScreenAutoReloadGuardState = {
+  /** Remote screen viewer is mounted / visible. */
+  open: boolean;
+  /** This phone currently holds control of the computer's screen. */
+  hasControl: boolean;
+  /** Notification snapshot viewer is mounted / visible (even over chat). */
+  snapshotOpen: boolean;
+  /** Phone-to-computer microphone is arming or streaming live audio. */
+  micActive: boolean;
+  /** Remote screen Freefall voice dictation is recording or transcribing. */
+  freefallDictating: boolean;
+};
+
+/**
+ * Pure check for whether Remote screen state must block automatic OTA reload after a background
+ * break (never interrupts an open Remote screen, active control lease, snapshot viewer, mic, or
+ * Freefall dictation).
+ */
+export function remoteScreenBlockReason(state: RemoteScreenAutoReloadGuardState): string | null {
+  if (state.hasControl) return 'remote-screen-control';
+  if (state.micActive) return 'remote-screen-mic';
+  if (state.freefallDictating) return 'remote-screen-dictation';
+  if (state.snapshotOpen) return 'remote-screen-snapshot';
+  if (state.open) return 'remote-screen-open';
   return null;
 }
 
