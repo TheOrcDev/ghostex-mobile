@@ -1,6 +1,7 @@
 /**
  * Remote screen: this computer's screen on the phone, through its gxserver (`/api/remoteScreenStart`
- * starts the computer's screen helper and answers a viewer path holding a fresh ticket).
+ * starts the computer's screen helper and answers a viewer path holding a fresh per-viewer ticket
+ * and lease id).
  *
  * CDXC:RemoteScreen 2026-11-26 DECISION: the user chose a remote screen built on voxl, kept behind
  * an off-by-default setting (Q5110 to Q5115). The switch is the computer's own `remoteScreenEnabled`:
@@ -16,13 +17,37 @@ import { useEffect, useState } from 'react';
 import { logAppEvent } from '../app/appLog';
 import type { ChatRpcProblem } from '../chat/rust/core-types';
 import { chatMachineLink, readRpcProblem } from '../chat/rust/machine-link';
+import { RemoteScreenMiscCopy } from '../copy/remoteScreen';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingDeviceName } from '../machines/pairing';
+import { parseComputerVoiceShortcuts, type ComputerVoiceShortcut } from './mic/micShortcutsModel';
+import { parseHostDetailsFromStatusRecord, type RemoteScreenHostDetails } from './hostBridge';
+import {
+  buildRemoteScreenStartParams,
+  parseLockStatus,
+  parseMicDriver,
+  parseMicMode,
+  parseNotificationTargetMode,
+  parseScope,
+  parseStopReason,
+  PHONE_MAX_PIXELS,
+  SAVE_DATA_MAX_PIXELS,
+} from './sessionState';
+
+export {
+  buildRemoteScreenStartParams,
+  parseLockStatus,
+  parseMicDriver,
+  parseMicMode,
+  parseNotificationTargetMode,
+  parseScope,
+  parseStopReason,
+  PHONE_MAX_PIXELS,
+  SAVE_DATA_MAX_PIXELS,
+};
 
 /** gxserver's capability for the remote screen calls. */
 export const REMOTE_SCREEN_CAPABILITY = 'remoteScreen';
-/** About 1080p: a 16:9 screen streams 1920x1080, other shapes the same number of pixels. */
-export const PHONE_MAX_PIXELS = 1920 * 1080;
 const STATUS_TIMEOUT_MS = 15_000;
 /**
  * CDXC:RemoteScreen 2026-12-06 WHY: a phone the computer has not allowed yet waits in
@@ -32,6 +57,63 @@ const STATUS_TIMEOUT_MS = 15_000;
  */
 const START_TIMEOUT_MS = 80_000;
 const DISPLAYS_TIMEOUT_MS = 15_000;
+const LOCK_TIMEOUT_MS = 15_000;
+
+export type RemoteScreenScope =
+  | { kind: 'display'; displayId: number | null; name: string | null }
+  | { kind: 'window'; windowId: number; title: string | null; appName: string | null }
+  | { kind: 'unknown' };
+
+export type RemoteScreenMicMode = 'ptt' | 'live';
+
+export type RemoteScreenMicDriver = {
+  platform: string;
+  backend: string;
+  ready: boolean;
+  driverInstalled?: boolean;
+  driverLoaded?: boolean;
+  deviceName: string | null;
+  installHint: string | null;
+  setupUrl: string | null;
+};
+
+export type RemoteScreenStopReason =
+  | 'hostStopped'
+  | 'viewerStopped'
+  | 'allViewersLeft'
+  | 'idleTimeout'
+  | 'revoked'
+  | 'sharingDisabled'
+  | 'helperExited'
+  | 'permissionRevoked'
+  | 'other';
+
+export type RemoteScreenLockStatus =
+  | 'notRequested'
+  | 'locked'
+  | 'alreadyLocked'
+  | 'unknown'
+  | 'failed'
+  | 'denied'
+  | 'skipped'
+  | 'other';
+
+export type RemoteScreenNotificationTargetMode = 'windowOnly' | 'fullDisplayZoom';
+
+export type RemoteScreenStartOptions = {
+  leaseId?: string;
+  maxPixels?: number;
+  display?: string | number;
+  windowId?: number;
+  lockWindowScope?: boolean;
+  waitForApproval?: boolean;
+};
+
+/** Server problem code (`server/src/remote_screen/diagnose.rs`) while waiting for Screen Recording. */
+export const SCREEN_RECORDING_PROBLEM_CODE = 'remoteScreenNeedsScreenRecording';
+
+/** Remote screen problem from `/api/remoteScreenStart` or `/api/remoteScreenStatus`. */
+export type RemoteScreenProblem = ChatRpcProblem & { code?: string | null };
 
 /**
  * CDXC:RemoteScreen 2026-12-17 DECISION: the user asked to always learn why a screen is not
@@ -42,13 +124,34 @@ const DISPLAYS_TIMEOUT_MS = 15_000;
  * src/app/window/remote_screen/window.rs in the main repo).
  */
 export type RemoteScreenStart =
-  | { kind: 'ready'; uri: string; problem: ChatRpcProblem | null; startedAtMs: number | null }
-  | { kind: 'failed'; code: string; message: string; problem: ChatRpcProblem | null };
+  | {
+      kind: 'ready';
+      uri: string;
+      problem: RemoteScreenProblem | null;
+      startedAtMs: number | null;
+      leaseId: string | null;
+      expiresAtMs: number | null;
+      idleTimeoutSecs: number | null;
+      viewerCount: number;
+      windowId: number | null;
+      scope: RemoteScreenScope | null;
+      windowScopeLocked: boolean;
+      /** Host `switch_offs` epoch active when this lease started (`null` from older gxservers). */
+      sharingEpoch?: number | null;
+    }
+  | { kind: 'failed'; code: string; message: string; problem: RemoteScreenProblem | null };
 
 /** What the computer's `/api/remoteScreenStatus` says, as far as the viewer cares. */
 export type RemoteScreenStatus = {
+  /** Whether Remote screen is turned on on the computer (additive; undefined on minimal mocks). */
+  enabled: boolean;
+  /** Monotonic host sharing epoch (`switch_offs` generation), or null from older gxservers. */
+  sharingEpoch?: number | null;
+  /** Someone sees the screen right now. */
+  running: boolean;
   /** The computer's lock screen is up, so the stream shows nothing until it is unlocked. */
   locked: boolean;
+  viewerCount: number;
   /** Screen requests that wait on the computer's ask-once prompt (any device's). */
   pendingApprovals: number;
   /** When the running stream started (the start's `startedAtMs`); null while none runs. */
@@ -59,17 +162,88 @@ export type RemoteScreenStatus = {
    * repo's server/src/remote_screen/watch.rs: the computer takes the Accessibility problem off once
    * it is allowed, and the open screen drops its notice.
    */
-  problem: ChatRpcProblem | null | undefined;
+  problem: RemoteScreenProblem | null | undefined;
+  clipboardEnabled: boolean;
+  micEnabled: boolean;
+  /** True while the host muted the phone microphone for this sharing session only. */
+  micMuted: boolean;
+  micActive: boolean;
+  micMode: RemoteScreenMicMode | null;
+  micDriver: RemoteScreenMicDriver | null;
+  /** The computer's voice app shortcuts (`voiceShortcuts`); `null` from a computer that doesn't say. */
+  voiceShortcuts: ComputerVoiceShortcut[] | null;
+  lockOnEndEnabled: boolean;
+  idleTimeoutSecs: number | null;
+  /** A silent controlling viewer's held keys and button are let go within this; null from an older computer. */
+  inputReleaseAfterMs: number | null;
+  /** Keep the screen from locking is on at the computer; null from an older computer. */
+  keepsScreenUnlocked: boolean | null;
+  /** The computer's macOS version (`27.3`); null elsewhere or from an older computer. */
+  macosVersion: string | null;
+  lastStopReason: RemoteScreenStopReason | null;
+  scope: RemoteScreenScope | null;
+  windowId: number | null;
+  windowScopeLocked: boolean;
+  notificationTargetMode: RemoteScreenNotificationTargetMode | null;
+  /** Parsed static and dynamic host metadata from the same `/api/remoteScreenStatus` answer. */
+  hostDetails: RemoteScreenHostDetails;
 };
 
+export type RemoteScreenLeaveResult = {
+  stopped: boolean;
+  left: boolean;
+  remainingViewers: number;
+  lockRequested: boolean;
+  lockStatus: RemoteScreenLockStatus;
+  locked: boolean;
+  lockError: string | null;
+};
+
+export type RemoteScreenHeartbeatResult =
+  | {
+      kind: 'ok';
+      leaseId: string;
+      expiresAtMs: number | null;
+      idleTimeoutSecs: number | null;
+      locked: boolean;
+      viewerCount: number;
+      windowId: number | null;
+      scope: RemoteScreenScope | null;
+      windowScopeLocked: boolean;
+      sharingEpoch?: number | null;
+    }
+  | { kind: 'ended'; code: string; message: string }
+  | { kind: 'unreachable'; code: string; message: string };
+
+export type RemoteScreenLockResult = {
+  lockStatus: RemoteScreenLockStatus;
+  locked: boolean;
+  lockError: string | null;
+};
+
+function readOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function readOptionalNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function readRemoteScreenProblem(value: Record<string, unknown>): RemoteScreenProblem | null {
+  const base = readRpcProblem(value);
+  if (base === null) return null;
+  const code = readOptionalString(value.code);
+  return code !== null ? { ...base, code } : base;
+}
+
 /** The first problem that still lets the screen show (watch without control) of a `problems` list. */
-function readPartialProblem(value: unknown): ChatRpcProblem | null {
+function readPartialProblem(value: unknown): RemoteScreenProblem | null {
   if (!Array.isArray(value)) return null;
   for (const entry of value as unknown[]) {
     if (typeof entry !== 'object' || entry === null) continue;
     const record = entry as Record<string, unknown>;
     if (record.blocking === true) continue;
-    const problem = readRpcProblem(record);
+    const problem = readRemoteScreenProblem(record);
     if (problem !== null) return problem;
   }
   return null;
@@ -78,7 +252,6 @@ function readPartialProblem(value: unknown): ChatRpcProblem | null {
 export type RemoteScreenDisplay = { id: number; name: string };
 export type RemoteScreenDisplays = { selected: number | null; available: RemoteScreenDisplay[] };
 
-/** Whether this computer has the remote screen switched on (false while unknown or unreachable). */
 /**
  * Whether Remote screen is on there, and what that Mac still has to allow first: a newer computer
  * answers `permissions` (GhostexScreen's Screen Recording and Accessibility, macOS only; CDXC:RemoteScreen
@@ -138,54 +311,197 @@ export function useRemoteScreenEnabled(machine: MachineConnectionTarget | null):
   return useRemoteScreenAvailability(machine).enabled;
 }
 
-/** Starts (or joins) the computer's screen at phone size and answers the viewer's address on this phone. */
-export async function startRemoteScreen(machine: MachineConnectionTarget): Promise<RemoteScreenStart> {
+/** Starts (or joins) the computer's screen at phone size and answers the viewer's address and lease. */
+export async function startRemoteScreen(
+  machine: MachineConnectionTarget,
+  options: RemoteScreenStartOptions = {},
+): Promise<RemoteScreenStart> {
   const link = chatMachineLink(machine);
   const gxserver = await link.gxserverLink();
   if (gxserver === null) return { kind: 'failed', code: 'unreachable', message: '', problem: null };
-  const answer = await link.rpc(
-    'remoteScreenStart',
-    { maxPixels: PHONE_MAX_PIXELS, deviceName: pairingDeviceName(), waitForApproval: true },
-    START_TIMEOUT_MS,
-  );
+  const params = buildRemoteScreenStartParams(options, pairingDeviceName(), PHONE_MAX_PIXELS);
+
+  const answer = await link.rpc('remoteScreenStart', params, START_TIMEOUT_MS);
   if (answer.error !== null) {
     const code = answer.error.code ?? 'failed';
     logAppEvent(`Remote screen did not open: ${code}: ${answer.error.message}`);
     return { kind: 'failed', code, message: answer.error.message, problem: answer.error.problem ?? null };
   }
-  const result = (answer.result ?? {}) as { path?: unknown; problems?: unknown; startedAtMs?: unknown };
+  const result = (answer.result ?? {}) as Record<string, unknown>;
   const path = result.path;
   if (typeof path !== 'string' || !path.startsWith('/api/remoteScreen/')) {
     return { kind: 'failed', code: 'badAnswer', message: '', problem: null };
   }
   const first = Array.isArray(result.problems) ? (result.problems[0] as unknown) : null;
-  const problem = typeof first === 'object' && first !== null ? readRpcProblem(first as Record<string, unknown>) : null;
+  const problem =
+    typeof first === 'object' && first !== null ? readRemoteScreenProblem(first as Record<string, unknown>) : null;
   if (problem !== null) logAppEvent(`Remote screen opened in part: ${problem.title}`);
-  const startedAtMs = typeof result.startedAtMs === 'number' ? result.startedAtMs : null;
-  return { kind: 'ready', uri: `http://127.0.0.1:${gxserver.localPort}${path}`, problem, startedAtMs };
+  const startedAtMs = readOptionalNumber(result.startedAtMs);
+  return {
+    kind: 'ready',
+    uri: `http://127.0.0.1:${gxserver.localPort}${path}`,
+    problem,
+    startedAtMs,
+    leaseId: readOptionalString(result.leaseId),
+    expiresAtMs: readOptionalNumber(result.expiresAtMs),
+    idleTimeoutSecs: readOptionalNumber(result.idleTimeoutSecs),
+    viewerCount: readOptionalNumber(result.viewerCount) ?? 1,
+    windowId: readOptionalNumber(result.windowId),
+    scope: parseScope(result.scope),
+    windowScopeLocked: result.windowScopeLocked === true,
+    sharingEpoch: readOptionalNumber(result.sharingEpoch),
+  };
 }
 
-/** Ends the computer's screen session; the stream stops for every viewer. */
-export async function stopRemoteScreen(machine: MachineConnectionTarget): Promise<void> {
-  await chatMachineLink(machine).rpc('remoteScreenStop', {}, STATUS_TIMEOUT_MS);
+/**
+ * Leaves this phone's own viewer lease without disrupting other viewers, optionally locking the
+ * computer once confirmed by `is_screen_locked()`. Falls back cleanly to `/api/remoteScreenStop`
+ * when talking to an older gxserver (never claiming the computer locked when unsupported).
+ */
+export async function leaveRemoteScreen(
+  machine: MachineConnectionTarget,
+  options: { leaseId?: string | null; lock?: boolean } = {},
+): Promise<RemoteScreenLeaveResult> {
+  const link = chatMachineLink(machine);
+  const params: Record<string, unknown> = {};
+  if (typeof options.leaseId === 'string' && options.leaseId.length > 0) params.leaseId = options.leaseId;
+  if (options.lock === true) params.lock = true;
+  const answer = await link.rpc('remoteScreenLeave', params, options.lock ? LOCK_TIMEOUT_MS : STATUS_TIMEOUT_MS);
+  if (answer.error !== null) {
+    const code = answer.error.code ?? '';
+    const olderServer = code === 'notFound' || code === 'unknownEndpoint';
+    if (olderServer) {
+      await link.rpc('remoteScreenStop', {}, STATUS_TIMEOUT_MS);
+      return {
+        stopped: true,
+        left: true,
+        remainingViewers: 0,
+        lockRequested: options.lock === true,
+        lockStatus: options.lock === true ? 'failed' : 'notRequested',
+        locked: false,
+        lockError: options.lock === true ? RemoteScreenMiscCopy.updateToLockOnEnd : null,
+      };
+    }
+    return {
+      stopped: false,
+      left: false,
+      remainingViewers: 0,
+      lockRequested: options.lock === true,
+      lockStatus: options.lock === true ? 'failed' : 'notRequested',
+      locked: false,
+      lockError: options.lock === true ? answer.error.message : null,
+    };
+  }
+  const result = (answer.result ?? {}) as Record<string, unknown>;
+  return {
+    stopped: result.stopped === true,
+    left: result.left === true,
+    remainingViewers: readOptionalNumber(result.remainingViewers) ?? 0,
+    lockRequested: result.lockRequested === true || options.lock === true,
+    lockStatus: parseLockStatus(result.lockStatus, options.lock === true ? 'unknown' : 'notRequested'),
+    locked: result.locked === true,
+    lockError: readOptionalString(result.lockError),
+  };
+}
+
+/** Renews this viewer's lease and returns the updated lock state. */
+export async function heartbeatRemoteScreen(
+  machine: MachineConnectionTarget,
+  options: { leaseId?: string | null; sharingEpoch?: number | null } = {},
+): Promise<RemoteScreenHeartbeatResult> {
+  const params: Record<string, unknown> = {};
+  if (typeof options.leaseId === 'string' && options.leaseId.length > 0) params.leaseId = options.leaseId;
+  if (typeof options.sharingEpoch === 'number' && Number.isInteger(options.sharingEpoch) && options.sharingEpoch >= 0) {
+    params.sharingEpoch = options.sharingEpoch;
+  }
+  const answer = await chatMachineLink(machine).rpc('remoteScreenHeartbeat', params, STATUS_TIMEOUT_MS);
+  if (answer.error !== null) {
+    const code = answer.error.code ?? 'failed';
+    if (code === 'notFound' || code === 'remoteScreenOff' || code === 'forbidden') {
+      return { kind: 'ended', code, message: answer.error.message };
+    }
+    return { kind: 'unreachable', code, message: answer.error.message };
+  }
+  const result = (answer.result ?? {}) as Record<string, unknown>;
+  return {
+    kind: 'ok',
+    leaseId: readOptionalString(result.leaseId) ?? options.leaseId ?? '',
+    expiresAtMs: readOptionalNumber(result.expiresAtMs),
+    idleTimeoutSecs: readOptionalNumber(result.idleTimeoutSecs),
+    locked: result.locked === true,
+    viewerCount: readOptionalNumber(result.viewerCount) ?? 1,
+    windowId: readOptionalNumber(result.windowId),
+    scope: parseScope(result.scope),
+    windowScopeLocked: result.windowScopeLocked === true,
+    sharingEpoch: readOptionalNumber(result.sharingEpoch),
+  };
+}
+
+/** Locks the computer directly and waits for host `is_screen_locked()` verification. */
+export async function lockRemoteScreen(
+  machine: MachineConnectionTarget,
+  options: { sharingEpoch?: number | null } = {},
+): Promise<RemoteScreenLockResult> {
+  const params: Record<string, unknown> = {};
+  if (typeof options.sharingEpoch === 'number' && Number.isInteger(options.sharingEpoch) && options.sharingEpoch >= 0) {
+    params.sharingEpoch = options.sharingEpoch;
+  }
+  const answer = await chatMachineLink(machine).rpc('remoteScreenLock', params, LOCK_TIMEOUT_MS);
+  if (answer.error !== null) {
+    const code = answer.error.code ?? 'failed';
+    const lockStatus: RemoteScreenLockStatus =
+      code === 'remoteScreenApprovalRequired' || code === 'remoteScreenOff' || code === 'forbidden'
+        ? 'denied'
+        : 'failed';
+    return { lockStatus, locked: false, lockError: answer.error.message };
+  }
+  const result = (answer.result ?? {}) as Record<string, unknown>;
+  return {
+    lockStatus: parseLockStatus(result.lockStatus, 'unknown'),
+    locked: result.locked === true,
+    lockError: readOptionalString(result.lockError),
+  };
+}
+
+/** Parses `/api/remoteScreenStatus` JSON into [`RemoteScreenStatus`] (tolerates older gxservers). */
+export function parseRemoteScreenStatus(raw: unknown): RemoteScreenStatus {
+  const result = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const viewerListLen = Array.isArray(result.viewers) ? result.viewers.length : 0;
+  return {
+    enabled: result.enabled === true,
+    sharingEpoch: readOptionalNumber(result.sharingEpoch),
+    running: result.running === true,
+    locked: result.locked === true,
+    viewerCount: readOptionalNumber(result.viewerCount) ?? viewerListLen,
+    pendingApprovals: Array.isArray(result.pendingApprovals) ? result.pendingApprovals.length : 0,
+    startedAtMs: readOptionalNumber(result.startedAtMs),
+    problem: Array.isArray(result.problems) ? readPartialProblem(result.problems) : undefined,
+    clipboardEnabled: result.clipboardEnabled === true,
+    micEnabled: result.micEnabled === true,
+    micMuted: result.micMuted === true || result.micMutedForSession === true,
+    micActive: result.micActive === true,
+    micMode: parseMicMode(result.micMode),
+    micDriver: parseMicDriver(result.micDriver),
+    voiceShortcuts: parseComputerVoiceShortcuts(result.voiceShortcuts),
+    lockOnEndEnabled: result.lockOnEndEnabled === true,
+    idleTimeoutSecs: readOptionalNumber(result.idleTimeoutSecs),
+    inputReleaseAfterMs: readOptionalNumber(result.inputReleaseAfterMs),
+    keepsScreenUnlocked: typeof result.keepsScreenUnlocked === 'boolean' ? result.keepsScreenUnlocked : null,
+    macosVersion: readOptionalString(result.macosVersion),
+    lastStopReason: parseStopReason(result.lastStopReason),
+    scope: parseScope(result.scope),
+    windowId: readOptionalNumber(result.windowId),
+    windowScopeLocked: result.windowScopeLocked === true,
+    notificationTargetMode: parseNotificationTargetMode(result.notificationTargetMode),
+    hostDetails: parseHostDetailsFromStatusRecord(result),
+  };
 }
 
 /** The computer's screen status, `null` when it doesn't answer (an older computer answers no `locked`). */
 export async function readRemoteScreenStatus(machine: MachineConnectionTarget): Promise<RemoteScreenStatus | null> {
   const answer = await chatMachineLink(machine).rpc('remoteScreenStatus', {}, STATUS_TIMEOUT_MS);
   if (answer.error !== null) return null;
-  const result = (answer.result ?? {}) as {
-    locked?: unknown;
-    pendingApprovals?: unknown;
-    startedAtMs?: unknown;
-    problems?: unknown;
-  };
-  return {
-    locked: result.locked === true,
-    pendingApprovals: Array.isArray(result.pendingApprovals) ? result.pendingApprovals.length : 0,
-    startedAtMs: typeof result.startedAtMs === 'number' ? result.startedAtMs : null,
-    problem: Array.isArray(result.problems) ? readPartialProblem(result.problems) : undefined,
-  };
+  return parseRemoteScreenStatus(answer.result);
 }
 
 function readDisplays(value: unknown): RemoteScreenDisplays {

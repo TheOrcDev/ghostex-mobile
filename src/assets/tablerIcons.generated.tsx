@@ -889,6 +889,783 @@ function FallbackWorktree({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
   );
 }
 
+function RemoteScreenAdjustmentsHorizontal({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" stroke={color} />
+      <Path d="M4 6l8 0" stroke={color} />
+      <Path d="M16 6l4 0" stroke={color} />
+      <Path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" stroke={color} />
+      <Path d="M4 12l2 0" stroke={color} />
+      <Path d="M10 12l10 0" stroke={color} />
+      <Path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" stroke={color} />
+      <Path d="M4 18l11 0" stroke={color} />
+      <Path d="M19 18l1 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenAlertCircle({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" stroke={color} />
+      <Path d="M12 8v4" stroke={color} />
+      <Path d="M12 16h.01" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenAlertTriangle({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 9v4" stroke={color} />
+      <Path d="M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0" stroke={color} />
+      <Path d="M12 16h.01" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenAppWindow({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10" stroke={color} />
+      <Path d="M6 8h.01" stroke={color} />
+      <Path d="M9 8h.01" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenArrowLeft({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 12l14 0" stroke={color} />
+      <Path d="M5 12l6 6" stroke={color} />
+      <Path d="M5 12l6 -6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenArrowRight({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 12l14 0" stroke={color} />
+      <Path d="M13 18l6 -6" stroke={color} />
+      <Path d="M13 6l6 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenArrowsMinimize({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 9l4 0l0 -4" stroke={color} />
+      <Path d="M3 3l6 6" stroke={color} />
+      <Path d="M5 15l4 0l0 4" stroke={color} />
+      <Path d="M3 21l6 -6" stroke={color} />
+      <Path d="M19 9l-4 0l0 -4" stroke={color} />
+      <Path d="M15 9l6 -6" stroke={color} />
+      <Path d="M19 15l-4 0l0 4" stroke={color} />
+      <Path d="M15 15l6 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenArrowsMove({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M18 9l3 3l-3 3" stroke={color} />
+      <Path d="M15 12h6" stroke={color} />
+      <Path d="M6 9l-3 3l3 3" stroke={color} />
+      <Path d="M3 12h6" stroke={color} />
+      <Path d="M9 18l3 3l3 -3" stroke={color} />
+      <Path d="M12 15v6" stroke={color} />
+      <Path d="M15 6l-3 -3l-3 3" stroke={color} />
+      <Path d="M12 3v6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenArrowsMoveVertical({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M9 18l3 3l3 -3" stroke={color} />
+      <Path d="M12 15v6" stroke={color} />
+      <Path d="M15 6l-3 -3l-3 3" stroke={color} />
+      <Path d="M12 3v6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenBackspace({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M20 6a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-11l-5 -5a1.5 1.5 0 0 1 0 -2l5 -5l11 0" stroke={color} />
+      <Path d="M12 10l4 4m0 -4l-4 4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenBrowserX({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 5a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1l0 -14" stroke={color} />
+      <Path d="M4 8h16" stroke={color} />
+      <Path d="M8 4v4" stroke={color} />
+      <Path d="M10 16l4 -4" stroke={color} />
+      <Path d="M14 16l-4 -4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCamera({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2" stroke={color} />
+      <Path d="M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCarouselHorizontal({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7 6a1 1 0 0 1 1 -1h8a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-8a1 1 0 0 1 -1 -1l0 -12" stroke={color} />
+      <Path d="M22 17h-1a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1h1" stroke={color} />
+      <Path d="M2 17h1a1 1 0 0 0 1 -1v-8a1 1 0 0 0 -1 -1h-1" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCheck({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 12l5 5l10 -10" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenChevronDown({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 9l6 6l6 -6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenChevronLeft({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M15 6l-6 6l6 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenChevronRight({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M9 6l6 6l-6 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenChevronUp({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 15l6 -6l6 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCircleCheck({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" stroke={color} />
+      <Path d="M9 12l2 2l4 -4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCircleDashed({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8.56 3.69a9 9 0 0 0 -2.92 1.95" stroke={color} />
+      <Path d="M3.69 8.56a9 9 0 0 0 -.69 3.44" stroke={color} />
+      <Path d="M3.69 15.44a9 9 0 0 0 1.95 2.92" stroke={color} />
+      <Path d="M8.56 20.31a9 9 0 0 0 3.44 .69" stroke={color} />
+      <Path d="M15.44 20.31a9 9 0 0 0 2.92 -1.95" stroke={color} />
+      <Path d="M20.31 15.44a9 9 0 0 0 .69 -3.44" stroke={color} />
+      <Path d="M20.31 8.56a9 9 0 0 0 -1.95 -2.92" stroke={color} />
+      <Path d="M15.44 3.69a9 9 0 0 0 -3.44 -.69" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenClipboard({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M9 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-12a2 2 0 0 0 -2 -2h-2" stroke={color} />
+      <Path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenClipboardOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5.575 5.597a2 2 0 0 0 -.575 1.403v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2m0 -4v-8a2 2 0 0 0 -2 -2h-2" stroke={color} />
+      <Path d="M9 5a2 2 0 0 1 2 -2h2a2 2 0 1 1 0 4h-2" stroke={color} />
+      <Path d="M3 3l18 18" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenClock({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" stroke={color} />
+      <Path d="M12 7v5l3 3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCommand({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7 9a2 2 0 1 1 2 -2v10a2 2 0 1 1 -2 -2h10a2 2 0 1 1 -2 2v-10a2 2 0 1 1 2 2h-10" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenCopy({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666" stroke={color} />
+      <Path d="M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenDeviceDesktop({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 5a1 1 0 0 1 1 -1h16a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10" stroke={color} />
+      <Path d="M7 20h10" stroke={color} />
+      <Path d="M9 16v4" stroke={color} />
+      <Path d="M15 16v4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenDeviceLaptop({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 19l18 0" stroke={color} />
+      <Path d="M5 7a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1l0 -8" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenDeviceMobile({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 5a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-14" stroke={color} />
+      <Path d="M11 4h2" stroke={color} />
+      <Path d="M12 17v.01" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenDevices({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M13 9a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1v10a1 1 0 0 1 -1 1h-6a1 1 0 0 1 -1 -1v-10" stroke={color} />
+      <Path d="M18 8v-3a1 1 0 0 0 -1 -1h-13a1 1 0 0 0 -1 1v12a1 1 0 0 0 1 1h9" stroke={color} />
+      <Path d="M16 9h2" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenDownload({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" stroke={color} />
+      <Path d="M7 11l5 5l5 -5" stroke={color} />
+      <Path d="M12 4l0 12" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenEye({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" stroke={color} />
+      <Path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenEyeOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" stroke={color} />
+      <Path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" stroke={color} />
+      <Path d="M3 3l18 18" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenFileSpreadsheet({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M14 3v4a1 1 0 0 0 1 1h4" stroke={color} />
+      <Path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" stroke={color} />
+      <Path d="M8 11h8v7h-8l0 -7" stroke={color} />
+      <Path d="M8 15h8" stroke={color} />
+      <Path d="M11 11v7" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenFileText({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M14 3v4a1 1 0 0 0 1 1h4" stroke={color} />
+      <Path d="M17 21h-10a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2" stroke={color} />
+      <Path d="M9 9l1 0" stroke={color} />
+      <Path d="M9 13l6 0" stroke={color} />
+      <Path d="M9 17l6 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenFileTypePdf({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M14 3v4a1 1 0 0 0 1 1h4" stroke={color} />
+      <Path d="M5 12v-7a2 2 0 0 1 2 -2h7l5 5v4" stroke={color} />
+      <Path d="M5 18h1.5a1.5 1.5 0 0 0 0 -3h-1.5v6" stroke={color} />
+      <Path d="M17 18h2" stroke={color} />
+      <Path d="M20 15h-3v6" stroke={color} />
+      <Path d="M11 15v6h1a2 2 0 0 0 2 -2v-2a2 2 0 0 0 -2 -2h-1" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenFileZip({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 20.735a2 2 0 0 1 -1 -1.735v-14a2 2 0 0 1 2 -2h7l5 5v11a2 2 0 0 1 -2 2h-1" stroke={color} />
+      <Path d="M11 17a2 2 0 0 1 2 2v2a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1v-2a2 2 0 0 1 2 -2" stroke={color} />
+      <Path d="M11 5l-1 0" stroke={color} />
+      <Path d="M13 7l-1 0" stroke={color} />
+      <Path d="M11 9l-1 0" stroke={color} />
+      <Path d="M13 11l-1 0" stroke={color} />
+      <Path d="M11 13l-1 0" stroke={color} />
+      <Path d="M13 15l-1 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenFolder({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 4h4l3 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-11a2 2 0 0 1 2 -2" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenHandClick({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 13v-8.5a1.5 1.5 0 0 1 3 0v7.5" stroke={color} />
+      <Path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0v2.5" stroke={color} />
+      <Path d="M14 10.5a1.5 1.5 0 0 1 3 0v1.5" stroke={color} />
+      <Path d="M17 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7l-.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" stroke={color} />
+      <Path d="M5 3l-1 -1" stroke={color} />
+      <Path d="M4 7h-1" stroke={color} />
+      <Path d="M14 3l1 -1" stroke={color} />
+      <Path d="M15 6h1" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenHandFinger({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 13v-8.5a1.5 1.5 0 0 1 3 0v7.5" stroke={color} />
+      <Path d="M11 11.5v-2a1.5 1.5 0 1 1 3 0v2.5" stroke={color} />
+      <Path d="M14 10.5a1.5 1.5 0 0 1 3 0v1.5" stroke={color} />
+      <Path d="M17 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7a69.74 69.74 0 0 1 -.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenHandGrab({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 11v-3.5a1.5 1.5 0 0 1 3 0v2.5" stroke={color} />
+      <Path d="M11 9.5v-3a1.5 1.5 0 0 1 3 0v3.5" stroke={color} />
+      <Path d="M14 7.5a1.5 1.5 0 0 1 3 0v2.5" stroke={color} />
+      <Path d="M17 9.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7l-.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenHandMove({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 13v-8.5a1.5 1.5 0 0 1 3 0v7.5" stroke={color} />
+      <Path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0v2.5" stroke={color} />
+      <Path d="M14 10.5a1.5 1.5 0 0 1 3 0v1.5" stroke={color} />
+      <Path d="M17 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7l-.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" stroke={color} />
+      <Path d="M2.541 5.594a13.487 13.487 0 0 1 2.46 -1.427" stroke={color} />
+      <Path d="M14 3.458c1.32 .354 2.558 .902 3.685 1.612" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenHandTwoFingers({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 13v-8.5a1.5 1.5 0 0 1 3 0v7.5" stroke={color} />
+      <Path d="M17 11.5a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7a69.74 69.74 0 0 1 -.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" stroke={color} />
+      <Path d="M14 10.5a1.5 1.5 0 0 1 3 0v1.5" stroke={color} />
+      <Path d="M11 5.5v-2a1.5 1.5 0 1 1 3 0v8.5" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenLayoutGrid({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" stroke={color} />
+      <Path d="M14 5a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" stroke={color} />
+      <Path d="M4 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" stroke={color} />
+      <Path d="M14 15a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1l0 -4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenLock({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6" stroke={color} />
+      <Path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0" stroke={color} />
+      <Path d="M8 11v-4a4 4 0 1 1 8 0v4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenLockOpen({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -6" stroke={color} />
+      <Path d="M11 16a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" stroke={color} />
+      <Path d="M8 11v-5a4 4 0 0 1 8 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenLogout({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M14 8v-2a2 2 0 0 0 -2 -2h-7a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h7a2 2 0 0 0 2 -2v-2" stroke={color} />
+      <Path d="M9 12h12l-3 -3" stroke={color} />
+      <Path d="M18 15l3 -3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenMessageCircle({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 20l1.3 -3.9c-2.324 -3.437 -1.426 -7.872 2.1 -10.374c3.526 -2.501 8.59 -2.296 11.845 .48c3.255 2.777 3.695 7.266 1.029 10.501c-2.666 3.235 -7.615 4.215 -11.574 2.293l-4.7 1" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenMicrophone({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M9 5a3 3 0 0 1 3 -3a3 3 0 0 1 3 3v5a3 3 0 0 1 -3 3a3 3 0 0 1 -3 -3l0 -5" stroke={color} />
+      <Path d="M5 10a7 7 0 0 0 14 0" stroke={color} />
+      <Path d="M8 21l8 0" stroke={color} />
+      <Path d="M12 17l0 4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenMicrophoneOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 3l18 18" stroke={color} />
+      <Path d="M9 5a3 3 0 0 1 6 0v5a3 3 0 0 1 -.13 .874m-2 2a3 3 0 0 1 -3.87 -2.872v-1" stroke={color} />
+      <Path d="M5 10a7 7 0 0 0 10.846 5.85m2 -2a6.967 6.967 0 0 0 1.152 -3.85" stroke={color} />
+      <Path d="M8 21l8 0" stroke={color} />
+      <Path d="M12 17l0 4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenMouse2({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 7a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-4a4 4 0 0 1 -4 -4l0 -10" stroke={color} />
+      <Path d="M12 3v7" stroke={color} />
+      <Path d="M6 10h12" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenMovie({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12" stroke={color} />
+      <Path d="M8 4l0 16" stroke={color} />
+      <Path d="M16 4l0 16" stroke={color} />
+      <Path d="M4 8l4 0" stroke={color} />
+      <Path d="M4 16l4 0" stroke={color} />
+      <Path d="M4 12l16 0" stroke={color} />
+      <Path d="M16 8l4 0" stroke={color} />
+      <Path d="M16 16l4 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPhoto({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M15 8h.01" stroke={color} />
+      <Path d="M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12" stroke={color} />
+      <Path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5" stroke={color} />
+      <Path d="M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPhotoDown({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M15 8h.01" stroke={color} />
+      <Path d="M12.5 21h-6.5a3 3 0 0 1 -3 -3v-12a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v6.5" stroke={color} />
+      <Path d="M3 16l5 -5c.928 -.893 2.072 -.893 3 0l4 4" stroke={color} />
+      <Path d="M14 14l1 -1c.653 -.629 1.413 -.815 2.13 -.559" stroke={color} />
+      <Path d="M19 16v6" stroke={color} />
+      <Path d="M22 19l-3 3l-3 -3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPlayerStop({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPlus({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 5l0 14" stroke={color} />
+      <Path d="M5 12l14 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPointer({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7.904 17.563a1.2 1.2 0 0 0 2.228 .308l2.09 -3.093l4.907 4.907a1.067 1.067 0 0 0 1.509 0l1.047 -1.047a1.067 1.067 0 0 0 0 -1.509l-4.907 -4.907l3.113 -2.09a1.2 1.2 0 0 0 -.309 -2.228l-13.582 -3.904l3.904 13.563" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPower({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M7 6a7.75 7.75 0 1 0 10 0" stroke={color} />
+      <Path d="M12 4l0 8" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenPresentation({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 4l18 0" stroke={color} />
+      <Path d="M4 4v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-10" stroke={color} />
+      <Path d="M12 16l0 4" stroke={color} />
+      <Path d="M9 20l6 0" stroke={color} />
+      <Path d="M8 12l3 -3l2 2l3 -3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenRefresh({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4" stroke={color} />
+      <Path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenScreenShareOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M21 12v3a1 1 0 0 1 -1 1h-16a1 1 0 0 1 -1 -1v-10a1 1 0 0 1 1 -1h9" stroke={color} />
+      <Path d="M7 20l10 0" stroke={color} />
+      <Path d="M9 16l0 4" stroke={color} />
+      <Path d="M15 16l0 4" stroke={color} />
+      <Path d="M17 8l4 -4m-4 0l4 4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenSearch({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" stroke={color} />
+      <Path d="M21 21l-6 -6" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenSettings({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M10.325 4.317c.426 -1.756 2.924 -1.756 3.35 0a1.724 1.724 0 0 0 2.573 1.066c1.543 -.94 3.31 .826 2.37 2.37a1.724 1.724 0 0 0 1.065 2.572c1.756 .426 1.756 2.924 0 3.35a1.724 1.724 0 0 0 -1.066 2.573c.94 1.543 -.826 3.31 -2.37 2.37a1.724 1.724 0 0 0 -2.572 1.065c-.426 1.756 -2.924 1.756 -3.35 0a1.724 1.724 0 0 0 -2.573 -1.066c-1.543 .94 -3.31 -.826 -2.37 -2.37a1.724 1.724 0 0 0 -1.065 -2.572c-1.756 -.426 -1.756 -2.924 0 -3.35a1.724 1.724 0 0 0 1.066 -2.573c-.94 -1.543 .826 -3.31 2.37 -2.37c1 .608 2.296 .07 2.572 -1.065" stroke={color} />
+      <Path d="M9 12a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenShare2({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M8 9h-1a2 2 0 0 0 -2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-8a2 2 0 0 0 -2 -2h-1" stroke={color} />
+      <Path d="M12 14v-11" stroke={color} />
+      <Path d="M9 6l3 -3l3 3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenShieldCheck({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M11.46 20.846a12 12 0 0 1 -7.96 -14.846a12 12 0 0 0 8.5 -3a12 12 0 0 0 8.5 3a12 12 0 0 1 -.09 7.06" stroke={color} />
+      <Path d="M15 19l2 2l4 -4" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenShieldLock({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" stroke={color} />
+      <Path d="M11 11a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" stroke={color} />
+      <Path d="M12 12l0 2.5" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenSquareRoundedX({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M10 10l4 4m0 -4l-4 4" stroke={color} />
+      <Path d="M12 3c7.2 0 9 1.8 9 9c0 7.2 -1.8 9 -9 9c-7.2 0 -9 -1.8 -9 -9c0 -7.2 1.8 -9 9 -9" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenTrash({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 7l16 0" stroke={color} />
+      <Path d="M10 11l0 6" stroke={color} />
+      <Path d="M14 11l0 6" stroke={color} />
+      <Path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" stroke={color} />
+      <Path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenUpload({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2" stroke={color} />
+      <Path d="M7 9l5 -5l5 5" stroke={color} />
+      <Path d="M12 4l0 12" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenVolume({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M15 8a5 5 0 0 1 0 8" stroke={color} />
+      <Path d="M17.7 5a9 9 0 0 1 0 14" stroke={color} />
+      <Path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenVolumeOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M15 8a5 5 0 0 1 1.912 4.934m-1.377 2.602a5 5 0 0 1 -.535 .464" stroke={color} />
+      <Path d="M17.7 5a9 9 0 0 1 2.362 11.086m-1.676 2.299a9 9 0 0 1 -.686 .615" stroke={color} />
+      <Path d="M9.069 5.054l.431 -.554a.8 .8 0 0 1 1.5 .5v2m0 4v8a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l1.294 -1.664" stroke={color} />
+      <Path d="M3 3l18 18" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenWifiOff({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 18l.01 0" stroke={color} />
+      <Path d="M9.172 15.172a4 4 0 0 1 5.656 0" stroke={color} />
+      <Path d="M6.343 12.343a7.963 7.963 0 0 1 3.864 -2.14m4.163 .155a7.965 7.965 0 0 1 3.287 2" stroke={color} />
+      <Path d="M3.515 9.515a12 12 0 0 1 3.544 -2.455m3.101 -.92a12 12 0 0 1 10.325 3.374" stroke={color} />
+      <Path d="M3 3l18 18" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenWorld({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" stroke={color} />
+      <Path d="M3.6 9h16.8" stroke={color} />
+      <Path d="M3.6 15h16.8" stroke={color} />
+      <Path d="M11.5 3a17 17 0 0 0 0 18" stroke={color} />
+      <Path d="M12.5 3a17 17 0 0 1 0 18" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenX({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M18 6l-12 12" stroke={color} />
+      <Path d="M6 6l12 12" stroke={color} />
+    </Svg>
+  );
+}
+
+function RemoteScreenZoomIn({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" stroke={color} />
+      <Path d="M7 10l6 0" stroke={color} />
+      <Path d="M10 7l0 6" stroke={color} />
+      <Path d="M21 21l-6 -6" stroke={color} />
+    </Svg>
+  );
+}
+
 /** Session tag glyphs, keyed by the persisted tag value. */
 export const TAG_ICONS: Record<string, TablerIconComponent> = {
   "blocked": TagBlocked,
@@ -991,3 +1768,81 @@ export const PROJECT_FALLBACK_ICONS: Record<string, TablerIconComponent> = {
   "folderOpen": FallbackFolderOpen,
   "worktree": FallbackWorktree,
 };
+
+/** Remote screen viewer outline glyphs, keyed by Tabler icon name. */
+export const REMOTE_SCREEN_ICONS = {
+  "adjustments-horizontal": RemoteScreenAdjustmentsHorizontal,
+  "alert-circle": RemoteScreenAlertCircle,
+  "alert-triangle": RemoteScreenAlertTriangle,
+  "app-window": RemoteScreenAppWindow,
+  "arrow-left": RemoteScreenArrowLeft,
+  "arrow-right": RemoteScreenArrowRight,
+  "arrows-minimize": RemoteScreenArrowsMinimize,
+  "arrows-move": RemoteScreenArrowsMove,
+  "arrows-move-vertical": RemoteScreenArrowsMoveVertical,
+  "backspace": RemoteScreenBackspace,
+  "browser-x": RemoteScreenBrowserX,
+  "camera": RemoteScreenCamera,
+  "carousel-horizontal": RemoteScreenCarouselHorizontal,
+  "check": RemoteScreenCheck,
+  "chevron-down": RemoteScreenChevronDown,
+  "chevron-left": RemoteScreenChevronLeft,
+  "chevron-right": RemoteScreenChevronRight,
+  "chevron-up": RemoteScreenChevronUp,
+  "circle-check": RemoteScreenCircleCheck,
+  "circle-dashed": RemoteScreenCircleDashed,
+  "clipboard": RemoteScreenClipboard,
+  "clipboard-off": RemoteScreenClipboardOff,
+  "clock": RemoteScreenClock,
+  "command": RemoteScreenCommand,
+  "copy": RemoteScreenCopy,
+  "device-desktop": RemoteScreenDeviceDesktop,
+  "device-laptop": RemoteScreenDeviceLaptop,
+  "device-mobile": RemoteScreenDeviceMobile,
+  "devices": RemoteScreenDevices,
+  "download": RemoteScreenDownload,
+  "eye": RemoteScreenEye,
+  "eye-off": RemoteScreenEyeOff,
+  "file-spreadsheet": RemoteScreenFileSpreadsheet,
+  "file-text": RemoteScreenFileText,
+  "file-type-pdf": RemoteScreenFileTypePdf,
+  "file-zip": RemoteScreenFileZip,
+  "folder": RemoteScreenFolder,
+  "hand-click": RemoteScreenHandClick,
+  "hand-finger": RemoteScreenHandFinger,
+  "hand-grab": RemoteScreenHandGrab,
+  "hand-move": RemoteScreenHandMove,
+  "hand-two-fingers": RemoteScreenHandTwoFingers,
+  "layout-grid": RemoteScreenLayoutGrid,
+  "lock": RemoteScreenLock,
+  "lock-open": RemoteScreenLockOpen,
+  "logout": RemoteScreenLogout,
+  "message-circle": RemoteScreenMessageCircle,
+  "microphone": RemoteScreenMicrophone,
+  "microphone-off": RemoteScreenMicrophoneOff,
+  "mouse-2": RemoteScreenMouse2,
+  "movie": RemoteScreenMovie,
+  "photo": RemoteScreenPhoto,
+  "photo-down": RemoteScreenPhotoDown,
+  "player-stop": RemoteScreenPlayerStop,
+  "plus": RemoteScreenPlus,
+  "pointer": RemoteScreenPointer,
+  "power": RemoteScreenPower,
+  "presentation": RemoteScreenPresentation,
+  "refresh": RemoteScreenRefresh,
+  "screen-share-off": RemoteScreenScreenShareOff,
+  "search": RemoteScreenSearch,
+  "settings": RemoteScreenSettings,
+  "share-2": RemoteScreenShare2,
+  "shield-check": RemoteScreenShieldCheck,
+  "shield-lock": RemoteScreenShieldLock,
+  "square-rounded-x": RemoteScreenSquareRoundedX,
+  "trash": RemoteScreenTrash,
+  "upload": RemoteScreenUpload,
+  "volume": RemoteScreenVolume,
+  "volume-off": RemoteScreenVolumeOff,
+  "wifi-off": RemoteScreenWifiOff,
+  "world": RemoteScreenWorld,
+  "x": RemoteScreenX,
+  "zoom-in": RemoteScreenZoomIn,
+} satisfies Record<string, TablerIconComponent>;

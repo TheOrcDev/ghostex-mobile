@@ -12,8 +12,10 @@ import { useAppearance, type Appearance } from '../theme/useAppearance';
 
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
+import { REMOTE_SCREEN_ICONS } from '../assets/tablerIcons.generated';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { DocsCopy } from '../copy';
+import { extensionOf } from '../docs/paths';
 import { measureInWindow } from '../components/common/measureInWindow';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import {
@@ -53,25 +55,57 @@ export function relativeTime(timestamp: number | null): string {
   return new Date(timestamp).toLocaleDateString();
 }
 
-/** A file's icon by its kind, as the desktop files list tells them apart (Markdown, HTML, picture, code, binary). */
-export function FileKindIcon({ name, size }: { name: string; size: number }) {
+const PRESENTATION_EXTENSIONS = new Set(['key', 'ppt', 'pptx', 'odp']);
+const SPREADSHEET_EXTENSIONS = new Set(['xlsx', 'xls', 'csv', 'tsv', 'numbers', 'ods']);
+const ARCHIVE_EXTENSIONS = new Set(['zip', 'tar', 'gz', 'tgz', 'bz2', 'xz', 'zst', '7z', 'rar']);
+const PLAIN_TEXT_EXTENSIONS = new Set(['txt', 'text', 'rtf', 'log', 'pages', 'doc', 'docx', 'odt']);
+
+/**
+ * A file's icon by its kind, shared by the project Files view and Remote screen's Files sheet:
+ * PDF, presentation, spreadsheet, video, archive, plain text, Markdown, HTML, picture, code, binary.
+ */
+export function FileKindIcon({ name, size, color }: { name: string; size: number; color?: string }) {
   const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const ink = color ?? appearance.foreground;
+  const ext = extensionOf(name);
+  if (ext === 'pdf') {
+    const Icon = REMOTE_SCREEN_ICONS['file-type-pdf'];
+    return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
+  }
+  if (PRESENTATION_EXTENSIONS.has(ext)) {
+    const Icon = REMOTE_SCREEN_ICONS.presentation;
+    return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
+  }
+  if (SPREADSHEET_EXTENSIONS.has(ext)) {
+    const Icon = REMOTE_SCREEN_ICONS['file-spreadsheet'];
+    return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
+  }
+  if (ARCHIVE_EXTENSIONS.has(ext)) {
+    const Icon = REMOTE_SCREEN_ICONS['file-zip'];
+    return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
+  }
+  if (PLAIN_TEXT_EXTENSIONS.has(ext)) {
+    const Icon = REMOTE_SCREEN_ICONS['file-text'];
+    return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <FileGlyph size={size} color={ink} />;
+  }
   switch (fileKind(name)) {
     case 'markdown':
-      return <NoteGlyph size={size} color={appearance.foreground} />;
+      return <NoteGlyph size={size} color={ink} />;
     case 'html':
-      return <WorldGlyph size={size} color={appearance.accent} />;
+      return <WorldGlyph size={size} color={color ?? appearance.accent} />;
     case 'image':
-      return <PhotoGlyph size={size} color={appearance.foreground} />;
-    case 'video':
+      return <PhotoGlyph size={size} color={ink} />;
+    case 'video': {
+      const Icon = REMOTE_SCREEN_ICONS.movie;
+      return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
+    }
     case 'audio':
     case 'binary':
-      return <BinaryGlyph size={size} color={appearance.foreground} />;
+      return <BinaryGlyph size={size} color={ink} />;
     case 'source':
-      return <FileCodeGlyph size={size} color={appearance.foreground} />;
+      return <FileCodeGlyph size={size} color={ink} />;
     case 'other':
-      return <FileGlyph size={size} color={appearance.foreground} />;
+      return <FileGlyph size={size} color={ink} />;
   }
 }
 

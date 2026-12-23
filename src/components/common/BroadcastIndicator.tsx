@@ -1,7 +1,8 @@
 /**
  * Always-visible "Broadcasting" pill shown at the app root while Broadcast mode is active.
  * Never masked itself; tapping confirms before turning Broadcast mode off so a stray header tap
- * while streaming cannot accidentally expose hidden values.
+ * while streaming cannot accidentally expose hidden values. It stands at the top centre, or where the
+ * screen in front puts it (`broadcastPillPlace.ts`).
  *
  * CDXC:ScreenshotMode SEE-ALSO: src/settingsSync/broadcastMode.ts, src/broadcast/mask.ts.
  */
@@ -10,7 +11,9 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBroadcastPillPlace } from './broadcastPillPlace';
 import { showAlert } from './dialog/alert';
+import { shownSshPairings, useSshPairings } from '../../machines/sshPairing';
 import {
   setBroadcastModeByHand,
   useBroadcastMode,
@@ -22,6 +25,10 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 export default function BroadcastIndicator() {
   const active = useBroadcastMode();
   const autoSource = useBroadcastModeAuto();
+  const asked = useBroadcastPillPlace();
+  // The pairing card lies over the top of every screen, its Hide button at the right; the usual place is clear of it.
+  const pairingCardUp = useSshPairings((state) => shownSshPairings(state).length > 0);
+  const place = pairingCardUp ? null : asked;
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -53,7 +60,16 @@ export default function BroadcastIndicator() {
   };
 
   return (
-    <View pointerEvents="box-none" style={[styles.layer, { top: Math.max(insets.top + 4, 10) }]}>
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.layer,
+        place === null
+          ? { top: Math.max(insets.top + 4, 10) }
+          : { top: place.top, left: place.left ?? 0, right: place.right ?? 0 },
+        place?.align === 'right' && styles.layerRight,
+      ]}
+    >
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Broadcasting"
@@ -63,7 +79,10 @@ export default function BroadcastIndicator() {
         testID="broadcast-indicator-pill"
       >
         <View style={styles.dot} />
-        <Text style={styles.label}>Broadcasting</Text>
+        {/* A screen that says where the pill goes has kept its normal size free there, not that of larger text. */}
+        <Text style={styles.label} maxFontSizeMultiplier={place === null ? undefined : 1}>
+          Broadcasting
+        </Text>
       </Pressable>
     </View>
   );
@@ -79,6 +98,9 @@ function createStyles(appearance: Appearance) {
       alignItems: 'center',
       zIndex: 1002,
       elevation: 16,
+    },
+    layerRight: {
+      alignItems: 'flex-end',
     },
     pill: {
       flexDirection: 'row',
