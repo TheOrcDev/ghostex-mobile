@@ -142,16 +142,3 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
 
   return chats;
 }
-
-/** How long the chat stays held for a page asked for here, until its screen has taken it over. */
-const PAGE_HOLD_MS = 15_000;
-
-/**
- * Asks the session's chat to show a Live page. The chat keeps the request until its screen is there to show it, so the
- * session can be opened in the same tap.
- */
-export function askForPage(target: Omit<TriageTarget, 'key'>, page: string): void {
-  const { host, release } = acquireRustChatHost(target);
-  host.dispatch({ type: 'jumpToQuestion', id: page });
-  setTimeout(release, PAGE_HOLD_MS);
-}

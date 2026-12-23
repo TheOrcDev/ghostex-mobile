@@ -213,9 +213,11 @@ export type PageSheetProps = {
   onOpenLink: (url: string) => void;
   /** The pages starred in this chat (the document's `starredPages`), for the ⋯ menu's Star or Unstar. */
   starredPages?: readonly string[];
+  /** False for a page opened outside its chat, from the waiting card on the Sessions screen. */
+  inChat?: boolean;
 };
 
-export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
+export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, onHide, onOpenLink }: PageSheetProps) {
   useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -749,6 +751,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
                 theme: pageTheme,
                 askForChanges: canAskForChanges,
                 withdraw: canWithdraw,
+                inChat,
               })}
               onTheme={(theme) => {
                 webviewRef.current?.injectJavaScript(setThemeScript(theme));

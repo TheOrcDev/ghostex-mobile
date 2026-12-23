@@ -6,7 +6,7 @@
  *   labels and answers from the chat core.
  * - Question with options one tap answers: the options, sent as the question card's option row sends them
  *   (`questionOptionAnswer`). Other questions: "Open Question" opens the session at its question card (the
- *   notification's `view=question` link), and one a Live page asks "Open Live page", which opens the page too.
+ *   notification's `view=question` link), and one a Live page asks "Open Live page", which opens the page itself (`WaitingPage.tsx`).
  * - Any other waiting session: "Open Chat".
  *
  * A tap locks the card's buttons at once. An answer is out once the chat takes its card away; the card then leaves and a
