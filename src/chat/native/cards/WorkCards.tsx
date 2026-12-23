@@ -1153,8 +1153,6 @@ const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = 
 /** The least width of a split chat whose bar shows words, at the standard text size: there they take three lines. Larger
  * text needs its square, as fewer words fit on a line and each line is higher. Below it the bar shows numbers alone. */
 const WORDS_LEAST_WIDTH = 290;
-/** The room beside the bar: the dock's column (`dockColumn`) and the surface's borders. */
-const HEAD_SIDES = 12 * 2 + 2;
 
 /** The header's counts and their marks, with their words (desktop `work_dock_header`). */
 const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[] = [
@@ -1407,8 +1405,8 @@ function DockHeader({
   // meet in the middle of the window, so there a bar in half the window or less tells it.
   const viewWidth = useChatViewSize().width;
   const [barWidth, setBarWidth] = useState<number | null>(null);
-  const chatWidth =
-    barWidth !== null && barWidth + HEAD_SIDES <= windowWidth / 2 + 1 ? barWidth + HEAD_SIDES : viewWidth;
+  const besideBar = 2 * (styles.dockColumn.paddingHorizontal + styles.dockSurface.borderWidth);
+  const chatWidth = barWidth !== null && barWidth + besideBar <= windowWidth / 2 + 1 ? barWidth + besideBar : viewWidth;
   // A split chat shows what the whole window would, on more lines, while it has the room; else what fits its own width,
   // without words. The room is the chat's width and the text size alone, so no word comes or goes as the agent works.
   const roomForWords =
