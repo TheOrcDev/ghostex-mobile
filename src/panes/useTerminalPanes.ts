@@ -19,6 +19,7 @@ import type { FoldDivision } from '../../modules/ghostex-native/src/GhostexNativ
 import { sessionDeepLink } from '../app/deepLinkHandler';
 import type * as DeepLinksModule from '../app/deepLinks';
 import { createSessionCommand } from '../commands/ghostexCli';
+import { NO_SWIPE_BACK_START } from '../components/common/useSwipeBackLock';
 import type { LaptopFold } from '../components/common/verticalBar/layout';
 import { createdSessionId, runGhostexCli } from '../components/sessions/cli';
 import { laptopEditorInset, laptopObstruction } from '../components/terminal/laptopMode';
@@ -41,12 +42,6 @@ import { showAlert } from '../components/common/dialog/alert';
 
 type TerminalNavigation = NativeStackScreenProps<RootStackParamList, 'Terminal'>['navigation'];
 type TwoPanes = Extract<PaneDisplay, { kind: 'panes' }>;
-
-/**
- * Where the stack's full-width swipe back may begin: from `start` to `end` points across the screen. A start past the
- * end leaves no point, so the swipe does not begin anywhere (used while the swipe is off, `swipeBackOff`).
- */
-const NO_SWIPE_BACK_START = { start: 1, end: 0 } as const;
 
 /**
  * A question opened from the attention list pane: its session's chat view stands full screen while the panes wait
