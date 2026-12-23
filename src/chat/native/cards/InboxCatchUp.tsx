@@ -838,7 +838,7 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingTop: 10,
+    paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: P.inputBorder,
   },
