@@ -660,7 +660,7 @@ export function WorkDock({
     shownCollapsed.current = null;
     return null;
   }
-  // With nothing docked the bar is one line: no chevron, nothing to open.
+  // With nothing docked the bar has no chevron and nothing to open.
   const collapsible =
     rows.length > 0 || statuses !== null || snoozed.length > 0 || recent.length > 0 || beingBuilt !== null;
   const hiddenInCore = dockHiddenOverride?.toggle.target ?? coreHidden;
