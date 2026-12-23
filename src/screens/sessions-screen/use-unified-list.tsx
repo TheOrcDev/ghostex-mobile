@@ -21,12 +21,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type ReactElement } from 'react';
 import { Platform, Pressable, StyleSheet, TextInput, View, type FlatListProps, type ViewInstance } from 'react-native';
 
-import {
-  projectHeaderOf,
-  projectKeyForSession,
-  type ActionTarget,
-  type SessionItem,
-} from '../../contract/grouping';
+import { projectHeaderOf, projectKeyForSession, type ActionTarget, type SessionItem } from '../../contract/grouping';
 import {
   NO_SUMMARY_CAPABILITIES,
   type GhostexMobileSummary,
@@ -520,7 +515,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       selectedMachine?.id ?? '',
     );
   }, [on, computers, inventoriesByMachineId, lastMachines, recentRepos, selectedMachine]);
-  // Kept between draws: the list draws again with every tick of its clock, and this goes through every computer's summary.
+  // Kept between draws: the list draws again with every tick of its clock, and this reads every computer's summary.
   const closable = useMemo(
     () => closableProjects(computers, selectedMachine?.id ?? null),
     [computers, selectedMachine],

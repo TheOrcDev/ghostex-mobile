@@ -123,7 +123,10 @@ export function SessionGroupProjectHeading({
         accessibilityLabel={SessionGroupsCopy.headerLabel(shownLabel, count)}
         onLongPress={onMenu}
         // Shown only where a hold does something.
-        style={({ pressed }) => [styles.projectTitle, pressed && onMenu !== undefined ? styles.projectTitlePressed : null]}
+        style={({ pressed }) => [
+          styles.projectTitle,
+          pressed && onMenu !== undefined ? styles.projectTitlePressed : null,
+        ]}
       >
         <RepoTile icon={icon} label={shownLabel} />
         <Text numberOfLines={1} style={styles.projectLabel}>
