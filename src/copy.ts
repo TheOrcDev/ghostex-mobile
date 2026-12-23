@@ -759,7 +759,7 @@ export const FailureCopy = localized({
   noCli:
     'Connected over SSH, but the computer could not find the Ghostex CLI. Install Ghostex CLI and make sure ghostex is available in the SSH login shell.',
   oldCli:
-    'Connected over SSH, but this computer has an older Ghostex CLI. Update Ghostex so ghostex android-check --json is available.',
+    'Connected over SSH, but this computer has an older Ghostex CLI. Update Ghostex on that computer, then try again.',
   outdatedForFeature:
     "This machine's Ghostex is too old for this feature. Update Ghostex on the machine, then try again.",
   persistenceNotZmx:

@@ -588,7 +588,11 @@ export function CoordinatorControl({
                       }
                     )}
                     {label(
-                      'Experimental: when this Coordinator v2 reaches its compaction threshold, start a fresh backend conversation seeded with your last ~15 messages, open work items, and rules instead of running /compact in place. Your earlier chat stays stitched above a quiet divider. Off by default; falls back safely to /compact if unavailable.',
+                      "When this coordinator's chat gets too full, it starts a fresh one instead of compacting. The fresh chat gets your last 15 or so messages, the open work items and its rules. Your earlier chat stays above a thin line, so you can still scroll up to it.",
+                      true
+                    )}
+                    {label(
+                      "Why: compacting makes the agent read the whole chat again and write a summary of it. A fresh chat skips that, so it's faster, uses less of your plan and starts out small. If it can't start one, it compacts as usual. Off by default.",
                       true
                     )}
                   </>
