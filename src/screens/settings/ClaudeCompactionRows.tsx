@@ -71,6 +71,7 @@ import {
   type RowCards,
   type RowCardSpec,
 } from './SettingsControls';
+import { takeCompactionComputer } from '../../settings/compactionComputer';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
 import { CompactSizesSheet } from './CompactSizesSheet';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
@@ -130,19 +131,19 @@ type Values = {
 const OTHER_AGENT_SWITCHES = [
   {
     key: 'antigravityIdleCompaction',
-    label: 'Compact idle Antigravity chats',
+    label: 'Compact idle Antigravity chats automatically',
     sizeKey: 'antigravityIdleCompactAbove',
     sizeLabel: 'Compact Antigravity chats above',
   },
   {
     key: 'opencodeIdleCompaction',
-    label: 'Compact idle OpenCode chats',
+    label: 'Compact idle OpenCode chats automatically',
     sizeKey: 'opencodeIdleCompactAbove',
     sizeLabel: 'Compact OpenCode chats above',
   },
   {
     key: 'grokIdleCompaction',
-    label: 'Compact idle Grok Build chats',
+    label: 'Compact idle Grok Build chats automatically',
     sizeKey: 'grokIdleCompactAbove',
     sizeLabel: 'Compact Grok Build chats above',
   },
@@ -247,7 +248,7 @@ function useClaudeComputer(pickedId: string | null): { machine: MachineRecord | 
 }
 
 export function ClaudeCompactionRows() {
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(takeCompactionComputer);
   const { machine, machines } = useClaudeComputer(pickedId);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });
   // The setting whose save failed, and why: its error card sits in that setting's row.
@@ -369,7 +370,7 @@ export function ClaudeCompactionRows() {
           ) : null}
           <SectionHeader title="Claude Code" />
           <ToggleRow
-            label="Compact idle chats before the prompt cache expires"
+            label="Compact idle Claude chats automatically"
             value={loaded.values.claudeIdleCompaction}
             onValueChange={(next) => change({ claudeIdleCompaction: next })}
             card={cardFor('claudeIdleCompaction')}
@@ -408,12 +409,12 @@ export function ClaudeCompactionRows() {
             card={cardFor('claudeOneHourPromptCache')}
           />
           <Caption>
-            Claude Code compacts a long chat that has been idle for about 54 minutes, just before its 1-hour prompt
-            cache expires, so your next message doesn't re-read the whole chat uncached. It runs only on a 1-hour cache,
-            which a Claude subscription gets; an API key, Bedrock, Vertex or Foundry gets 5 minutes unless Use a 1-hour
-            prompt cache is on, and 1-hour cache writes cost more. Auto Sleep waits for it before sleeping a qualifying
-            Claude chat. Saved on {machineDisplayLabel(machine)}; applies to Claude sessions started or resumed after
-            you change it.
+            A long Claude chat that has sat idle for almost an hour is compacted automatically, just before it drops
+            out of Claude's cache, so your next message costs less. The chat says when this happened, and the three dots
+            there turn it off. It needs a 1-hour cache, which a Claude subscription gets; an API key, Bedrock, Vertex or
+            Foundry gets 5 minutes unless Use a 1-hour prompt cache is on, and 1-hour cache writes cost more. Auto Sleep
+            waits for it. Saved on {machineDisplayLabel(machine)}; Native chats follow a change at once, Terminal-based
+            ones when you start or reopen them.
           </Caption>
           {/* CDXC:SessionChat 2026-12-03 DECISION in server/src/agents/claude_prompt_suggestions.rs (Q5936): on by default,
               and Ghostex's value wins over Claude Code's own setting. The pill's Disable suggested prompts saves the same key
@@ -462,9 +463,10 @@ export function ClaudeCompactionRows() {
                 );
               })}
               <Caption>
-                Antigravity, OpenCode and Grok Build don't compact an idle chat themselves, so Ghostex does it: a
-                chat at or above its Compact chats above that has been idle for 25 minutes is compacted once, so
-                your next message doesn't re-read the whole chat. Auto Sleep waits for it. Saved on{' '}
+                A long Antigravity, OpenCode or Grok Build chat that has sat idle for 25 minutes is compacted
+                automatically, before it drops out of the cache, so your next message costs less. The chat says when
+                this happened, and the three dots there turn it off. Only chats at or above its Compact chats above.
+                Auto Sleep waits for it. Saved on{' '}
                 {machineDisplayLabel(machine)}.
               </Caption>
             </>

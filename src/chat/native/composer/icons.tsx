@@ -239,6 +239,12 @@ const GLYPHS = {
   plus: { paths: ['M12 5l0 14', 'M5 12l14 0'] },
   // The rows the chat's top bar menu held before it merged into More actions.
   'player-play': { paths: ['M7 4v16l13 -8z'] },
+  'player-pause': {
+    paths: [
+      'M6 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z',
+      'M14 6a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z',
+    ],
+  },
   // The permission mode's glyphs (`ModeGlyph`, `titlebar/mode-advance.svg` and `mode-pause.svg`) on a 24pt grid, for
   // the model sheet's Mode row (layout A, `OptionPills.tsx`).
   'mode-advance': { paths: [], fills: ['M2.5 5.2 11.3 12 2.5 18.8Z', 'M12.6 5.2 21.4 12 12.6 18.8Z'] },

@@ -374,8 +374,11 @@ export type ActionFields = {
   /** Settings › Cloud Boxes (or `projects` for snapshots); the phone points at the computer. */
   openCloudBoxSettings: { page?: string };
   /** The model picker's "+": Settings › Agents on desktop, this computer's Agent CLIs on the phone.
-   * With `search`, the settings row the compact card's Settings opens. */
-  openAgentSettings: { search?: string };
+   * With `search`, the settings row the compact card's Settings opens; an automatic compaction's ⋯ also
+   * names its key (`setting`) and the page it is on. */
+  openAgentSettings: { search?: string; page?: string; setting?: string };
+  /** An automatic compaction's ⋯ and Undo: turns the setting that made it off or on, from the row `id`. */
+  setAutomaticCompaction: { id: string; setting: string; on: boolean };
   selectForkBranch: { [field: string]: unknown };
   bringBackFork: {};
 
