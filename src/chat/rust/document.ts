@@ -1557,6 +1557,8 @@ export type WherePill = {
     rows: { [key: string]: unknown }[];
     create?: { from: string; command: { [key: string]: unknown } } | null;
   } | null;
+  /** The chat can go to another project or computer from here (gx-chat-core `extras/chat_move.rs`). */
+  movable?: boolean;
   ariaLabel: string;
   /** The details: the project and computer as the header, then one row per other fact. */
   card: { title: string; subtitle: string; rows: WherePillRow[]; icon?: 'folder' | 'mainHub' | string };

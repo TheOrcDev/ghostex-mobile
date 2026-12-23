@@ -164,6 +164,11 @@ function AutoNamedCard({ card }: { card: JsonRecord }) {
   );
 }
 
+/** The line's icon: another computer, another project's folder, or a fork (`boundary_card` in the core). */
+function boundaryGlyph(icon: string): 'device-desktop' | 'folder' | 'git-branch' {
+  return icon === 'device-desktop' || icon === 'folder' ? icon : 'git-branch';
+}
+
 function ForkBoundary({ card }: { card: JsonRecord }) {
   const { theme } = useTranscriptEnv();
   return (
@@ -173,7 +178,7 @@ function ForkBoundary({ card }: { card: JsonRecord }) {
         // Another agent took over this chat: its logo (desktop `fork_boundary_row`).
         <AgentLogo card={card} size={14} />
       ) : (
-        <Glyph name={str(card, 'icon') === 'device-desktop' ? 'device-desktop' : 'git-branch'} size={14} color={theme.muted} />
+        <Glyph name={boundaryGlyph(str(card, 'icon'))} size={14} color={theme.muted} />
       )}
       <Text style={[styles.prose, { color: theme.muted }]}>{str(card, 'text')}</Text>
       <View style={[styles.forkRule, { backgroundColor: theme.border }]} />
