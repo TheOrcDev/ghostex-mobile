@@ -73,7 +73,7 @@ export function InboxHoldArea({
   useEffect(() => onRelease, []);
   const label = newLabel(waiting);
   return (
-    <View onTouchStart={onHold} onTouchEnd={onRelease} onTouchCancel={onRelease}>
+    <View style={styles.area} onTouchStart={onHold} onTouchEnd={onRelease} onTouchCancel={onRelease}>
       {children}
       {waiting > 0 ? (
         <View style={styles.pillRow} pointerEvents="box-none">
@@ -93,6 +93,8 @@ export function InboxHoldArea({
 }
 
 const useStyles = themedStyles((P) => ({
+  // The list inside scrolls in what is left of it (WorkCards.tsx `dockColumn`).
+  area: { flexShrink: 1 },
   pillRow: { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center' },
   pill: {
     height: 26,
