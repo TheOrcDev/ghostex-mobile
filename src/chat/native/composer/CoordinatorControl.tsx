@@ -489,7 +489,7 @@ export function CoordinatorControl({
         ) : null}
         {recent ? (
           <View style={[styles.card, { gap: 0, paddingBottom: 0 }]}>
-            {label('Your coordinator changed this: ' + changeTitle(recent))}
+            {label("Your coordinator's latest change: " + changeTitle(recent))}
             {action('See changes', () => {
               back();
               setTab(6);
