@@ -19,7 +19,13 @@ import { maskCode } from '../../broadcast/mask';
 import { Masked } from '../../broadcast/Masked';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { SshPairingCopy } from '../../copy';
-import { hideSshPairing, startSshPairing, useSshPairings, type SshPairing } from '../../machines/sshPairing';
+import {
+  hideSshPairing,
+  shownSshPairings,
+  startSshPairing,
+  useSshPairings,
+  type SshPairing,
+} from '../../machines/sshPairing';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
@@ -57,9 +63,7 @@ export default function SshPairingNotices() {
   // Broadcast mode is on. Failure messages are masked like any drawn text.
   const broadcastMode = useBroadcastMode();
   const words = (list: readonly string[]) => (broadcastMode ? maskCode(list.join(' ')) : list.join(' · '));
-  const shown = Object.values(pairings).filter(
-    (pairing) => pairing.phase !== 'asking' && hidden[pairing.machineId] !== true && unreachable[pairing.machineId] !== true,
-  );
+  const shown = shownSshPairings({ pairings, hidden, unreachable });
   if (shown.length === 0) return null;
   const askAgain = (machineId: string) => {
     const machine = machines.find((record) => record.id === machineId);

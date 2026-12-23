@@ -49,6 +49,14 @@ export type MachineCardUpdate = {
   onUpdate: () => void;
 };
 
+/** Optional action button shown inside a connected computer's card (`Open screen` / `Set up screen`). */
+export type MachineCardScreenAction = {
+  label: string;
+  primary: boolean;
+  hint?: string | null;
+  onPress: () => void;
+};
+
 export default function MachineCard({
   machineId,
   title,
@@ -57,6 +65,7 @@ export default function MachineCard({
   use,
   update,
   note,
+  screenAction,
   onPress,
   onRemove,
 }: {
@@ -70,6 +79,7 @@ export default function MachineCard({
   update?: MachineCardUpdate | null;
   /** A one-time line about this computer (older entries hidden or merged), in the detail style. */
   note?: string | null;
+  screenAction?: MachineCardScreenAction | null;
   onPress: () => void;
   onRemove: () => void;
 }) {
@@ -100,57 +110,92 @@ export default function MachineCard({
           </Pressable>
       }
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={[title, MACHINE_STATUS_BADGE_LABEL[status], use].filter(Boolean).join(', ')}
-        onPress={open ? () => row.current?.close() : onPress}
-        style={({ pressed }) => [styles.card, pressed ? styles.cardPressed : null]}
-      >
-        <View style={styles.iconTile}>
-          <CloudGlyph size={20} color={appearance.muted} />
-        </View>
-        <View style={styles.text}>
-          <View style={styles.titleRow}>
-            <ComputerNameText machineId={machineId} numberOfLines={1} style={styles.title}>
-              {title}
-            </ComputerNameText>
-            <StatusBadge status={status} />
+      <View style={styles.card}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={[title, MACHINE_STATUS_BADGE_LABEL[status], use].filter(Boolean).join(', ')}
+          onPress={open ? () => row.current?.close() : onPress}
+          style={({ pressed }) => [styles.cardHeader, pressed ? styles.cardPressed : null]}
+        >
+          <View style={styles.iconTile}>
+            <CloudGlyph size={20} color={appearance.muted} />
           </View>
-          <Text numberOfLines={1} style={styles.detail}>
-            {detail}
-          </Text>
-          {use != null ? (
+          <View style={styles.text}>
+            <View style={styles.titleRow}>
+              <ComputerNameText machineId={machineId} numberOfLines={1} style={styles.title}>
+                {title}
+              </ComputerNameText>
+              <StatusBadge status={status} />
+            </View>
             <Text numberOfLines={1} style={styles.detail}>
-              {use}
+              {detail}
             </Text>
+            {use != null ? (
+              <Text numberOfLines={1} style={styles.detail}>
+                {use}
+              </Text>
+            ) : null}
+            {update != null ? (
+              <Text numberOfLines={1} style={[styles.detail, { color: readableSecondaryText(UPDATE_TONE_COLOR[update.view.tone], appearance.foreground, [appearance.background, appearance.card, appearance.cardActive]) }]}>
+                {update.line}
+              </Text>
+            ) : null}
+            {note != null ? (
+              <Text numberOfLines={2} style={styles.detail}>
+                {note}
+              </Text>
+            ) : null}
+          </View>
+          {update?.view.busy === true ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
+          {installLabel !== null && update?.view.busy !== true ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={installLabel}
+              disabled={update?.view.action?.enabled === false}
+              onPress={update?.onUpdate}
+              hitSlop={6}
+              style={({ pressed }) => [styles.updateButton, pressed ? styles.updateButtonPressed : null]}
+            >
+              <DownloadGlyph size={14} color={appearance.foreground} />
+              <Text style={styles.updateLabel}>{MachinesCopy.update}</Text>
+            </Pressable>
           ) : null}
-          {update != null ? (
-            <Text numberOfLines={1} style={[styles.detail, { color: readableSecondaryText(UPDATE_TONE_COLOR[update.view.tone], appearance.foreground, [appearance.background, appearance.card, appearance.cardActive]) }]}>
-              {update.line}
-            </Text>
-          ) : null}
-          {note != null ? (
-            <Text numberOfLines={2} style={styles.detail}>
-              {note}
-            </Text>
-          ) : null}
-        </View>
-        {update?.view.busy === true ? <ActivityIndicator size="small" color={appearance.muted} /> : null}
-        {installLabel !== null && update?.view.busy !== true ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={installLabel}
-            disabled={update?.view.action?.enabled === false}
-            onPress={update?.onUpdate}
-            hitSlop={6}
-            style={({ pressed }) => [styles.updateButton, pressed ? styles.updateButtonPressed : null]}
-          >
-            <DownloadGlyph size={14} color={appearance.foreground} />
-            <Text style={styles.updateLabel}>{MachinesCopy.update}</Text>
-          </Pressable>
+          <ChevronRightGlyph size={16} color={appearance.muted} />
+        </Pressable>
+        {screenAction != null ? (
+          <View style={styles.screenActionWrap}>
+            <Pressable
+              testID={screenAction.primary ? 'machine-card-open-screen' : 'machine-card-setup-screen'}
+              accessibilityRole="button"
+              accessibilityLabel={`${screenAction.label}, ${title}`}
+              accessibilityHint={screenAction.hint ?? undefined}
+              onPress={open ? () => row.current?.close() : screenAction.onPress}
+              style={({ pressed }) => [
+                styles.screenButton,
+                screenAction.primary
+                  ? { backgroundColor: appearance.foreground, opacity: pressed ? 0.85 : 1 }
+                  : {
+                      backgroundColor: pressed ? appearance.neutralFillPressed : appearance.neutralFill,
+                    },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.screenButtonLabel,
+                  { color: screenAction.primary ? appearance.card : appearance.foreground },
+                ]}
+              >
+                {screenAction.label}
+              </Text>
+            </Pressable>
+            {screenAction.hint != null && screenAction.hint.length > 0 ? (
+              <Text testID="machine-card-screen-hint" style={styles.screenHint}>
+                {screenAction.hint}
+              </Text>
+            ) : null}
+          </View>
         ) : null}
-        <ChevronRightGlyph size={16} color={appearance.muted} />
-      </Pressable>
+      </View>
     </SwipeRevealRow>
   );
 }
@@ -160,18 +205,42 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderRadius: GhostexRadii.section,
   },
   card: {
+    backgroundColor: appearance.card,
+    borderWidth: GhostexStrokeWidth,
+    borderColor: appearance.border,
+    borderRadius: GhostexRadii.section,
+    overflow: 'hidden',
+  },
+  cardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
-    backgroundColor: appearance.card,
-    borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
-    borderRadius: GhostexRadii.section,
   },
   cardPressed: {
     backgroundColor: appearance.cardActive,
+  },
+  screenActionWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 14,
+  },
+  screenButton: {
+    height: 44,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  screenButtonLabel: {
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  screenHint: {
+    marginTop: 6,
+    color: appearance.muted,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   iconTile: {
     width: 36,

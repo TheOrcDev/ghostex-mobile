@@ -110,8 +110,10 @@ import {
   useAttentionFeedStore,
 } from './feedStore';
 import { feedKindGlyph, PanelGlyph, type PanelGlyphName } from './icons';
+import { resolveNotificationScreenTargetUrl, shouldRouteTapToRemoteScreen } from './screenTarget';
 import { useFeedPanel } from './useFeedPanel';
 import { activateComputerLoad } from '../machines/computerLoadFix';
+import { SnapshotCopy } from '../remoteScreen/snapshotCopy';
 
 /** What opening a row's session asks for. */
 export type OpenSessionTarget = { machineId: string; sessionId: string; question: boolean };
@@ -420,7 +422,9 @@ const Row = memo(function Row({
             ? NotificationsCopy.fixComputer
             : feedRowOpensAccounts(row)
             ? NotificationsCopy.openAccounts
-            : NotificationsCopy.openSession
+            : shouldRouteTapToRemoteScreen(row.screenTarget)
+              ? SnapshotCopy.seeWindow
+              : NotificationsCopy.openSession
       }
       testID={`attention-row-${row.id}`}
       onPress={() => onOpen(row)}
@@ -728,7 +732,7 @@ export default function AttentionList({
 
   /** A tap: opens its session (or Accounts for a pool row) without marking the card read. */
   const open = useCallback(
-    (row: PanelRow, questionSessions: Set<string> = questions) => {
+    (row: PanelRow, questionSessions: Set<string> = questions, inChat = false) => {
       setMenu(null);
       if (feedRowOpensAccounts(row)) {
         openDeepLink(accountsDeepLink(row.machineId));
@@ -742,6 +746,19 @@ export default function AttentionList({
       const ended = closed[row.machineId]?.find((session) => session.sessionId === row.sessionId);
       if (ended !== undefined) {
         setEndedTarget({ machineId: row.machineId, sessionId: row.sessionId, title: feedRowTitle(row), ended });
+        return;
+      }
+      // A waiting-window to-do notification lands on that window's fresh snapshot (approvals inside
+      // Ghostex keep returning null and open the chat below).
+      const seeWindowUrl = resolveNotificationScreenTargetUrl({
+        machineId: row.machineId,
+        sessionId: row.openSessionId ?? row.sessionId,
+        projectId: row.projectId,
+        notificationId: row.id,
+        screenTarget: row.screenTarget,
+      });
+      if (seeWindowUrl !== null && !inChat) {
+        openDeepLink(seeWindowUrl);
         return;
       }
       // A thread's approval opens its coordinator, where the card is relayed (`openSessionId`).
@@ -867,7 +884,15 @@ export default function AttentionList({
     const items: ContextMenuItem[] = [];
     if (feedRowStartsFix(row)) items.push(item('open', NotificationsCopy.fixComputer, () => open(row)));
     else if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
-    else if (!feedRowOpensNothing(row)) items.push(item('open', NotificationsCopy.openSession, () => open(row)));
+    else if (shouldRouteTapToRemoteScreen(row.screenTarget)) {
+      // The tap goes to the window, so the menu is the way to the chat.
+      items.push(
+        item('seeWindow', SnapshotCopy.seeWindow, () => open(row)),
+        item('open', SnapshotCopy.openChat, () => open(row, undefined, true)),
+      );
+    } else if (!feedRowOpensNothing(row)) {
+      items.push(item('open', NotificationsCopy.openSession, () => open(row)));
+    }
     if (feedRowCanBeDone(row)) {
       items.push(
         row.read

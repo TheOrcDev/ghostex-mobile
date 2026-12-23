@@ -13,8 +13,12 @@
  * languages and codes) and tooling/i18n/extract-strings.mjs; this app's list is scripts/extract-i18n-strings.mjs.
  */
 
-import { clearLanguageFileStatus, ensureLanguageFile, readLanguageFile } from './languageFile';
+import type * as LanguageFileModule from './languageFile';
 import { stringKey } from './stringId';
+
+function languageFile(): typeof LanguageFileModule {
+  return require('./languageFile') as typeof LanguageFileModule;
+}
 
 export const LANGUAGES = [
   { code: 'en', name: 'English' },
@@ -69,9 +73,11 @@ function use(code: LanguageCode, loaded: Table): void {
 export function loadLanguageFile(): void {
   const code = current;
   if (code === 'en') return;
-  void ensureLanguageFile(code).then((loaded) => {
-    if (loaded !== null) use(code, loaded);
-  });
+  void languageFile()
+    .ensureLanguageFile(code)
+    .then((loaded) => {
+      if (loaded !== null) use(code, loaded);
+    });
 }
 
 /**
@@ -85,7 +91,7 @@ export function setLanguage(code: LanguageCode): void {
   current = code;
   if (code === 'en') {
     table = null;
-    clearLanguageFileStatus();
+    languageFile().clearLanguageFileStatus();
     return;
   }
   const known = tables.get(code);
@@ -93,15 +99,15 @@ export function setLanguage(code: LanguageCode): void {
     table = known;
     return;
   }
-  const onPhone = readLanguageFile(code, false);
+  const onPhone = languageFile().readLanguageFile(code, false);
   if (onPhone !== null) {
     tables.set(code, onPhone);
     table = onPhone;
-    clearLanguageFileStatus();
+    languageFile().clearLanguageFileStatus();
     return;
   }
   // The previous version, if the phone has one, until the new one arrives.
-  table = readLanguageFile(code, true);
+  table = languageFile().readLanguageFile(code, true);
   loadLanguageFile();
 }
 
@@ -114,6 +120,7 @@ export function t(english: string | undefined): string | undefined {
 }
 
 const proxies = new WeakMap<object, object>();
+const localizedProxies = new WeakSet<object>();
 
 /**
  * A sentence-building function written in a copy object: an arrow function or a method, which have no `prototype`.
@@ -147,6 +154,7 @@ function isCopyObject(value: unknown): value is object {
  * language the next time it draws.
  */
 export function localized<T extends object>(value: T): T {
+  if (localizedProxies.has(value)) return value;
   const known = proxies.get(value);
   if (known !== undefined) return known as T;
   const functions = new Map<PropertyKey, unknown>();
@@ -177,5 +185,6 @@ export function localized<T extends object>(value: T): T {
     },
   });
   proxies.set(value, proxy);
+  localizedProxies.add(proxy);
   return proxy;
 }

@@ -1016,6 +1016,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'connection',
     section: '',
+    title: 'Remote screen',
+    description: 'Open or check Remote screen on your computers (permissions, control, microphone, clipboard, lock on end).',
+    catalog: 'remoteScreenEnabled',
+    keywords: ['open screen', 'phone microphone', 'clipboard', 'lock on end', 'idle timeout', 'waiting window'],
+  },
+  {
+    page: 'connection',
+    section: '',
     group: 'Memory',
     title: 'Stop sessions that run the computer out of memory',
     description:

@@ -1,5 +1,6 @@
 import type { AddProjectSourceId } from '../addProject/client';
 import type { ContextSession } from '../files/sessionContext';
+import type { RemoteScreenLink } from '../notifications/screenTarget';
 import type { SettingsPageId } from '../screens/settings/pages';
 import type { SettingsSearchFocus } from '../screens/settings/search/settingsSearchFocus';
 
@@ -78,7 +79,14 @@ export type RootStackParamList = {
   /** One Find result in full, addressed by its stable prompt key. */
   FindPrompt: { machineId: string; promptKey: string };
   /** A computer's screen, seen and driven from the phone (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
-  RemoteScreen: { machineId: string };
+  RemoteScreen: {
+    machineId: string;
+    windowId?: number;
+    displayId?: number;
+    lockWindowScope?: boolean;
+  };
+  /** Fresh waiting-window snapshot with one-tap approval card and Displays and windows picker. */
+  RemoteScreenSnapshot: RemoteScreenLink;
   /** Web preview opening screen: enter an address or select a listening port. */
   WebPreviewPorts: { machineId: string };
   /** Browse a computer-side port through SSH, or an ordinary website directly. */

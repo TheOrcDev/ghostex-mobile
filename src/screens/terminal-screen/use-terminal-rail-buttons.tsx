@@ -15,6 +15,7 @@ import {
   TerminalPromptIcon,
 } from '../../components/terminal/icons';
 import { DuoChromeCopy, TerminalHeaderCopy } from '../../copy';
+import { RemoteScreenIcon } from '../../remoteScreen/ui';
 import type { Appearance } from '../../theme/useAppearance';
 
 export type TerminalRailButtonsDeps = {
@@ -29,6 +30,9 @@ export type TerminalRailButtonsDeps = {
   panesLabel: string;
   panesUpright: boolean;
   pressPanes: () => void;
+  /** The computer's screen button's label, or null while it isn't offered. */
+  screenLabel: string | null;
+  openScreen: () => void;
 };
 
 // The same buttons standing in the iPhone Duo's side bar below the status items (rail): Back never
@@ -47,6 +51,8 @@ export function useTerminalRailButtons({
   panesLabel,
   panesUpright,
   pressPanes,
+  screenLabel,
+  openScreen,
 }: TerminalRailButtonsDeps): RailButtons {
   return useMemo<RailButtons>(
     () => ({
@@ -61,6 +67,23 @@ export function useTerminalRailButtons({
           icon: (size) => <ChevronLeftIcon size={size} color={appearance.foreground} />,
           onPress: goBack,
         },
+        ...(screenLabel !== null
+          ? [
+              {
+                key: 'screen',
+                label: screenLabel,
+                icon: (size: number) => (
+                  <RemoteScreenIcon
+                    name="device-desktop"
+                    size={size - 2}
+                    color={appearance.foreground}
+                    strokeWidth={1.9}
+                  />
+                ),
+                onPress: openScreen,
+              },
+            ]
+          : []),
         ...(panesAvailable
           ? [
               {
@@ -112,6 +135,8 @@ export function useTerminalRailButtons({
       panesLabel,
       panesUpright,
       pressPanes,
+      screenLabel,
+      openScreen,
     ],
   );
 }

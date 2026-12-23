@@ -53,8 +53,7 @@ export type UsageAccount = {
   /** The CLIProxyAPI hub the account is on (its name), or empty for a Claude Swap or Codex Swap account. */
   readonly hub: string;
   /**
-   * The computer reads this login as needing a sign-in (`isSignedOut`): its icon wears an amber corner dot,
-   * as the computer's sidebar meters do (CDXC:AgentProviders 2026-11-21, apps/desktop/src/app/titlebar/account_usage.rs).
+   * The computer reads this login as needing a sign-in (`isSignedOut`): its section offers Sign in again.
    */
   readonly signedOut: boolean;
   /**
