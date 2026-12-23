@@ -18,7 +18,7 @@
  * away over a card that always stays full size, and an "Open Live page" button on a card a Live page waits behind.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { GestureDetector, GestureStateManager, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
@@ -58,8 +58,9 @@ import { cardPlace, foldInSection, frontAfterChange } from './layout';
 import { triageEntry, waitSignature, withoutInbox, type TriageEntry, type TriageWait } from './model';
 import InboxItemCard from './InboxItemCard';
 import TriageCard from './TriageCard';
-import { askForPage, useTriageChats, type TriageChat } from './useTriageData';
+import { useTriageChats, type TriageChat } from './useTriageData';
 import { useWaitingCard } from './waitingCard';
+import type * as WaitingPageModule from './WaitingPage';
 
 /** How often the cards' "waiting 5m" moves on while the triage is shown. */
 const CLOCK_TICK_MS = 30_000;
@@ -154,10 +155,13 @@ export default function TriageDock({
     const request = entry.kind === 'approval' || entry.kind === 'question' ? `${chat?.asked}` : signature;
     return { key, machine, capabilities, session, signature, chat, entry, request };
   });
-  // A card the chat still shows (a new approval or question) comes back even in the same wait.
+  // A card the chat still shows (a new approval, question or Live page) comes back even in the same wait.
   const shown = cards.filter(
     ({ key, signature, entry }) =>
-      answered[key] !== signature || entry.kind === 'approval' || entry.kind === 'question',
+      answered[key] !== signature ||
+      entry.kind === 'approval' ||
+      entry.kind === 'question' ||
+      (entry.kind === 'openQuestion' && entry.page !== null),
   );
   const waits = cards.map(({ key, signature }) => `${key}\t${signature}`).join('\n');
   useEffect(() => {
@@ -202,15 +206,15 @@ export default function TriageDock({
     },
     [onNotice],
   );
-  const openQuestion = useCallback((machine: MachineRecord, session: GhostexSession, page?: string): void => {
+  const openQuestion = useCallback((machine: MachineRecord, session: GhostexSession): void => {
     // The app's link module (with its navigation container) loads on the first question opened here, as on the
     // terminal screen's attention pane: the Sessions screen loads without it, as before.
     const { openDeepLink } = require('../../app/deepLinks') as typeof DeepLinksModule;
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
-    if (page !== undefined) {
-      askForPage({ machine, projectId: session.projectId, sessionId: session.sessionId }, { id: page });
-    }
   }, []);
+  /** The Live page open over the screen; it stays while its card goes, as a page only waiting to be seen does at once. */
+  const [openPage, setOpenPage] = useState<Pick<WaitingPageModule.WaitingPageProps, 'target' | 'page'> | null>(null);
+  const pageSheet = openPage === null ? null : <OpenPage {...openPage} onClose={() => setOpenPage(null)} />;
 
   const bottom = useAboveBottomBar();
   const windowSize = useWindowDimensions();
@@ -347,7 +351,6 @@ export default function TriageDock({
   }, [count]);
   useEffect(() => () => report.current(0), []);
 
-  if (count === 0) return null;
   const actions = [
     ...(canNext ? [{ name: 'next', label: TriageCopy.next }] : []),
     ...(canPrev ? [{ name: 'previous', label: TriageCopy.previous }] : []),
@@ -396,7 +399,7 @@ export default function TriageDock({
   };
   const surface = { backgroundColor: appearance.card, borderColor: colorOver(appearance.border, appearance.card) };
 
-  return (
+  const card = (): ReactNode => (
     <View
       ref={dock}
       pointerEvents="box-none"
@@ -454,7 +457,14 @@ export default function TriageDock({
               </Pressable>
             ) : null}
             {!tucked && inFront?.kind === 'item' ? (
-              <InboxItemCard key={inFront.key} project={inFront.project} item={inFront.item} nowMs={nowMs} {...shell} />
+              <InboxItemCard
+                key={inFront.key}
+                project={inFront.project}
+                item={inFront.item}
+                nowMs={nowMs}
+                onOpenPage={(target, page) => setOpenPage({ target, page })}
+                {...shell}
+              />
             ) : null}
             {/* A session's card stays mounted, so an answer on its way from one is followed while another is in front. */}
             {shown.map(({ key, machine, session, capabilities, signature, chat, entry, request }) => {
@@ -473,7 +483,12 @@ export default function TriageDock({
                     onOpen={() => onOpen(machine, session)}
                     onAnswered={(title) => sentTo(key, signature, session, title)}
                     onOpenQuestion={() => openQuestion(machine, session)}
-                    onOpenPage={(page) => openQuestion(machine, session, page)}
+                    onOpenPage={(page) => {
+                      // Once its answers are out the card goes, before the computer's list follows.
+                      setAnswered((current) => ({ ...current, [key]: signature }));
+                      const { projectId, sessionId } = session;
+                      setOpenPage({ target: { key, machine, projectId, sessionId }, page: { id: page } });
+                    }}
                     {...shell}
                   />
                 </View>
@@ -484,6 +499,19 @@ export default function TriageDock({
       </GestureDetector>
     </View>
   );
+  // The page keeps its place beside the card, so it stays as it is when the last card goes.
+  return (
+    <>
+      {count === 0 ? null : card()}
+      {pageSheet}
+    </>
+  );
+}
+
+/** The page's sheet, with its WebView, loads on the first page opened here: the Sessions screen starts without it. */
+function OpenPage(props: WaitingPageModule.WaitingPageProps) {
+  const { default: WaitingPage } = require('./WaitingPage') as typeof WaitingPageModule;
+  return <WaitingPage {...props} />;
 }
 
 const styles = StyleSheet.create({

@@ -142,22 +142,3 @@ export function useTriageChats(targets: readonly TriageTarget[]): Readonly<Recor
 
   return chats;
 }
-
-/** How long the chat stays held for a page asked for here, until its screen has taken it over. */
-const PAGE_HOLD_MS = 15_000;
-
-/**
- * Asks the session's chat to show a Live page. The chat keeps the request until its screen is there to show it, so the
- * session can be opened in the same tap. A page with its address opens before the chat has loaded, which finds a page
- * by its id only once it has; the chat hears that it was opened at the end, when it has.
- */
-export function askForPage(target: Omit<TriageTarget, 'key'>, page: { id: string; url?: string }): void {
-  const { host, release } = acquireRustChatHost(target);
-  const { id, url } = page;
-  if (url === undefined) host.dispatch({ type: 'jumpToQuestion', id });
-  else host.openUrl(url);
-  setTimeout(() => {
-    if (url !== undefined) host.dispatch({ type: 'pageOpened', pageId: id });
-    release();
-  }, PAGE_HOLD_MS);
-}

@@ -25,7 +25,9 @@ import { machineNameById } from '../../machines/store';
 import { SidebarPalette } from '../../theme/palette';
 import { readableSecondaryText } from '../../theme/sidebarAppearance';
 import { ANSWER_ARM_MS, CardBody, CardButton, type CardShellProps } from './TriageCard';
-import { askForPage } from './useTriageData';
+import type { TriageTarget } from './useTriageData';
+import type { OpenedPage } from './WaitingPage';
+import { attachSessionKey } from '../../terminal/sessions';
 import { useMachinesStore } from '../../machines/store';
 
 /** This many short answers stand side by side; more, or longer ones, stand under each other. */
@@ -36,6 +38,7 @@ export default function InboxItemCard({
   project,
   item,
   nowMs,
+  onOpenPage,
   appearance,
   heading,
   actions,
@@ -43,7 +46,13 @@ export default function InboxItemCard({
   maxHeight,
   onScrolls,
   onHeadHeight,
-}: CardShellProps & { project: InboxProject; item: InboxItem; nowMs: number }) {
+}: CardShellProps & {
+  project: InboxProject;
+  item: InboxItem;
+  nowMs: number;
+  /** Shows the item's Live page over the screen, without its chat. */
+  onOpenPage: (target: TriageTarget, page: OpenedPage) => void;
+}) {
   const ink = useSidebarInk();
   const severalComputers = useMachinesStore((state) => state.machines.length > 1);
   const computer = severalComputers ? machineNameById(project.machineId) : '';
@@ -85,10 +94,14 @@ export default function InboxItemCard({
     : (item.answers ?? []);
   const openPage = (): void => {
     const machine = useMachinesStore.getState().machines.find((entry) => entry.id === project.machineId);
-    openInboxItem(project, item);
-    if (machine !== undefined && item.page !== null) {
-      askForPage({ machine, projectId: project.projectId, sessionId: item.sessionId }, item.page);
-    }
+    if (machine === undefined || item.page === null) return;
+    const { sessionId } = item;
+    onOpenPage(
+      { key: attachSessionKey(machine.id, sessionId), machine, projectId: project.projectId, sessionId },
+      item.page,
+    );
+    // Opening finished work reads it, as in its chat.
+    if (item.finished && item.read !== null) void answerInboxItem(project, item, item.read, null);
   };
   const row =
     answers.length + (item.page !== null ? 1 : 0) <= SIDE_BY_SIDE &&

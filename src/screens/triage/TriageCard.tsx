@@ -7,7 +7,7 @@
  *   labels and answers from the chat core.
  * - Question with options one tap answers: the options, sent as the question card's option row sends them
  *   (`questionOptionAnswer`). Other questions: "Open Question" opens the session at its question card (the
- *   notification's `view=question` link), and one a Live page asks "Open Live page", which opens the page too.
+ *   notification's `view=question` link), and one a Live page asks "Open Live page", which opens the page itself (`WaitingPage.tsx`).
  * - Any other waiting session: "Open Chat".
  *
  * A tap locks the card's buttons at once. An answer is out once the chat takes its card away; the card then leaves and a
@@ -45,12 +45,15 @@ import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { colorOver, GhostexRadii, neutralButtonFills, SetupPalette } from '../../theme/palette';
 import { readableSecondaryText, type SidebarAppearance } from '../../theme/sidebarAppearance';
 import { sessionTitle } from '../sessions-screen/session-actions';
+import { sessionHasChatView } from '../terminal-screen/session-lookups';
 import { statusBadge } from '../wall/badge';
 import type { TriageEntry } from './model';
 import type { TriageChat } from './useTriageData';
 
 /** How long a request stands on a card before a tap counts, as for the approval rows of the chat's Inbox. */
 export const ANSWER_ARM_MS = 400;
+/** How long a card waits for its chat to say what it asks, before it offers Open Question. */
+const READ_WAIT_MS = 8_000;
 const stoodLongEnough = (since: number): boolean => Date.now() - since >= ANSWER_ARM_MS;
 const APPROVAL_HUE = toneLook('approval', false).hue ?? SetupPalette.WARN;
 
@@ -177,6 +180,19 @@ export default function TriageCard({
     now.current.locked = true;
     setPending({ request, returned, entry, masks: chat.masks, label, title, out: false });
   };
+  // Until the chat is read the card cannot tell a Live page from a form, and Open Question would take the reader into the
+  // chat for a page: its button waits a moment, though not forever for a computer that does not answer.
+  const unread =
+    entry.kind === 'openQuestion' && entry.reason === null && entry.text.length === 0 && sessionHasChatView(session);
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (!unread) return undefined;
+    const timer = setTimeout(() => setGaveUp(true), READ_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setGaveUp(false);
+    };
+  }, [unread]);
   const title = sessionTitle(session);
   const pageTitle = entry.kind === 'openQuestion' && entry.reason === null ? entry.text : '';
   // Quoted agent text, so read as Markdown: a value split by `**` or a link is still found whole.
@@ -365,7 +381,8 @@ export default function TriageCard({
             />
           ) : (
             <CardButton
-              label={TriageCopy.openQuestion}
+              label={unread && !gaveUp ? TriageCopy.readingQuestion : TriageCopy.openQuestion}
+              disabled={unread && !gaveUp}
               appearance={appearance}
               glyph={<Glyph name="help-circle" size={16} color={appearance.foreground} />}
               onPress={onOpenQuestion}

@@ -78,4 +78,4 @@ export {
   type FreefallOverlayModel,
   type FreefallOverlayProps,
 } from './FreefallOverlay';
-export { FreefallAppIcon, GhostexAppIcon } from './voiceIcons';
+export { FreefallIcon, GhostexAppIcon } from './voiceIcons';
