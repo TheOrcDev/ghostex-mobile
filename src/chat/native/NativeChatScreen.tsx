@@ -69,6 +69,7 @@ import { pickConnectorsComputer } from '../../settings/connectors';
 import GbotSettingsHost from '../../screens/sessions-screen/GbotSettingsHost';
 import type { GbotSettingsTab } from '../../screens/sessions-screen/GbotSettingsSheet';
 import { useKeyboardTop } from '../../components/common/keyboard/keyboardFrame';
+import { sessionOfLinkText } from '../../screens/sessions-screen/sessionMention';
 import { useArmedActions } from './armedActions';
 import { NativeChatCards, NativeChatOverlays, PageSheet, ResourceSheet, questionReplacesComposer } from './cards';
 import { ErrorLine } from './cards/ErrorLine';
@@ -268,14 +269,21 @@ export default function NativeChatScreen({
   const openMachineLink = useOpenMachineLink();
   /**
    * A link the page followed: another page replaces it, a web address goes to the phone's browser
-   * with the page left open, and an address or file on the computer closes the sheet and opens
-   * where the chat would open it (the desktop's page window does the same).
+   * with the page left open, and a thread, or an address or file on the computer, closes the sheet and
+   * opens where the chat would open it (the desktop's page window does the same).
    */
   const openPageLink = useCallback(
     (url: string) => {
       const next = visualPageAddress(url);
       if (next !== null) {
         setPage(next);
+        return;
+      }
+      // The thread that works on a card the reader sent on its own: its chat opens here, not through the website.
+      const thread = sessionOfLinkText(url);
+      if (thread !== null) {
+        setPage(null);
+        openNamedSession(machine, thread, show);
         return;
       }
       if (classifyMachineLink(url).kind === 'web') {
@@ -285,7 +293,7 @@ export default function NativeChatScreen({
       setPage(null);
       openMachineLink(machine.id, url, { projectId, notify: show });
     },
-    [machine.id, openMachineLink, projectId, setPage, show],
+    [machine, openMachineLink, projectId, setPage, show],
   );
   const closePage = useCallback(() => setPage(null), [setPage]);
   /** Hide in the sheet: the page waits as a pill, which asks its computer how much is answered. */
@@ -1276,6 +1284,33 @@ function QuestionModelSheet({
 }
 
 /**
+ * Opens a session as its tab: the one an agent message card or a mention names, or a page's thread link. One on
+ * another computer (`serverId`) opens on that computer when the phone polls it too.
+ */
+function openNamedSession(
+  machine: MachineConnectionTarget,
+  params: unknown,
+  show: (message: string, failed: boolean, title: string) => void,
+): void {
+  const fields = (params ?? {}) as { serverId?: unknown; projectId?: unknown; sessionId?: unknown };
+  let target = machine;
+  if (typeof fields.serverId === 'string' && fields.serverId.length > 0) {
+    const otherId = machineIdOfGlobalRef(
+      `${fields.serverId}:${String(fields.projectId)}:${String(fields.sessionId)}`,
+    );
+    const other = otherId !== null ? machineTargetFor(otherId) : null;
+    if (other === null) {
+      show("It's on a computer this phone isn't connected to.", false, "Couldn't open that chat");
+      return;
+    }
+    target = other;
+  }
+  void openForkBranch(target, params).catch(() =>
+    show('Open it from your chat list.', true, "Couldn't open that chat"),
+  );
+}
+
+/**
  * Performs what the core asks of the screen (`ChatViewRequest`): the clipboard, a toast, opening a
  * link through the machine-aware opener (loopback links go to the Web preview), Save to Markdown's
  * result, and the app-shell actions this screen can serve. `focusComposer` is the composer's.
@@ -1484,33 +1519,8 @@ function useChatViewRequests(
                 navigation.navigate('Changes', { machineId, projectId, projectName: project?.name ?? '' });
               }
             } else if (request.action === 'openAgentSession') {
-              // An agent message card's Go to session: the other session, as its tab. A mention of a
-              // session on another computer (`serverId`, a `+` pick) opens on that computer when the
-              // phone polls it too.
-              const fields = (request.params ?? {}) as { serverId?: unknown; projectId?: unknown; sessionId?: unknown };
-              let target = machine;
-              if (typeof fields.serverId === 'string' && fields.serverId.length > 0) {
-                const otherId = machineIdOfGlobalRef(
-                  `${fields.serverId}:${String(fields.projectId)}:${String(fields.sessionId)}`,
-                );
-                const other = otherId !== null ? machineTargetFor(otherId) : null;
-                if (other === null) {
-                  show(
-                    "It's on a computer this phone isn't connected to.",
-                    false,
-                    "Couldn't open that chat",
-                  );
-                  return;
-                }
-                target = other;
-              }
-              void openForkBranch(target, request.params).catch(() =>
-                show(
-                  'Open it from your chat list.',
-                  true,
-                  "Couldn't open that chat",
-                ),
-              );
+              // An agent message card's Go to session, or a mention.
+              openNamedSession(machine, request.params, show);
             } else if (request.action === 'openCoordinatorThread') {
               // A worker on another computer (`serverId`) cannot be opened from here: say where it runs
               // (cards/remoteWorker.ts). The sheet's row says so before asking; this covers any other way in.

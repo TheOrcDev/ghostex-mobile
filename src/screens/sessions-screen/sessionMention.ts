@@ -16,10 +16,20 @@ export function sessionMentionText(title: string, globalRef: string): string {
   return `[${label.replace(/[\\[\]]/g, (character) => `\\${character}`)}](${globalRef})`;
 }
 
+const SESSION_LINK_PAGE = 'https://ghostex.dev/open/session#';
+
 /**
  * gx-protocol `session_page_url`, what Copy Link copies: the https page that opens this session in
  * Ghostex from anywhere a link can be pasted.
  */
 export function sessionLinkText(globalRef: string): string {
-  return `https://ghostex.dev/open/session#${globalRef}`;
+  return `${SESSION_LINK_PAGE}${globalRef}`;
+}
+
+const GLOBAL_REF = /^(S\d[a-z0-9]*):(P\d[a-z0-9]*):(G\d[a-z0-9]*)$/u;
+
+/** The session {@link sessionLinkText}'s page opens (gx-protocol `session_link_of_page`), or null for any other address. */
+export function sessionOfLinkText(url: string): { serverId: string; projectId: string; sessionId: string } | null {
+  const parts = url.startsWith(SESSION_LINK_PAGE) ? GLOBAL_REF.exec(url.slice(SESSION_LINK_PAGE.length)) : null;
+  return parts === null ? null : { serverId: parts[1]!, projectId: parts[2]!, sessionId: parts[3]! };
 }
