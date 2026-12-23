@@ -22,6 +22,7 @@ import KeyboardAwareScrollView from '../common/keyboard/KeyboardAwareScrollView'
 import { SwitchRow } from '../common/SwitchRow';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { formatDeadlineCountdown, remainingMsUntil, useNowTick } from './timerCountdown';
+import SheetBackdrop from '../common/SheetBackdrop';
 
 /** After a delay uses whole minutes; Specific time can leave a partial minute. */
 export const DELAYED_SEND_MIN_DELAY_MS = 60_000;
@@ -201,8 +202,9 @@ export default function DelayedSendDialog({
       onRequestClose={pickerOpen ? () => setPickerOpen(false) : onCancel}
     >
       <KeyboardAvoidingContainer safeAreaTop style={styles.keyboardFill}>
-        <Pressable style={[styles.backdrop, placement.style]} onPress={onCancel}>
-          <Pressable style={styles.card} onLayout={placement.onCardLayout} onPress={(event) => event.stopPropagation()}>
+        <View style={[styles.backdrop, placement.style]}>
+          <SheetBackdrop onPress={onCancel} hasCloseButton />
+          <View style={styles.card} onLayout={placement.onCardLayout}>
             <KeyboardAwareScrollView contentContainerStyle={styles.cardContent}>
               <Text style={styles.title}>Session Automations</Text>
               <Text style={styles.body}>Configure automations for this agent session.</Text>
@@ -391,8 +393,8 @@ export default function DelayedSendDialog({
                 </Pressable>
               </View>
             </KeyboardAwareScrollView>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </KeyboardAvoidingContainer>
       <DateTimeWheelSheet
         inline
