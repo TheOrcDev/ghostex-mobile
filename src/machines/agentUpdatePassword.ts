@@ -117,6 +117,13 @@ export function passwordStep(result: unknown): PasswordStep {
   }
 }
 
+/** The offered agents with the versions the update ended on: the computer plans it again when it
+ * starts, so it can install a newer one. A Ghostex that doesn't say keeps the offered ones. */
+export function installedAgents(agents: OfferedUpdate[], result: unknown): OfferedUpdate[] {
+  const versions = ((result as Record<string, unknown> | null)?.versions ?? {}) as Record<string, unknown>;
+  return agents.map((agent) => ({ ...agent, to: text(versions[agent.id]) || agent.to }));
+}
+
 export function passwordOutput(result: unknown): string {
   return text((result as Record<string, unknown> | null)?.output);
 }
