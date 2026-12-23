@@ -658,7 +658,7 @@ function BeadScreenView({ navigation, route }: Props) {
           </Text>
         ) : (
           <Text style={details?.description ? styles.body : styles.mutedLeft} selectable>
-            {details?.description ? <Masked text={details.description} /> : BeadsCopy.noDescription}
+            {details?.description ? <Masked text={details.description} chat /> : BeadsCopy.noDescription}
           </Text>
         )}
 
@@ -673,7 +673,7 @@ function BeadScreenView({ navigation, route }: Props) {
                 {when !== null ? relativeAgo(when) : ''}
               </Text>
               <Text style={styles.body} selectable>
-                <Masked text={entryComment.text} />
+                <Masked text={entryComment.text} chat />
               </Text>
             </View>
           );

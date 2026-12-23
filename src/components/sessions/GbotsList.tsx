@@ -154,7 +154,7 @@ function GbotRow({
   const working = status.workingCount > 0;
   const time = preview.at === null || preview.at <= 0 ? '' : gbotTimeLabel(preview.at);
   const others = row.others.length;
-  const masked = useWasmMaskedTexts([bot.name, preview.text]);
+  const masked = useWasmMaskedTexts([bot.name, preview.text], { chat: true });
   return (
     <Pressable
       ref={rowRef}
