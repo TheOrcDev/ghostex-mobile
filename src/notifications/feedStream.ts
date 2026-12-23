@@ -40,6 +40,8 @@ export function openFeedStream(
   onApproval?: (frame: { change?: unknown; request?: unknown }) => void,
   onSwitchRequest?: (frame: { request?: unknown }) => void,
   onMetersChanged?: () => void,
+  onRemoteScreenState?: (frame: Record<string, unknown>) => void,
+  onOpen?: () => void,
 ): () => void {
   const url = `ws://127.0.0.1:${link.localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=notifications`;
   // React Native's WebSocket takes headers, so the token never travels in the URL. The cast holds: React
@@ -53,6 +55,10 @@ export function openFeedStream(
     closed = true;
     onClosed();
   };
+  socket.onopen = () => {
+    if (closed) return;
+    onOpen?.();
+  };
   socket.onmessage = (event: WebSocketMessageEvent) => {
     if (typeof event.data !== 'string') return;
     try {
@@ -64,6 +70,7 @@ export function openFeedStream(
       if (frame?.type === 'approvalRequestsChanged') onApproval?.(frame);
       if (frame?.type === 'accountMetersChanged') onMetersChanged?.();
       if (frame?.type === 'switchRequest') onSwitchRequest?.(frame);
+      if (frame?.type === 'remoteScreenStateChanged') onRemoteScreenState?.(frame as Record<string, unknown>);
     } catch {
       // Not a frame of this stream.
     }

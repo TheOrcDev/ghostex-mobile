@@ -110,8 +110,11 @@ import {
   useAttentionFeedStore,
 } from './feedStore';
 import { feedKindGlyph, PanelGlyph, type PanelGlyphName } from './icons';
+import { resolveNotificationScreenTargetUrl } from './screenTarget';
 import { useFeedPanel } from './useFeedPanel';
 import { activateComputerLoad } from '../machines/computerLoadFix';
+import { SnapshotCopy } from '../remoteScreen/snapshotCopy';
+import { RemoteScreenIcon } from '../remoteScreen/ui/icons';
 
 /** What opening a row's session asks for. */
 export type OpenSessionTarget = { machineId: string; sessionId: string; question: boolean };
@@ -228,6 +231,7 @@ function RowContent({
   ink,
   appearance,
   expanded,
+  leadingAction,
   trailing,
 }: {
   row: PanelRow;
@@ -236,6 +240,8 @@ function RowContent({
   appearance: Appearance;
   /** Every field in full: the copy lifted above the card's menu. */
   expanded: boolean;
+  /** Optional left-aligned action pill in the footer (e.g. See window for waiting-window rows). */
+  leadingAction?: ReactNode;
   /** The card's ⋯ and check, at the end of the footer's line. */
   trailing?: ReactNode;
 }) {
@@ -303,9 +309,10 @@ function RowContent({
             {shownBody}
           </Text>
         ) : null}
-        {trailing ? (
+        {leadingAction || trailing ? (
           <View style={styles.footerLine}>
-            {subtitle !== null ? (
+            {leadingAction}
+            {!leadingAction && subtitle !== null ? (
               <Text
                 testID="attention-card-footer"
                 style={[styles.footer, { color: footerColor }]}
@@ -317,7 +324,7 @@ function RowContent({
             {trailing}
           </View>
         ) : null}
-        {!trailing && subtitle !== null ? (
+        {!leadingAction && !trailing && subtitle !== null ? (
           <Text style={[styles.body, { color: ink.muted }]} numberOfLines={expanded ? undefined : 1}>
             {shownSubtitle}
           </Text>
@@ -408,6 +415,13 @@ const Row = memo(function Row({
     [row],
   );
   const maskText = useWasmMaskedTexts(labelInputs);
+  const seeWindowUrl = resolveNotificationScreenTargetUrl({
+    machineId: row.machineId,
+    sessionId: row.openSessionId ?? row.sessionId,
+    projectId: row.projectId,
+    notificationId: row.id,
+    screenTarget: row.screenTarget,
+  });
   return (
     <Pressable
       ref={ref}
@@ -442,6 +456,26 @@ const Row = memo(function Row({
         ink={ink}
         appearance={appearance}
         expanded={false}
+        leadingAction={
+          seeWindowUrl !== null ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={SnapshotCopy.seeWindow}
+              testID={`attention-row-see-window-${row.id}`}
+              hitSlop={6}
+              onPress={() => openDeepLink(seeWindowUrl)}
+              style={({ pressed }) => [
+                styles.seeWindowButton,
+                { backgroundColor: colorWithOpacity(appearance.foreground, pressed ? 20 : 10) },
+              ]}
+            >
+              <RemoteScreenIcon name="app-window" size={15} color={appearance.foreground} />
+              <Text style={[styles.seeWindowLabel, { color: appearance.foreground }]}>
+                {SnapshotCopy.seeWindow}
+              </Text>
+            </Pressable>
+          ) : undefined
+        }
         trailing={
           <View style={styles.cardButtons}>
             {row.removeDevice !== undefined ? (
@@ -744,6 +778,19 @@ export default function AttentionList({
         setEndedTarget({ machineId: row.machineId, sessionId: row.sessionId, title: feedRowTitle(row), ended });
         return;
       }
+      // A waiting-window to-do notification lands on that window's fresh snapshot (approvals inside
+      // Ghostex keep returning null and open the chat below).
+      const seeWindowUrl = resolveNotificationScreenTargetUrl({
+        machineId: row.machineId,
+        sessionId: row.openSessionId ?? row.sessionId,
+        projectId: row.projectId,
+        notificationId: row.id,
+        screenTarget: row.screenTarget,
+      });
+      if (seeWindowUrl !== null) {
+        openDeepLink(seeWindowUrl);
+        return;
+      }
       // A thread's approval opens its coordinator, where the card is relayed (`openSessionId`).
       const sessionId = row.openSessionId ?? row.sessionId;
       onOpenSession({
@@ -865,6 +912,16 @@ export default function AttentionList({
       },
     });
     const items: ContextMenuItem[] = [];
+    const seeWindowUrl = resolveNotificationScreenTargetUrl({
+      machineId: row.machineId,
+      sessionId: row.openSessionId ?? row.sessionId,
+      projectId: row.projectId,
+      notificationId: row.id,
+      screenTarget: row.screenTarget,
+    });
+    if (seeWindowUrl !== null) {
+      items.push(item('seeWindow', SnapshotCopy.seeWindow, () => openDeepLink(seeWindowUrl)));
+    }
     if (feedRowStartsFix(row)) items.push(item('open', NotificationsCopy.fixComputer, () => open(row)));
     else if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
     else if (!feedRowOpensNothing(row)) items.push(item('open', NotificationsCopy.openSession, () => open(row)));
@@ -1131,6 +1188,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardTextButtonLabel: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
+  seeWindowButton: {
+    height: 32,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  seeWindowLabel: { fontSize: 13, fontWeight: '600' },
   cardButton: {
     width: CARD_BUTTON_SIZE,
     height: CARD_BUTTON_SIZE,
