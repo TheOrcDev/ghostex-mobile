@@ -1234,11 +1234,10 @@ export type ComposerOverflow = { overflowed: string[]; optionsOverflowed: boolea
 
 /**
  * What the chat box row leaves out (Settings › Experience, gx-chat-core `composer/row.rs`): controls that sit in •••
- * (`folded`), no mode, no context ring, and why the terminal reads not ready while its button is off the row.
+ * (`folded`), no context ring, and why the terminal reads not ready while its button is off the row.
  */
 export type ComposerRow = {
   folded?: string[];
-  hideMode?: boolean;
   hideContextRing?: boolean;
   terminalIssue?: string;
 };

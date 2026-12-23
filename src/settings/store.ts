@@ -278,10 +278,10 @@ export type GhostexSettings = ThemeColourSettings & {
   /** Tool call lines (experimental): each run of tool calls as one quiet line with its calls as rows under it (desktop `chatToolCallLines`). */
   chatToolCallLines: boolean;
   /**
-   * The chat box row switches Settings › Experience sets on this phone (desktop `chatComposerModePicker`,
-   * `chatComposerTerminalButton`, `chatComposerContextRing`; gx-chat-core `composer/row.rs`). On by default.
+   * The chat box row switches Settings › Experience sets on this phone (desktop
+   * `chatComposerTerminalButton`, `chatComposerContextRing`; gx-chat-core `composer/row.rs`). On by default. A
+   * `chatComposerModePicker` saved before 2026-12-23 is ignored: the mode lives in the model list.
    */
-  chatComposerModePicker: boolean;
   chatComposerTerminalButton: boolean;
   chatComposerContextRing: boolean;
   /** The language of the app's own words (src/i18n); English until one is picked in Settings › Experience. */
@@ -500,7 +500,6 @@ export function defaultSettings(): GhostexSettings {
     sessionChatFileEditPreviews: false,
     sessionChatMutedThinking: false,
     chatToolCallLines: false,
-    chatComposerModePicker: true,
     chatComposerTerminalButton: true,
     chatComposerContextRing: true,
     language: 'en',
@@ -913,7 +912,6 @@ function sanitizeSettings(value: unknown): GhostexSettings {
     sessionChatFileEditPreviews: bool('sessionChatFileEditPreviews', defaults.sessionChatFileEditPreviews),
     sessionChatMutedThinking: bool('sessionChatMutedThinking', defaults.sessionChatMutedThinking),
     chatToolCallLines: bool('chatToolCallLines', defaults.chatToolCallLines),
-    chatComposerModePicker: bool('chatComposerModePicker', defaults.chatComposerModePicker),
     chatComposerTerminalButton: bool('chatComposerTerminalButton', defaults.chatComposerTerminalButton),
     chatComposerContextRing: bool('chatComposerContextRing', defaults.chatComposerContextRing),
     language: sanitizeLanguage(record.language),

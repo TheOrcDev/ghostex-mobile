@@ -58,12 +58,14 @@ const LEGACY_BAR_HEIGHT = 46;
  * User: "please remove the effort pills from each model in the react native model picker, we can pick the effort from the bottom button". A model row carries no reasoning level chips; the level is picked in the footer's Reasoning list, which follows the highlighted row, as on the desktop pop-up (which never had per-row chips).
  */
 /**
- * The Mode row at the sheet's top (layout A, `OptionPills.tsx`): the permission mode the model pill now carries, its
- * glyph and name, opening the core's mode rows (`optionMenus.mode`) as a page of this sheet.
+ * The Mode row at the sheet's top (the user's decision in `OptionPills.tsx`): the current permission mode, its
+ * glyph, name and, while a restart waits, what it waits on, opening the core's mode rows (`optionMenus.mode`) as a page of this sheet.
  */
 export type ModelSheetMode = {
   /** The mode's name ("Bypass permissions"), or empty while unknown. */
   label: string;
+  /** What a waiting restart waits on, else ''. */
+  note: string;
   look: { mode: 'advance' | 'pause'; color: string };
   /** The core's mode rows: label, description, checked, disabled and the `selectOption` command. */
   rows: JsonRecord[];
@@ -90,7 +92,7 @@ export function ModelMenuSheet({
   ownProvider: string;
   onClose: () => void;
   dispatch: (action: UserAction) => void;
-  /** The permission mode, when the model pill carries it; absent, no Mode row. */
+  /** The permission mode; absent for an agent without modes, no Mode row. */
   mode?: ModelSheetMode | null;
   /**
    * Drawn above the agent tabs, and the one button's label in place of Apply / Switch / Hand off:
@@ -347,9 +349,12 @@ export function ModelMenuSheet({
             <View style={styles.modeGlyph}>
               <ModeGlyph mode={mode.look.mode} color={mode.look.color} />
             </View>
-            <Text style={styles.modeTitle}>Mode</Text>
+            <View>
+              <Text style={styles.modeTitle}>Mode</Text>
+              {mode.note.length > 0 ? <Text style={styles.modeDescription}>{mode.note}</Text> : null}
+            </View>
             <Text style={styles.modeValue} numberOfLines={1}>
-              {mode.label}
+              {mode.label.length > 0 ? mode.label : 'Choose…'}
             </Text>
             <Glyph name="chevron-right" size={16} color={P.ink(0.64)} />
           </Pressable>

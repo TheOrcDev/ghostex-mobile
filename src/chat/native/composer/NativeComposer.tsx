@@ -78,7 +78,7 @@ import { FilesLinksCard } from '../cards/FilesLinksCard';
 import { privatePaste } from '../../rust/secretLike';
 import { secretRequestOpen, usePrivatePaste } from '../cards/SecretRequestCard';
 import { SecretSendWarning } from './SecretSendWarning';
-import { OptionPills, modeInModelPill, modeLook, optionPillsLeadIn, type PillKind } from './OptionPills';
+import { OptionPills, hasModeRow, modeLook, modeName, optionPillsLeadIn, type PillKind } from './OptionPills';
 import { RunLocationRow } from './RunLocationRow';
 import { SavedCopyLine } from './SavedCopyLine';
 import { ProjectPickerSheet } from './ProjectPickerSheet';
@@ -117,11 +117,9 @@ import { Suggestions } from './Suggestions';
 import {
   EXPAND_SHOWS_FROM_LINES,
   fieldMaxHeight,
-  fitRow,
   INBOX_FOLDS_PAST_LINES,
   linesOf,
   measuredText,
-  ONE_ROW_TEXT_ROOM,
 } from './composerRows';
 import { DictationBar, DictationCard, unavailableProblem } from './DictationBar';
 import { PhoneDictationSheet } from './PhoneDictationSheet';
@@ -678,7 +676,6 @@ export function NativeComposer({
   const terminalFixed = !compact && available('terminal') && !(document !== null && rowFolded(document, 'terminal'));
   const [footerWidth, setFooterWidth] = useState(0);
   const [optionsWidth, setOptionsWidth] = useState(0);
-  const [iconOptionsWidth, setIconOptionsWidth] = useState(0);
   // More actions, Terminal View, the headset and Dictate never fold, so their width is fixed with Send's.
   const fixedToolbarWidth =
     (1 +
@@ -688,9 +685,8 @@ export function NativeComposer({
       (CONTROL_WIDTH + ACTION_GAP) +
     SEND_WIDTH +
     (terminalFixed && document?.terminalTail?.readiness === 'notReady' ? COPY_REPORT_PILL_WIDTH + ACTION_GAP : 0);
-  // The draft as the field shows it, its chips as their labels, measured by the hidden texts under the row.
+  // The draft as the field shows it, its chips as their labels, measured by the hidden text under the row.
   const shownText = useMemo(() => measuredText(projectDraft(text, references).shown), [text, references]);
-  const [textWidth, setTextWidth] = useState(0);
   const [textHeight, setTextHeight] = useState(0);
   const lines = shownText.length === 0 ? 1 : linesOf(textHeight);
   const longText = lines > INBOX_FOLDS_PAST_LINES;
@@ -717,7 +713,6 @@ export function NativeComposer({
       footerGap: FOOTER_GAP,
       actionGap: ACTION_GAP,
       clearance: CLEARANCE,
-      textRoom: ONE_ROW_TEXT_ROOM,
       // The context meter folds into More actions only where Session details does not carry it (`menus.ts`).
       hasOverflowOptions:
         (isTrue(labels, 'showOptions') && obj(document.modelMenu) === null) ||
@@ -1028,14 +1023,15 @@ export function NativeComposer({
         return;
       }
       const rows = optionMenuRows(document, kind);
-      // Layout A: the model pill carries the permission mode, so its sheet leads with a Mode submenu.
-      if (kind === 'model' && modeInModelPill(document, compact)) {
+      // A plain model list leads with a Mode submenu (`mode_section.rs` on the computer).
+      if (kind === 'model' && hasModeRow(document)) {
         const labels = obj(document.optionLabels);
         const glyph = modeLook(str(labels, 'modeValue'), false).mode;
         rows.unshift(
           {
             label: 'Mode',
-            detail: str(labels, 'mode'),
+            detail: modeName(labels) || 'Choose…',
+            description: str(labels, 'modeNote'),
             iconPath: glyph === 'advance' ? 'titlebar/mode-advance.svg' : 'titlebar/mode-pause.svg',
             children: optionMenuRows(document, 'mode'),
           },
@@ -1044,7 +1040,7 @@ export function NativeComposer({
       }
       if (rows.length > 0) setMenu({ kind: 'rows', rows });
     },
-    [compact, document],
+    [document],
   );
 
   const handledAccountsRequest = useRef(openAccountsRequestId);
@@ -1322,11 +1318,12 @@ export function NativeComposer({
   // ---- layout ------------------------------------------------------------------------------------
 
   if (state === null || input === null || model === null) return null;
-  // The Mode row of the merged model sheet, while the model pill carries the mode (layout A, `OptionPills.tsx`).
+  // The Mode row of the merged model sheet.
   const sheetMode: ModelSheetMode | null =
-    document !== null && modeInModelPill(document, compact)
+    document !== null && hasModeRow(document)
       ? {
-          label: str(obj(document.optionLabels), 'mode'),
+          label: modeName(obj(document.optionLabels)),
+          note: str(obj(document.optionLabels), 'modeNote'),
           look: modeLook(str(obj(document.optionLabels), 'modeValue'), P.light),
           rows: optionMenuRows(document, 'mode'),
         }
@@ -1404,39 +1401,17 @@ export function NativeComposer({
       />
     ) : null;
   const toolbarPanel = compact || !renderStrip ? controlPanel : null;
-  const leadIn = document !== null ? optionPillsLeadIn(document, compact) : 0;
-  const rowFit = fitRow({
-    width: footerWidth,
-    pills: Math.max(0, optionsWidth - leadIn),
-    iconPills: Math.max(0, iconOptionsWidth - leadIn),
-    toolbar: fixedToolbarWidth,
-    gap: FOOTER_GAP,
-    text: shownText,
-    textWidth,
-  });
-  // The expanded box and what only a new chat's box holds keep the text on a row of its own.
-  const fit =
-    expanded === true || boostHint !== null || toolbarPanel !== null ? { oneRow: false, iconOnly: false } : rowFit;
-  const bareRow =
-    fit.oneRow &&
-    document?.firstMessageCard == null &&
-    !draftCoordinatorMode &&
-    (document?.queue.prompts.length ?? 0) === 0 &&
-    (document?.pendingAttachments ?? 0) === 0 &&
-    (model?.failedPictures.length ?? 0) === 0 &&
-    !references.some((reference) => reference.kind === 'image');
   const expandShown =
     onExpandedChange !== undefined && !compact && (expanded === true || lines >= EXPAND_SHOWS_FROM_LINES);
   const options = (
                       <View
                         style={[
                           styles.options,
-                          fit.oneRow ? styles.optionsFixed : null,
                           { marginLeft: document !== null ? -optionPillsLeadIn(document, compact) : 0 },
                         ]}
                       >
                         {document !== null ? (
-                          <OptionPills document={document} onOpen={openPill} modelOnly={compact} iconOnly={fit.iconOnly} />
+                          <OptionPills document={document} onOpen={openPill} modelOnly={compact} />
                         ) : null}
                       </View>
   );
@@ -1743,7 +1718,7 @@ export function NativeComposer({
                     setFooterWidth(Math.round(event.nativeEvent.layout.width) - CARD_PADDING * 2);
                     measureContent();
                   }}
-                  style={[styles.cardBody, bareRow ? styles.cardOneRow : null]}
+                  style={styles.cardBody}
                 >
                   {/* A new coordinator's first message, waiting for Start (`FirstMessageCard.tsx`); desktop draws it above the image tiles too. */}
                   {document !== null ? (
@@ -1781,8 +1756,7 @@ export function NativeComposer({
                     />
                   ) : null}
                   {document !== null ? <QueueList document={document} dispatch={dispatch} /> : null}
-                  <View style={[styles.editorRow, fit.oneRow ? styles.oneRow : null]}>
-                    {fit.oneRow ? options : null}
+                  <View style={styles.editorRow}>
                         <View
                           ref={fieldRef}
                           style={styles.grow}
@@ -1879,18 +1853,15 @@ export function NativeComposer({
                         <Glyph name={expanded === true ? 'minimize' : 'maximize'} size={16} color={P.muted} />
                       </Pressable>
                     ) : null}
-                    {fit.oneRow ? toolbar : null}
                   </View>
                   {/* Quiet lines about the box itself, under its text (`BoxNotes.tsx`). */}
                   <SecretSendWarning model={model} cardOpen={secretRequestOpen(document)} />
                   {document !== null ? <BoxNotes document={document} /> : null}
-                  {fit.oneRow ? null : (
-                    <View style={styles.footer}>
-                      {options}
-                      {toolbar}
-                    </View>
-                  )}
-                  {/* The text and the pills at their full size, unseen: what the row is fitted from (`composerRows.ts`). */}
+                  <View style={styles.footer}>
+                    {options}
+                    {toolbar}
+                  </View>
+                  {/* The text and the pills at their full size, unseen: the line count and what the controls are fitted from. */}
                   <View
                     style={styles.measure}
                     pointerEvents="none"
@@ -1898,48 +1869,32 @@ export function NativeComposer({
                     importantForAccessibility="no-hide-descendants"
                   >
                     {shownText.length > 0 ? (
-                      <>
-                        <View style={styles.measureLine}>
-                          <Text
-                            style={styles.measureText}
-                            onLayout={(event: LayoutChangeEvent) => setTextWidth(Math.ceil(event.nativeEvent.layout.width))}
-                          >
-                            {shownText}
-                          </Text>
-                        </View>
-                        <Text
-                          style={[styles.measureText, { width: Math.max(1, footerWidth) }]}
-                          onLayout={(event: LayoutChangeEvent) => setTextHeight(event.nativeEvent.layout.height)}
-                        >
-                          {shownText}
-                        </Text>
-                      </>
+                      <Text
+                        style={[styles.measureText, { width: Math.max(1, footerWidth) }]}
+                        onLayout={(event: LayoutChangeEvent) => setTextHeight(event.nativeEvent.layout.height)}
+                      >
+                        {shownText}
+                      </Text>
                     ) : null}
-                    {document !== null
-                      ? ([false, true] as const).map((iconOnly) => (
-                          <View
-                            key={String(iconOnly)}
-                            style={styles.measurePills}
-                            onLayout={(event: LayoutChangeEvent) =>
-                              (iconOnly ? setIconOptionsWidth : setOptionsWidth)(
-                                Math.round(event.nativeEvent.layout.width),
-                              )
-                            }
-                          >
-                            <OptionPills
-                              document={
-                                {
-                                  ...document,
-                                  composerOverflow: { overflowed: [], optionsOverflowed: false },
-                                } as ChatDocument
-                              }
-                              onOpen={() => undefined}
-                              modelOnly={compact}
-                              iconOnly={iconOnly}
-                            />
-                          </View>
-                        ))
-                      : null}
+                    {document !== null ? (
+                      <View
+                        style={styles.measurePills}
+                        onLayout={(event: LayoutChangeEvent) =>
+                          setOptionsWidth(Math.round(event.nativeEvent.layout.width))
+                        }
+                      >
+                        <OptionPills
+                          document={
+                            {
+                              ...document,
+                              composerOverflow: { overflowed: [], optionsOverflowed: false },
+                            } as ChatDocument
+                          }
+                          onOpen={() => undefined}
+                          modelOnly={compact}
+                        />
+                      </View>
+                    ) : null}
                   </View>
                 </Pressable>
               </View>
@@ -2071,13 +2026,11 @@ const useStyles = themedStyles((P) => ({
     paddingBottom: 8,
     gap: 6,
   },
-  /** One row and nothing over it: a 32pt button centred in 48. */
-  cardOneRow: { paddingTop: 8 },
   editorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: FOOTER_GAP },
-  oneRow: { alignItems: 'center' },
   expand: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   grow: { flex: 1, minWidth: 0 },
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: FOOTER_GAP },
+  /** Pulled up to 4pt under the text (`CONTROLS_GAP` in `composer_rows.rs`), so two rows stay as low as they can. */
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: FOOTER_GAP, marginTop: -2 },
   /*
    * CDXC:SessionChat 2026-11-12 DECISION:
    * User, with layout A: "less space left of the model pill so it matches the space right of the send button". The
@@ -2086,7 +2039,6 @@ const useStyles = themedStyles((P) => ({
    * from the other one.
    */
   options: { flexShrink: 1, minWidth: 0, flexDirection: 'row' },
-  optionsFixed: { flexShrink: 0 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginLeft: 'auto' },
   control: {
     width: CONTROL_WIDTH,
@@ -2126,7 +2078,6 @@ const useStyles = themedStyles((P) => ({
   badgeText: { color: P.background, fontSize: 11, lineHeight: 11, fontWeight: '600' },
   /** No size of its own and clipped, so what is measured in it never moves the box. */
   measure: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, opacity: 0, overflow: 'hidden' },
-  measureLine: { position: 'absolute', width: 4_000, flexDirection: 'row' },
   /** The field's own text (`ComposerInput`). */
   measureText: { position: 'absolute', color: P.foreground, fontSize: 15, lineHeight: 21 },
   measurePills: { position: 'absolute', left: 0, top: 0, width: 'auto', flexDirection: 'row' },
