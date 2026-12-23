@@ -227,6 +227,11 @@ export function ImageViewerModal({
                   failure={failure}
                   copied={completed === 'Path copied'}
                   onCopied={() => setCompleted('Path copied')}
+                  onTryAgain={
+                    image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
+                      ? () => chat.dispatch({ type: 'loadImage', path: image.path as string })
+                      : undefined
+                  }
                 />
               </View>
             ) : (
