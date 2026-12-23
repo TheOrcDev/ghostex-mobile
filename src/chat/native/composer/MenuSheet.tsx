@@ -105,6 +105,7 @@ const KNOWN_GLYPHS = new Set<string>([
   'player-stop',
   'volume',
   'player-play',
+  'player-pause',
   'mode-advance',
   'mode-pause',
   'file-diff',
