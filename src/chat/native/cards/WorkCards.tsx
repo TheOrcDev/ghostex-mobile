@@ -1495,7 +1495,7 @@ function DockHeader({
                 accessibilityLabel: open ? 'Collapse Inbox' : 'Expand Inbox',
                 accessibilityState: { expanded: open },
               }
-            : { accessibilityRole: 'summary' as const })}
+            : { accessibilityRole: 'summary' as const, accessibilityLabel: INBOX_NAME })}
           {...workActions(onMore)}
           onPress={collapsible ? onToggle : (jump ?? onMore)}
           style={styles.inboxTitleSlot}
