@@ -16,7 +16,7 @@
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { create } from 'zustand';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
@@ -259,7 +259,9 @@ export function initBroadcastScreenCapture(): void {
    * app never left `active`. Asked again when the focus comes back (Android only event), and only while this capture
    * turned it on, so opening the shade never turns on again what the user turned off by hand.
    */
-  AppState.addEventListener('focus', () => {
-    if (broadcastModeAutoSource().startsWith(PHONE_CAPTURE_PREFIX)) void pollNativeScreenCapture();
-  });
+  if (Platform.OS === 'android') {
+    AppState.addEventListener('focus', () => {
+      if (broadcastModeAutoSource().startsWith(PHONE_CAPTURE_PREFIX)) void pollNativeScreenCapture();
+    });
+  }
 }
