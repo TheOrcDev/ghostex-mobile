@@ -420,8 +420,8 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "coordinatorComputers": {
-    "title": "Computers threads may run on",
-    "subtitle": "This computer and every connected computer whose agents are shared, each with a switch.",
+    "title": "When agents may start work on each computer",
+    "subtitle": "Always, Only when I'm away or Never, for this computer and every connected one whose agents are shared. While you use a computer set to Only when I'm away, only reading and writing may start there, and work already running slows down.",
     "options": [],
     "keywords": []
   },
