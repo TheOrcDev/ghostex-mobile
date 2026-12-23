@@ -123,7 +123,7 @@ export type SidebarMenuCommand =
   | { type: 'beads'; sessionId: string }
   /**
    * The Unified list's own row: the Actions… list of the session's computer and project, which the Project list
-   * opens from the project menu (the Unified list has no project menu).
+   * opens from the project menu (the Unified list's has no Actions…).
    */
   | { type: 'projectActions'; sessionId: string }
   /**
