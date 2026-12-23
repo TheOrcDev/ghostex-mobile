@@ -137,6 +137,12 @@ export type ProjectHeaderItem = {
    * go to, when it is not the list's own computer and project id. Folding stays with `machineId`.
    */
   actionTarget?: ActionTarget;
+  /**
+   * Set with `actionTarget`: the copy Close Project closes, the entry's first (the selected computer's when it has
+   * one), as on the desktop. `actionTarget` follows the newest session, so it can be another computer's copy, whose
+   * closing would leave the project in the list the user is looking at.
+   */
+  closeTarget?: ActionTarget;
   /** In the one list of every computer: the computers whose copies the entry holds, when more than one. */
   machineIds?: string[];
   /** The home project: its header is Ghostex AI's row (components/sessions/ChiefRow.tsx). */

@@ -49,6 +49,7 @@ import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../../
 import { holdTerminal } from '../../terminal/terminalHold';
 import { armSessionChatSearch } from '../../chat/native/sessionShell';
 import { seedInitialPresentation } from '../../chat/rust/host';
+import { sessionChatRpc } from '../../chat/rust/transport';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { trackUntouchedDraft } from '../../chat/native/untouchedDrafts';
 import { sessionOpensInChatView } from '../terminal-screen/session-lookups';
@@ -603,6 +604,20 @@ export function useSessionsScreenActions({
     [refreshMachine, setTransientStatus],
   );
 
+  /**
+   * Close Project, as the desktop's: gxserver parks the project in Recent Projects and its sessions keep running, so
+   * nothing is said when it worked. The list is read again after an error too: an answer lost on the way back says the
+   * computer couldn't be reached though it has closed the project, and only the list shows which it was.
+   */
+  const closeProject = useCallback(
+    async (target: MachineRecord, projectId: string): Promise<void> => {
+      const answer = await sessionChatRpc(target, 'closeProjectToRecent', { projectId });
+      if (answer.error !== null) setTransientStatus(answer.error.message, { error: true });
+      await useInventoryStore.getState().refreshMachineFresh(target);
+    },
+    [setTransientStatus],
+  );
+
   const sessionsForProject = useCallback((target: MachineRecord, header: ProjectHeaderItem): GhostexSession[] => {
     const summary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary;
     if (summary === null || summary === undefined) return [];
@@ -621,6 +636,7 @@ export function useSessionsScreenActions({
     submitSessionNote,
     runQuickAction,
     restoreRecentProject,
+    closeProject,
     sessionsForProject,
   };
 }

@@ -26,6 +26,8 @@ import {
   type UnifiedSettings,
   type UnifiedView,
 } from './build';
+import type { ActionTarget } from '../grouping';
+import { mergedRepoIdentities, repoIdentity } from './repo';
 import { NO_UNIFIED_FOLDS, type UnifiedFolds } from './tree';
 
 /** One computer the phone holds a summary for. */
@@ -186,6 +188,43 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
       ),
     ),
   };
+}
+
+/**
+ * The project Close Project closes under each repository's header, by repository key: the one whose menu the desktop's
+ * header opens (`repo_menu_groups` in apps/desktop/src/app/gx_store/unified_sidebar.rs), so the selected computer's
+ * before another's, then the main checkout before a worktree. A repository is left out when that project never closes: a
+ * worktree, No project or Ghostex AI's. Not `unifiedProjectChoices`, which takes a worktree whose main project is not in
+ * the list for a main checkout.
+ */
+export function closableProjects(
+  computers: readonly UnifiedComputer[],
+  selectedMachineId: string | null,
+): Map<string, ActionTarget> {
+  const inputs = computers.map((computer) => unifiedMachineInput(computer, false));
+  const identities = mergedRepoIdentities(
+    inputs.map((input) =>
+      input.projects.map((project) =>
+        repoIdentity(project.gitRemoteOriginUrl, project.path, project.worktreeParentPath, project.title),
+      ),
+    ),
+  );
+  const picks = new Map<string, { rank: number; target: ActionTarget; closes: boolean }>();
+  // `inputs` and `identities` follow `computers` and their projects one to one, so every index below has its entry.
+  for (const [index, input] of inputs.entries()) {
+    const own = new Map(computers[index]!.summary.projects.map((project) => [project.projectId, project]));
+    for (const [projectIndex, { projectId, parentProjectId }] of input.projects.entries()) {
+      const { key } = identities[index]![projectIndex]!;
+      const isWorktree = parentProjectId !== null;
+      const rank = (input.machine === selectedMachineId ? 0 : 2) + (isWorktree ? 1 : 0);
+      const pick = picks.get(key);
+      if (pick !== undefined && pick.rank <= rank) continue;
+      const project = own.get(projectId);
+      const closes = projectId.length > 0 && !isWorktree && project?.isNoProject !== true && project?.isHome !== true;
+      picks.set(key, { rank, target: { machineId: input.machine, projectId }, closes });
+    }
+  }
+  return new Map([...picks].flatMap(([key, { target, closes }]) => (closes ? [[key, target] as const] : [])));
 }
 
 /** The filter without picks its options no longer offer (a computer gone, a Space deleted). */
