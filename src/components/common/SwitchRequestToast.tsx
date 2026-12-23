@@ -26,6 +26,7 @@ import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
 import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { chatMachineLink } from '../../chat/rust/machine-link';
+import { openAgentPage } from '../../notifications/agentPages';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import {
   dismissSwitchRequest,
@@ -79,6 +80,7 @@ export default function SwitchRequestToast() {
 
   const accept = () => {
     dismissSwitchRequest(request.id);
+    if (request.action === 'openPage' && openAgentPage(machineId, request.page)) return;
     if (request.sessionId !== undefined) {
       tapOpens(machineId, request.sessionId);
       const url = `ghostex://session?machineId=${encodeURIComponent(machineId)}&sessionId=${encodeURIComponent(request.sessionId)}`;

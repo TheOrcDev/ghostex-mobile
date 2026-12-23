@@ -54,6 +54,18 @@ export const PermissionsCopy = localized({
     confirm: 'Use Skip permissions',
     reason: 'Turn on Skip permissions',
   },
+  agentChanges: {
+    title: 'Changes by agents',
+    intro: 'What agents changed in Ghostex on this computer.',
+    empty: 'Nothing yet. When an agent changes a setting, a feature, a model or a project, it shows here.',
+    by: (who: string) => `By ${who}`,
+    undoneBy: (who: string) => `Undone by ${who}`,
+    undo: 'Undo',
+    undoing: 'Undoing…',
+    more: (count: number) => `Show ${count} more`,
+    fewer: 'Show fewer',
+    failed: 'Not undone',
+  },
   allowedFolders: {
     title: 'Allowed folders',
     row: (count: number) =>

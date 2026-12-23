@@ -19,6 +19,7 @@ import {
   type LevelReading,
   type PermissionLevel,
 } from '../../settings/permissionLevel';
+import { AgentChangesSection } from './AgentChangesSection';
 import { openAddComputer } from './openAddComputer';
 import { usePermissionsComputer } from './permissionsComputer';
 import { SettingsSection } from './SectionBoundary';
@@ -184,6 +185,7 @@ function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnTyp
           />
         </SettingsSection>
       ) : null}
+      <AgentChangesSection machine={machine} />
       <SkipNoticeSheet
         computer={computer}
         visible={noticeOpen}
