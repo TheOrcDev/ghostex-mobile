@@ -103,6 +103,7 @@ export function pageMenuRows(
     theme = null,
     askForChanges = false,
     withdraw = false,
+    inChat = true,
   }: {
     snooze: boolean;
     starred: boolean;
@@ -115,6 +116,8 @@ export function pageMenuRows(
     askForChanges?: boolean;
     /** Show "Withdraw page" under "Ask the agent". */
     withdraw?: boolean;
+    /** The page's chat is behind the sheet; without it Reference in chat, which puts a pill in its chat box, is left out. */
+    inChat?: boolean;
   },
 ): MenuRow[] {
   const id = /^[0-9a-f]{32}$/iu.test(pageId) ? pageId : pageIdOfUrl(url);
@@ -123,7 +126,7 @@ export function pageMenuRows(
     { heading: true, label: 'This page' },
     ...(snooze ? [snoozeRow(pageId)] : []),
     starRow(pageId, starred),
-    ...(link.length > 0 ? referenceRows(link, link) : []),
+    ...(link.length > 0 ? referenceRows(link, link).slice(0, inChat ? 2 : 1) : []),
     ...(askForChanges || withdraw
       ? [
           { heading: true, label: 'Ask the agent' },

@@ -19,8 +19,8 @@ export const BOTTOM_BAR_ITEMS_HEIGHT = 58;
 export const BOTTOM_BAR_LABEL_MAX_SCALE = 1.4;
 
 /** The bar's gap to the screen's sides. */
-const SIDE_GAP = 12;
-const RADIUS = 22;
+export const SIDE_GAP = 12;
+export const RADIUS = 22;
 /** Same blur as the Live page header's fallback (PageSheet), on the screen's own artwork. */
 const ART_BLUR = Platform.OS === 'ios' ? 30 : 25;
 
@@ -58,9 +58,23 @@ export function SessionsBottomBar({ children }: { children: ReactNode }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const bottom = barBottom(useSafeAreaInsets().bottom);
-  const glass = useBarGlass(appearance);
-  // The screen's size, from the bar's own frame in it, so the blurred artwork lines up with the screen's artwork.
-  const [frame, setFrame] = useState<{ x: number; y: number; screenWidth: number; screenHeight: number } | null>(null);
+  const { frame, onLayout } = useFloatingFrame(bottom);
+  return (
+    <View testID="sessions-bottom-bar" style={[styles.bar, { bottom }]} onLayout={onLayout}>
+      <View style={styles.clip}>
+        <FloatingGlass frame={frame} />
+        {children}
+      </View>
+    </View>
+  );
+}
+
+/** Where a floating piece lies in the screen, and the screen's size, so the blurred artwork lines up with the screen's. */
+export type FloatingFrame = { x: number; y: number; screenWidth: number; screenHeight: number };
+
+/** The frame of a piece laid out `SIDE_GAP` from the screen's sides and `bottom` above its lower edge, from its own layout. */
+export function useFloatingFrame(bottom: number) {
+  const [frame, setFrame] = useState<FloatingFrame | null>(null);
   const onLayout = (event: LayoutChangeEvent) => {
     const { x, y, width, height } = event.nativeEvent.layout;
     const next = { x, y, screenWidth: x + width + SIDE_GAP, screenHeight: y + height + bottom };
@@ -74,32 +88,37 @@ export function SessionsBottomBar({ children }: { children: ReactNode }) {
         : next,
     );
   };
+  return { frame, onLayout };
+}
+
+/** The blurred artwork and its tint behind a floating piece's content; nothing without an artwork. Its parent clips it. */
+export function FloatingGlass({ frame }: { frame: FloatingFrame | null }) {
+  const glass = useBarGlass(useAppearance());
+  if (glass === null || frame === null) return null;
   return (
-    <View testID="sessions-bottom-bar" style={[styles.bar, { bottom }]} onLayout={onLayout}>
-      <View style={styles.clip}>
-        {glass !== null && frame !== null ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <Image
-              source={glass.source}
-              resizeMode="cover"
-              blurRadius={ART_BLUR}
-              fadeDuration={0}
-              style={{
-                position: 'absolute',
-                // The clip sits inside the bar's 1 pt border.
-                left: -frame.x - 1,
-                top: -frame.y - 1,
-                width: frame.screenWidth,
-                height: frame.screenHeight,
-              }}
-            />
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: glass.tint }]} />
-          </View>
-        ) : null}
-        {children}
-      </View>
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Image
+        source={glass.source}
+        resizeMode="cover"
+        blurRadius={ART_BLUR}
+        fadeDuration={0}
+        style={{
+          position: 'absolute',
+          // The clip sits inside the piece's 1 pt border.
+          left: -frame.x - 1,
+          top: -frame.y - 1,
+          width: frame.screenWidth,
+          height: frame.screenHeight,
+        }}
+      />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: glass.tint }]} />
     </View>
   );
+}
+
+/** The bottom of a piece that floats right above the bar, from the screen's lower edge. */
+export function useAboveBottomBar(): number {
+  return barBottom(useSafeAreaInsets().bottom) + BOTTOM_BAR_ITEMS_HEIGHT + 8;
 }
 
 /** The screen's artwork and the bar's tint over it, or `null` without an artwork (the bar is then its solid colour). */
