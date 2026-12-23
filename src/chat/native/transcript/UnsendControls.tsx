@@ -6,6 +6,10 @@
  * CDXC:SessionChat 2026-12-23 DECISION: User, on Unsend: "with button like 3 dots next to it to "disable undo"". So
  * these three stay visible beside a waiting message, like the two icons of a queued one (CDXC:SessionChat 2026-10-22 in
  * MessageActions.tsx).
+ *
+ * CDXC:SessionChat 2026-12-24 DECISION: User: "clicking on the timer itself, like hovering on it, should show an up
+ * arrow, and if you click on it, it just sends". The phone has no hover, so the countdown is a filled button that
+ * always shows Send's arrow beside the seconds, set apart from Unsend so a tap meant for one never lands on the other.
  */
 
 import { useEffect, useState } from 'react';
@@ -75,7 +79,7 @@ export function UnsendControls({ waiting, style }: { waiting: UnsendingMessage; 
     <View style={[styles.row, style]}>
       <Pressable
         style={styles.button}
-        hitSlop={{ top: 10, bottom: 10, left: 10, right: 1 }}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 2 }}
         accessibilityRole="button"
         accessibilityLabel={t('Unsend')}
         onPress={() => dispatch({ type: 'unsend', messageId: waiting.id })}
@@ -88,13 +92,17 @@ export function UnsendControls({ waiting, style }: { waiting: UnsendingMessage; 
         </View>
       ) : (
         <Pressable
-          style={styles.button}
-          hitSlop={{ top: 10, bottom: 10, left: 1, right: 1 }}
+          style={({ pressed }) => [
+            styles.sendNow,
+            { backgroundColor: theme.mutedInk(pressed ? 0.35 : 0.18) },
+          ]}
+          hitSlop={{ top: 10, bottom: 10, left: 2, right: 0 }}
           accessibilityRole="button"
           accessibilityLabel={t('Send now')}
           onPress={() => dispatch({ type: 'sendWaitingNow', messageId: waiting.id })}
         >
           <Countdown waiting={waiting} />
+          <Glyph name="arrow-up" size={14} color={theme.foreground} strokeWidth={2.4} />
         </Pressable>
       )}
       <Pressable
@@ -113,6 +121,16 @@ export function UnsendControls({ waiting, style }: { waiting: UnsendingMessage; 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 1 },
   button: { width: 24, height: 26, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  sendNow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 26,
+    marginLeft: 7,
+    paddingLeft: 3,
+    paddingRight: 6,
+    borderRadius: 13,
+  },
   ring: { width: RING, height: RING, alignItems: 'center', justifyContent: 'center' },
   turned: { position: 'absolute', transform: [{ rotate: '-90deg' }] },
   seconds: { fontSize: GhostexUiScale.textMin, lineHeight: 13, fontVariant: ['tabular-nums'] },

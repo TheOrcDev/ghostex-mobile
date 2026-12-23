@@ -96,11 +96,13 @@ import FindPromptsScreen from './src/screens/FindPromptsScreen';
 import WebPreviewPortsScreen from './src/screens/WebPreviewPortsScreen';
 import WebPreviewScreen from './src/screens/WebPreviewScreen';
 import RemoteScreenScreen from './src/screens/RemoteScreenScreen';
+import RemoteScreenSnapshotScreen from './src/screens/RemoteScreenSnapshotScreen';
 import WelcomeScreen from './src/screens/WelcomeScreen';
 import ConnectChooseScreen from './src/screens/ConnectChooseScreen';
 import ScanCodeScreen from './src/screens/ScanCodeScreen';
 import CantReachScreen from './src/screens/CantReachScreen';
 import AttentionListScreen from './src/screens/AttentionListScreen';
+import InboxScreen from './src/screens/InboxScreen';
 import ShareToChatScreen from './src/screens/ShareToChatScreen';
 import ChangesScreen from './src/screens/ChangesScreen';
 import DocsScreen from './src/screens/DocsScreen';
@@ -136,6 +138,7 @@ import {
   FindPromptsCopy,
   LinkComputersCopy,
   MachineCopy,
+  InboxCopy,
   NotificationsCopy,
   ShareCopy,
   AccountsCopy,
@@ -455,7 +458,16 @@ export default function App() {
                     options={{ title: WebPreviewCopy.pickerTitle }}
                   />
                   <Stack.Screen name="WebPreview" component={WebPreviewScreen} options={{ headerShown: false }} />
-                  <Stack.Screen name="RemoteScreen" component={RemoteScreenScreen} options={{ headerShown: false }} />
+                  <Stack.Screen
+                    name="RemoteScreen"
+                    component={RemoteScreenScreen}
+                    options={{ headerShown: false, gestureEnabled: false }}
+                  />
+                  <Stack.Screen
+                    name="RemoteScreenSnapshot"
+                    component={RemoteScreenSnapshotScreen}
+                    options={{ headerShown: false }}
+                  />
                   <Stack.Screen name="Docs" component={DocsScreen} options={{ title: DocsCopy.listTitle }} />
                   <Stack.Screen name="DocViewer" component={DocViewerScreen} options={{ title: '' }} />
                   <Stack.Screen name="Changes" component={ChangesScreen} options={{ title: ChangesCopy.title }} />
@@ -485,6 +497,7 @@ export default function App() {
                     component={AttentionListScreen}
                     options={{ title: NotificationsCopy.title }}
                   />
+                  <Stack.Screen name="Inbox" component={InboxScreen} options={{ title: InboxCopy.title }} />
                   <Stack.Screen
                     name="ShareToChat"
                     component={ShareToChatScreen}

@@ -23,6 +23,7 @@ import {
 } from '../contract/mobileSummary';
 import { attentionAlerts } from './attentionAlerts';
 import { isSessionlessRow, type FeedRow } from './feedContract';
+import type { PushScreenTarget, ScreenTarget } from './screenTarget';
 
 export type AttentionKind = 'finished' | 'approval' | 'question' | 'waiting' | 'failed';
 
@@ -53,6 +54,8 @@ export type HostEvent = {
   coordinatorAsk?: boolean;
   /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
   openSessionId?: string;
+  /** Optional waiting-window target carried from the feed row or push payload. */
+  screenTarget?: PushScreenTarget | ScreenTarget;
 };
 
 /** What the phone's session list says about the event's session. */
@@ -103,6 +106,8 @@ export type AttentionEvent = {
   worker?: boolean;
   /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
   openSessionId?: string;
+  /** Optional waiting-window target for landing on the fresh snapshot viewer. */
+  screenTarget?: PushScreenTarget | ScreenTarget;
 };
 
 /** The session as the computer's session list has it, or undefined when it does not list it. */
@@ -149,6 +154,7 @@ export function hostEventFromFeedRow(machineId: string, row: FeedRow): HostEvent
     ...(row.awaitingApproval === true ? { awaitingApproval: true } : {}),
     ...(row.coordinatorAsk === true ? { coordinatorAsk: true } : {}),
     ...(row.openSessionId !== undefined && row.openSessionId.length > 0 ? { openSessionId: row.openSessionId } : {}),
+    ...(row.screenTarget !== undefined ? { screenTarget: row.screenTarget } : {}),
   };
 }
 
@@ -183,5 +189,6 @@ export function mapEvent(event: HostEvent, facts: SessionFacts | undefined): Att
     ...(event.openSessionId !== undefined && event.openSessionId.length > 0
       ? { openSessionId: event.openSessionId }
       : {}),
+    ...(event.screenTarget !== undefined ? { screenTarget: event.screenTarget } : {}),
   };
 }

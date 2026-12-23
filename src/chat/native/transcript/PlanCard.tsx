@@ -26,6 +26,7 @@ import {
   SingleLineOpenBody,
 } from './singleLineCard';
 import { useDisclosure } from './state';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
 
@@ -63,9 +64,9 @@ function PlanCard({ plan }: { plan: JsonRecord }) {
         accessibilityLabel={label}
         accessibilityState={{ expanded: open }}
         onPress={toggle}
-        onLongPress={
-          realText.length > 0 ? () => openTranscriptMenu({ selection: realText, drawnSelection: text }) : undefined
-        }
+        {...(realText.length > 0
+          ? steadyHold(() => openTranscriptMenu({ selection: realText, drawnSelection: text }))
+          : {})}
         style={({ pressed }) => [styles.header, pressed && singleLinePressed(theme)]}
       >
         <SingleLineTileBox>

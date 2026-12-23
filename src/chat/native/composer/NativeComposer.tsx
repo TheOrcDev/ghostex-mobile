@@ -395,6 +395,18 @@ export function NativeComposer({
       pendingTrayGen.current += 1;
     }
   }, [sessionId]);
+  // The core dims the levels a coordinator can't run on while the switch is on, and moves the chat off one already
+  // picked (gx-chat-core menus/draft_coordinator.rs). A send turns the switch off itself, which changes nothing there.
+  const coordinatorTold = useRef<boolean | null>(null);
+  const documentReady = document !== null;
+  useEffect(() => {
+    coordinatorTold.current = null;
+  }, [sessionId]);
+  useEffect(() => {
+    if (!documentReady || pendingMoveInFlight || coordinatorTold.current === draftCoordinatorMode) return;
+    coordinatorTold.current = draftCoordinatorMode;
+    dispatch({ type: 'setDraftCoordinator', on: draftCoordinatorMode });
+  }, [dispatch, documentReady, draftCoordinatorMode, pendingMoveInFlight, sessionId]);
   const homeProjectId = effectiveMachineId.length > 0 ? homeProjectIdForMachine(effectiveMachineId) : null;
   const noProjectOn = isHome && (pendingTarget?.isMainHub === true || homeProjectId !== null);
   const setPendingTargetHere = useCallback(
@@ -1394,7 +1406,7 @@ export function NativeComposer({
           input?.replace(
             [
               draftAt.current.text,
-              'Read ghostex coordinator panel show --json and propose this change for my review with ghostex coordinator panel propose. ' + request,
+              'Read ghostex coordinator panel show --json and make this change. Turn a switch on or off yourself with ghostex coordinator panel set; propose anything else for my review with ghostex coordinator panel propose. ' + request,
             ].filter(Boolean).join('\n\n'),
           )
         }
@@ -1837,6 +1849,12 @@ export function NativeComposer({
                                 (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
                               ) {
                                 submitDraft('send');
+                              } else if (!chatEnterSends && !hasDraft && (document?.unsending?.length ?? 0) > 0) {
+                                // Ctrl+Return (Cmd+Return on iPhone) in the empty box sends what still waits, as on the
+                                // computer (gx-chat-core composer/unsend.rs). Only while it is the key that sends: with
+                                // Return sending, the native view reports both keys alike, and a second Return must not
+                                // skip the wait.
+                                dispatch({ type: 'sendWaitingNow' });
                               }
                             }}
                           />

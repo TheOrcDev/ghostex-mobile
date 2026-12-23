@@ -29,7 +29,8 @@ type HeaderWebSocket = new (
  * Opens the stream; `onChanged` on each feed change, `onClosed` once when it ends, `onStopping` when the
  * computer's gxserver says it is stopping (a restart or an update), `onApproval` for each approval request
  * made or answered there (`approvalRequestsChanged`, which a gxserver since 11.12.0 passes on this socket:
- * CDXC:Security 2026-11-20 in `security/approvalAlerts.ts`). Returns a close function.
+ * CDXC:Security 2026-11-20 in `security/approvalAlerts.ts`), `onInboxChanged` when what waits in its projects changed
+ * (`inbox/store.ts`). Returns a close function.
  */
 export function openFeedStream(
   link: GxserverLink,
@@ -40,6 +41,9 @@ export function openFeedStream(
   onApproval?: (frame: { change?: unknown; request?: unknown }) => void,
   onSwitchRequest?: (frame: { request?: unknown }) => void,
   onMetersChanged?: () => void,
+  onInboxChanged?: () => void,
+  onRemoteScreenState?: (frame: Record<string, unknown>) => void,
+  onOpen?: () => void,
 ): () => void {
   const url = `ws://127.0.0.1:${link.localPort}/api/events?protocolVersion=${PROTOCOL_VERSION}&stream=notifications`;
   // React Native's WebSocket takes headers, so the token never travels in the URL. The cast holds: React
@@ -53,6 +57,10 @@ export function openFeedStream(
     closed = true;
     onClosed();
   };
+  socket.onopen = () => {
+    if (closed) return;
+    onOpen?.();
+  };
   socket.onmessage = (event: WebSocketMessageEvent) => {
     if (typeof event.data !== 'string') return;
     try {
@@ -63,7 +71,9 @@ export function openFeedStream(
       if (frame?.type === 'serverStarted') onStarted?.();
       if (frame?.type === 'approvalRequestsChanged') onApproval?.(frame);
       if (frame?.type === 'accountMetersChanged') onMetersChanged?.();
+      if (frame?.type === 'inboxChanged') onInboxChanged?.();
       if (frame?.type === 'switchRequest') onSwitchRequest?.(frame);
+      if (frame?.type === 'remoteScreenStateChanged') onRemoteScreenState?.(frame as Record<string, unknown>);
     } catch {
       // Not a frame of this stream.
     }

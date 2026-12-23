@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -51,7 +52,9 @@ import {
   type MachineRecord,
 } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
-import { useRemoteScreenAvailability } from '../../remoteScreen/api';
+import { availabilityFromEntryStatus } from '../../remoteScreen/entryModel';
+import { buildSetupChecklistRows, SetupStatusCard, setupStepsLeft } from '../../remoteScreen/SetupStatusCard';
+import { useRemoteScreenEntry } from '../../remoteScreen/useRemoteScreenHealthAndEntry';
 import { useRemovalAsksComputer } from '../../notifications/pushStore';
 import {
   approvalMode,
@@ -115,9 +118,7 @@ function ComputerPageBody({
   const formStyles = useFormStyles();
   const edges = useScrollToBarEdges(formStyles.scroll);
   const copy = ComputerPageCopy;
-  /** Open screen shows only while that computer has Remote screen switched on (remoteScreen/api.ts). */
-  const screenAvailability = useRemoteScreenAvailability(machine);
-  const remoteScreen = screenAvailability.enabled;
+  const isFocused = useIsFocused();
   const inventory = useInventoryStore((state) => state.inventoriesByMachineId[machine.id]);
   const status = machineCardStatus(machine, inventory);
   const easyConnect = machine.transport === 'tailcat';
@@ -127,6 +128,12 @@ function ComputerPageBody({
     !inventory.fromCache &&
     inventory.lastError === null &&
     inventory.summary !== null;
+  const screenEntry = useRemoteScreenEntry(machine, { enabled: reachable, live: isFocused && reachable });
+  const screenAvailability =
+    screenEntry.model.status !== null
+      ? availabilityFromEntryStatus(screenEntry.model.status)
+      : { enabled: false, missing: null, canSee: true };
+  const remoteScreen = screenAvailability.enabled;
   const connectedNow =
     reachable &&
     machine.lastConnectedAt !== null &&
@@ -296,6 +303,12 @@ function ComputerPageBody({
         ].filter((row) => row.action?.operation === 'update').length;
   const showsApprovals = easyConnect || machine.deviceId !== undefined || plainApprovals;
 
+  // The card names what is missing, so the Open screen row below it doesn't say it again.
+  const showsScreenSetup =
+    reachable &&
+    screenEntry.model.status?.enabled === true &&
+    setupStepsLeft(buildSetupChecklistRows(name, screenEntry.model)) > 0;
+
   const moreRows: { key: string; label: string; detail: string; onPress: () => void }[] = [
     ...(remoteScreen
       ? [
@@ -303,8 +316,10 @@ function ComputerPageBody({
             key: 'screen',
             label: copy.rows.screen,
             detail:
-              screenAvailability.missing === null
-                ? copy.rows.screenDetail
+              screenAvailability.missing === null || showsScreenSetup
+                ? screenEntry.model.status?.locked === true
+                  ? `${RemoteScreenCopy.snapshot.lockedTitle}. ${RemoteScreenCopy.snapshot.lockedBody}`
+                  : copy.rows.screenDetail
                 : RemoteScreenCopy.permissionHint(name, screenAvailability.missing, screenAvailability.canSee),
             onPress: () => navigation.navigate('RemoteScreen', { machineId: machine.id }),
           },
@@ -373,6 +388,10 @@ function ComputerPageBody({
             </View>
           </View>
         </View>
+
+        {showsScreenSetup ? (
+          <SetupStatusCard computerName={name} model={screenEntry.model} />
+        ) : null}
 
         {twoRoutes ? (
           <>

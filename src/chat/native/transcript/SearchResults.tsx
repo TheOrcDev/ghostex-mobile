@@ -16,6 +16,7 @@ import { arr, num, str, type JsonRecord } from './json';
 import { PROSE_SIZE } from './theme';
 import { ShowAllLines } from './ToolCard';
 import { ToolBodyHeader } from './ToolBody';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 
 /** The tool row's horizontal padding, icon tile size, and described label opacity (`ToolRows.tsx`). */
@@ -122,7 +123,7 @@ const FileResultRow = memo(function FileResultRow({ item }: { item: JsonRecord }
   return (
     <Pressable
       onPress={() => dispatch({ type: 'openMarkdownLink', href, external: false })}
-      {...(path.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: path }) } : {})}
+      {...(path.length > 0 ? steadyHold(() => openTranscriptMenu({ href: path })) : {})}
       accessibilityRole="button"
       accessibilityLabel={`Open ${parent}${filename}`}
       style={({ pressed }) => [styles.row, pressed && { backgroundColor: theme.pressed }]}

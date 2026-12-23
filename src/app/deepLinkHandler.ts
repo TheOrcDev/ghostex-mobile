@@ -28,6 +28,7 @@
  */
 
 import { readPairingCode } from '../machines/pairingCodes';
+import { parseRemoteScreenLink, type RemoteScreenLink } from '../notifications/screenTarget';
 
 const SESSION_LINK = 'ghostex://session';
 const ACCOUNTS_LINK = 'ghostex://accounts';
@@ -230,6 +231,7 @@ export type DeepLinkDeps = {
       | { name: 'Voice' }
       | { name: 'Accounts'; params: { machineId: string } }
       | { name: 'Approvals'; params: { machineId: string } }
+      | { name: 'RemoteScreenSnapshot'; params: RemoteScreenLink }
       | { name: 'SettingsPage'; params: { page: 'notifications' } }
       | { name: 'ScanCode'; url: string },
     current?: () => boolean,
@@ -407,6 +409,21 @@ function openComputerLoadFix(
   deps.fixComputerLoad?.(link.machineId);
 }
 
+/** Opens the fresh waiting-window snapshot viewer only for a saved computer. */
+function openRemoteScreenSnapshot(
+  link: RemoteScreenLink,
+  deps: DeepLinkDeps,
+  current: (() => boolean) | undefined,
+): void {
+  if (current?.() === false) return;
+  if (!deps.storesReady()) {
+    deps.later(() => openRemoteScreenSnapshot(link, deps, current));
+    return;
+  }
+  if (deps.machine(link.machineId) === undefined) return;
+  deps.navigate({ name: 'RemoteScreenSnapshot', params: link }, current);
+}
+
 /**
  * Handles one incoming link (cold start or while running); links the app does not own are ignored. `current`: see
  * `openSession` (a tapped notification's opening); links from outside the app and attention-list rows have none.
@@ -440,6 +457,11 @@ export function handleDeepLink(
   const computerLoad = parseComputerLoadLink(url);
   if (computerLoad !== null) {
     openComputerLoadFix(computerLoad, deps, current);
+    return;
+  }
+  const remoteScreen = parseRemoteScreenLink(url);
+  if (remoteScreen !== null) {
+    openRemoteScreenSnapshot(remoteScreen, deps, current);
     return;
   }
   const pairing = readPairingCode(url);

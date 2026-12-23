@@ -32,6 +32,7 @@ import {
   singleLineShell,
   SingleLineOpenBody,
 } from './singleLineCard';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { FoldChevron } from './foldChevron';
 import { Shimmer } from './ToolCard';
@@ -387,7 +388,7 @@ const FileFoldEntryRow = memo(function FileFoldEntryRow({
     <View style={styles.foldEntry}>
       <Pressable
         onPress={toggle}
-        {...(path.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: path }) } : {})}
+        {...(path.length > 0 ? steadyHold(() => openTranscriptMenu({ href: path })) : {})}
         accessibilityRole="button"
         accessibilityLabel={parent.length > 0 ? `${parent}${filename}` : filename}
         accessibilityState={{ expanded: open }}
@@ -473,7 +474,7 @@ const FileChangeRow = memo(function FileChangeRow({
     <View>
       <Pressable
         onPress={toggle}
-        {...(path.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: path }) } : {})}
+        {...(path.length > 0 ? steadyHold(() => openTranscriptMenu({ href: path })) : {})}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         style={({ pressed }) => [

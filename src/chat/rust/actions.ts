@@ -32,6 +32,8 @@ export type ActionFields = {
   toggleCoordinatorThreadsMore: { step: number };
   /** A coordinator board group's fold, and showing all of a group's rows. Desktop: `coordinator_board.rs`. */
   toggleCoordinatorBoardGroup: { group: string };
+  /** A new chat's Coordinator switch: on, the Reasoning list dims what a coordinator can't run on. Desktop: `worktree_tray.rs`. */
+  setDraftCoordinator: { on: boolean };
   coordinatorBoardMore: { group: string };
   /** A board card's reference put in the chat box at the caret, so the user can comment on it. */
   insertBoardReference: { reference: string; text: string; start?: number; end?: number };
@@ -260,7 +262,7 @@ export type ActionFields = {
   takeBackQueued: { messageId?: string };
   /** Unsend a message that still waits (`unsending`): it comes back to the chat box (core `composer/unsend.rs`). */
   unsend: { messageId?: string };
-  /** End a waiting message's countdown and send it now; `appLeft` sends those the computer keeps no copy of. */
+  /** End a waiting message's countdown and send it now, all of them without `messageId`; `appLeft` sends those the computer keeps no copy of. */
   sendWaitingNow: { messageId?: string; appLeft?: boolean };
 
   // ---- a new coordinator's first message (core `composer/first_message.rs`) ----------------
@@ -378,8 +380,11 @@ export type ActionFields = {
   /** Settings › Cloud Boxes (or `projects` for snapshots); the phone points at the computer. */
   openCloudBoxSettings: { page?: string };
   /** The model picker's "+": Settings › Agents on desktop, this computer's Agent CLIs on the phone.
-   * With `search`, the settings row the compact card's Settings opens. */
-  openAgentSettings: { search?: string };
+   * With `search`, the settings row the compact card's Settings opens; an automatic compaction's ⋯ also
+   * names its key (`setting`) and the page it is on. */
+  openAgentSettings: { search?: string; page?: string; setting?: string };
+  /** An automatic compaction's ⋯ and Undo: turns the setting that made it off or on, from the row `id`. */
+  setAutomaticCompaction: { id: string; setting: string; on: boolean };
   selectForkBranch: { [field: string]: unknown };
   bringBackFork: {};
 

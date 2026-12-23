@@ -38,6 +38,11 @@ import {
   type SessionFacts,
 } from './events';
 import { provenAttention, type AnnouncedEvents, type Arrival, type EventIdentity } from './eventIdentity';
+import {
+  resolveNotificationScreenTargetUrl,
+  type PushScreenTarget,
+  type ScreenTarget,
+} from './screenTarget';
 import { alertChoiceFor, type NotificationSettings } from './settings';
 
 /** What a notification carries for its tap; never shown. */
@@ -45,10 +50,12 @@ export type NotificationData = {
   kind: HostEventKind;
   machineId: string;
   sessionId: string;
-  /** The `ghostex://session` link the tap opens. */
+  /** The `ghostex://session` or `ghostex://remote-screen` link the tap opens. */
   url: string;
   /** The feed row the tap marks read ('' when the event came without one). */
   notificationId: string;
+  /** Optional waiting-window target attached by newer computers. */
+  screenTarget?: PushScreenTarget | ScreenTarget;
 };
 
 export type NotificationRequest = {
@@ -129,6 +136,14 @@ export function notificationRequestFor(
       : event.agentName.length > 0
         ? event.agentName
         : NotificationsCopy.unknownAgent;
+  const targetSessionId = event.openSessionId ?? event.sessionId;
+  const remoteScreenUrl = resolveNotificationScreenTargetUrl({
+    machineId: event.machineId,
+    sessionId: targetSessionId,
+    projectId: event.projectId,
+    notificationId: event.eventId,
+    screenTarget: event.screenTarget,
+  });
   return {
     // One stack per session of a computer, as the computer's pushes are (`threadId`, CDXC:Notifications 2026-11-11 in
     // server/src/push/message.rs).
@@ -143,13 +158,16 @@ export function notificationRequestFor(
     data: {
       kind: event.hostKind,
       machineId: event.machineId,
-      sessionId: event.openSessionId ?? event.sessionId,
-      url: sessionDeepLink({
-        machineId: event.machineId,
-        sessionId: event.openSessionId ?? event.sessionId,
-        ...(event.kind === 'question' ? { view: 'question' as const } : {}),
-      }),
+      sessionId: targetSessionId,
+      url:
+        remoteScreenUrl ??
+        sessionDeepLink({
+          machineId: event.machineId,
+          sessionId: targetSessionId,
+          ...(event.kind === 'question' ? { view: 'question' as const } : {}),
+        }),
       notificationId: event.eventId,
+      ...(event.screenTarget !== undefined ? { screenTarget: event.screenTarget } : {}),
     },
   };
 }

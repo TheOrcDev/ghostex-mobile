@@ -37,6 +37,7 @@ import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { FOLDED_CALLS_INSET, ReadImageStrip, ReadImages } from './Images';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { useDisclosure } from './state';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import {
   finishedMark,
@@ -408,7 +409,7 @@ export function ShellCommandCard({ message }: { message: ProjectedMessage }) {
             onPress={hasBody ? toggle : undefined}
             // Holding the bubble opens the menu with Copy of the bare command.
             {...(copyCommand.length > 0
-              ? { onLongPress: () => openTranscriptMenu({ selection: copyCommand, drawnSelection: fullCommand }) }
+              ? steadyHold(() => openTranscriptMenu({ selection: copyCommand, drawnSelection: fullCommand }))
               : {})}
             accessibilityRole="button"
             {...commandLabel('Shell command: ', fullCommand)}
@@ -511,7 +512,7 @@ const ToolRow = memo(function ToolRow({
     <Pressable
       disabled={!hasDetail && filePath.length === 0}
       onPress={hasDetail ? toggle : undefined}
-      {...(filePath.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: filePath }) } : {})}
+      {...(filePath.length > 0 ? steadyHold(() => openTranscriptMenu({ href: filePath })) : {})}
       accessibilityRole="button"
       accessibilityLabel={
         subagent.length > 0
@@ -727,7 +728,7 @@ const QuietStepRow = memo(function QuietStepRow({
     <Pressable
       disabled={!hasDetail && filePath.length === 0}
       onPress={hasDetail ? toggle : undefined}
-      {...(filePath.length > 0 ? { onLongPress: () => openTranscriptMenu({ href: filePath }) } : {})}
+      {...(filePath.length > 0 ? steadyHold(() => openTranscriptMenu({ href: filePath })) : {})}
       accessibilityRole="button"
       accessibilityLabel={`Tool ${name}: ${preview}`}
       accessibilityState={{ expanded }}

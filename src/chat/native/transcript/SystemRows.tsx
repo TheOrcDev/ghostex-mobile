@@ -20,8 +20,10 @@ import { Glyph, type GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { useDisclosure } from './state';
 import { SubagentMessageCard, toneColor } from './AgentMessageCards';
+import { CompactionRow } from './CompactionRow';
 import { DeliveryCard } from './DeliveryCard';
 import { OWNS_HOLD } from './messageSelection';
+import { steadyHold } from './steadyHold';
 import { Markdown } from './markdown/Markdown';
 import {
   SINGLE_LINE_CARD,
@@ -33,6 +35,7 @@ import {
   singleLineShell,
   SingleLineOpenBody,
 } from './singleLineCard';
+import { AgentLogo } from './AgentMessageCards';
 import { MONO_FONT, PROSE_LINE, PROSE_SIZE, type TranscriptTheme } from './theme';
 import { ROW_GAP } from './cardSpacing';
 import { useInnerGap, useRowGap } from './messageSpacing';
@@ -162,12 +165,22 @@ function AutoNamedCard({ card }: { card: JsonRecord }) {
   );
 }
 
+/** The line's icon: another computer, another project's folder, or a fork (`boundary_card` in the core). */
+function boundaryGlyph(icon: string): 'device-desktop' | 'folder' | 'git-branch' {
+  return icon === 'device-desktop' || icon === 'folder' ? icon : 'git-branch';
+}
+
 function ForkBoundary({ card }: { card: JsonRecord }) {
   const { theme } = useTranscriptEnv();
   return (
     <View style={styles.forkBoundary}>
       <View style={[styles.forkRule, { backgroundColor: theme.border }]} />
-      <Glyph name="git-branch" size={14} color={theme.muted} />
+      {str(card, 'agentIcon').length > 0 ? (
+        // Another agent took over this chat: its logo (desktop `fork_boundary_row`).
+        <AgentLogo card={card} size={14} />
+      ) : (
+        <Glyph name={boundaryGlyph(str(card, 'icon'))} size={14} color={theme.muted} />
+      )}
       <Text style={[styles.prose, { color: theme.muted }]}>{str(card, 'text')}</Text>
       <View style={[styles.forkRule, { backgroundColor: theme.border }]} />
     </View>
@@ -466,7 +479,7 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
     <View style={[styles.advisorCard, singleLineShell(theme)]}>
       <Pressable
         onPress={toggle}
-        {...(menuRows.length > 0 ? { onLongPress: () => setMenu(true), nativeID: OWNS_HOLD } : {})}
+        {...(menuRows.length > 0 ? { ...steadyHold(() => setMenu(true)), nativeID: OWNS_HOLD } : {})}
         accessibilityRole="button"
         accessibilityLabel={str(card, 'title')}
         accessibilityHint={menuRows.length > 0 ? 'Hold for Autopilot actions' : undefined}
@@ -546,8 +559,11 @@ export const SuppressedRow = memo(function SuppressedRow({ message }: { message:
   const suppressed = obj(message.suppressed);
   if (suppressed === null) return null;
   switch (str(suppressed, 'kind')) {
-    case 'status':
+    case 'status': {
+      const compaction = obj(suppressed.compaction);
+      if (compaction !== null) return <CompactionRow id={message.id} suppressed={suppressed} compaction={compaction} />;
       return <StatusRows id={message.id} suppressed={suppressed} />;
+    }
     case 'inline':
       return <InlineSuppressed suppressed={suppressed} />;
     default:

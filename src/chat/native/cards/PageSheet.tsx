@@ -150,6 +150,18 @@ const withoutFragment = (url: string): string => url.split('#')[0] ?? url;
 const PAGE_LINK_PATH = /^\/visual\/[0-9a-f]{32}\/link\?/u;
 
 /**
+ * Tells the page that this sheet's ⋯ menu has Ask for changes, so the page's bar at the bottom edge
+ * does not show it a second time. A page that is never told keeps it.
+ *
+ * CDXC:SessionChat 2026-12-23 SEE-ALSO: server/src/visual_pages/kit/send_bar.js in the Ghostex repo
+ * (`data-gx-ask-menu`; the user's choice of "Flat on the bottom" for the phone is the DECISION there).
+ */
+function askMenuScript(inMenu: boolean): string {
+  const change = inMenu ? 'setAttribute("data-gx-ask-menu","")' : 'removeAttribute("data-gx-ask-menu")';
+  return `document.documentElement.${change};true;`;
+}
+
+/**
  * `path` asking the page for no Dark / Light switch of its own, which the sheet's ⋯ menu holds
  * (`?gx-theme-menu=1`, server/src/visual_pages/serve.rs `THEME_MENU_QUERY`), and for its large
  * pictures as their own files the WebView caches, which the page script's viewer takes
@@ -201,9 +213,11 @@ export type PageSheetProps = {
   onOpenLink: (url: string) => void;
   /** The pages starred in this chat (the document's `starredPages`), for the ⋯ menu's Star or Unstar. */
   starredPages?: readonly string[];
+  /** False for a page opened outside its chat, from the waiting card on the Sessions screen. */
+  inChat?: boolean;
 };
 
-export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, onOpenLink }: PageSheetProps) {
+export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, onHide, onOpenLink }: PageSheetProps) {
   useHoldAutoReload(page !== null, 'live-page');
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -289,9 +303,13 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
     [dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
-    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}`,
-    [artBackdrop.glassScript],
+    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}`,
+    [artBackdrop.glassScript, canAskForChanges],
   );
+  useEffect(() => {
+    if (uri === null || !pageLoaded) return;
+    webviewRef.current?.injectJavaScript(askMenuScript(canAskForChanges));
+  }, [uri, pageLoaded, canAskForChanges]);
   /** Takes the page's answer to {@link PENDING_DRAFT_SCRIPT} while one is awaited. */
   const draftReplyRef = useRef<((reply: PendingDraft | null) => void) | null>(null);
   /** The page as it is open now handed over a draft that is kept (pageDrafts.ts). */
@@ -733,6 +751,7 @@ export function PageSheet({ chat, machine, page, starredPages, onClose, onHide, 
                 theme: pageTheme,
                 askForChanges: canAskForChanges,
                 withdraw: canWithdraw,
+                inChat,
               })}
               onTheme={(theme) => {
                 webviewRef.current?.injectJavaScript(setThemeScript(theme));
