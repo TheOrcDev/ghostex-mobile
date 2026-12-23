@@ -12,6 +12,8 @@ export type InboxAnswer = {
   label: string;
   description?: string;
   recommended?: boolean;
+  /** `primary` for the one that goes ahead (Allow). */
+  tone?: string;
   command: unknown;
 };
 
@@ -30,6 +32,8 @@ export type InboxItem = {
   detail: string;
   /** What an approval would allow; null for everything else. */
   allows: { code: string; path: string; more: string; why: string } | null;
+  /** The Live page it is about, by id; empty for everything else. */
+  page: string;
   busy: boolean;
   /** Null when it can only be answered in its chat. */
   answers: InboxAnswer[] | null;
@@ -107,6 +111,7 @@ function itemOf(row: Fields): InboxItem {
           label: text(answer.label),
           description: text(answer.description),
           recommended: answer.recommended === true,
+          tone: text(answer.tone),
           command: answer.command,
         }))
       : null;
@@ -124,6 +129,7 @@ function itemOf(row: Fields): InboxItem {
       typeof row.allows === 'object' && row.allows !== null
         ? { code: text(allows.code), path: text(allows.path), more: text(allows.more), why: text(allows.why) }
         : null,
+    page: text(fields(row.page).pageId),
     busy: row.busy === true,
     answers,
     read: row.read ?? null,
@@ -158,6 +164,25 @@ export function parseInbox(machineId: string, answer: unknown): InboxProject[] {
 /** An item's key over every computer. */
 export function inboxItemKey(machineId: string, item: { sessionId: string; id: string }): string {
   return `${machineId}:${item.sessionId}:${item.id}`;
+}
+
+export type InboxEntry = { project: InboxProject; item: InboxItem };
+
+/**
+ * Everything shown, in the order Catch up goes through it: project by project as listed, in each the chats with pings
+ * before those that only finished something, and in each chat its pings before its finished work.
+ */
+export function inboxInOrder(inbox: InboxList): InboxEntry[] {
+  return inbox.shown.flatMap((project) => {
+    const chats = new Map<string, InboxEntry[]>();
+    for (const item of [...project.pings, ...project.finished]) {
+      if (item.sessionId.length === 0) continue;
+      const entries = chats.get(item.sessionId);
+      if (entries === undefined) chats.set(item.sessionId, [{ project, item }]);
+      else entries.push({ project, item });
+    }
+    return [...chats.values()].flat();
+  });
 }
 
 const open = (project: InboxProject): boolean => project.pings.length + project.finished.length > 0;

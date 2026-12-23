@@ -119,9 +119,12 @@ import {
   ImportChatsCopy,
   LinksCopy,
   ProgressCopy,
+  InboxCopy,
   StripCopy,
   WebPreviewCopy,
 } from '../../copy';
+import { Glyph } from '../../chat/native/cards/icons';
+import { currentInbox } from '../../inbox/store';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import { useInventoryStore } from '../../inventory/store';
 import {
@@ -1736,6 +1739,19 @@ export function useSessionsScreenMenus({
         onPress: () => {
           setOverlay(NONE);
           gbotsSpace.show(true);
+        },
+      });
+    }
+    // The way to the Inbox while nothing waits and no card stands above the bottom bar (triage/TriageDock.tsx).
+    if (currentInbox().loaded) {
+      items.push({
+        kind: 'item',
+        key: 'inbox',
+        label: InboxCopy.title,
+        icon: <Glyph name="inbox" size={14} color={menuIconColor} />,
+        onPress: () => {
+          setOverlay(NONE);
+          navigation.navigate('Inbox');
         },
       });
     }

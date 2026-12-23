@@ -71,6 +71,15 @@ function buttonWidth(label: string, icon: boolean, mark: boolean, fontScale: num
   return label.length * 8.6 * fontScale + 24 + (icon ? 20 : 0) + (mark ? 16 : 0);
 }
 
+/**
+ * What a Live page's button says, here and on the page's card in the chat (`transcript/PageCard.tsx`).
+ *
+ * CDXC:Coordinators 2026-12-23 DECISION: User: "for live pages, we need to see "View live page" button please", then picked
+ * the button for the waiting card, the Inbox bar and the page's card in the chat. It uses the words the Finished cards
+ * already have. In the phone's Inbox bar it supersedes the icon alone (2026-11-19, `iconOnly`) for Live pages only.
+ */
+export const OPEN_PAGE_LABEL = 'Open Live page';
+
 /** Each status's colour, the board's (`CoordinatorBoard.tsx` `GROUP_COLOR`, desktop `group_look`). */
 export const STATUS_COLOR: Record<string, string> = {
   needs: SidebarPalette.ROW_QUESTION,
@@ -205,11 +214,7 @@ export function openWorkReply(reply: JsonRecord, owner: ReplyOwner | null, scope
   const realName = str(reply, 'realName') || name;
   const to = str(reply, 'realTo') || str(reply, 'to');
   const pill =
-    typeof reply.realPill === 'string'
-      ? reply.realPill
-      : typeof reply.pill === 'string'
-        ? reply.pill
-        : undefined;
+    typeof reply.realPill === 'string' ? reply.realPill : typeof reply.pill === 'string' ? reply.pill : undefined;
   openQuestionReply(
     {
       form: typeof reply.form === 'string' ? reply.form : null,
@@ -837,7 +842,9 @@ export function WorkAnswerLine({
     // A form or page offers Reply after its Open (gx-chat-core `questionsReply`).
     const alone =
       (open != null
-        ? (iconOnly ? ICON_BUTTON : buttonWidth(openLabel, true, false, fontScale)) +
+        ? (iconOnly && !isPage
+            ? ICON_BUTTON
+            : buttonWidth(isPage ? OPEN_PAGE_LABEL : openLabel, true, false, fontScale)) +
           (replyButton !== null ? 6 + (replyIcon ? ICON_BUTTON : replyWidthOf(replied, fontScale)) : 0)
         : replyIcon
           ? ICON_BUTTON
@@ -863,16 +870,15 @@ export function WorkAnswerLine({
       return (
         <View style={styles.line}>
           {lead}
-          {iconOnly ? (
+          {iconOnly && isPage !== true ? (
+            <WorkButton keep iconOnly label="Details" icon={openGlyph} onPress={() => dispatch(open as never)} />
+          ) : (
             <WorkButton
               keep
-              iconOnly
-              label={isPage === true ? 'Open page' : 'Details'}
+              label={isPage === true ? OPEN_PAGE_LABEL : openLabel}
               icon={openGlyph}
               onPress={() => dispatch(open as never)}
             />
-          ) : (
-            <WorkButton keep label={openLabel} icon={openGlyph} onPress={() => dispatch(open as never)} />
           )}
           {contextButton}
           {replyButton}
@@ -1368,7 +1374,12 @@ export function WorkMenuList({
 }
 
 const useStyles = themedStyles((P) => ({
-  snoozeLine: { height: StyleSheet.hairlineWidth, marginVertical: 6, marginHorizontal: 10, backgroundColor: P.ink(0.14) },
+  snoozeLine: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 6,
+    marginHorizontal: 10,
+    backgroundColor: P.ink(0.14),
+  },
   column: { width: '100%', minWidth: 0, gap: 6 },
   columnFit: { maxWidth: '100%', minWidth: 0, gap: 6 },
   // One line: choices, Details and Reply align to the right; leading items stay on the left.

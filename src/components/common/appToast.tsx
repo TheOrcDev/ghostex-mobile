@@ -50,6 +50,15 @@ export function clearToast(id: number): void {
   for (const listener of listeners) listener();
 }
 
+/** The room something floating above a screen's bottom bar takes (the Inbox card), which the notice stands above. */
+let lift = 0;
+
+export function setToastLift(points: number): void {
+  if (lift === points) return;
+  lift = points;
+  for (const listener of listeners) listener();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -58,9 +67,10 @@ function subscribe(listener: () => void): () => void {
 /** Clear of the bottom bars and the home indicator, or just above the keyboard while it is up. */
 export function ToastHost() {
   const shown = useSyncExternalStore(subscribe, () => notice);
+  const lifted = useSyncExternalStore(subscribe, () => lift);
   const insets = useSafeAreaInsets();
   const windowHeight = useWindowDimensions().height;
   const keyboardTop = useKeyboardTop();
-  const bottom = keyboardTop !== null ? windowHeight - keyboardTop + 16 : insets.bottom + 96;
+  const bottom = keyboardTop !== null ? windowHeight - keyboardTop + 16 : insets.bottom + 96 + lifted;
   return <NoticeToast notice={shown} bottom={bottom} onDismiss={() => shown !== null && clearToast(shown.id)} />;
 }
