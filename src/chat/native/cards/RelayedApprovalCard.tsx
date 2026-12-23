@@ -53,17 +53,10 @@ export function RelayedApprovalCard({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const [codeOpen, setCodeOpen] = useState(false);
   const [picked, setPicked] = useState(0);
-  // `path` is a key the chat core keeps real: masked where drawn.
-  const shownPath = useWasmMaskedText(str(card, 'path'));
   if (!isTrue(card, 'open')) return <RelayedSettledRow card={card} />;
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
-  const path = str(card, 'path');
-  const code = str(card, 'code');
-  const reason = str(obj(card.reason), 'text');
-  const error = str(card, 'error');
   // A usage limit's pick list (the chat core's `pick_list`) says why in its own wrapped line under
   // the title, not cut off at the end of this one.
   const pickList = isTrue(card, 'pickList');
@@ -115,42 +108,14 @@ export function RelayedApprovalCard({
               {source}
             </Text>
           ) : null,
-          path.length > 0 ? (
-            <ApprovalSpansText key="path" display={card.pathDisplay} fallback={shownPath} style={styles.path} />
-          ) : null,
-          code.length > 0 ? (
-            <ApprovalCommandBox
-              key="code"
-              display={card.codeDisplay}
-              command={code}
-              shell={str(card, 'codeLabel') === 'Command'}
-              expanded={codeOpen}
-              onToggleExpand={() => setCodeOpen((was) => !was)}
-              moreLabel="Show all"
-              lessLabel="Show less"
-            />
-          ) : null,
-          // The computer's own cut of the command ("12 more lines in the terminal"), as on the thread's own card.
-          code.length > 0 && str(card, 'codeCut').length > 0 ? (
-            <Text key="code-cut" style={styles.tip}>
-              {str(card, 'codeCut')}
-            </Text>
-          ) : null,
-          reason.length > 0 ? (
-            <ApprovalSpansText key="reason" display={card.reasonDisplay} fallback={reason} style={styles.reason} />
-          ) : null,
+          <RelayedAsk key="ask" card={card} />,
           // The phone has no hover, so what a lasting choice changes is said under the card.
           ...lasting.map((tip, index) => (
             <Text key={`tip:${index}`} style={styles.tip}>
               {tip}
             </Text>
           )),
-          str(card, 'autoBlockAt').length > 0 ? <AutoBlockLine key="auto-block" at={str(card, 'autoBlockAt')} /> : null,
-          error.length > 0 ? (
-            <Text key="error" style={styles.error}>
-              {error}
-            </Text>
-          ) : null,
+          <RelayedAskEnd key="end" card={card} />,
           pickList ? (
             <PickList key="picks" choices={choices} picked={pick} busy={busy} onPick={setPicked} />
           ) : null,
@@ -187,6 +152,54 @@ export function RelayedApprovalCard({
       ]}
       footerEnd={autopilot ? [] : buttons}
     />
+  );
+}
+
+/** What an open card asks about: its path, its command or arguments with Show all, and the reason.
+ * Catch up shows the same inside its card (InboxCatchUp.tsx). */
+export function RelayedAsk({ card }: { card: JsonRecord }) {
+  const styles = useStyles();
+  const [codeOpen, setCodeOpen] = useState(false);
+  // `path` is a key the chat core keeps real: masked where drawn.
+  const shownPath = useWasmMaskedText(str(card, 'path'));
+  const code = str(card, 'code');
+  const reason = str(obj(card.reason), 'text');
+  return (
+    <>
+      {str(card, 'path').length > 0 ? (
+        <ApprovalSpansText display={card.pathDisplay} fallback={shownPath} style={styles.path} />
+      ) : null}
+      {code.length > 0 ? (
+        <ApprovalCommandBox
+          display={card.codeDisplay}
+          command={code}
+          shell={str(card, 'codeLabel') === 'Command'}
+          expanded={codeOpen}
+          onToggleExpand={() => setCodeOpen((was) => !was)}
+          moreLabel="Show all"
+          lessLabel="Show less"
+        />
+      ) : null}
+      {/* The computer's own cut of the command ("12 more lines in the terminal"), as on the thread's own card. */}
+      {code.length > 0 && str(card, 'codeCut').length > 0 ? (
+        <Text style={styles.tip}>{str(card, 'codeCut')}</Text>
+      ) : null}
+      {reason.length > 0 ? (
+        <ApprovalSpansText display={card.reasonDisplay} fallback={reason} style={styles.reason} />
+      ) : null}
+    </>
+  );
+}
+
+/** When an open card closes by itself, and why its last answer did not land. */
+export function RelayedAskEnd({ card }: { card: JsonRecord }) {
+  const styles = useStyles();
+  const error = str(card, 'error');
+  return (
+    <>
+      {str(card, 'autoBlockAt').length > 0 ? <AutoBlockLine at={str(card, 'autoBlockAt')} /> : null}
+      {error.length > 0 ? <Text style={styles.error}>{error}</Text> : null}
+    </>
   );
 }
 

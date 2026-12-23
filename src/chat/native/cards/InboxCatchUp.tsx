@@ -8,12 +8,16 @@
  * Since 2026-12-09 (Q1008 B on gx-chat-core's inbox_catch_up.rs: one card of a fixed size, every
  * action in a bar at its bottom) the sheet keeps one height for every step, every ask shows in it
  * (its question, description and answers; a page ask's page opens in the page sheet from its Open
- * page), and the bar at the bottom holds Later, Snooze, Not needed and the card's next step. The
+ * page), and the bar at the bottom holds Later, Snooze, Dismiss and the card's next step. The
  * desktop's list beside the card is left out here; the progress line says where the run is.
  *
  * Since 2026-12-15 (W510 on gx-chat-core's inbox_catch_up.rs) the run goes through every ping and
  * every Finished status, not only pages: one that is not a page shows what its floating card says
- * (`RowContent`: description, Details, link) with its answers and Reply in the bar.
+ * (`RowContent`: description, Details, link) with its Reply in the bar.
+ *
+ * Since 2026-12-23 (W860 on gx-chat-core's inbox_catch_up.rs) the answers stand one under another
+ * right above the bar (`Answers`), an approval shows what it asks and is answered here, every item
+ * can be snoozed, and the last step can be undone for a few seconds, on the end card too.
  *
  * CDXC:Coordinators 2026-12-06 SEE-ALSO: the user's decision lives in the main repo's
  * packages/gx-chat-core/src/extras/inbox_catch_up.rs; the desktop draws the same run
@@ -24,6 +28,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
+import type { RustChat } from '../../rust/useRustChat';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
 import { Sheet } from '../composer/Sheet';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -32,6 +37,9 @@ import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
 import { openWorkReply, WorkDescription } from './workItemParts';
+import { ApprovalSpansText } from './ApprovalText';
+import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
+import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
 type Dispatch = (action: never) => void;
@@ -160,16 +168,78 @@ function CatchUpBody({
           {phase === 'pause' ? <Pause pause={obj(value.pause)} /> : null}
           {phase === 'end' ? <End end={obj(value.end)} /> : null}
         </ScrollView>
-        {undo !== null && phase !== 'end' ? <Undo undo={undo} dispatch={dispatch} /> : null}
+        {undo !== null ? <Undo undo={undo} dispatch={dispatch} /> : null}
       </View>
+      {phase === 'ask' ? <Answers ask={obj(value.ask)} dispatch={dispatch} /> : null}
       <Bar value={value} dispatch={dispatch} onReply={onReply} />
     </View>
   );
 }
 
-/** The bar at the bottom, in the same place on every card: Later, Snooze and Not needed (an ask's)
- * on the left, the card's next step on the right (Read, an ask's answers, Go to the asks, Back to
- * the chat). Snooze shows its lengths in the bar itself. */
+/** The answers of an ask, one under another right above the bar, each with what picking it means
+ * (desktop inbox_catch_up/answers.rs, which numbers them for its keys). */
+function Answers({ ask, dispatch }: { ask: JsonRecord | null; dispatch: Dispatch }) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const answers = arr(ask?.answers)
+    .map(obj)
+    .filter((answer): answer is JsonRecord => answer !== null);
+  if (answers.length === 0) return null;
+  return (
+    <ScrollView style={styles.answers} contentContainerStyle={styles.answersContent}>
+      {answers.map((answer, index) => {
+        const label = str(answer, 'label');
+        const tooltip = str(answer, 'tooltip');
+        const description = str(answer, 'description') || (tooltip !== label ? tooltip : '');
+        const recommended = isTrue(answer, 'recommended');
+        const busy = isTrue(answer, 'busy');
+        const command = obj(answer.command);
+        return (
+          <Pressable
+            key={`${str(ask, 'seq')}:${index}`}
+            accessibilityRole="button"
+            accessibilityLabel={recommended ? `${label}, Recommended` : label}
+            disabled={busy}
+            onPress={() => command !== null && dispatch(command as never)}
+            style={({ pressed }) => [
+              styles.answer,
+              { backgroundColor: pressed ? P.neutralFillPressed : P.neutralFill, opacity: busy ? 0.5 : 1 },
+            ]}
+          >
+            <View style={styles.answerWords}>
+              <Text style={styles.answerLabel}>{label}</Text>
+              {description.length > 0 ? <Text style={styles.answerHint}>{description}</Text> : null}
+            </View>
+            {recommended ? <Text style={styles.answerHint}>Recommended</Text> : null}
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+}
+
+/** The words that led to an item ("You asked for this"), under its text. */
+function Why({ why }: { why: JsonRecord | null }) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const words = str(why, 'text');
+  if (words.length === 0) return null;
+  return (
+    <View style={styles.why}>
+      <Glyph name="message" size={13} color={P.cardMuted} />
+      <View style={styles.answerWords}>
+        <Text style={styles.answerHint}>{str(why, 'label')}</Text>
+        <Text style={styles.whyText} numberOfLines={4}>
+          {words}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** The bar at the bottom, in the same place on every card: Later, Snooze and Dismiss (an ask's)
+ * on the left, the card's next step on the right (Reply, Read, Go to the asks, Back to the chat).
+ * Snooze shows its lengths in the bar itself. */
 function Bar({
   value,
   dispatch,
@@ -186,12 +256,15 @@ function Bar({
   const run = (command: JsonRecord | null) => {
     if (command !== null) dispatch(command as never);
   };
-  const askKey = str(ask, 'key');
-  if (phase === 'ask' && ask !== null && snoozing === askKey) {
+  // The item on the card: every one can be put off (gx-chat-core `extras::row_snooze`).
+  const item = phase === 'status' ? obj(value.card) : phase === 'ask' ? ask : null;
+  const itemKey = str(item, 'key');
+  const snooze = arr(item?.snooze);
+  if (snooze.length > 0 && itemKey.length > 0 && snoozing === itemKey) {
     return (
       <View style={styles.bar}>
         <Text style={styles.muted}>Snooze for</Text>
-        {arr(ask.snooze)
+        {snooze
           .map(obj)
           .filter((length): length is JsonRecord => length !== null)
           .map((length, index) =>
@@ -214,16 +287,23 @@ function Bar({
       </View>
     );
   }
+  const snoozeButton =
+    snooze.length > 0 && itemKey.length > 0 ? (
+      <FilledButton label="Snooze" onPress={() => setSnoozing(itemKey)} />
+    ) : null;
   let left: ReactNode = null;
   let right: ReactNode = null;
   if (phase === 'status') {
     const card = obj(value.card) ?? {};
     left = (
-      <FilledButton icon="clock" label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />
+      <>
+        <FilledButton icon="clock" label={str(card, 'laterLabel') || 'Later'} onPress={() => run(obj(card.later))} />
+        {snoozeButton}
+      </>
     );
     const read = <FilledButton label={str(card, 'readLabel') || 'Read'} onPress={() => run(obj(card.read))} />;
-    // A to-do style status (`note`): its Reply beside Read, as its floating card's.
-    const reply = replyButton(obj(card.row), onReply);
+    // Reply beside Read, on a Live page too: words to the agent need no trip to the page's end.
+    const reply = replyButton({ reply: card.reply, replied: str(obj(card.row), 'replied') }, onReply);
     right =
       reply !== null ? (
         <>
@@ -236,7 +316,9 @@ function Bar({
   } else if (phase === 'ask' && ask !== null) {
     const dismiss = obj(ask.dismiss);
     const isPage = obj(obj(obj(ask.open)?.page))?.url !== undefined;
-    const answers = isPage
+    // The answers a list above the bar does not have: a pick of several.
+    const answers =
+      isPage || Array.isArray(ask.answers)
       ? []
       : arr(obj(ask.row)?.buttons)
           .map(obj)
@@ -248,7 +330,7 @@ function Bar({
           label={str(obj(ask.later), 'label') || 'Later'}
           onPress={() => run(obj(obj(ask.later)?.command))}
         />
-        {arr(ask.snooze).length > 0 ? <FilledButton label="Snooze" onPress={() => setSnoozing(askKey)} /> : null}
+        {snoozeButton}
         {dismiss !== null ? (
           <FilledButton label={str(dismiss, 'label')} onPress={() => run(obj(dismiss.command))} />
         ) : null}
@@ -265,7 +347,7 @@ function Bar({
             />
           ))}
         </>
-      ) : obj(ask.open) !== null ? (
+      ) : obj(ask.open) !== null && !Array.isArray(ask.answers) ? (
         <FilledButton label="Open page" onPress={() => run(obj(ask.open))} />
       ) : null;
     const reply = replyButton(obj(ask.row), onReply);
@@ -348,27 +430,37 @@ function RowContent({ row, dispatch }: { row: JsonRecord; dispatch: Dispatch }) 
   );
 }
 
-/** A ping in the card: its thread, its title and what its floating card says. */
+/** A ping in the card: what it is and who it is from, its title, what its floating card says or
+ * what an approval asks, and the words that led to it. */
 function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const row = obj(ask.row) ?? {};
   const open = obj(ask.open);
   const isPage = obj(obj(open?.page))?.url !== undefined;
-  const thread = str(row, 'thread');
-  const asks = isTrue(row, 'needs');
-  const word = asks ? 'Ask' : 'Ping';
+  const approval = obj(ask.approval);
+  const title = str(ask, 'title');
   return (
-    <View style={styles.card}>
-      <View style={styles.cardTop}>
-        <Glyph name={asks ? 'help-circle' : 'bell'} size={13} color={asks ? '#f472b6' : P.cardMuted} />
-        <Text style={styles.cardThread} numberOfLines={1}>
-          {thread.length > 0 ? `${word} · ${thread}` : word}
-        </Text>
-      </View>
-      <Text style={styles.askTitle}>{str(ask, 'title')}</Text>
+    <View style={styles.askCard}>
+      <Text style={styles.muted}>
+        {[str(ask, 'from'), str(row, 'age')].filter((part) => part.length > 0).join(' · ')}
+      </Text>
+      {approval !== null ? (
+        <ApprovalSpansText display={approval.titleDisplay} fallback={title} style={styles.askTitle} />
+      ) : (
+        <Text style={styles.askTitle}>{title}</Text>
+      )}
       <GoneNotice gone={obj(ask.gone)} dispatch={dispatch} />
       {!isPage ? <RowContent row={row} dispatch={dispatch} /> : null}
+      {approval !== null ? (
+        <>
+          <RelayedAsk card={approval} />
+          <RelayedAskEnd card={approval} />
+          {hasAutopilotLine(approval.autopilot) ? (
+            <AutopilotLine line={approval.autopilot} dispatch={dispatch as RustChat['dispatch']} buttons={[]} />
+          ) : null}
+        </>
+      ) : null}
       {isPage ? (
         <Pressable
           accessibilityRole="button"
@@ -380,6 +472,7 @@ function AskCard({ ask, dispatch }: { ask: JsonRecord; dispatch: Dispatch }) {
           <Text style={styles.muted}>Open page to answer</Text>
         </Pressable>
       ) : null}
+      <Why why={obj(ask.why)} />
     </View>
   );
 }
@@ -412,6 +505,11 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
   const read = obj(card.read);
   const later = obj(card.later);
   const open = obj(card.open);
+  // The desktop's double check over its list's Finished part, which the phone does not draw.
+  const readAll =
+    arr(obj(value.listView)?.sections)
+      .map((section) => obj(obj(section)?.readAll))
+      .find((found) => obj(found?.command) !== null) ?? null;
   const tx = useRef(new Animated.Value(0)).current;
   const actions = useRef({ read, later });
   actions.current = { read, later };
@@ -448,7 +546,7 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
       <Animated.View {...pan.panHandlers} style={[styles.card, { transform: [{ translateX: tx }, { rotate }] }]}>
         <View style={styles.cardTop}>
           <Text style={styles.cardThread} numberOfLines={1}>
-            {str(card, 'thread')}
+            {str(card, 'from') || str(card, 'thread')}
           </Text>
           <Text style={styles.muted}>{str(card, 'place')}</Text>
         </View>
@@ -466,12 +564,18 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
         <Text style={styles.cardTitle}>{str(card, 'title')}</Text>
         <GoneNotice gone={obj(card.gone)} dispatch={dispatch} />
         {note !== null ? <RowContent row={note} dispatch={dispatch} /> : null}
+        <Why why={obj(card.why)} />
         <View style={styles.sentLine}>
           <Glyph name="file" size={13} color={P.cardMuted} />
           <Text style={styles.muted}>{str(card, 'sent')}</Text>
         </View>
       </Animated.View>
       <Text style={styles.hint}>{str(card, 'hint')}</Text>
+      {readAll !== null ? (
+        <View style={styles.readAll}>
+          <FilledButton icon="checks" label={str(readAll, 'label')} onPress={() => dispatch(readAll.command as never)} />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -639,6 +743,32 @@ const useStyles = themedStyles((P) => ({
     borderTopColor: P.inputBorder,
   },
   barSpacer: { flex: 1 },
+  askCard: { gap: 10, paddingVertical: 4 },
+  answers: { flexGrow: 0, flexShrink: 0, maxHeight: 280 },
+  answersContent: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 8 },
+  answer: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  answerWords: { flex: 1, minWidth: 0 },
+  answerLabel: { fontSize: PROSE_SIZE, fontWeight: '500', color: P.foreground },
+  answerHint: { fontSize: 12, lineHeight: 17, color: P.cardMuted },
+  why: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    backgroundColor: P.ink(0.04),
+  },
+  whyText: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.prose },
+  readAll: { flexDirection: 'row', justifyContent: 'center', marginTop: 12 },
   askTitle: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: P.foreground },
   progress: { flexDirection: 'row', gap: 4 },
   segment: { flex: 1, height: 3, borderRadius: 2 },
