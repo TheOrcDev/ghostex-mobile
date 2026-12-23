@@ -760,6 +760,9 @@
       },
       {
         "row": "closeInactive"
+      },
+      {
+        "row": "closeProject"
       }
     ],
     "phoneRow": [

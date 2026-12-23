@@ -27,6 +27,20 @@ function menuIcon(item: SidebarMenuItem, foreground: string): ReactElement | und
   });
 }
 
+/**
+ * The key of a row or button that asks "Are you sure?" in its own place: what it runs, not where it stands. The list can
+ * change between the two taps, and by its place the question would pass to the row that moved there, whose command the
+ * second tap would then run. Close Below's sessions are sorted: the same ones in another order are the same question.
+ *
+ * SEE-ALSO: apps/desktop/src/app/native_sidebar/menu_state.rs `row_confirm_id`, the desktop's same rule.
+ */
+function confirmKey(command: SidebarMenuCommand): string {
+  if (command.type === 'command' && command.message.type === 'closeSessions') {
+    return JSON.stringify({ ...command.message, sessionIds: [...command.message.sessionIds].sort() });
+  }
+  return JSON.stringify(command);
+}
+
 export type SidebarMenuView = {
   /** The opened submenu's label, or null at the root. */
   openedLabel: string | null;
@@ -84,12 +98,13 @@ export function sidebarMenuView(
         key,
         buttons: item.quick.map((button, buttonIndex) => {
           const buttonCommand = button.command;
+          const buttonAsks = buttonCommand !== undefined && commandConfirmsInPlace(buttonCommand);
           return {
-            key: `${key}:${buttonIndex}`,
+            key: buttonAsks ? `${prefix}:quick:${confirmKey(buttonCommand)}` : `${key}:${buttonIndex}`,
             label: button.label ?? '',
             icon: menuIcon(button, foreground),
             disabled: button.disabled || buttonCommand === undefined,
-            confirm: buttonCommand !== undefined && commandConfirmsInPlace(buttonCommand),
+            confirm: buttonAsks,
             onPress: buttonCommand === undefined ? () => undefined : () => handlers.run(buttonCommand),
           };
         }),
@@ -103,6 +118,7 @@ export function sidebarMenuView(
     }
     const children = item.children;
     const command = item.command;
+    const asks = children === undefined && command !== undefined && commandConfirmsInPlace(command);
     const onPress =
       children !== undefined
         ? () => handlers.openPath([...opened, label])
@@ -111,13 +127,13 @@ export function sidebarMenuView(
           : () => undefined;
     const base = {
       kind: 'item' as const,
-      key,
+      key: asks ? `${prefix}:${confirmKey(command)}` : key,
       label,
       selected: item.checked,
       submenu: children !== undefined,
       destructive: item.danger === true,
       disabled: item.disabled || (children === undefined && command === undefined),
-      confirm: children === undefined && command !== undefined && commandConfirmsInPlace(command),
+      confirm: asks,
       suffix: item.suffix,
       onPress,
     };

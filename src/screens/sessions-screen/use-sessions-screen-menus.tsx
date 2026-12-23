@@ -306,6 +306,8 @@ export type SessionsScreenMenusDeps = {
     },
   ) => Promise<void>;
   sessionsForProject: (target: MachineRecord, header: ProjectHeaderItem) => GhostexSession[];
+  /** Parks a computer's project in Recent Projects (`closeProject` in ./use-sessions-screen-actions.ts). */
+  closeProject: (target: MachineRecord, projectId: string) => Promise<void>;
   setOverlay: (overlay: Overlay) => void;
   /**
    * Closes the long-press session menu, then runs `work` once the menu has gone (iOS; at once on Android), for a row
@@ -341,6 +343,7 @@ export function useSessionsScreenMenus({
   runQuickAction,
   runSessionCommand,
   sessionsForProject,
+  closeProject,
   setOverlay,
   closeSessionMenuThen,
   setTransientStatus,
@@ -750,8 +753,8 @@ export function useSessionsScreenMenus({
       if (scope.project === undefined) throw new Error(`Menu message ${message.type} needs a project.`);
       return scope.project;
     };
-    // Close, Close Below, Close Inactive, Remove Worktree and Make Coordinator asked "Are you sure?" on their own
-    // row already (./confirm-commands.ts), so they act at once.
+    // Close, Close Below, Close Inactive, Close Project, Remove Worktree and Make Coordinator asked "Are you sure?" on
+    // their own row already (./confirm-commands.ts), so they act at once.
     switch (message.type) {
       case 'closeSession': {
         const action = closeSessionAction(requireSession().item.session, 'phone.sessionMenu');
@@ -864,6 +867,14 @@ export function useSessionsScreenMenus({
         const { header } = requireProject();
         const inactive = sessionsForProject(machine, header).filter(isInactiveSession);
         void runBulkSessionActions(machine, inactive.map(closeSessionActionFrom('phone.closeInactive')));
+        return;
+      }
+      case 'closeWorkspaceProjectForGroup': {
+        const { header } = requireProject();
+        const copy = header.closeTarget ?? { machineId: machine.id, projectId: header.projectId };
+        const target = useMachinesStore.getState().machines.find((entry) => entry.id === copy.machineId);
+        setOverlay(NONE);
+        if (target !== undefined) void closeProject(target, copy.projectId);
         return;
       }
       default: {
@@ -1261,6 +1272,7 @@ export function useSessionsScreenMenus({
         groupId: header.projectKey,
         projectId: header.projectId,
         isWorktree: header.icon.isWorktree,
+        isHome: home,
         sessions: sessionsForProject(ctx.machine, header),
         collectionId: collectionIdForProject(summary?.projectCollectionsState ?? null, header.projectId),
         collections: summary?.projectCollections ?? [],

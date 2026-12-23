@@ -870,6 +870,7 @@ export default function SessionsScreen({ navigation }: Props) {
     runCreationFlow,
     reconnectMachine,
     runQuickAction,
+    closeProject,
     sessionsForProject,
   } = actions;
 
@@ -916,6 +917,7 @@ export default function SessionsScreen({ navigation }: Props) {
     attach: (target, session) => attach(target, session),
     runBulkSessionActions,
     snoozeSession,
+    closeProject,
     openAddProject,
     openNewSession: () => openNewSessionSheet(),
     notify: (notice) => setTransientStatus(notice.message, { title: notice.title }),
@@ -1012,6 +1014,7 @@ export default function SessionsScreen({ navigation }: Props) {
     runQuickAction,
     runSessionCommand,
     sessionsForProject,
+    closeProject,
     setOverlay,
     closeSessionMenuThen,
     setTransientStatus,
