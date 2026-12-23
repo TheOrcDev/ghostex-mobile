@@ -422,6 +422,8 @@ export const TriageCopy = localized({
   /** The header of the first of several questions in a row. */
   stepHeader: (header: string, steps: number) => (header.length > 0 ? `${header} · 1 of ${steps}` : `1 of ${steps}`),
   openQuestion: 'Open Question',
+  /** While the chat is read: what it asks decides which button stands here. */
+  readingQuestion: 'Loading…',
   /** The Finished cards' own words for a Live page's button. */
   openPage: 'Open Live page',
   openChat: 'Open Chat',
