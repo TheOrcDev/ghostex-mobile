@@ -37,7 +37,7 @@ import type { VoiceDockTab } from './dockTypes';
 import { FreefallMenuSheet } from './FreefallMenuSheet';
 import { FreefallTab } from './FreefallTab';
 import type { VoiceDockController } from './hooks';
-import { FreefallAppIcon } from './voiceIcons';
+import { FreefallIcon } from './voiceIcons';
 
 export type VoiceAgentDockProps = {
   /** Unified headless controller from `useVoiceDockController`. */
@@ -266,9 +266,9 @@ export default function VoiceAgentDock({
       {
         key: 'freefall',
         label: RemoteScreenVoiceCopy.tabFreefall,
-        icon: () => (
+        icon: (color) => (
           <TabIconWithBadge
-            icon={<FreefallAppIcon size={16} />}
+            icon={<FreefallIcon size={16} color={color} />}
             dotColor={
               dock.hasPendingFreefallConfirm && dock.activeTab !== 'freefall' ? REMOTE_SCREEN_COLORS.confirm : null
             }

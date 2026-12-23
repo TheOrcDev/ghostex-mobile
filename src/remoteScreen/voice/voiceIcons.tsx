@@ -1,25 +1,21 @@
 /**
- * Brand app icons used in the Remote screen voice drawer (`VoiceAgentDock.tsx` and `FreefallOverlay.tsx`).
+ * Icons of Freefall and Ghostex used in the Remote screen voice drawer (`VoiceAgentDock.tsx` and `FreefallOverlay.tsx`).
  */
 
 import { Image, StyleSheet } from 'react-native';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const FREEFALL_ICON_SOURCE = require('./freefall-icon.png');
+import { RemoteScreenIcon } from '../ui';
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const GHOSTEX_ICON_SOURCE = require('../../../assets/icon.png');
 
-/** Freefall app icon (`16 pt` in tabs, `20 pt` in trackpad strip, `56 pt` in off state). */
-export function FreefallAppIcon({ size = 18 }: { size?: number }) {
-  const radius = Math.round(size * 0.24);
-  return (
-    <Image
-      source={FREEFALL_ICON_SOURCE}
-      style={[styles.brandImage, { width: size, height: size, borderRadius: radius }]}
-      resizeMode="contain"
-      accessibilityIgnoresInvertColors
-    />
-  );
+/**
+ * CDXC:Freefall 2026-12-24 DECISION: Freefall's icon on the phone is the parachute the desktop app shows
+ * (`titlebar/parachute.svg`), not the Freefall project's own app icon: "The icon we agreed on is like a parachute.
+ * It's already in the app." It takes the colour of the text beside it.
+ */
+export function FreefallIcon({ size = 16, color }: { size?: number; color: string }) {
+  return <RemoteScreenIcon name="parachute" size={size} color={color} strokeWidth={size > 24 ? 1.6 : 1.9} />;
 }
 
 /** Ghostex app icon (`18 pt` in Agents caption rows, `52 pt` in idle Agents tab). */
