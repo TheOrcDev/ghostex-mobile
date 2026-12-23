@@ -9,12 +9,23 @@
 
 const PENDING_TTL_MS = 8_000;
 
-let pending: { sessionKey: string; at: number } | null = null;
+let pending: { sessionKey: string; item: string | null; at: number } | null = null;
+let aimed: { sessionKey: string; item: string | null; at: number } | null = null;
 const listeners = new Set<() => void>();
+
+/** The next open of this session is for one of its asks (a tap on it in the Inbox), not the first open one; null opens
+ * the chat with no ask's details (`inbox/tour.ts` starts Catch up over it). */
+export function aimAskDetails(sessionKey: string, item: string | null): void {
+  aimed = { sessionKey, item, at: Date.now() };
+}
 
 export function requestOpenAskDetails(sessionKey: string): void {
   if (sessionKey.length === 0) return;
-  pending = { sessionKey, at: Date.now() };
+  const aim = aimed !== null && aimed.sessionKey === sessionKey && Date.now() - aimed.at <= PENDING_TTL_MS;
+  const item = aim ? (aimed?.item ?? null) : null;
+  aimed = null;
+  if (aim && item === null) return;
+  pending = { sessionKey, item, at: Date.now() };
   for (const listener of listeners) listener();
 }
 
@@ -32,6 +43,11 @@ export function hasPendingAskDetails(sessionKey: string): boolean {
     return false;
   }
   return pending.sessionKey === sessionKey;
+}
+
+/** The ask the pending request names, or null for the first open one. */
+export function pendingAskItem(): string | null {
+  return pending?.item ?? null;
 }
 
 export function consumePendingAskDetails(sessionKey: string): boolean {

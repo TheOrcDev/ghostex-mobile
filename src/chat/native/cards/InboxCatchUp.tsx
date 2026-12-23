@@ -30,6 +30,7 @@ import { Animated, PanResponder, Platform, Pressable, ScrollView, Text, useWindo
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { runSnoozeChoice } from '../../../components/common/dialog/pickSnoozeEnd';
+import { inboxTourNext, inboxTourWaits, subscribeInboxTour, takeInboxTourStart } from '../../../inbox/tour';
 import { Sheet } from '../composer/Sheet';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
@@ -88,8 +89,8 @@ export function catchUpButtonWidth(value: JsonRecord | null): number {
   return 8 + 12 + (count > 0 ? 4 + String(count).length * 8 : 0) + 2;
 }
 
-/** Tells the core each ask the run reaches (`seq`) was opened, and closes the end card after its
- * `closeAfterMs`. */
+/** Tells the core each ask the run reaches (`seq`) was opened, and does what the last card does by
+ * itself after a while. */
 export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
   const phase = str(value, 'phase');
   const ask = obj(value?.ask);
@@ -103,12 +104,46 @@ export function useCatchUpRun(value: JsonRecord | null, dispatch: Dispatch) {
     // `ask` is read once per new `seq`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seq]);
-  const closeAfter = phase === 'end' ? Number(obj(value?.end)?.closeAfterMs ?? 2000) : 0;
+  // The end closes itself, and a pause goes on when the next chat needs no naming (gx-chat-core inbox_catch_up/tour.rs).
+  const end = phase === 'end' ? obj(value?.end) : null;
+  const pause = phase === 'pause' ? obj(value?.pause) : null;
+  const wait = end !== null ? Number(end.closeAfterMs ?? 2000) : typeof pause?.goAfterMs === 'number' ? pause.goAfterMs : null;
+  const command = JSON.stringify(obj(end?.back)?.command ?? obj(pause?.go)?.command ?? null);
   useEffect(() => {
-    if (closeAfter <= 0) return;
-    const timer = setTimeout(() => dispatch({ type: 'inboxCatchUp', op: 'close' } as never), closeAfter);
+    if (wait === null || command === 'null') return;
+    const timer = setTimeout(() => dispatch(JSON.parse(command) as never), wait);
     return () => clearTimeout(timer);
-  }, [closeAfter, dispatch]);
+  }, [wait, command, dispatch]);
+}
+
+/** This chat's Catch up as one stop of a run through every project (`inbox/tour.ts`): starts it once its Inbox came
+ * in, and keeps what comes next up to date. */
+export function useCatchUpStop(sessionKey: string | null, document: ChatDocument | null, dispatch: Dispatch) {
+  const [, setTick] = useState(0);
+  const ready = dockCatchUpButton(document) !== null;
+  const open = dockCatchUp(document) !== null;
+  const told = useRef('');
+  useEffect(() => subscribeInboxTour(() => setTick((tick) => tick + 1)), []);
+  const waits = sessionKey !== null && inboxTourWaits(sessionKey);
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setInterval(() => setTick((tick) => tick + 1), 1000);
+    return () => clearInterval(timer);
+  }, [waits]);
+  // Runs after every draw: each of these ticks may have changed what comes next.
+  useEffect(() => {
+    if (sessionKey === null) return;
+    const next = inboxTourNext(sessionKey);
+    if (next === undefined) return;
+    const now = JSON.stringify(next);
+    if (takeInboxTourStart(sessionKey, ready)) {
+      told.current = now;
+      dispatch({ type: 'inboxCatchUp', op: 'start', tour: { next } } as never);
+    } else if (open && told.current !== now) {
+      told.current = now;
+      dispatch({ type: 'inboxCatchUp', op: 'tour', tour: { next } } as never);
+    }
+  });
 }
 
 /** The run's card in a sheet: a status, the pause, an ask, or the end. */
