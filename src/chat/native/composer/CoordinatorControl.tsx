@@ -48,6 +48,17 @@ export type CoordinatorDraft = {
   firstRequest: string;
 };
 type Option = { value: string; label: string };
+/** A switch the coordinator or the user changed without a review (`panel set`), newest first. */
+type Change = {
+  number: number;
+  at: string;
+  by: string;
+  label: string;
+  isOn: boolean;
+  undoneAt: string;
+  undoneBy: string;
+  canUndo: boolean;
+};
 type Page = {
   draft: CoordinatorDraft;
   revision: string;
@@ -56,6 +67,9 @@ type Page = {
   defaults: Omit<Config, 'sections'> & { sections: { id: string; label: string; body: string }[]; firstLine: string };
   agents: { agentId: string; name: string; models: (Option & { efforts: Option[] })[] }[];
   computers: { host: string; main: string | null; rows: { id: string; name: string; available: boolean }[] };
+  /** Absent on a computer with an older Ghostex. */
+  changes?: Change[];
+  stamp?: string;
 };
 const tabs = [
   'Thread rules',
@@ -72,6 +86,35 @@ const destinations = tabs.map((label, value) => ({
   value,
   detail: value < 3 ? 'Coordinator' : value < 6 ? 'Instructions' : 'Advanced',
 }));
+
+const plainObject = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** `draft` with what changed from `old` to `latest` taken over wherever the user had not edited it. */
+function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
+  if (plainObject(draft) && plainObject(latest)) {
+    const was = plainObject(old) ? old : {};
+    const out: Record<string, unknown> = {};
+    for (const k of new Set([...Object.keys(draft), ...Object.keys(latest)])) {
+      if (!(k in draft) && k in was) continue; // Removed by the user.
+      if (!(k in latest) && k in draft && same(draft[k], was[k])) continue;
+      out[k] = rebase(was[k], draft[k], latest[k]);
+    }
+    return out;
+  }
+  return same(draft, old) ? latest : draft;
+}
+
+const changeTitle = (c: Change) => c.label + ' turned ' + (c.isOn ? 'on' : 'off');
+const who = (by: string) => (by === 'you' ? 'you' : 'this coordinator');
+const clock = (at: string) =>
+  new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const changeDetail = (c: Change) =>
+  'By ' + who(c.by) + ' · ' + clock(c.at) + (c.undoneAt ? ' · Undone by ' + who(c.undoneBy) + ' · ' + clock(c.undoneAt) : '');
+
+/** How often an open panel asks whether something changed. */
+const WATCH_EVERY_MS = 3000;
 
 function diff(a: unknown, b: unknown, key = ''): string[] {
   if (a === b) return [];
@@ -139,10 +182,72 @@ export function CoordinatorControl({
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
     [tryCase, setTry] = useState<number | null>(null);
+  const live = useRef({ busy, page, draft, proposal, edit });
+  live.current = { busy, page, draft, proposal, edit };
   useHoldAutoReload(open, 'coordinator-control');
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [open, tab, review, edit, error]);
+
+  const request = (op: string, more: object = {}) =>
+    sessionChatRpc(machine, 'coordinatorControlPanel', { op, projectId, sessionId, ...more });
+  /** Reads the panel again and keeps the user's unsaved edits. */
+  const refresh = async (seen: string | undefined) => {
+    const answer = await request('read');
+    if (answer.error !== null) return;
+    const latest = answer.result as Page;
+    const now = live.current;
+    // Something the user started meanwhile brings its own answer.
+    if (now.busy || !now.page || !now.draft || now.page.stamp !== seen) return;
+    if (now.proposal && latest.pending.id !== now.page.pending.id) {
+      setProposal(false);
+      setReview(false);
+      setDraft(latest.draft);
+    } else if (now.proposal && latest.pending.draft && same(now.draft, now.page.pending.draft)) {
+      setDraft(latest.pending.draft);
+    } else {
+      const next = rebase(now.page.draft, now.draft, latest.draft) as CoordinatorDraft;
+      if (now.edit !== null && now.edit > next.config.rules.length) setEdit(null);
+      setDraft(next);
+    }
+    setPage(latest);
+  };
+  const undo = async (number: number) => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const answer = await request('undo', { number });
+      if (answer.error !== null) throw Error(answer.error.message);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+      live.current = { ...live.current, busy: false };
+    }
+    await refresh(live.current.page?.stamp).catch(() => {});
+  };
+  // Shows what the coordinator (or another device) changes while the panel is open.
+  const watched = open && Boolean(sessionId) && Boolean(page?.stamp);
+  useEffect(() => {
+    if (!watched) return;
+    let asking = false;
+    const timer = setInterval(() => {
+      const seen = live.current.page?.stamp;
+      if (asking || live.current.busy || !seen) return;
+      asking = true;
+      request('stamp')
+        .then((answer) => {
+          if (answer.error === null && (answer.result as { stamp: string }).stamp !== seen) return refresh(seen);
+        })
+        .catch(() => {})
+        .finally(() => {
+          asking = false;
+        });
+    }, WATCH_EVERY_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watched, projectId, sessionId]);
 
   const call = async (op: string) => {
     if (busy) return;
@@ -256,6 +361,13 @@ export function CoordinatorControl({
     const c = d.config,
       def = data.defaults,
       pending = data.pending.id && !proposal;
+    // The coordinator's own latest change, on every page but the one that lists them all.
+    const recent =
+      tab !== 6 && !review && edit === null
+        ? data.changes?.find(
+            (v) => v.by === 'coordinator' && v.canUndo && Date.now() - Date.parse(v.at) < 24 * 60 * 60 * 1000
+          )
+        : undefined;
     const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
     const back = () => {
       setEdit(null);
@@ -373,6 +485,15 @@ export function CoordinatorControl({
                 : null}
               {action('Dismiss suggestion', () => void call('dismiss'))}
             </View>
+          </View>
+        ) : null}
+        {recent ? (
+          <View style={[styles.card, { gap: 0, paddingBottom: 0 }]}>
+            {label("Your coordinator's latest change: " + changeTitle(recent))}
+            {action('See changes', () => {
+              back();
+              setTab(6);
+            })}
           </View>
         ) : null}
         {review ? (
@@ -591,6 +712,18 @@ export function CoordinatorControl({
                       'Experimental: when this Coordinator v2 reaches its compaction threshold, start a fresh backend conversation seeded with your last ~15 messages, open work items, and rules instead of running /compact in place. Your earlier chat stays stitched above a quiet divider. Off by default; falls back safely to /compact if unavailable.',
                       true
                     )}
+                  </>
+                ) : null}
+                {data.changes?.length ? (
+                  <>
+                    <SectionHeader title="Recent changes" />
+                    {data.changes.map((v) => (
+                      <View key={v.number} style={[styles.card, { gap: 0 }]}>
+                        {label(changeTitle(v))}
+                        {label(changeDetail(v), true)}
+                        {v.canUndo ? action('Undo', () => void undo(v.number)) : null}
+                      </View>
+                    ))}
                   </>
                 ) : null}
               </>

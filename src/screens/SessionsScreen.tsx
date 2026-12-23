@@ -236,6 +236,7 @@ import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
 import { mergedTriageWaits, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageDock from './triage/TriageDock';
+import InboxRow from '../inbox/InboxRow';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Sessions'>;
@@ -1567,6 +1568,7 @@ export default function SessionsScreen({ navigation }: Props) {
       </Text>
     </>
   );
+  const inboxRow = <InboxRow onOpen={() => navigation.navigate('Inbox')} />;
   // The waiting card above the bar: the last row scrolls clear of it, and the toast stands above it.
   const [triageHeight, setTriageHeight] = useState(0);
   // Over the classic and the Unified list alike, not over the GBots list or an extension's own mode; a card's head opens
@@ -2177,6 +2179,7 @@ export default function SessionsScreen({ navigation }: Props) {
                     style: [styles.list, listEdges.scroll],
                     contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
                     refreshControl: listRefreshControl,
+                    ListHeaderComponent: inboxRow,
                     ListFooterComponent: listFooter,
                   }
                 : null
@@ -2188,7 +2191,12 @@ export default function SessionsScreen({ navigation }: Props) {
               style: [styles.list, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,
-              ListHeaderComponent: <>{extensionPanels.sections('projectsTop')}</>,
+              ListHeaderComponent: (
+                <>
+                  {inboxRow}
+                  {extensionPanels.sections('projectsTop')}
+                </>
+              ),
               ListFooterComponent: (
                 <>
                   {visibleEntries.emptyProjects > 0 ? (
