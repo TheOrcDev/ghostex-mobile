@@ -203,6 +203,34 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "chatUnsend": {
+    "title": "Unsend",
+    "subtitle": "Every message you send waits a few seconds before the agent gets it, so you can unsend it. Press Esc or Ctrl+Z (Cmd+Z on a Mac), or the arrow beside the message, to get it back in the chat box. Answers to an agent's question go right away. Your phone follows this switch.",
+    "options": [],
+    "keywords": [
+      "undo",
+      "undo send",
+      "take back",
+      "recall",
+      "cancel",
+      "delay",
+      "seconds"
+    ]
+  },
+  "chatUnsendSeconds": {
+    "title": "Unsend for",
+    "subtitle": "How many seconds a message waits before the agent gets it, from 1 to 60.",
+    "options": [],
+    "keywords": [
+      "undo",
+      "undo send",
+      "take back",
+      "recall",
+      "cancel",
+      "delay",
+      "seconds"
+    ]
+  },
   "chiefShowOnAllSpaces": {
     "title": "Show Ghostex AI on all Spaces",
     "subtitle": "Show Ghostex AI at the top of every Space. Off, it stays at the top of the Space you moved it to.",

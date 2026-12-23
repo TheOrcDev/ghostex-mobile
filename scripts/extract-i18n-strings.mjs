@@ -14,12 +14,15 @@ import { join, relative } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const SOURCES = [
+  'src/chat/native/transcript/UnsendControls.tsx',
   'src/copy.ts',
   'src/copy',
   'src/screens/SettingsScreen.tsx',
   'src/screens/settings',
   'src/settings/experience.ts',
 ];
+/** Drawn words that look like an identifier: the unit after a number box. */
+const LOWER_CASE_WORDS = ['seconds'];
 const NATIVE_NAMES = new Set([
   'English',
   'Bahasa Indonesia',
@@ -58,7 +61,7 @@ function* sourceFiles(path) {
 }
 
 function extract() {
-  const found = new Set();
+  const found = new Set(LOWER_CASE_WORDS);
   for (const source of SOURCES) {
     for (const file of sourceFiles(source)) {
       const text = readFileSync(join(root, file), 'utf8');

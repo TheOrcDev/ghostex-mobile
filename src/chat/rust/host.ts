@@ -586,6 +586,8 @@ export class RustChatHost {
       if (next === 'background') {
         this.poll.pause();
         this.appHidden = true;
+        // A message still waiting out its Unsend leaves now unless the computer keeps a copy: the clock stops here.
+        if ((this.state.document?.unsending?.length ?? 0) > 0) this.dispatch({ type: 'sendWaitingNow', appLeft: true });
         this.syncVisibility();
       } else if (next === 'active') {
         this.poll.resume();

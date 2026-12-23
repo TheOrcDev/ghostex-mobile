@@ -22,6 +22,7 @@ import { ClaudeCompactionRows } from './ClaudeCompactionRows';
 import { NoProjectFolderRows } from './NoProjectFolderRows';
 // Text size's stepper, imported apart from the other controls.
 import { StepperRow } from './SettingsControls';
+import { UnsendRows } from './UnsendRows';
 import { voiceLabel } from './ReadAloudVoicePage';
 import { SettingsSection } from './SectionBoundary';
 import {
@@ -103,6 +104,7 @@ export default function ChatPage() {
       ) : null}
       <SettingsSection name="settings:chat:messages">
         <SectionHeader title="Messages" />
+        <UnsendRows />
         <SettingToggle settingKey="sessionChatFileEditPreviews" label="Show file edit previews" />
         <Caption>Show the first seven code lines instead of only the path and change counts.</Caption>
         <SettingToggle settingKey="sessionChatMutedThinking" label="Grey thinking" />
