@@ -19,6 +19,7 @@ import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { agentIconTint, resolveAgentIconId } from '../../contract/mobileSummary';
 import { EditMachineCopy } from '../../copy/machines';
 import {
+  installedAgents,
   passwordOutput,
   passwordStep,
   readPasswordOffer,
@@ -92,8 +93,10 @@ export default function AgentUpdatePasswordSheet({
           }
         } else {
           lost = 0;
-          const next = passwordStep(answer.result);
-          setOutput(passwordOutput(answer.result));
+          const { result } = answer;
+          const next = passwordStep(result);
+          setOutput(passwordOutput(result));
+          if (next.kind === 'done') setOffer({ ...current, agents: installedAgents(current.agents, result) });
           if (next.kind === 'terminal') {
             onOpenTerminal();
             return;
