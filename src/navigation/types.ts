@@ -174,6 +174,8 @@ export type RootStackParamList = {
   SettingsPage: { page: SettingsPageId; listOffset?: number; focus?: SettingsSearchFocus };
   /** Notifications: the attention list, what needs the user on every computer (the bell on the Sessions screen). */
   AttentionList: undefined;
+  /** The Inbox of every project (`inbox/list.ts`), from its row on the Sessions screen. */
+  Inbox: undefined;
   /** Share into Ghostex: the chat picker for what another app shared (`share/shareInbox.ts`). */
   ShareToChat: undefined;
   /**
