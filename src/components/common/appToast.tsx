@@ -26,11 +26,12 @@ export function showToast(
     action,
     lasting,
     kind,
-  }: { error?: boolean; title?: string; action?: Notice['action']; lasting?: boolean; kind?: Notice['kind'] } = {},
+    durationMs,
+  }: Partial<Pick<Notice, 'error' | 'title' | 'action' | 'lasting' | 'kind' | 'durationMs'>> = {},
 ): number {
   if (message.length === 0) return 0;
   const id = nextId++;
-  notice = { id, title, message, error, kind, announce: true, action, lasting };
+  notice = { id, title, message, error, kind, announce: true, action, lasting, durationMs };
   for (const listener of listeners) listener();
   return id;
 }

@@ -225,6 +225,7 @@ import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch from './wall/WallSwitch';
 import { foldedOuterDisplay, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageSection from './triage/TriageSection';
+import InboxRow from '../inbox/InboxRow';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Sessions'>;
@@ -1532,6 +1533,7 @@ export default function SessionsScreen({ navigation }: Props) {
     </>
   );
   // Above the classic and the Unified list alike; a card's head opens its session through the row's own `attach`.
+  const inboxRow = <InboxRow onOpen={() => navigation.navigate('Inbox')} />;
   const triageHeader =
     triageWaits !== null && isFocused ? (
       <TriageSection
@@ -2062,7 +2064,12 @@ export default function SessionsScreen({ navigation }: Props) {
                     style: [styles.list, listEdges.scroll],
                     contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
                     refreshControl: listRefreshControl,
-                    ListHeaderComponent: triageHeader,
+                    ListHeaderComponent: (
+                      <>
+                        {inboxRow}
+                        {triageHeader}
+                      </>
+                    ),
                     ListFooterComponent: listFooter,
                   }
                 : null
@@ -2076,6 +2083,7 @@ export default function SessionsScreen({ navigation }: Props) {
               refreshControl: listRefreshControl,
               ListHeaderComponent: (
                 <>
+                  {inboxRow}
                   {triageHeader}
                   {extensionPanels.sections('projectsTop')}
                 </>

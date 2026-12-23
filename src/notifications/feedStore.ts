@@ -90,6 +90,7 @@ import {
   type FeedUpdate,
 } from './feedClient';
 import { ACCOUNT_SESSION_PREFIX, COMPUTER_SESSION_PREFIX, isAccountRow, isSessionlessRow, type FeedRow, type FeedSnapshot } from './feedContract';
+import { inboxChanged } from '../inbox/inboxChanges';
 import { metersChanged } from '../usage/meterChanges';
 import { NOTIFICATION_STREAM_CAPABILITY, openFeedStream } from './feedStream';
 import { noteSwitchRequestFrame } from './switchRequestStore';
@@ -932,10 +933,12 @@ function ensureStream(machineId: string): void {
         (frame) => noteApprovalFrame(machineId, frame),
         (frame) => noteSwitchRequestFrame(machineId, frame),
         () => metersChanged(machineId),
+        () => inboxChanged(machineId),
       );
       streams.set(machineId, close);
       source.setStreamed(machineId, true);
       catchUpApprovals(machineId);
+      inboxChanged(machineId);
     })
     .catch(reservation);
 }

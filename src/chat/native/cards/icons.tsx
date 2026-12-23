@@ -151,6 +151,22 @@ const GLYPHS = {
       'M4 13h3l3 3h4l3 -3h3',
     ],
   },
+  /** A blocked ping in the Inbox of every project (desktop `titlebar/barrier-block.svg`). */
+  'barrier-block': {
+    paths: [
+      'M4 8a1 1 0 0 1 1 -1h14a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-14a1 1 0 0 1 -1 -1l0 -7',
+      'M7 16v4',
+      'M7.5 16l9 -9',
+      'M13.5 16l6.5 -6.5',
+      'M4 13.5l6.5 -6.5',
+      'M17 16v4',
+      'M5 20h4',
+      'M15 20h4',
+      'M17 7v-2',
+      'M7 7v-2',
+    ],
+    strokeWidth: 1.8,
+  },
   /** The Resources pill's glyph (desktop `titlebar/stack.svg`). */
   stack: { paths: ['M12 6l-8 4l8 4l8 -4l-8 -4', 'M4 14l8 4l8 -4'] },
   /** The Stashed pill's glyph (desktop `titlebar/stack-push.svg`). */
