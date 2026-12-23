@@ -22,9 +22,6 @@ const HEADER_BUTTON_OVERLAP = 6;
 /** The header's buttons as `useBandOverflow` counts them. */
 export const HEADER_BAND_BUTTONS: BandButtons = { size: HEADER_BUTTON_WIDTH, gap: HEADER_GAP - HEADER_BUTTON_OVERLAP };
 
-/** The list/tiles switch (screens/wall/WallSwitch.tsx): two 44 pt halves, 2 pt between and around them. */
-export const WALL_SWITCH_WIDTH = 94;
-
 export const styles = StyleSheet.create({
   container: {
     flex: 1,

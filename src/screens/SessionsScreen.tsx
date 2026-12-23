@@ -217,7 +217,6 @@ import {
   HEADER_BAND_BUTTONS,
   HEADER_GAP,
   SESSIONS_HEADER_HEIGHT,
-  WALL_SWITCH_WIDTH,
   styles,
 } from './sessions-screen/styles';
 import { useSessionsScreenActions } from './sessions-screen/use-sessions-screen-actions';
@@ -230,7 +229,7 @@ import type { PhoneBoxStart } from '../cloudBoxes/phoneStartFlow';
 import { wallColumns } from './wall/layout';
 import { wallTargets } from './wall/previews';
 import { useWallPreviews } from './wall/useWallPreviews';
-import WallSwitch from './wall/WallSwitch';
+import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
 import { foldedOuterDisplay, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageSection from './triage/TriageSection';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
