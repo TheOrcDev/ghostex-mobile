@@ -631,7 +631,7 @@ export function UnifiedGroupHeader({
   open: boolean;
   onToggle: () => void;
   onNew: () => void;
-  /** A long press: the header's menu (Move Up, Move Down), where the desktop drags the header. */
+  /** A long press: the header's menu (Move Up and Move Down, where the desktop drags the header, and Close Project). */
   onMenu?: () => void;
   /** The most urgent status under a folded header, its threads' included: the dot the desktop's header draws (groups.rs `most_urgent`). */
   urgent?: UnifiedStatus | null;

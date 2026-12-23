@@ -1,6 +1,6 @@
 /**
  * What the chat's question card sends into the session's chat core, and the card's fallback words and reconnecting
- * note, shared by the card and by the folded triage on the Sessions screen, which answers the same card of a session
+ * note, shared by the card and by the triage on the Sessions screen, which answers the same card of a session
  * from outside its chat: the same action into the same core builds the same `answerSessionChatPrompt` request. Free of
  * React Native, so `bun test` loads it.
  */

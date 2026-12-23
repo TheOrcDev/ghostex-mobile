@@ -19,7 +19,7 @@
 import { useMemo, useCallback, useState } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,6 +41,7 @@ import {
   runAppUpdateOp,
   useAppUpdateStore,
 } from '../machines/appUpdate';
+import { useComputerUseLines } from '../machines/computerUse';
 import { clearDuplicateNotices, hydrateDuplicateNotices, useDuplicateNoticeStore } from '../machines/duplicateNotice';
 import { useMachinesStore, type MachineRecord } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -72,6 +73,11 @@ export default function MachinesScreen({ navigation }: Props) {
   const maskCardError = useWasmMaskedTexts(cardErrors);
   // A computer without a name is titled `user@host`: masked in Broadcast mode (names stay readable).
   const maskTitle = useWasmMaskedTexts(machines.map(machineCardTitle));
+
+  const connectedIds = machines
+    .filter((machine) => machineCardStatus(machine, inventoriesByMachineId[machine.id]) === 'connected')
+    .map((machine) => machine.id);
+  const linesOfUse = useComputerUseLines(connectedIds, useIsFocused());
 
   const appUpdates = useAppUpdateStore((state) => state.byMachineId);
   const removalAsksComputer = useRemovalAsksComputer();
@@ -140,6 +146,7 @@ export default function MachinesScreen({ navigation }: Props) {
                   title={title}
                   detail={machineCardDetail(machine, status, inventory, now, broadcastMode, maskCardError)}
                   status={status}
+                  use={status === 'connected' ? (linesOfUse[machine.id] ?? null) : null}
                   update={
                     view !== null && line !== null
                       ? { line, view, onUpdate: () => runAppUpdateOp(machine, 'install') }

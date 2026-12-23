@@ -38,6 +38,7 @@ type Config = {
   workerRules: string | null;
   customPrompt: string | null;
   extraRules: string | null;
+  freshChatRollover?: boolean | null;
 } & Record<Check, boolean | null>;
 export type CoordinatorDraft = {
   config: Config;
@@ -81,7 +82,12 @@ function diff(a: unknown, b: unknown, key = ''): string[] {
       diff(left[k], right[k], key + ' ' + k)
     );
   }
-  return [key.trim() + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
+  const keyName = key.trim();
+  if (keyName === 'config freshChatRollover') {
+    const fmt = (v: unknown) => (v === true ? 'On' : v === false ? 'Off' : 'Off (default)');
+    return ['Fresh-chat rollover\n' + fmt(a) + ' → ' + fmt(b)];
+  }
+  return [keyName + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
 }
 
 // Measure inside the modal. An iOS page sheet already starts below the
@@ -548,8 +554,9 @@ export function CoordinatorControl({
               </>
             ) : null}
             {tab === 5 ? prompt('workerRules') : null}
-            {tab === 6
-              ? (Object.keys(checks) as Check[]).map((k) => (
+            {tab === 6 ? (
+              <>
+                {(Object.keys(checks) as Check[]).map((k) => (
                   <View key={k}>
                     {menu(
                       checks[k],
@@ -562,8 +569,32 @@ export function CoordinatorControl({
                       (v) => config({ [k]: v === 'inherit' ? null : v === 'true' })
                     )}
                   </View>
-                ))
-              : null}
+                ))}
+                {typeof def.freshChatRollover === 'boolean' ? (
+                  <>
+                    <SectionHeader title="Experimental" />
+                    {menu(
+                      'Fresh-chat rollover (Experimental)',
+                      [
+                        { value: 'false', label: def.freshChatRollover ? 'Off' : 'Off (default)' },
+                        { value: 'true', label: 'On' },
+                      ],
+                      String(c.freshChatRollover ?? def.freshChatRollover),
+                      (v) => {
+                        const next = v === 'true';
+                        config({
+                          freshChatRollover: next === def.freshChatRollover ? null : next,
+                        });
+                      }
+                    )}
+                    {label(
+                      'Experimental: when this Coordinator v2 reaches its compaction threshold, start a fresh backend conversation seeded with your last ~15 messages, open work items, and rules instead of running /compact in place. Your earlier chat stays stitched above a quiet divider. Off by default; falls back safely to /compact if unavailable.',
+                      true
+                    )}
+                  </>
+                ) : null}
+              </>
+            ) : null}
             {tab === 7 ? (
               <>
                 {button(picker === 'worker' ? 'Show coordinator' : 'Show worker', () =>

@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react';
-import { StyleSheet, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
+import { useMemo } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from './useSliderTouch';
+import { useSwipeBackLock } from './useSwipeBackLock';
 
 type SteppedSliderProps = {
   label: string;
@@ -36,26 +38,23 @@ export default function SteppedSlider({
   const currentAppearance = useAppearance();
   const appearance = suppliedAppearance ?? currentAppearance;
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [trackWidth, setTrackWidth] = useState(0);
   const range = maximumValue - minimumValue;
   const progress = range === 0 ? 0 : (value - minimumValue) / range;
 
-  const valueForLocation = (locationX: number): number => {
-    if (trackWidth <= 0) return value;
-    const ratio = Math.min(1, Math.max(0, locationX / trackWidth));
+  const valueForRatio = (ratio: number): number => {
     const touched = minimumValue + ratio * range;
     const next = continuous ? touched : Math.round(touched / step) * step;
     return Math.min(maximumValue, Math.max(minimumValue, next));
   };
 
-  const handleTouch = (event: GestureResponderEvent): void => {
-    const next = valueForLocation(event.nativeEvent.locationX);
-    if (next !== value) onValueChange(next);
-  };
-
-  const handleLayout = (event: LayoutChangeEvent): void => {
-    setTrackWidth(event.nativeEvent.layout.width);
-  };
+  const lockSwipeBack = useSwipeBackLock();
+  const { touchTrack } = useSliderTouch({
+    value,
+    progress,
+    valueAt: valueForRatio,
+    onChange: onValueChange,
+    onHold: lockSwipeBack,
+  });
 
   const adjust = (delta: -1 | 1): void => {
     onValueChange(Math.min(maximumValue, Math.max(minimumValue, value + delta * step)));
@@ -83,16 +82,12 @@ export default function SteppedSlider({
           if (event.nativeEvent.actionName === 'increment') adjust(1);
           if (event.nativeEvent.actionName === 'decrement') adjust(-1);
         }}
-        onLayout={handleLayout}
-        onMoveShouldSetResponder={() => true}
-        onResponderGrant={handleTouch}
-        onResponderMove={handleTouch}
-        onStartShouldSetResponder={() => true}
+        {...touchTrack}
       >
-        <View style={styles.track}>
+        <View pointerEvents="none" style={styles.track}>
           <View style={[styles.fill, { width: `${progress * 100}%` }]} />
         </View>
-        <View style={[styles.thumb, { left: `${progress * 100}%` }]} />
+        <View pointerEvents="none" style={[styles.thumb, { left: `${progress * 100}%` }]} />
       </View>
       <View style={styles.rangeLabels}>
         <Text style={styles.rangeLabel}>
@@ -131,7 +126,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   touchTrack: {
-    height: 36,
+    height: SLIDER_TOUCH_HEIGHT,
     marginHorizontal: 8,
     justifyContent: 'center',
   },
@@ -148,10 +143,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   thumb: {
     position: 'absolute',
-    width: 20,
-    height: 20,
-    marginLeft: -10,
-    borderRadius: 10,
+    width: SLIDER_THUMB_SIZE,
+    height: SLIDER_THUMB_SIZE,
+    marginLeft: -SLIDER_THUMB_SIZE / 2,
+    borderRadius: SLIDER_THUMB_SIZE / 2,
     backgroundColor: appearance.foreground,
     borderWidth: 2,
     borderColor: appearance.accent,

@@ -201,9 +201,23 @@ export const useVoiceStore = create<VoiceState>(() => INITIAL);
 /** The native voice session this store follows, and the computer it talks to. */
 let nativeSessionId: string | null = null;
 let target: MachineConnectionTarget | null = null;
-let relinking = false;
+/** The call whose link to the computer is being rebuilt. */
+let relinkingCall: number | null = null;
 let noticeSeq = 0;
 let installed = false;
+/** The number of the latest call; 0 is one taken up after a JS reload (`initVoice`). */
+let callSeq = 0;
+/** The call that was hung up last; it can still run until the computer answers. */
+let hungUpCall: number | null = null;
+
+/**
+ * Whether call `call` still runs. A start, a timer or an answer can come back after its call was hung up, when
+ * another one may run already, so whatever goes on after a wait keeps its call's number and asks here first.
+ */
+function callRuns(call: number): boolean {
+  return call === callSeq && voiceActive(useVoiceStore.getState().phase);
+}
+
 /** The call being started asked for a focus: its first `ready` must carry the `focus` key. */
 let askedForFocus = false;
 
@@ -400,6 +414,12 @@ function onFrame(json: string): void {
   const text = (key: string): string => (typeof frame[key] === 'string' ? (frame[key] as string) : '');
   switch (frame.type) {
     case 'ready': {
+      if (hungUpCall === callSeq) {
+        // Hung up before the link was open: the call never goes live. A native call has its `end` under way already;
+        // recorded turns can send it only now.
+        clipHangUp();
+        return;
+      }
       if (readyFromOlderServer(askedForFocus, frame)) {
         // An older gxserver ignored the focus and opened an all-sessions call: hang it up.
         askedForFocus = false;
@@ -411,9 +431,10 @@ function onFrame(json: string): void {
       askedForFocus = false;
       if (switchOnReady && target !== null && nativeSessionId !== null) {
         switchOnReady = false;
+        const call = callSeq;
         // Once this frame is drawn the native call has its id; the phone joins it from JavaScript.
         setTimeout(() => {
-          if (target !== null) void switchToClipTalk(target);
+          if (target !== null && callRuns(call)) void switchToClipTalk(target);
         }, 0);
       }
       const scope = readyFocus(frame);
@@ -601,12 +622,13 @@ function onFrame(json: string): void {
 
 /** The native link dropped: rebuild the SSH forward (and token) and hand it back. */
 async function relink(): Promise<void> {
-  if (relinking || target === null) return;
-  relinking = true;
+  const call = callSeq;
+  if (relinkingCall === call || target === null) return;
+  relinkingCall = call;
   voiceLog('the call asked for a new link to the computer');
   try {
     const link = await chatMachineLink(target).gxserverLink({ repair: true });
-    if (link !== null && nativeSessionId !== null) {
+    if (link !== null && nativeSessionId !== null && callRuns(call)) {
       await GhostexNative.voiceUpdateLink('conversation', link.localPort, link.authToken);
     }
     voiceLog(link !== null ? 'a new link to the computer is ready' : 'no new link to the computer yet');
@@ -614,7 +636,7 @@ async function relink(): Promise<void> {
     // The native ladder asks again on its next attempt.
     voiceLog(`no new link to the computer yet (${error instanceof Error ? error.message : String(error)})`);
   } finally {
-    relinking = false;
+    if (relinkingCall === call) relinkingCall = null;
   }
 }
 
@@ -639,7 +661,7 @@ function clearMicRetries(): void {
  */
 function microphoneStopped(message: string): void {
   logAppEvent(`Voice agent: ${message}`);
-  if (clipTurns && target !== null && nativeSessionId !== null && !switchingToClips) {
+  if (clipTurns && target !== null && nativeSessionId !== null && switchingCall !== callSeq) {
     void switchToClipTalk(target);
     return;
   }
@@ -661,7 +683,8 @@ function microphoneStopped(message: string): void {
 
 /** The computer takes recorded turns (`readVoiceAgent`'s `clipTurns`). */
 let clipTurns = false;
-let switchingToClips = false;
+/** The call changing to recorded turns right now (`switchToClipTalk`). */
+let switchingCall: number | null = null;
 /** The microphone stopped before the call's `ready`: recorded turns start when it comes. */
 let switchOnReady = false;
 
@@ -673,11 +696,12 @@ export const CLIP_TALK_NOTICE =
  * conversation) and joins it again from JavaScript with recorded turns (`clipTalk.ts`).
  */
 async function switchToClipTalk(machine: MachineConnectionTarget): Promise<void> {
-  switchingToClips = true;
+  const call = callSeq;
+  switchingCall = call;
   try {
     const status = await GhostexNative.voiceStatus().catch(() => null);
     const conversationId = status?.conversationId;
-    if (nativeSessionId === null || useVoiceStore.getState().phase === 'ended') return;
+    if (nativeSessionId === null || !callRuns(call) || hungUpCall === call) return;
     if (!conversationId) {
       // The call has no id until gxserver's `ready`: the switch happens then.
       switchOnReady = true;
@@ -687,8 +711,12 @@ async function switchToClipTalk(machine: MachineConnectionTarget): Promise<void>
     voiceLog('the call microphone keeps stopping; switching to recorded turns');
     nativeSessionId = null;
     await GhostexNative.voiceCancel('conversation').catch(() => undefined);
-    set({ clipTalk: true, talking: false });
-    notice(CLIP_TALK_NOTICE);
+    if (!callRuns(call)) return;
+    // Hung up meanwhile: the new link only carries the `end`, so nothing invites to talk on it.
+    if (hungUpCall !== call) {
+      set({ clipTalk: true, talking: false });
+      notice(CLIP_TALK_NOTICE);
+    }
     startClipTalk(machine, conversationId, useVoiceStore.getState().muted, {
       onFrame,
       onRejoining: () => {
@@ -701,7 +729,7 @@ async function switchToClipTalk(machine: MachineConnectionTarget): Promise<void>
       },
     });
   } finally {
-    switchingToClips = false;
+    if (switchingCall === call) switchingCall = null;
   }
 }
 
@@ -782,9 +810,11 @@ export function initVoice(): void {
     if (event.kind === 'frame') onFrame(event.json);
     else if (event.kind === 'status') onStatus(event);
   });
+  const call = callSeq;
   void GhostexNative.voiceStatus()
     .then((status) => {
-      if (status === null || nativeSessionId !== null) return;
+      // A call started meanwhile has ended the one from before (`startVoice`).
+      if (status === null || callSeq !== call) return;
       nativeSessionId = status.id;
       set({
         ...INITIAL,
@@ -909,6 +939,10 @@ export async function startVoice(
   about?: VoiceFocusTarget,
 ): Promise<void> {
   if (!VOICE_SUPPORTED || voiceActive(useVoiceStore.getState().phase)) return;
+  // The first call since the JavaScript started ends one from before it that was not taken up yet (`initVoice`).
+  if (callSeq === 0) void GhostexNative.voiceEnd('conversation').catch(() => undefined);
+  callSeq += 1;
+  const call = callSeq;
   target = machine;
   currentProvider = null;
   askedForFocus = false;
@@ -921,6 +955,7 @@ export async function startVoice(
   loggedAgentState = '';
   voiceLog(`starting a call on ${machineName} (${about !== undefined ? 'about one session' : 'all sessions'}, ${Platform.OS})`);
   const fail = (code: string, message: string) => {
+    if (!callRuns(call)) return;
     logAppEvent(`Voice agent: couldn't start on ${useVoiceStore.getState().machineName} (${code}): ${message}`);
     finish(message, { code, message });
   };
@@ -933,7 +968,7 @@ export async function startVoice(
     let movedNote: string | null = null;
     if (!voice.ok && about === undefined && (voice.code === 'noKey' || voice.code === 'unreadableKey' || voice.code === 'turnedOff')) {
       const other = await otherComputerWithVoice(machine.id);
-      if (other !== null && useVoiceStore.getState().phase === 'starting') {
+      if (other !== null && callRuns(call)) {
         movedNote = `${voice.message} This call uses the voice agent on ${other.name}, which sees ${machineName}'s sessions when the two computers are connected.`;
         logAppEvent(`Voice agent: ${machineName} can't take the call (${voice.code}); using ${other.name}`);
         target = other.machine;
@@ -942,6 +977,7 @@ export async function startVoice(
         voice = other.voice;
       }
     }
+    if (!callRuns(call)) return;
     if (!voice.ok) {
       fail(voice.code, voice.message);
       return;
@@ -965,11 +1001,10 @@ export async function startVoice(
       fail('outdated', outdatedGbotCallMessage(machineName));
       return;
     }
-    if (useVoiceStore.getState().phase !== 'starting') return;
     askedForFocus = about !== undefined;
     // CDXC:VoiceMode 2026-11-25 WHY: the call sends the phone's language as Dictate does; the computer speaks it while its language setting is "Same as the calling device" (an older computer ignores it and keeps English). The native code adds it to the conversation query only from the build that has this change.
     const language = deviceLanguage();
-    nativeSessionId = await GhostexNative.voiceStart({
+    const session = await GhostexNative.voiceStart({
       mode: 'conversation',
       localPort: forward.localPort,
       authToken: forward.authToken,
@@ -977,7 +1012,10 @@ export async function startVoice(
       ...(language !== undefined ? { language } : {}),
       ...(about !== undefined ? { focus: focusQuery(about) } : {}),
     });
-    followWaitingMusic(nativeSessionId);
+    // Hung up meanwhile: `hangUpVoice` has ended this session.
+    if (!callRuns(call)) return;
+    nativeSessionId = session;
+    followWaitingMusic(session);
     voiceLog(`the phone opened its call (${provider}, speed ${speed}×${clipTurns ? ', recorded turns offered' : ''})`);
     if (movedNote !== null) notice(movedNote);
     if (speed !== 1) await GhostexNative.voiceSetSpeed(speed);
@@ -1010,16 +1048,22 @@ export function focusVoiceOn(about: VoiceFocusTarget | null): void {
 /** Hangs up (or abandons a conversation still opening). */
 export function hangUpVoice(): void {
   const phase = useVoiceStore.getState().phase;
+  const call = callSeq;
+  hungUpCall = call;
   voiceLog('hung up');
-  if (clipTalkActive()) {
+  // While a call changes to recorded turns, its native link is gone and the new one is not there yet.
+  const betweenLinks = switchingCall === call && nativeSessionId === null;
+  if (clipTalkActive() || betweenLinks) {
     clipHangUp();
     // The computer answers `ended`; a link that is already gone ends it here.
     setTimeout(() => {
-      if (useVoiceStore.getState().phase !== 'ended') finish('You hung up.');
+      if (callRuns(call)) finish('You hung up.');
     }, 3_500);
     return;
   }
-  if (nativeSessionId !== null) void GhostexNative.voiceEnd('conversation').catch(() => undefined);
+  // Also while `startVoice` still waits for its session: native calls run in the order they are made, so this one ends
+  // that session, never a later call's, and does nothing when there is none.
+  void GhostexNative.voiceEnd('conversation').catch(() => undefined);
   if (phase === 'starting' && nativeSessionId === null) finish('You hung up.');
 }
 
@@ -1063,8 +1107,12 @@ export async function sendVoiceText(text: string): Promise<string | null> {
  */
 async function sendNativeCallText(text: string): Promise<string | null> {
   const machine = target;
+  const call = callSeq;
+  const { machineName } = useVoiceStore.getState();
   const status = await GhostexNative.voiceStatus().catch(() => null);
   const conversationId = status?.conversationId;
+  // The conversation is a later call's by now, not the one this was typed to.
+  if (call !== callSeq) return 'The call is not connected right now.';
   if (machine === null || !conversationId) return 'The call is still connecting. Try again in a moment.';
   try {
     const answer = await chatMachineLink(machine).rpc('voiceAgentText', { conversationId, text }, READ_TIMEOUT_MS);
@@ -1072,7 +1120,7 @@ async function sendNativeCallText(text: string): Promise<string | null> {
     // The call ended (`notFound` naming the conversation), or the text was refused (`badRequest`).
     const olderComputer = answer.error.code === 'notFound' && !/conversation/i.test(answer.error.message);
     if (!olderComputer) return answer.error.message;
-    return `Typing to the voice agent needs a newer Ghostex on ${useVoiceStore.getState().machineName || 'your computer'} (${answer.error.message.replace(/\.$/, '')}).`;
+    return `Typing to the voice agent needs a newer Ghostex on ${machineName || 'your computer'} (${answer.error.message.replace(/\.$/, '')}).`;
   } catch {
     return "Couldn't reach your computer. Try again in a moment.";
   }
@@ -1094,17 +1142,22 @@ async function saveVoiceSettings(
   consequence = ', so it lasts for this conversation only',
 ): Promise<boolean> {
   if (target === null) return false;
+  const call = callSeq;
+  // Said in the call it was changed in, also once that is over, but not in a later one.
+  const say = (text: string) => {
+    if (call === callSeq) notice(text);
+  };
   try {
     const answer = await chatMachineLink(target).rpc('setVoiceAgentSettings', params, READ_TIMEOUT_MS);
     if (answer.error !== null) {
-      notice(
+      say(
         `Couldn't save the ${what} on ${useVoiceStore.getState().machineName} (${answer.error.message})${consequence}.`,
       );
       return false;
     }
     return true;
   } catch {
-    notice(`Couldn't save the ${what} on ${useVoiceStore.getState().machineName}${consequence}.`);
+    say(`Couldn't save the ${what} on ${useVoiceStore.getState().machineName}${consequence}.`);
     return false;
   }
 }
@@ -1121,8 +1174,10 @@ export function setCallMode(mode: VoiceCallMode): void {
   const inCall = state.phase === 'live' || state.phase === 'reattaching';
   // The tick already matches, but the running call does not (it started in the other mode).
   if (mode === previous && (!inCall || callPushToTalk === (mode === 'pushToTalk'))) return;
+  const call = callSeq;
   set({ callMode: mode });
   void saveVoiceSettings({ callMode: mode }, 'call mode', '').then((saved) => {
+    if (call !== callSeq) return;
     if (!saved) {
       set({ callMode: previous });
       return;
@@ -1505,8 +1560,9 @@ export function setVoiceTalking(talking: boolean): void {
   if (talking) micStoppedSaid = false;
   set({ talking, hint: null });
   if (clipTalkActive()) {
+    const call = callSeq;
     void (talking ? clipTalkStart() : clipTalkEnd(false)).then((problem) => {
-      if (problem === null) return;
+      if (problem === null || call !== callSeq) return;
       if (talking) set({ talking: false });
       notice(problem);
     });
@@ -1544,8 +1600,10 @@ export function pickVoice(voice: string): void {
   if (voice === state.voice) set({ nextVoice: null });
   const gbot = state.focus?.gbot;
   if (gbot !== undefined && target !== null) {
+    const call = callSeq;
     void saveGbotVoice(target, gbot.botId, voice).then((failure) => {
-      if (failure !== null) notice(`Couldn't save ${gbot.name}'s voice (${failure}), so it lasts for this call only.`);
+      if (failure === null || call !== callSeq) return;
+      notice(`Couldn't save ${gbot.name}'s voice (${failure}), so it lasts for this call only.`);
     });
   } else void saveVoiceSettings({ provider: state.provider ?? undefined, voice }, 'voice');
   if (clipTalkActive()) clipSend({ type: 'voice', voice });

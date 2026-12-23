@@ -853,7 +853,7 @@ export function cancelDelayedSendCommand(sessionId: string): string {
 /**
  * Type text into a session's terminal and submit it: `ghostex send-message --session-id <id> [--project-id <id>]
  * --text=<text> --json`. gxserver clears the agent's input line, types the text and presses Enter in the session's
- * own terminal (`/api/sendSessionMessage`), whether or not the phone has that terminal open. The folded triage's
+ * own terminal (`/api/sendSessionMessage`), whether or not the phone has that terminal open. The triage's
  * short reply to a session shown as a terminal.
  */
 export function sendSessionMessageCommand(sessionId: string, projectId: string, text: string): string {
@@ -892,7 +892,7 @@ export function projectFolderCommand(action: 'remove' | 'main', projectId: strin
   );
 }
 
-/** Close project: `ghostex remove-project --project-id <id> --json`. */
+/** Remove Worktree: `ghostex remove-project --project-id <id> --json`, which deletes the project; never Close Project. */
 export function removeProjectCommand(projectId: string): string {
   return `ghostex remove-project --project-id ${shellQuote(requireId(projectId, 'project id'))} --json`;
 }

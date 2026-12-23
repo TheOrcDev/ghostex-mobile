@@ -101,6 +101,12 @@ export type FeedRow = {
    */
   awaitingApproval?: boolean;
   /**
+   * Coordinator-owned `needsInput` row fired directly from a worker question in the coordinator's Inbox
+   * (CDXC:Notifications 2026-12-23 in `server/src/notification_feed/worker_ask.rs`). A computer that
+   * predates it never sends it.
+   */
+  coordinatorAsk?: boolean;
+  /**
    * The session a tap opens when it is not the row's own: a coordinator's thread's approval opens the coordinator,
    * where the card is relayed (CDXC:Notifications 2026-11-14 in `server/src/worker_alerts.rs`). A computer that
    * predates it never sends it.
@@ -151,6 +157,7 @@ export function parseFeedRow(value: unknown): FeedRow | null {
     ...(typeof raw.seen === 'boolean' ? { seen: raw.seen } : {}),
     ...(accountId !== undefined && accountId.length > 0 ? { accountId } : {}),
     ...(raw.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(raw.coordinatorAsk === true ? { coordinatorAsk: true } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
     ...(removeDevice !== null && removeDevice.id.length > 0 ? { removeDevice } : {}),
   };
