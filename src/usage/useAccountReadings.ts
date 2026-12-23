@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
-import { readClaudeMeters } from './client';
+import { BORROWED_PROVIDERS, readAccountMeters } from './client';
 import { onMeterChange } from './meterChanges';
 import type { LimitsAccount } from './usageMeters';
 
 type Snapshot = { rows: LimitsAccount[]; offline: boolean };
 
-// CDXC:AgentProviders 2026-12-20 DECISION: Q2054, show the latest Claude Swap
-// reading across computers. The selected computer still owns every action.
-export function useClaudeReadings(
+// CDXC:AgentProviders 2026-12-23 DECISION: Q2054, show the latest Claude Swap reading
+// across computers, and since the calmer accounts list (Q2389 A) the latest Codex Swap
+// one too, as the desktop does (account_readings.rs). The selected computer still owns
+// every action. Supersedes the Claude-only rule of 2026-12-20.
+export function useAccountReadings(
   selected: string,
   enabled: boolean,
   local: readonly LimitsAccount[] | null,
@@ -35,7 +37,7 @@ export function useClaudeReadings(
       if (!machine) return;
       const ticket = Symbol();
       pending.set(id, ticket);
-      void readClaudeMeters(machine).catch(() => null).then((rows) => {
+      void readAccountMeters(machine).catch(() => null).then((rows) => {
         if (pending.get(id) !== ticket) return;
         pending.delete(id);
         setSnapshots((previous) => ({
@@ -77,7 +79,7 @@ export function useClaudeReadings(
     }
   }
   const accounts = local?.map((account) => {
-    if (account.provider !== 'claude' || account.hub) return account;
+    if (!BORROWED_PROVIDERS.includes(account.provider) || account.hub) return account;
     const source = best.get(account.id);
     best.delete(account.id);
     if (!source || (account.limits.length && (account.readAt ?? 0) >= (source.readAt ?? 0))) return account;
