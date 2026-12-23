@@ -1060,7 +1060,7 @@ export function EyeGlyph({ size, color }: GlyphProps) {
   );
 }
 
-/** Tabler message-plus: Add to Session Context, as the desktop files list's row menu has it (`titlebar/message-plus.svg`). */
+/** Tabler message-plus: Reference in Session, as the desktop files list's row menu has it (`titlebar/message-plus.svg`). */
 export function MessagePlusGlyph({ size, color }: GlyphProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">

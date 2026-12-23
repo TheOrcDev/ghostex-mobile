@@ -1,5 +1,5 @@
 /**
- * Add to Session Context as the desktop does it: gxserver reads the file into "File context:
+ * Reference in Session as the desktop does it: gxserver reads the file into "File context:
  * <path>" with its text in a code block (`addToSessionContext`, server/src/project_docs/actions.rs; UTF-8 text of
  * at most 300 000 bytes, limits.rs), and that text goes into the input of the agent session the browser was opened
  * from, never sent: after the chat box's draft while the session shows its chat, else pasted into its terminal with
@@ -36,7 +36,7 @@ export type ContextTargetNow = {
   record: Pick<GhostexSession, 'isLive' | 'agentIcon' | 'agentName' | 'agent'> | undefined;
 };
 
-/** A session's input as Add to Session Context fills it: the app's (`sessionInputs.ts`) or a test's. */
+/** A session's input as Reference in Session fills it: the app's (`sessionInputs.ts`) or a test's. */
 export type SessionInputs = {
   /** Whether the session shows its chat now rather than its terminal. */
   showsChat(session: ContextSession): boolean;
@@ -51,7 +51,7 @@ export type SessionInputs = {
 export type ContextOutcome = { added: true; into: 'chat' | 'terminal' } | { added: false; message: string };
 
 /**
- * The session Files offers Add to Session Context for, or null: an agent's session (the desktop's running
+ * The session Files offers Reference in Session for, or null: an agent's session (the desktop's running
  * session with an agent), not a shell tab or a session that runs no agent. `agentId` is the terminal screen's
  * (`'terminal'` when the session runs no agent).
  */

@@ -15,7 +15,7 @@
  * embedded files are copied into the mirror or loaded through a forward
  * (CDXC:RemoteMachines 2026-10-16 in `webPreview/machineLinks.ts`). Video and audio play from the
  * computer's gxserver (`docs/mediaStream.ts`). Opened from Files, its header is the design's preview
- * header: Copy Full Path, Add to Session Context (only when Files was opened from
+ * header: Copy Full Path, Reference in Session (only when Files was opened from
  * an agent session), Share and Reload. Metadata keeps Reload in the header, Copy and Share below the file name.
  * Half folded like a laptop the page, with its loading and failure states (Retry), ends 8 pt above the fold, as the
  * Web Preview's does: the page is the computer's content with controls of its own (links, an HTML page's buttons and
@@ -145,7 +145,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   }, []);
   // Ends a lasting notice (the file being fetched for Share…); a notice shown meanwhile stays.
   const clearNotice = useCallback(() => setNotice((current) => (current?.lasting === true ? null : current)), []);
-  // Opened from Files: gxserver reads the file by its path in that project, for Share… and Add to Session Context.
+  // Opened from Files: gxserver reads the file by its path in that project, for Share… and Reference in Session.
   const rpc = useProjectDocsRpc(machineId);
   const { share, sharing } = useShareFile(rpc, projectId ?? '', { show: showNotice, clear: clearNotice });
   const fromFiles = entryPath !== undefined && projectId !== undefined ? entryPath : null;
@@ -256,7 +256,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   }, [remotePath, showNotice]);
 
   // An HTML page's annotation switch, then the file's buttons: from Files the design's preview header, else
-  // Copy path and Reload (outside Files there is neither Add to Session Context nor Share…).
+  // Copy path and Reload (outside Files there is neither Reference in Session nor Share…).
   const buttons = useMemo(
     (): RailEntry[] => [
       ...(isHtml

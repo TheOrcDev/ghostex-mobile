@@ -126,7 +126,7 @@
  "Add the computer that runs Ghostex and its sessions.",
  "Add this hub’s management key in desktop Settings > Accounts to see its pooled Claude and Codex accounts, cooldowns, and session affinity here.",
  "Add this phone to ${computer}?",
- "Add to Session Context",
+ "Reference in Session",
  "Add turn word",
  "Add your computer",
  "Add your own tags, then reorder, hide, disable, or delete tags and their separators for the sidebar and the Tag as menu. While Group sessions by tags is on, the list also holds the six status entries (Needs you, Question, Error, Finished (not yet read), Working and Idle), which follow each agent and are never offered in Tag as; the first enabled entry that applies sets a session's group.",

@@ -1360,9 +1360,9 @@ export const DocsCopy = localized({
   copyFullPath: 'Copy Full Path',
   /** A chat file's hold menu: the file in the Web preview (`openComputerFileInBrowser`). */
   openInBrowser: 'Open in Browser',
-  // Add to Session Context: the desktop's row label and its messages (native_docs/actions.rs,
+  // Reference in Session: the desktop's row label and its messages (native_docs/actions.rs,
   // gpui_engine_terminal_attachment.rs), in the row menu and a text preview's header; the notices are the design's.
-  addToSessionContext: 'Add to Session Context',
+  addToSessionContext: 'Reference in Session',
   contextAdded: (session: string) => `Added to ${session}`,
   contextNotSent: 'Not sent yet. Write your message there and send it.',
   contextFailed: (name: string) => `Can't add ${name}`,

@@ -228,7 +228,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   // Share…: the file fetched under a progress notice, then the share sheet.
   const { share: shareFile, sharing } = useShareFile(rpc, projectId, { show: showNotice, clear: clearNotice });
 
-  // Add to Session Context: the file's context text into the input of the session Files was opened from, never sent.
+  // Reference in Session: the file's context text into the input of the session Files was opened from, never sent.
   const addToSessionContext = useAddToSessionContext(rpc, machineId, projectId, session, showNotice);
 
   // Recently changed: the Markdown and HTML files the Docs listing names, newest first, as Files showed them before.
@@ -307,7 +307,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   // A Ghostex page opens as its page (`openComputerPage`); every other file opens in the Docs viewer, which applies
   // the browser's preview policy.
   // A search result carries no size, so it is measured first: a file over 2 MB never opens its content. A browser
-  // opened from an agent session hands that session on, for the preview's Add to Session Context.
+  // opened from an agent session hands that session on, for the preview's Reference in Session.
   const openFile = useCallback(
     (file: BrowserFile) => {
       if (opening !== null) return;
@@ -569,7 +569,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
 
   const closeRowMenu = () => setRowMenu((current) => (current === null ? null : { ...current, open: false }));
   const menu = rowMenu?.menu ?? null;
-  // Files: Open, Copy Full Path, Add to Session Context, Share…; folders: Copy Full Path. Nothing that changes the
+  // Files: Open, Copy Full Path, Reference in Session, Share…; folders: Copy Full Path. Nothing that changes the
   // project.
   const rowMenuItem = (action: RowAction, row: RowMenu): ContextMenuItem => {
     const pick = (run: () => void) => () => {
