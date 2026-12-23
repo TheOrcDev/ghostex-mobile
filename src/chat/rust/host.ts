@@ -800,15 +800,28 @@ export class RustChatHost {
     };
   }
 
-  /** View requests (copy, toast, open, app-shell actions) in order. Held ones flush at once. */
+  /**
+   * View requests (copy, toast, open, app-shell actions) in order. Held ones follow once every listener of the screen
+   * that mounts is there: the first (the transcript's, for dictation) takes only its own kind.
+   */
   onViewRequest(listener: (request: ChatViewRequest) => void): () => void {
     this.viewListeners.add(listener);
-    const held = this.heldViewRequests;
-    this.heldViewRequests = [];
-    for (const request of held) listener(request);
+    if (this.heldViewRequests.length > 0) {
+      queueMicrotask(() => {
+        if (this.viewListeners.size === 0) return;
+        const held = this.heldViewRequests;
+        this.heldViewRequests = [];
+        for (const request of held) this.view(request);
+      });
+    }
     return () => {
       this.viewListeners.delete(listener);
     };
+  }
+
+  /** Opens an address in the chat's screen, or once it is there; the core takes no taps before it has loaded. */
+  openUrl(url: string): void {
+    this.view({ kind: 'open', target: { kind: 'url', url } });
   }
 
   /** One user gesture, as desktop's view sends it. */

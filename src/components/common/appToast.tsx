@@ -7,7 +7,7 @@
  * system toast and the title-only system alert iOS showed for the same message.
  */
 
-import { useSyncExternalStore } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -68,9 +68,15 @@ function subscribe(listener: () => void): () => void {
 export function ToastHost() {
   const shown = useSyncExternalStore(subscribe, () => notice);
   const lifted = useSyncExternalStore(subscribe, () => lift);
+  // It holds still while it shows, only giving way to something taller: a card that shrinks under it would move its
+  // button from under the finger.
+  const held = useRef({ id: 0, lift: 0 });
+  if (shown === null || shown.id !== held.current.id || lifted === 0 || lifted > held.current.lift) {
+    held.current = { id: shown?.id ?? 0, lift: lifted };
+  }
   const insets = useSafeAreaInsets();
   const windowHeight = useWindowDimensions().height;
   const keyboardTop = useKeyboardTop();
-  const bottom = keyboardTop !== null ? windowHeight - keyboardTop + 16 : insets.bottom + 96 + lifted;
+  const bottom = keyboardTop !== null ? windowHeight - keyboardTop + 16 : insets.bottom + 96 + held.current.lift;
   return <NoticeToast notice={shown} bottom={bottom} onDismiss={() => shown !== null && clearToast(shown.id)} />;
 }

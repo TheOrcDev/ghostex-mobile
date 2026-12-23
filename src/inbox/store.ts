@@ -194,10 +194,13 @@ function joinedNow(
         name: machineDisplayLabel(machine),
         online: feeds[machine.id]?.status !== 'unreachable',
         projects: projects[machine.id],
-        order: [
-          ...(summary?.workspaceGroups?.projectOrder ?? []),
-          ...(summary?.projects.map((project) => project.projectId) ?? []),
-        ],
+        order:
+          summary === null || summary === undefined
+            ? undefined
+            : [
+                ...(summary.workspaceGroups?.projectOrder ?? []),
+                ...summary.projects.map((project) => project.projectId),
+              ],
       };
     }),
     leaving,

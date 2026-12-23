@@ -86,13 +86,15 @@ export default function InboxItemCard({
   const openPage = (): void => {
     const machine = useMachinesStore.getState().machines.find((entry) => entry.id === project.machineId);
     openInboxItem(project, item);
-    if (machine !== undefined) {
+    if (machine !== undefined && item.page !== null) {
       askForPage({ machine, projectId: project.projectId, sessionId: item.sessionId }, item.page);
     }
   };
   const row =
-    answers.length + (item.page.length > 0 ? 1 : 0) <= SIDE_BY_SIDE &&
+    answers.length + (item.page !== null ? 1 : 0) <= SIDE_BY_SIDE &&
     answers.every(({ label }) => label.length <= SHORT_LABEL);
+  // Side by side the one that goes ahead stands at the right, as on a session's card.
+  const placed = row && answers[0]?.tone === 'primary' ? [...answers].reverse() : answers;
   const allows = item.allows;
 
   return (
@@ -158,7 +160,7 @@ export default function InboxItemCard({
         </Text>
       ) : null}
       <View accessibilityLabel={TriageCopy.answers} style={row ? styles.row : styles.column}>
-        {item.page.length > 0 ? (
+        {item.page !== null ? (
           <CardButton
             label={TriageCopy.openPage}
             appearance={appearance}
@@ -167,7 +169,7 @@ export default function InboxItemCard({
             onPress={openPage}
           />
         ) : null}
-        {answers.map((entry, index) => (
+        {placed.map((entry, index) => (
           <CardButton
             key={index}
             label={masked(entry.label)}
@@ -178,7 +180,7 @@ export default function InboxItemCard({
             onPress={() => answer(entry.label, entry.command)}
           />
         ))}
-        {answers.length === 0 && item.page.length === 0 ? (
+        {answers.length === 0 && item.page === null ? (
           <CardButton label={InboxCopy.openChat} appearance={appearance} onPress={() => openInboxItem(project, item)} />
         ) : null}
       </View>

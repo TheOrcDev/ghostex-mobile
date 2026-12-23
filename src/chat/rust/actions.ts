@@ -152,6 +152,8 @@ export type ActionFields = {
   previousQuestion: {};
   /** A row of the ? pill's list: scroll to that form or page and flash it, answered or not. */
   jumpToQuestion: { id: string };
+  /** A page opened outside the chat: one that only waits to be looked at counts as seen. */
+  pageOpened: { pageId: string };
   /** "For later" (`later: true`) or "Back to unanswered" on a question form or page (gx-chat-core `questions/later.rs`). */
   questionForLater: { id: string; later: boolean };
   /** A page card's or sheet's Export: the page's exported file comes back as the `pageExported` host action (gx-chat-core `questions/page_export.rs`). */
@@ -232,7 +234,14 @@ export type ActionFields = {
   // ---- sending ------------------------------------------------------------------------------
   /** `interrupt`: interrupt and send, which stops the agent's running turn first (the core's `interrupts_turn`). */
   /** `caret`: where pictures still uploading go in `text` (core `composer/attaching.rs`). */
-  send: { text: string; draftVersion: DraftVersion; imagePaths?: string[]; sendNow?: boolean; interrupt?: boolean; caret?: number };
+  send: {
+    text: string;
+    draftVersion: DraftVersion;
+    imagePaths?: string[];
+    sendNow?: boolean;
+    interrupt?: boolean;
+    caret?: number;
+  };
   queue: { text: string; draftVersion: DraftVersion; caret?: number };
   compact: { text: string; draftVersion: DraftVersion; caret?: number };
   /** Ask-on-Enter compact-before-sending prompt (core `composer/compact_prompt.rs`). */

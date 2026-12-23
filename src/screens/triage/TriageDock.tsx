@@ -179,18 +179,21 @@ export default function TriageDock({
   const order = cardsShown.map(({ key }) => key);
   const keys = order.join('\n');
   const before = useRef<readonly string[]>(order);
+  // What stood here before the Inbox was first read gives way to the Inbox's first card.
+  const read = useRef(inbox.loaded);
+  const stays = front !== null && read.current === inbox.loaded;
   // An answer taken back brings its card to the front again.
   const back = useInboxStore((state) => state.returned);
   const returned = back !== null && order.includes(back) && !before.current.includes(back) ? back : null;
-  const frontKey =
-    returned ?? (front !== null ? frontAfterChange(front, before.current, order) : null) ?? order[0] ?? null;
+  const frontKey = returned ?? (stays ? frontAfterChange(front, before.current, order) : null) ?? order[0] ?? null;
   const index = frontKey === null ? 0 : order.indexOf(frontKey);
   useLayoutEffect(() => {
     // No visible jump: it only keeps what this frame already shows.
+    read.current = inbox.loaded;
     before.current = keys.length === 0 ? [] : keys.split('\n');
     // Once nothing waits the next wait starts with its whole card again.
     useWaitingCard.setState(frontKey === null ? { front: null, tucked: false } : { front: frontKey });
-  }, [frontKey, keys]);
+  }, [frontKey, keys, inbox.loaded]);
 
   const sentTo = useCallback(
     (key: string, signature: string, session: GhostexSession, title: string): void => {
@@ -205,7 +208,7 @@ export default function TriageDock({
     const { openDeepLink } = require('../../app/deepLinks') as typeof DeepLinksModule;
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
     if (page !== undefined) {
-      askForPage({ machine, projectId: session.projectId, sessionId: session.sessionId }, page);
+      askForPage({ machine, projectId: session.projectId, sessionId: session.sessionId }, { id: page });
     }
   }, []);
 
