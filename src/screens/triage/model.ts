@@ -1,7 +1,7 @@
 /**
- * The triage's rules (the triage design): the Sessions list starts with the sessions that wait for the user, each
- * with the quick answer that fits it ("Waiting for you"), on every phone and in every pose of the iPhone Duo; how
- * its cards stand in a row is `layout.ts`. Free of React Native.
+ * The triage's rules (the triage design): the sessions that wait for the user, each with the quick answer that fits it
+ * ("Waiting for you"), on a card above the Sessions screen's bottom bar (`TriageDock.tsx`), on every phone and in every
+ * pose of the iPhone Duo. Free of React Native.
  *
  * - Waiting is what the list's dots say, less the finished turns: the blue attention dot of a wait for the
  *   user (a finished turn stays in the normal list only; an attention whose kind the computer does not send still
@@ -17,8 +17,8 @@
  * - What an entry offers comes from the session's chat: a stored approval card gets Allow and Deny; a permission
  *   notice gets its folded rows, labels and answers from the core. A question with options a single choice can answer
  *   gets its options. Questions buttons cannot answer completely (several choices, several questions, a written
- *   answer) and questions without a card offer to open the session. Approvals with neither a stored card nor folded
- *   rows are answered in the session. Every other waiting session gets the short replies.
+ *   answer) and questions without a card offer to open the session; one a Live page asks opens that page. Approvals
+ *   with neither a stored card nor folded rows are answered in the session, and so is every other wait.
  */
 
 import { arr, asJson, isTrue, obj, str } from '../../chat/native/cards/json';
@@ -41,8 +41,21 @@ import {
 import type { UnifiedView } from '../../contract/unified/build';
 import { rowsInTree } from '../../contract/unified/tree';
 
-/** The blocking prompt and the stored card or notice the session's chat draws. */
-export type TriageDocument = Pick<ChatDocument, 'prompt' | 'questionCard' | 'terminalNotice' | 'noticeVisible'>;
+/** The newest unanswered question form or Live page the chat holds (`chatAsk`). */
+export type TriageAsk = { id: string; kind: 'form' | 'page'; title: string };
+
+/** The blocking prompt and the stored card or notice the session's chat draws, and what else it asks. */
+export type TriageDocument = Pick<ChatDocument, 'prompt' | 'questionCard' | 'terminalNotice' | 'noticeVisible'> & {
+  ask?: TriageAsk | null;
+};
+
+/** The newest form or Live page that still waits for an answer, from the chat's own list of questions. */
+export function chatAsk(document: Pick<ChatDocument, 'openQuestions'> | null): TriageAsk | null {
+  const unanswered = document?.openQuestions?.sections?.find((section) => section.id === 'unanswered');
+  const row = unanswered?.rows[0];
+  if (row === undefined || row.kind === 'chart') return null;
+  return { id: row.id, kind: row.kind, title: row.title };
+}
 
 export type TriageEntry =
   | {
@@ -86,6 +99,8 @@ export type TriageEntry =
       text: string;
       /** How many questions the card asks in a row. */
       steps: number;
+      /** The Live page that asks it, by id; null when the chat itself does. */
+      page: string | null;
     }
   | { kind: 'reply' };
 
@@ -212,7 +227,7 @@ export function chatEntry(document: TriageDocument | null): TriageEntry | null {
             : options.length === 0
               ? 'text'
               : null;
-      if (reason !== null) return { kind: 'openQuestion', reason, header, text, steps: questions.length };
+      if (reason !== null) return { kind: 'openQuestion', reason, header, text, steps: questions.length, page: null };
       return {
         kind: 'question',
         request: JSON.stringify([
@@ -277,15 +292,22 @@ export function triageEntry(
   if (asked !== null) return asked;
   if (session.awaitingApproval) return { kind: 'approvalInSession' };
   if (hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer)) {
-    return { kind: 'openQuestion', reason: null, header: '', text: '', steps: 1 };
+    const ask = document?.ask ?? null;
+    return {
+      kind: 'openQuestion',
+      reason: null,
+      header: '',
+      text: ask?.title ?? '',
+      steps: 1,
+      page: ask?.kind === 'page' ? ask.id : null,
+    };
   }
   return { kind: 'reply' };
 }
 
 /**
  * What the computer says about a session's wait. An entry answered from the triage stays away while this is
- * unchanged (the computer's list follows the answer only on its next read) and its chat shows no new card; a
- * short-reply card reads its screen lines once per signature. The attention's kind is part of it: the computer keeps
+ * unchanged (the computer's list follows the answer only on its next read) and its chat shows no new card. The attention's kind is part of it: the computer keeps
  * the attention's id when a wait for the user turns into a finished turn (its question answered, the turn done); a
  * finished turn alone leaves the triage, one that still holds an approval or a question stays as a new wait.
  */

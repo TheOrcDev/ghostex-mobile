@@ -613,10 +613,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   const showSessions = useCallback((): void => {
     dismissKeyboard();
-    navigation.popTo('Sessions');
+    // A chat opened from the Inbox goes back to it, as the stack's own swipe does, so its items can be gone through.
+    const { routes } = navigation.getState();
+    navigation.popTo(routes.at(-2)?.name === 'Inbox' ? 'Inbox' : 'Sessions');
   }, [dismissKeyboard, navigation]);
 
-  // Android Back always switches to Sessions and is never allowed to fall
+  // Android Back always switches to Sessions (or the Inbox the chat was opened from) and is never allowed to fall
   // through to the system app-exit behavior.
   useFocusEffect(
     useCallback(() => {
