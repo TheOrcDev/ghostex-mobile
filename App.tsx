@@ -102,6 +102,7 @@ import ConnectChooseScreen from './src/screens/ConnectChooseScreen';
 import ScanCodeScreen from './src/screens/ScanCodeScreen';
 import CantReachScreen from './src/screens/CantReachScreen';
 import AttentionListScreen from './src/screens/AttentionListScreen';
+import InboxScreen from './src/screens/InboxScreen';
 import ShareToChatScreen from './src/screens/ShareToChatScreen';
 import ChangesScreen from './src/screens/ChangesScreen';
 import DocsScreen from './src/screens/DocsScreen';
@@ -137,6 +138,7 @@ import {
   FindPromptsCopy,
   LinkComputersCopy,
   MachineCopy,
+  InboxCopy,
   NotificationsCopy,
   ShareCopy,
   AccountsCopy,
@@ -495,6 +497,7 @@ export default function App() {
                     component={AttentionListScreen}
                     options={{ title: NotificationsCopy.title }}
                   />
+                  <Stack.Screen name="Inbox" component={InboxScreen} options={{ title: InboxCopy.title }} />
                   <Stack.Screen
                     name="ShareToChat"
                     component={ShareToChatScreen}

@@ -43,6 +43,7 @@ import { CountBadge } from '../../../components/common/CountBadge';
 import {
   consumePendingAskDetails,
   hasPendingAskDetails,
+  pendingAskItem,
   subscribeOpenAskDetails,
 } from '../../../notifications/pendingAskDetails';
 import { attachSessionKey } from '../../../terminal/sessions';
@@ -514,9 +515,11 @@ export function WorkDock({
   useEffect(() => subscribeOpenAskDetails(() => setPendingDetailsTick((n) => n + 1)), []);
   useEffect(() => {
     if (dockSessionKey === null || sheetKey !== null || !hasPendingAskDetails(dockSessionKey)) return;
+    const item = pendingAskItem();
     const askRow = rows.find((row) => {
       const rowKind = str(row, 'kind');
       return (
+        (item === null || str(row, 'key') === item) &&
         (rowKind === 'ask' || rowKind === 'question') &&
         !isTrue(row, 'settled') &&
         (isTrue(row, 'details') || str(row, 'body').trim().length > 0)

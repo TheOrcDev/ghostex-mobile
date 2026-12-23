@@ -2191,6 +2191,53 @@ export const CommandPadCopy = localized({
   reset: 'Reset',
 } as const);
 
+/** The Inbox of every project: its row on the Sessions screen and the page it opens (`inbox/`). */
+export const InboxCopy = localized({
+  title: 'Inbox',
+  rowLabel: (count: number) => (count === 0 ? 'Inbox' : `Inbox, ${plural(count, 'needs you', 'need you')}`),
+  summary: (pings: number, finished: number) =>
+    [pings > 0 ? plural(pings, 'needs you', 'need you') : '', finished > 0 ? `${finished} finished` : '']
+      .filter((part) => part.length > 0)
+      .join(', '),
+  projectLabel: (name: string, pings: number, finished: number) =>
+    `${name}, ${plural(pings, 'needs you', 'need you')}, ${finished} finished`,
+  finished: (count: number) => `${count} finished`,
+  snoozed: (count: number) => `${count} snoozed`,
+  muted: (count: number) => plural(count, 'muted project', 'muted projects'),
+  projects: 'Projects',
+  projectsShown: (shown: number, all: number) => (shown === all ? 'All projects' : `${shown} of ${all} projects`),
+  mutedMark: 'Muted',
+  mute: 'Mute Project',
+  muteNote: 'Stays out of the Inbox and its count.',
+  unmute: 'Unmute',
+  /** Beside a muted project. */
+  notCounted: (pings: number, finished: number) => {
+    const waits = [pings > 0 ? plural(pings, 'ping', 'pings') : '', finished > 0 ? `${finished} finished` : '']
+      .filter((part) => part.length > 0)
+      .join(' and ');
+    return waits.length > 0 ? `${waits}, not counted` : '';
+  },
+  openChat: 'Open Chat',
+  markRead: 'Mark as Read',
+  /** Before a finished item's title while it can be taken back. */
+  read: 'Read',
+  recommended: 'Recommended',
+  bringBack: 'Bring back',
+  sending: 'Sending…',
+  undo: 'Undo',
+  tooLate: 'Too late to undo',
+  answerNotSent: 'Your answer was not sent',
+  choiceNotSaved: 'Your choice was not saved',
+  unreachable: 'This computer can’t be reached now.',
+  offline: (computers: readonly string[]) =>
+    computers.length === 1
+      ? `${computers[0]} is offline. What waits there shows up here when it is back.`
+      : `${computers.slice(0, -1).join(', ')} and ${computers[computers.length - 1]} are offline. What waits there shows up here when they are back.`,
+  loading: 'Looking through your projects…',
+  emptyTitle: 'All caught up',
+  emptyText: 'Nothing waits in the projects shown here.',
+} as const);
+
 /**
  * Agent notifications and the attention list (the notifications design and the state inbox): the
  * four event wordings, the list, the bell and Settings > Notifications. Text level: event and session
