@@ -12,7 +12,6 @@ import {
   LiveActivityCopy,
   NotificationSoundsCopy,
   NotificationsCopy,
-  ShortRepliesCopy,
 } from '../../copy';
 import { CrashReportsSettingsCopy } from '../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../feedback/crashReports';
@@ -29,7 +28,6 @@ export type SettingsPageId =
   | 'voice'
   | 'terminal'
   | 'keyboard'
-  | 'shortReplies'
   | 'notifications'
   | 'liveActivity'
   | 'connection'
@@ -77,7 +75,6 @@ export const SETTINGS_PAGES: Readonly<
   voice: { title: 'Voice', description: 'Dictation with Hex or your key, and the voice agent, on each computer.' },
   terminal: { title: 'Terminal', description: 'Font size, background, screen and tab behavior.' },
   keyboard: { title: 'Keyboard', description: 'Command pad, its keys and agent hotkeys.' },
-  shortReplies: { title: ShortRepliesCopy.pageTitle, description: ShortRepliesCopy.pageDescription },
   notifications: { title: NotificationsCopy.title, description: NotificationsCopy.settings.pageDescription },
   liveActivity: { title: LiveActivityCopy.pageTitle, description: LiveActivityCopy.pageDescription },
   connection: {
@@ -148,7 +145,6 @@ export const SETTINGS_PAGE_ORDER: readonly SettingsPageId[] = [
   ...(VOICE_SUPPORTED ? (['voice'] as const) : []),
   'terminal',
   'keyboard',
-  'shortReplies',
   'notifications',
   ...(LIVE_ACTIVITY_SUPPORTED ? (['liveActivity'] as const) : []),
   'connection',

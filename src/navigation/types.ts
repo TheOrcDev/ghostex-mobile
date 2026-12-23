@@ -166,7 +166,7 @@ export type RootStackParamList = {
   /** Settings home: the list of Settings pages. */
   Settings: undefined;
   /**
-   * One Settings page, including Notifications, Live Activity, Short replies and Licences.
+   * One Settings page, including Notifications, Live Activity and Licences.
    * `listOffset`: in two columns, where the Settings list stood when a row opened this page, so the
    * list this screen draws starts there. `focus`: opened from a Settings search result, the row it scrolls to and
    * flashes.
@@ -174,6 +174,8 @@ export type RootStackParamList = {
   SettingsPage: { page: SettingsPageId; listOffset?: number; focus?: SettingsSearchFocus };
   /** Notifications: the attention list, what needs the user on every computer (the bell on the Sessions screen). */
   AttentionList: undefined;
+  /** The Inbox of every project (`inbox/list.ts`), from its row on the Sessions screen. */
+  Inbox: undefined;
   /** Share into Ghostex: the chat picker for what another app shared (`share/shareInbox.ts`). */
   ShareToChat: undefined;
   /**
