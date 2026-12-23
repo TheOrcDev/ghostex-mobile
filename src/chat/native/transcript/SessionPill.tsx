@@ -44,6 +44,7 @@ import { useHomeMachineId, useTranscriptEnv, useTranscriptFlags } from './contex
 import { dottedUnderline } from './LinkWords';
 import { obj, str, type JsonRecord } from './json';
 import { useComputerIconDrawing, useMentionedSession, type MentionTarget } from './mentionedSession';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
 
@@ -185,7 +186,7 @@ export function SessionPill({
       <Pressable
         disabled={!opens}
         onPress={open}
-        {...(longPress !== undefined ? { onLongPress: longPress } : {})}
+        {...(longPress !== undefined ? steadyHold(longPress) : {})}
         accessibilityRole="link"
         accessibilityLabel={`${label}: ${title}${live !== null ? `, ${live.state}` : ''}${
           live !== null && live.computer.length > 0 ? `, on ${live.computer}` : ''
@@ -232,7 +233,7 @@ export function SessionPill({
     <Pressable
       disabled={missing || open === undefined}
       onPress={open}
-      {...(longPress !== undefined ? { onLongPress: longPress } : {})}
+      {...(longPress !== undefined ? steadyHold(longPress) : {})}
       accessibilityRole="link"
       accessibilityLabel={`${label}: ${title}`}
       hitSlop={4}

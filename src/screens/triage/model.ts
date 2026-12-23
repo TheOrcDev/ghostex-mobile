@@ -9,9 +9,10 @@
  *   from a computer that announces `awaitingAnswer`, or a counted question, the "has a question" rule of
  *   notifications and the Live Activity). A finished turn that still holds an approval or a question waits. The one
  *   waiting longest comes first.
- * - Which sessions: the list's own. With the classic list the selected computer's (its workspace and Space, narrowed by
- *   the list's tag filter); the Unified list shows every computer the phone holds, narrowed by its filter and search, so
- *   there the triage spans them too, each session read by its own computer's rules and answered on it. A coordinator's
+ * - Which sessions: the list's own. The Project list as One list holds every connected computer's, with A tab each the
+ *   selected computer's, either way in the shown workspace and Space and narrowed by the list's tag filter; the Unified
+ *   list shows every computer the phone holds, narrowed by its filter and search. Where the list spans computers the
+ *   triage does too, each session read by its own computer's rules and answered on it. A coordinator's
  *   worker or a lead's linked session counts by the same rule as any other, in the list or folded under its supervisor.
  * - What an entry offers comes from the session's chat: a stored approval card gets Allow and Deny; a permission
  *   notice gets its folded rows, labels and answers from the core. A question with options a single choice can answer
@@ -30,6 +31,7 @@ import {
 import type { UserAction } from '../../chat/rust/actions';
 import type { ChatDocument } from '../../chat/rust/document';
 import { TriageCopy } from '../../copy';
+import type { SessionOrigin } from '../../contract/mergedComputers';
 import {
   hasQuestion,
   type GhostexMobileSummary,
@@ -144,6 +146,22 @@ export function unifiedTriageWaits<M extends { id: string }>(
     const summary = summaryOf(row.machine);
     if (machine === undefined || summary === null || row.session.source === undefined) continue;
     candidates.push({ machine, session: row.session.source, capabilities: summary.capabilities });
+  }
+  return longestWaitFirst(candidates);
+}
+
+/**
+ * The waiting sessions of the one list of every computer (`everyComputerSessions`), each with its own computer and
+ * capabilities, the one waiting longest first across computers.
+ */
+export function mergedTriageWaits<M extends { id: string }>(
+  sessions: readonly SessionOrigin[],
+  machines: readonly M[],
+): TriageWait<M>[] {
+  const candidates: TriageWait<M>[] = [];
+  for (const { machineId, session, capabilities } of sessions) {
+    const machine = machines.find((entry) => entry.id === machineId);
+    if (machine !== undefined) candidates.push({ machine, session, capabilities });
   }
   return longestWaitFirst(candidates);
 }

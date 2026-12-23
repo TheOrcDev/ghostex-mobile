@@ -148,7 +148,10 @@ export function SavedPromptsSheet({
   const shown = stage.kind === 'ready' ? sheetPrompts(stage.prompts, projectId, sessionId) : [];
   // Saved prompts and their chats' titles are the reader's own text: masked like the chat box in Broadcast mode; the
   // row still puts the real prompt in the chat box.
-  const masked = useWasmMaskedTexts(shown.flatMap((prompt) => [prompt.content.trim(), prompt.sessionTitle]));
+  const masked = useWasmMaskedTexts(
+    shown.flatMap((prompt) => [prompt.content.trim(), prompt.sessionTitle]),
+    { chat: true },
+  );
   let body;
   if (stage.kind === 'loading') {
     body = (
