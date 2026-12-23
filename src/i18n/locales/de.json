@@ -1985,5 +1985,11 @@
  "Your theme": "Ihr Theme",
  "Your username on that computer": "Ihr Benutzername auf dem anderen Computer",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "Keinerlei personenbezogene Daten. Hilft uns, Ghostex weiter zu unterstützen und zu entwickeln. Ausschalten beendet jede Nutzungserfassung und behält nur 1 anonyme wöchentliche Zählung aktiver Nutzer (alles stoppen mit DO_NOT_TRACK=1 oder --no-analytics).",
- "claude.ai Link": "claude.ai-Link"
+ "claude.ai Link": "claude.ai-Link",
+ "It needs the “Change your draft” permission to change your message.": "Es fehlt die Berechtigung „Ihren Entwurf ändern“, um Ihre Nachricht zu ändern.",
+ "It needs the “Ask your Background model” permission to use that model.": "Es fehlt die Berechtigung „Ihr Hintergrundmodell fragen“, um dieses Modell zu nutzen.",
+ "It needs the “Read your chats” permission to read this chat.": "Es fehlt die Berechtigung „Ihre Chats lesen“, um diesen Chat zu lesen.",
+ "This extension stopped.": "Diese Erweiterung wurde angehalten.",
+ "This extension took too long, so it was stopped.": "Diese Erweiterung hat zu lange gebraucht und wurde angehalten.",
+ "{extension} didn't finish": "{extension} wurde nicht fertig"
 }

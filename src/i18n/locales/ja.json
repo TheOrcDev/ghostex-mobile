@@ -2047,5 +2047,11 @@
  "Your theme": "あなたのテーマ",
  "Your username on that computer": "そのコンピューターでのユーザー名",
  "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).": "個人データは一切ありません。Ghostex の継続的なサポートと開発に役立ちます。オフにすると使用状況のトラッキングはすべて止まり、匿名の週次アクティブ数1件のみ残ります(DO_NOT_TRACK=1 または --no-analytics ですべて止まります)。",
- "claude.ai Link": "claude.ai のリンク"
+ "claude.ai Link": "claude.ai のリンク",
+ "It needs the “Change your draft” permission to change your message.": "「下書きを変更する」の許可がないため、メッセージを変更できません。",
+ "It needs the “Ask your Background model” permission to use that model.": "「バックグラウンドモデルに質問する」の許可がないため、そのモデルを使えません。",
+ "It needs the “Read your chats” permission to read this chat.": "「チャットを読む」の許可がないため、このチャットを読めません。",
+ "This extension stopped.": "この拡張機能は停止しました。",
+ "This extension took too long, so it was stopped.": "この拡張機能は時間がかかりすぎたため停止しました。",
+ "{extension} didn't finish": "{extension} は完了しませんでした"
 }

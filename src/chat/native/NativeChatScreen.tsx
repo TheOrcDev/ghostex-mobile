@@ -127,6 +127,7 @@ import {
 import { ForkFromMessageProvider, OpenAutopilotSettingsProvider } from './transcript/context';
 import { SaveMarkdownDialog } from './transcript/SaveMarkdownDialog';
 import type { ToastKind } from '../../components/common/toastLook';
+import { extensionNotice } from './extensionNotice';
 import { ChatToast, toastKindOfLevel, type Toast } from './ChatToast';
 import { ChatExtensionSlots } from './extensions/ChatExtensionSlots';
 import { useChatExtensionUndo } from './extensions/useChatExtensionUndo';
@@ -1344,7 +1345,10 @@ function useChatViewRequests(
               });
               return;
             }
-            show(request.message, request.level === 'error', request.title, toastKindOfLevel(request.level));
+            {
+              const notice = extensionNotice(request.message);
+              show(notice.message, request.level === 'error', request.title ?? notice.title, toastKindOfLevel(request.level));
+            }
             return;
           case 'open':
             if (request.target.kind === 'url') {
