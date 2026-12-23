@@ -820,6 +820,16 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "remoteScreenEnabled": {
+    "title": "Allow remote screen",
+    "subtitle": "Let your other computers and phone view and control this screen. Off by default; each new device asks first.",
+    "options": [],
+    "keywords": [
+      "remote desktop",
+      "screen sharing",
+      "view screen"
+    ]
+  },
   "screenshotMode": {
     "title": "Broadcast mode",
     "subtitle": "Hide emails, keys, IPs, hosts, pairing codes, account names and your home folder on screen while you stream, record or take screenshots, and cover web pages and the Code tab until you allow them. Agents still get the real text and Copy copies it. A Broadcasting pill shows while it is on. It syncs to your other computers and your phone. It can't catch everything: pictures, other apps and passwords that look like words still show. Find it in Accounts > Privacy.",
