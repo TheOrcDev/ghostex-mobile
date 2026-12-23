@@ -27,6 +27,7 @@ import { MASK_DOTS, maskCode } from '../broadcast/mask';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SwitchRow } from '../components/common/SwitchRow';
+import SheetBackdrop from '../components/common/SheetBackdrop';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { useAppearance } from '../theme/useAppearance';
@@ -185,7 +186,8 @@ export function ShareLinkSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
+      <View style={[styles.backdrop, safe.frame]}>
+        <SheetBackdrop onPress={onClose} hasCloseButton />
         <ScrollView
           contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, gap: 12, paddingBottom: Math.max(20, safe.bottom + 12) }}
           style={[
@@ -402,7 +404,7 @@ export function ShareLinkSheet({
             </View>
           )}
         </ScrollView>
-      </Pressable>
+      </View>
     </Modal>
   );
 }

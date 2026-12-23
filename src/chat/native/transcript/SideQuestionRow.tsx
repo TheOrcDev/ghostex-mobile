@@ -30,6 +30,7 @@ import {
 } from './singleLineCard';
 import { Glyph } from '../cards/icons';
 import { useDisclosure } from './state';
+import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
 import { GhostexUiScale } from '../../../theme/palette';
@@ -59,16 +60,15 @@ export function SideQuestionRow({ message }: { message: ProjectedMessage }) {
           accessibilityLabel={`Side question: ${question}. ${NOT_ADDED}`}
           accessibilityState={{ expanded: open }}
           onPress={toggle}
-          onLongPress={
-            copyAnswer.length > 0
-              ? () =>
-                  openTranscriptMenu({
-                    selection: copyAnswer,
-                    drawnSelection: answer,
-                    actions: [{ label: NOT_ADDED, icon: 'message-circle', run: () => {} }],
-                  })
-              : undefined
-          }
+          {...(copyAnswer.length > 0
+            ? steadyHold(() =>
+                openTranscriptMenu({
+                  selection: copyAnswer,
+                  drawnSelection: answer,
+                  actions: [{ label: NOT_ADDED, icon: 'message-circle', run: () => {} }],
+                }),
+              )
+            : {})}
           style={({ pressed }) => [styles.header, pressed && singleLinePressed(theme)]}
         >
           <SingleLineTileBox>

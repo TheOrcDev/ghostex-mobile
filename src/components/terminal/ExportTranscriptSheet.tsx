@@ -23,6 +23,7 @@ import * as Clipboard from 'expo-clipboard';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
+import SheetBackdrop from '../common/SheetBackdrop';
 
 export type ExportTranscriptSheetProps = {
   visible: boolean;
@@ -77,10 +78,10 @@ export default function ExportTranscriptSheet({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, safe.frame]} onPress={onClose}>
-        <Pressable
+      <View style={[styles.backdrop, safe.frame]}>
+        <SheetBackdrop onPress={onClose} hasCloseButton={false} />
+        <View
           style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
-          onPress={(event) => event.stopPropagation()}
         >
           <Text style={styles.title}>Transcript Exported</Text>
           <Text style={styles.subtitle} numberOfLines={2}>
@@ -121,8 +122,8 @@ export default function ExportTranscriptSheet({
               <Text style={styles.rowDetail}>The file stays on the machine that ran the agent.</Text>
             </Pressable>
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
