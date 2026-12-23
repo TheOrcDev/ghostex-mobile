@@ -224,7 +224,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
         <Text style={styles.heading}>MEMORY.md</Text>
         <View style={styles.box}>
           <Text style={styles.memoryText} selectable>
-            {memory.text.trim().length > 0 ? <Masked text={memory.text.trimEnd()} /> : '(Empty)'}
+            {memory.text.trim().length > 0 ? <Masked text={memory.text.trimEnd()} chat /> : '(Empty)'}
           </Text>
         </View>
         <Text style={[styles.small, { marginTop: 4 }]}>Edit it from GBot Settings on your computer.</Text>
@@ -239,10 +239,10 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
             memory.topics.map((topic) => (
               <View key={topic.name} style={{ paddingVertical: 4 }}>
                 <Text style={styles.label}>
-                  <Masked text={topic.title} />
+                  <Masked text={topic.title} chat />
                 </Text>
                 <Text style={styles.small}>
-                  <Masked text={`${topic.description.length > 0 ? `${topic.description} · ` : ''}memory/${topic.name}.md`} />
+                  <Masked text={`${topic.description.length > 0 ? `${topic.description} · ` : ''}memory/${topic.name}.md`} chat />
                 </Text>
               </View>
             ))
@@ -264,7 +264,7 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
                   .slice(0, 8)
                   .map((line, index) => (
                     <Text key={`${day.date}-${index}`} style={styles.small}>
-                      <Masked text={line} />
+                      <Masked text={line} chat />
                     </Text>
                   ))}
               </View>
@@ -394,7 +394,7 @@ function SharedPreferences({
       {text !== null && draft === null ? (
         <View style={box}>
           <Text style={{ color: appearance.foreground, fontSize: 13, lineHeight: 19 }} selectable>
-            {text.trim().length > 0 ? <Masked text={text.trimEnd()} /> : 'Nothing yet.'}
+            {text.trim().length > 0 ? <Masked text={text.trimEnd()} chat /> : 'Nothing yet.'}
           </Text>
         </View>
       ) : null}

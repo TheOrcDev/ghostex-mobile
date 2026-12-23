@@ -31,7 +31,7 @@ function FindPromptRow({ row, timeLabel, styles, dimColor, onOpen, onToggleFavor
   const segments = broadcastMode ? null : promptLineSegments(row.text, row.highlights);
   const rawPrompt = useMemo(() => row.text.replace(/\s+/g, ' ').trim(), [row.text]);
   const maskInputs = useMemo(() => [rawPrompt, row.title, row.projectName], [rawPrompt, row.projectName, row.title]);
-  const maskText = useWasmMaskedTexts(maskInputs);
+  const maskText = useWasmMaskedTexts(maskInputs, { chat: true });
   const maskedPrompt = broadcastMode ? maskText(rawPrompt) : '';
   const shownTitle = maskText(row.title);
   const shownProject = maskText(row.projectName);

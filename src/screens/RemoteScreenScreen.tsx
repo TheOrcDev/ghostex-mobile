@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
+import SheetBackdrop from '../components/common/SheetBackdrop';
 import { WebView } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
@@ -304,7 +305,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
         </View>
       ) : null}
       <Modal visible={picking} transparent animationType="fade" onRequestClose={() => setPicking(false)}>
-        <Pressable style={[styles.sheetBackdrop, safe.frame]} onPress={() => setPicking(false)}>
+        <View style={[styles.sheetBackdrop, safe.frame]}>
+          <SheetBackdrop onPress={() => setPicking(false)} hasCloseButton={false} />
           <ScrollView
             contentContainerStyle={{ paddingBottom: safe.bottom + 12, paddingHorizontal: 12, paddingTop: 14, gap: 2 }}
             style={[
@@ -337,7 +339,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
               );
             })}
           </ScrollView>
-        </Pressable>
+        </View>
       </Modal>
     </View>
   );

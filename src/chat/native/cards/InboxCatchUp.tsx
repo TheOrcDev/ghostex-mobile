@@ -643,7 +643,7 @@ function End({ end }: { end: JsonRecord | null }) {
       {note.length > 0 ? (
         // `note` is a key the chat core keeps real: masked where drawn.
         <Text style={styles.prose}>
-          <Masked text={note} />
+          <Masked text={note} chat />
         </Text>
       ) : null}
     </View>

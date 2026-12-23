@@ -73,7 +73,7 @@ export default function NoticeToast({
     setShown(notice);
     if (notice.announce === true && Platform.OS === 'ios') {
       const announcement = notice.title === undefined ? notice.message : `${notice.title}. ${notice.message}`;
-      void maskScreenTextAsync(announcement).then((safe) => {
+      void maskScreenTextAsync(announcement, { chat: true }).then((safe) => {
         // Not masked in time (null): nothing is announced rather than the raw words.
         if (safe !== null && safe.length > 0) AccessibilityInfo.announceForAccessibility(safe);
       });
@@ -90,8 +90,9 @@ export default function NoticeToast({
     const timer = setTimeout(hide, notice.durationMs ?? NOTICE_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [notice, opacity]);
-  const shownTitle = useWasmMaskedText(shown?.title ?? '');
-  const shownMessage = useWasmMaskedText(shown?.message ?? '');
+  // A notice can quote agent text (a tapped answer, a session's title), so it is read as Markdown.
+  const shownTitle = useWasmMaskedText(shown?.title ?? '', { chat: true });
+  const shownMessage = useWasmMaskedText(shown?.message ?? '', { chat: true });
   if (shown === null) return null;
   const action = shown.action;
   const kind: ToastKind = shown.kind ?? (shown.error ? 'error' : 'success');

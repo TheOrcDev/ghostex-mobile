@@ -66,6 +66,7 @@ import {
   hidesProjectsWithoutSessions,
   type DrawerBlock,
   everyComputerList,
+  everyComputerSessions,
   listMachine,
   withTagFilter,
 } from '../components/sessions/drawerModel';
@@ -233,7 +234,7 @@ import { wallColumns } from './wall/layout';
 import { wallTargets } from './wall/previews';
 import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
-import { triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
+import { mergedTriageWaits, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageSection from './triage/TriageSection';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
@@ -963,11 +964,12 @@ export default function SessionsScreen({ navigation }: Props) {
 
   /*
    * The triage: on every phone and in every pose of the iPhone Duo the list starts with the sessions that wait for
-   * the user, from the list's own scope: the selected computer's workspace and Space as the classic list's tag filter
-   * leaves them (the Autopilot list has no tag filter), or every computer of the Unified list as its filter and search
-   * leave them (`triage/model.ts`). Half folded as a laptop it stands at the top of the list, above the fold, where the
-   * list ends (`components/common/foldGap.tsx`); as a book its row splits at the fold (`triage/layout.ts`). Only while
-   * the screen is in front: it holds the waiting sessions' chats open (`triage/useTriageData.ts`).
+   * the user, from the list's own scope: the shown workspace and Space as the Project list's tag filter leaves them (the
+   * Autopilot list has no tag filter), of every computer while it is one list and of the selected one with a tab each,
+   * or every computer of the Unified list as its filter and search leave them (`triage/model.ts`). Half folded as a
+   * laptop it stands at the top of the list, above the fold, where the list ends (`components/common/foldGap.tsx`); as a
+   * book its row splits at the fold (`triage/layout.ts`). Only while the screen is in front: it holds the waiting
+   * sessions' chats open (`triage/useTriageData.ts`).
    */
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
     if (machine === null || selectedSummary === null) return null;
@@ -978,15 +980,32 @@ export default function SessionsScreen({ navigation }: Props) {
         (machineId) => inventoriesByMachineId[machineId]?.summary ?? null,
       );
     }
-    const scoped = withTagFilter(
-      filterSummaryForSpace(selectedSummary, selectedSpaceId),
-      autopilotOn ? undefined : tagFilters,
+    const shownTagFilters = autopilotOn ? undefined : tagFilters;
+    const everyComputers = everyComputerSessions(
+      {
+        machines,
+        inventoriesByMachineId,
+        selectedWorkspaceId,
+        workspaceIdOf,
+        selectedSpaceId,
+        selectedSessionKey,
+        nowMs: Math.max(sessionListNowMs, spaceCountsNowMs),
+        tagFilters: shownTagFilters,
+      },
+      machine,
     );
+    if (everyComputers !== null) return mergedTriageWaits(everyComputers, machines);
+    const scoped = withTagFilter(filterSummaryForSpace(selectedSummary, selectedSpaceId), shownTagFilters);
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
   }, [
     machine,
     selectedSummary,
     selectedSpaceId,
+    selectedWorkspaceId,
+    workspaceIdOf,
+    selectedSessionKey,
+    sessionListNowMs,
+    spaceCountsNowMs,
     autopilotOn,
     tagFilters,
     unified.on,

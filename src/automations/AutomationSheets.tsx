@@ -350,7 +350,7 @@ export function AutomationDetailsBottomSheet({
                         <Text style={styles.recentRunTime}>{when}</Text>
                       </View>
                       <Text style={styles.recentRunSummary} numberOfLines={2}>
-                        <Masked text={runSummary(run)} />
+                        <Masked text={runSummary(run)} chat />
                       </Text>
                     </View>
                     <Glyph name="chevron-right" size={15} color={appearance.muted} />

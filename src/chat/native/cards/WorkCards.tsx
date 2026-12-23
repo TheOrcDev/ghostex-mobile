@@ -1152,9 +1152,6 @@ const HEAD_STAGES: readonly (readonly [boolean, boolean, boolean, boolean])[] = 
   [false, false, true, true],
   [false, false, false, true],
 ];
-/** The least width of a split chat whose bar shows words, at the standard text size: there they take three lines. Larger
- * text needs its square, as fewer words fit on a line and each line is higher. Below it the bar shows numbers alone. */
-const WORDS_LEAST_WIDTH = 290;
 
 /** The header's counts and their marks, with their words (desktop `work_dock_header`). */
 const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[] = [
@@ -1408,12 +1405,7 @@ function DockHeader({
   const viewWidth = useChatViewSize().width;
   const [barWidth, setBarWidth] = useState<number | null>(null);
   const besideBar = 2 * (styles.dockColumn.paddingHorizontal + styles.dockSurface.borderWidth);
-  const chatWidth = barWidth !== null && barWidth + besideBar <= windowWidth / 2 + 1 ? barWidth + besideBar : viewWidth;
-  // A split chat shows what the whole window would, on more lines, while it has the room; else what fits its own width,
-  // without words. The room is the chat's width and the text size alone, so no word comes or goes as the agent works.
-  const roomForWords =
-    chatWidth >= windowWidth || chatWidth >= WORDS_LEAST_WIDTH * Math.max(1, fontScale) * Math.max(1, fontScale);
-  const width = roomForWords ? windowWidth : chatWidth;
+  const width = barWidth !== null && barWidth + besideBar <= windowWidth / 2 + 1 ? barWidth + besideBar : viewWidth;
   const awayFromBottom = useTranscriptBottomStore((store) => store.awayFromBottom);
   const jumpToBottom = useTranscriptBottomStore((store) => store.jumpToBottom);
   // CDXC:Coordinators 2026-12-08 DECISION: User, of the Inbox bar overflowing on the phone and
@@ -1450,7 +1442,6 @@ function DockHeader({
     HEAD_CHIP_PAD * 2 + 13 + 5 + String(count).length * 8 + (word !== null ? 4 + word.length * 7.4 : 0);
   // What fits, tried in the order things drop: [statuses count, words, Inbox word, In progress].
   const fits = ([statuses, words, inboxWord, moving]: readonly boolean[]) => {
-    if (words && !roomForWords) return false;
     const shownCounts = allCounts.filter((entry) => moving || entry.group.id !== 'moving');
     const widths = [HEAD_CHIP_PAD * 2 + 14 + (inboxWord ? 5 + INBOX_NAME.length * 7.6 : 0)];
     for (const entry of shownCounts) {
@@ -1692,7 +1683,7 @@ function DockRow({
   // Why the agent flagged an approval ("Dangerous rm operation …"), on the row itself.
   const note = obj(row.note);
   // `note` is a key the chat core keeps real: its words are masked where drawn.
-  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'));
+  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'), { chat: true });
   const rawButtons = arr(row.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
