@@ -118,7 +118,7 @@ import type { TabSwipe } from '../chat/native/TabSwipe';
 import WarmChats from '../chat/native/WarmChats';
 import { useSessionLinksRefresh } from '../chat/native/useSessionLinksRefresh';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
-import { DuoChromeCopy, PanesCopy, RenameCopy, SessionCopy, TerminalHeaderCopy } from '../copy';
+import { DuoChromeCopy, PanesCopy, RemoteScreenCopy, RenameCopy, SessionCopy, TerminalHeaderCopy } from '../copy';
 import { summarizeFailure } from '../inventory/client';
 import { hasPassword } from '../machines/credentials';
 import { useInventoryStore } from '../inventory/store';
@@ -140,6 +140,8 @@ import { useTerminalColours } from '../theme/useTerminalColours';
 import { useAppearance } from '../theme/useAppearance';
 import { HeaderBackdrop } from '../theme/HeaderBackdrop';
 import { machineNameById, useMachinesStore } from '../machines/store';
+import { RemoteScreenIcon } from '../remoteScreen/ui';
+import { useTerminalScreenEntry } from '../remoteScreen/useRemoteScreenHealthAndEntry';
 import { VoiceButton } from '../voice/VoiceButton';
 import { readAloudChatKey, setReadAloudOnScreen } from '../voice/readAloud';
 import { useOpenMachineLink } from '../webPreview/useOpenMachineLink';
@@ -1194,10 +1196,37 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const ink = headerChrome.foreground;
   useStatusBarStyle(headerChrome.light);
 
+  // `device-desktop` entry before the headset, terminal view only,
+  // and only while that computer has Remote screen turned on (chat keeps its own screen pill).
+  const terminalScreenEntry = useTerminalScreenEntry(activeMachine, {
+    enabled: !chatModeActive && activeMachine !== null && !isDemoMachineId(activeMachine.id),
+  });
+  const activeComputerLabel = activeTab !== null ? machineNameById(activeTab.machineId) : '';
+  const openTerminalRemoteScreen = useCallback((): void => {
+    if (activeMachine === null) return;
+    if (terminalScreenEntry.buttonMode === 'setup') {
+      navigation.navigate('MachineForm', { machineId: activeMachine.id });
+    } else {
+      navigation.navigate('RemoteScreen', { machineId: activeMachine.id });
+    }
+  }, [activeMachine, navigation, terminalScreenEntry.buttonMode]);
+
   // The header's buttons on top, or in the iPhone Duo's status band (band); in the rail they are
   // `railButtons` below.
   const headerButtons = (buttonStyle: StyleProp<ViewStyle>) => (
     <>
+      {!chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null ? (
+        <Pressable
+          testID="terminal-header-open-screen"
+          accessibilityRole="button"
+          accessibilityLabel={RemoteScreenCopy.controlScreen(activeComputerLabel)}
+          hitSlop={8}
+          style={buttonStyle}
+          onPress={openTerminalRemoteScreen}
+        >
+          <RemoteScreenIcon name="device-desktop" size={20} color={ink} strokeWidth={1.9} />
+        </Pressable>
+      ) : null}
       <VoiceButton machine={activeMachine} style={buttonStyle} color={ink} size={20} activeFill={false} />
       {panesAvailable && bandOverflow.shows('panes') && (
         <Pressable
@@ -1347,6 +1376,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
       onMore={() => openMenu()}
       onChatView={toggleChatView}
       onUpload={promptAttachmentSource}
+      onOpenScreen={
+        !chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null
+          ? openTerminalRemoteScreen
+          : undefined
+      }
+      openScreenLabel={RemoteScreenCopy.controlScreen(activeComputerLabel)}
       panes={
         panesAvailable
           ? { label: panesLabel, across: !panesUpright, selected: showsTwoPanes, onPress: pressPanes }

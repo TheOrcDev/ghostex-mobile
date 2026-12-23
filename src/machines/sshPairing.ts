@@ -157,6 +157,17 @@ type State = {
 
 export const useSshPairings = create<State>(() => ({ pairings: {}, hidden: {}, unreachable: {}, easyConnectOffered: {} }));
 
+/** What the card (`SshPairingNotices.tsx`) shows: none still being asked, hidden, or of a computer out of reach. */
+export function shownSshPairings({
+  pairings,
+  hidden,
+  unreachable,
+}: Pick<State, 'pairings' | 'hidden' | 'unreachable'>): SshPairing[] {
+  return Object.values(pairings).filter(
+    (pairing) => pairing.phase !== 'asking' && hidden[pairing.machineId] !== true && unreachable[pairing.machineId] !== true,
+  );
+}
+
 function setEasyConnectOffered(machineId: string, offered: boolean): void {
   if ((useSshPairings.getState().easyConnectOffered[machineId] === true) === offered) return;
   useSshPairings.setState((state) => {
