@@ -16,7 +16,7 @@ import { useInventoryStore } from '../../inventory/store';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { projectChoicesNow, repoKeyOfProject } from '../../screens/sessions-screen/new-session-place';
 import { machineTargetFor } from '../../screens/terminal-screen/session-lookups';
-import { useTerminalStore } from '../../terminal/sessions';
+import { attachSessionKey, useTerminalStore } from '../../terminal/sessions';
 import type { ChatRpcError } from '../rust/events';
 import { chatMachineLink } from '../rust/machine-link';
 import { sessionChatRpc } from '../rust/transport';
@@ -203,12 +203,29 @@ async function carry(from: MachineConnectionTarget, chat: Place, request: ChatMo
   return { projectId: moved.projectId, sessionId: moved.sessionId };
 }
 
+/** Resolves once the tab is the one on screen, or `opening` is over. */
+function tabOnScreen(sessionKey: string, opening: Promise<void>): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = useTerminalStore.subscribe((state) => {
+      if (state.selectedSessionKey === sessionKey) done();
+    });
+    const done = (): void => {
+      unsubscribe();
+      resolve();
+    };
+    if (useTerminalStore.getState().selectedSessionKey === sessionKey) done();
+    void opening.then(done);
+  });
+}
+
 /** Moves the chat and opens it where it is now. Throws {@link ChatMoveStopped} when it did not go. */
 export async function moveChat(from: MachineConnectionTarget, chat: Place, request: ChatMoveRequest): Promise<void> {
   const moved = await carry(from, chat, request);
   const to = machineTargetFor(request.machineId) ?? from;
-  await openSessionTab(to, moved.sessionId, moved.projectId);
+  // The chat is there now, whatever its tab's terminal does: a failed connection shows on that tab.
+  const opening = openSessionTab(to, moved.sessionId, moved.projectId).catch(() => undefined);
   if (to.id !== from.id || moved.sessionId !== chat.sessionId) {
+    await tabOnScreen(attachSessionKey(to.id, moved.sessionId), opening);
     await useTerminalStore.getState().closeWarmSessionFor(from.id, chat.sessionId);
   }
 }
