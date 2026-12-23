@@ -2,8 +2,8 @@
  * Sessions drawer as the app's home page (docs/specs/sessions-drawer.md §§1-6):
  * header + status line + flat drawer list built from
  * buildDrawerItems, with session/project context menus, creation flows,
- * recovery sheet, and focus-scoped 5s inventory polling. Folded on the iPhone
- * Duo the list starts with the sessions that wait for the user (`triage/`).
+ * recovery sheet, and focus-scoped 5s inventory polling. The list starts with
+ * the sessions that wait for the user (`triage/`).
  */
 
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -67,6 +67,7 @@ import {
   type DrawerBlock,
   everyComputerList,
   listMachine,
+  withTagFilter,
 } from '../components/sessions/drawerModel';
 import { useTagFilterStore } from '../components/sessions/tagFilterStore';
 import { enabledVisibleTagFilters, UNTAGGED_TAG_FILTER } from '../contract/sessionTagList';
@@ -232,7 +233,7 @@ import { wallColumns } from './wall/layout';
 import { wallTargets } from './wall/previews';
 import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
-import { foldedOuterDisplay, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
+import { triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageSection from './triage/TriageSection';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
@@ -961,14 +962,15 @@ export default function SessionsScreen({ navigation }: Props) {
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
-   * The folded triage: on the iPhone Duo's outer display (the header in the status band, no fold divisions) the list
-   * starts with the sessions that wait for the user, from the list's own scope: the classic list's computer, workspace
-   * and Space, or every computer of the Unified list as its filter and search leave them (`triage/model.ts`). Only
-   * while the screen is in front: it holds the waiting sessions' chats open (`triage/useTriageData.ts`).
+   * The triage: on every phone and in every pose of the iPhone Duo the list starts with the sessions that wait for
+   * the user, from the list's own scope: the selected computer's workspace and Space as the classic list's tag filter
+   * leaves them (the Autopilot list has no tag filter), or every computer of the Unified list as its filter and search
+   * leave them (`triage/model.ts`). Half folded as a laptop it stands at the top of the list, above the fold, where the
+   * list ends (`components/common/foldGap.tsx`); as a book its row splits at the fold (`triage/layout.ts`). Only while
+   * the screen is in front: it holds the waiting sessions' chats open (`triage/useTriageData.ts`).
    */
-  const triageFolded = foldedOuterDisplay(headerPlacement.kind, foldDivisions);
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
-    if (!triageFolded || machine === null || selectedSummary === null) return null;
+    if (machine === null || selectedSummary === null) return null;
     if (unified.on) {
       return unifiedTriageWaits(
         unified.view,
@@ -976,13 +978,17 @@ export default function SessionsScreen({ navigation }: Props) {
         (machineId) => inventoriesByMachineId[machineId]?.summary ?? null,
       );
     }
-    const scoped = filterSummaryForSpace(selectedSummary, selectedSpaceId);
+    const scoped = withTagFilter(
+      filterSummaryForSpace(selectedSummary, selectedSpaceId),
+      autopilotOn ? undefined : tagFilters,
+    );
     return triageSessions(scoped).map((session) => ({ machine, session, capabilities: scoped.capabilities }));
   }, [
-    triageFolded,
     machine,
     selectedSummary,
     selectedSpaceId,
+    autopilotOn,
+    tagFilters,
     unified.on,
     unified.view,
     machines,
@@ -1549,6 +1555,7 @@ export default function SessionsScreen({ navigation }: Props) {
       <TriageSection
         waiting={triageWaits}
         appearance={sidebarAppearance}
+        divisions={foldDivisions}
         onOpen={(target, session) => withMachine(target.id, (saved) => void attach(saved, session))}
         onNotice={showNotice}
       />
