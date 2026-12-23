@@ -2211,6 +2211,14 @@ export const InboxCopy = localized({
       .join(' and ');
     return waits.length > 0 ? `${waits}, not counted` : '';
   },
+  catchUp: 'Catch up',
+  catchUpAll: 'Catch up through every project',
+  caughtUp: "You're all caught up",
+  /** What the next chat of a Catch up holds. */
+  waits: (pings: number, finished: number) =>
+    [pings > 0 ? plural(pings, 'ping', 'pings') : '', finished > 0 ? `${finished} finished` : '']
+      .filter((part) => part.length > 0)
+      .join(', '),
   openChat: 'Open Chat',
   markRead: 'Mark as Read',
   /** Before a finished item's title while it can be taken back. */

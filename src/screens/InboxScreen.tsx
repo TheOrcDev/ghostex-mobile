@@ -37,6 +37,7 @@ import {
   refreshEveryInbox,
   useInbox,
 } from '../inbox/store';
+import { startInboxTour } from '../inbox/tour';
 import { useInventoryStore } from '../inventory/store';
 import { machineNameById, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -514,6 +515,16 @@ export default function InboxScreen({ navigation }: Props) {
         <Text numberOfLines={1} style={[styles.summary, { color: muted }]}>
           {InboxCopy.summary(inbox.pings, inbox.finished)}
         </Text>
+        {inbox.shown.length > 0 ? (
+          <SmallButton
+            label={InboxCopy.catchUp}
+            appearance={appearance}
+            testID="inbox-catch-up"
+            onPress={startInboxTour}
+          >
+            <Glyph name="player-play" size={12} color={appearance.foreground} />
+          </SmallButton>
+        ) : null}
         {inbox.projects.length > 0 ? (
           <View ref={projectsButton} collapsable={false}>
             <SmallButton
