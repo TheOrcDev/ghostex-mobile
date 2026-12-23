@@ -91,8 +91,9 @@ const APPROVAL_HUE = toneLook('approval', false).hue ?? SetupPalette.WARN;
 
 export type TriageSectionProps = {
   /**
-   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): the selected computer's
-   * above the classic list, every computer's above the Unified list, as the list's own filter leaves them.
+   * The list's waiting sessions with their computers, the one waiting longest first (`model.ts`): every computer's above
+   * the one Project list and the Unified list, the selected computer's with a tab each, as the list's own filter leaves
+   * them.
    */
   waiting: readonly TriageWait<MachineRecord>[];
   appearance: SidebarAppearance;
@@ -529,8 +530,9 @@ function TriageCard({
     });
   };
   const title = sessionTitle(session);
+  // Quoted agent text, so read as Markdown: a value split by `**` or a link is still found whole.
   const maskInputs = useMemo(() => [title, session.projectName, ...tail], [session.projectName, tail, title]);
-  const maskText = useWasmMaskedTexts(maskInputs);
+  const maskText = useWasmMaskedTexts(maskInputs, { chat: true });
 
   const iconId = resolveAgentIconId(
     session.agentIcon,

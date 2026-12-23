@@ -355,7 +355,7 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
           <Text style={styles.saidLabel}>{label}</Text>
           <Text style={styles.saidWords} selectable>
             {/* A terminal row's `answer` is a key the chat core keeps real: masked where drawn. */}
-            <Masked text={words} />
+            <Masked text={words} chat />
           </Text>
         </View>
       ) : null}

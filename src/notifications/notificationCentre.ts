@@ -125,6 +125,7 @@ export const expoNotificationCentre: NotificationCentre = {
      * (`broadcast_words` in server/src/push/message.rs) and none of the request's text.
      */
     const masked = await maskScreenTextsAsync([request.title, request.line], {
+      chat: true,
       timeoutMs: NOTIFICATION_MASK_TIMEOUT_MS,
       always: broadcastModeForOutsideText(),
     });

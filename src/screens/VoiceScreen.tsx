@@ -574,7 +574,7 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
    * CDXC:ScreenshotMode 2026-12-20 WHY: voice captions drew what was said verbatim, an email included (Astra review).
    * Each paragraph is masked like chat text in Broadcast mode; a hold still copies the real message.
    */
-  const masked = useWasmMaskedTexts(shown);
+  const masked = useWasmMaskedTexts(shown, { chat: true });
   const copy = (text: string, haptic: boolean) => {
     if (text.length === 0) return;
     void Clipboard.setStringAsync(text);
@@ -644,7 +644,10 @@ const Caption = memo(function Caption({ line }: { line: Extract<VoiceLine, { kin
 function Line({ line }: { line: VoiceLine }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const shownText = useWasmMaskedText(line.kind === 'tool' ? line.label : line.kind === 'caption' ? '' : line.text);
+  const shownText = useWasmMaskedText(
+    line.kind === 'tool' ? line.label : line.kind === 'caption' ? '' : line.text,
+    { chat: true },
+  );
   switch (line.kind) {
     case 'caption':
       return <Caption line={line} />;

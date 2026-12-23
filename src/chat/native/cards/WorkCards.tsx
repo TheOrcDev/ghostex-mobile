@@ -1692,7 +1692,7 @@ function DockRow({
   // Why the agent flagged an approval ("Dangerous rm operation …"), on the row itself.
   const note = obj(row.note);
   // `note` is a key the chat core keeps real: its words are masked where drawn.
-  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'));
+  const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'), { chat: true });
   const rawButtons = arr(row.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
