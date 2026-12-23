@@ -34,6 +34,7 @@ import {
   singleLineShell,
   SingleLineOpenBody,
 } from './singleLineCard';
+import { AgentLogo } from './AgentMessageCards';
 import { MONO_FONT, PROSE_LINE, PROSE_SIZE, type TranscriptTheme } from './theme';
 import { ROW_GAP } from './cardSpacing';
 import { useInnerGap, useRowGap } from './messageSpacing';
@@ -168,7 +169,12 @@ function ForkBoundary({ card }: { card: JsonRecord }) {
   return (
     <View style={styles.forkBoundary}>
       <View style={[styles.forkRule, { backgroundColor: theme.border }]} />
-      <Glyph name="git-branch" size={14} color={theme.muted} />
+      {str(card, 'agentIcon').length > 0 ? (
+        // Another agent took over this chat: its logo (desktop `fork_boundary_row`).
+        <AgentLogo card={card} size={14} />
+      ) : (
+        <Glyph name={str(card, 'icon') === 'device-desktop' ? 'device-desktop' : 'git-branch'} size={14} color={theme.muted} />
+      )}
       <Text style={[styles.prose, { color: theme.muted }]}>{str(card, 'text')}</Text>
       <View style={[styles.forkRule, { backgroundColor: theme.border }]} />
     </View>
