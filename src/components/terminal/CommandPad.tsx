@@ -8,6 +8,9 @@
  * the chips, bounded by the pad room's far margin, for as long as a layer's hint line stays. Opening fades and grows
  * the pad out of the toggle, at once with Reduce Motion on.
  *
+ * A tap on the field never reaches the pane under the pad: the keys share the gaps between them (`KEY_HIT_SLOPS`).
+ * Beside the field, also between it and the ring, a touch goes to what lies there.
+ *
  * Moving it: holding the toggle for 0.3 s picks the whole pad up (toggle, field, ring);
  * it follows the finger and, let go, snaps to the nearer side edge at the released height inside the allowed area
  * (`padPlacementAt`), at once with Reduce Motion on (also when that is turned on during the snap). Only a drag
@@ -37,13 +40,14 @@ import {
   View,
   type AccessibilityActionEvent,
   type GestureResponderEvent,
+  type Insets,
   type NativeTouchEvent,
   type ViewStyle,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 
 import { CommandPadCopy } from '../../copy';
-import type { CommandPadPlacement } from '../../settings/commandPad';
+import { COMMAND_PAD_KEY_COUNT, type CommandPadPlacement } from '../../settings/commandPad';
 import type { ExtraKeyModifier } from '../../settings/extraKeys';
 import { colorOver, colorWithOpacity, CommandPadPalette } from '../../theme/palette';
 import { useReduceMotion } from '../common/reduceMotion';
@@ -86,6 +90,20 @@ const PAD_MOVE_HOLD_MS = 300;
 const PAD_DRAG_MIN_DISTANCE = 10;
 const OPEN_MOTION_MS = 140;
 const PAD_KEY_RADIUS = 16;
+/**
+ * How far past its edges each position of the 3x3 field takes a touch: half of every gap beside it, so the nine leave
+ * no hole in the field, and nothing past the field's own edges.
+ */
+const KEY_HIT_SLOPS: readonly Insets[] = Array.from({ length: COMMAND_PAD_KEY_COUNT }, (_, position) => {
+  const column = position % 3;
+  const row = Math.floor(position / 3);
+  return {
+    left: column > 0 ? PAD_KEY_GAP / 2 : 0,
+    right: column < 2 ? PAD_KEY_GAP / 2 : 0,
+    top: row > 0 ? PAD_KEY_GAP / 2 : 0,
+    bottom: row < 2 ? PAD_KEY_GAP / 2 : 0,
+  };
+});
 const MODIFIER_ORDER: readonly ExtraKeyModifier[] = ['ctrl', 'alt', 'shift'];
 /** The toggle's accessibility actions besides activating it. */
 const MOVE_ACTIONS = [
@@ -437,6 +455,7 @@ function CommandPad({
                 // Positions are fixed; the same key may sit in two of them.
                 key={position}
                 padKey={padKey}
+                hitSlop={KEY_HIT_SLOPS[position]}
                 input={input}
                 modifiers={modifiers}
                 upload={upload}
@@ -597,6 +616,8 @@ function Frost({ radius, opaque }: { radius: number; opaque: boolean }) {
 
 type PadKeyProps = {
   padKey: CommandPadKey;
+  /** Its share of the gaps around it (`KEY_HIT_SLOPS`). */
+  hitSlop: Insets;
   input: TerminalKeyInput;
   modifiers: ModifierState;
   upload: PadUpload & { uploading: boolean };
@@ -607,7 +628,7 @@ type PadKeyProps = {
  * One position. A key sends on touch-down (and repeats while held when it repeats); text, agent
  * hotkeys, Paste, Upload and modifier taps act on release; a held modifier locks.
  */
-function PadKey({ padKey, input, modifiers, upload, opaque }: PadKeyProps) {
+function PadKey({ padKey, hitSlop, input, modifiers, upload, opaque }: PadKeyProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const { action } = padKey;
@@ -636,25 +657,30 @@ function PadKey({ padKey, input, modifiers, upload, opaque }: PadKeyProps) {
       accessibilityState={{ disabled: !enabled, busy, selected: modifierMode !== 'off' }}
       disabled={!enabled}
       delayLongPress={MODIFIER_LONG_PRESS_MS}
-      style={({ pressed }) => [
-        styles.key,
-        opaque && styles.opaque,
-        padKey.glyph === 'enter' && (opaque ? styles.opaqueStrong : styles.keyStrong),
-        modifierMode === 'oneShot' && styles.modifierOneShot,
-        modifierMode === 'locked' && styles.modifierLocked,
-        pressed && (opaque ? styles.opaquePressed : styles.pressed),
-        !enabled && !opaque && styles.disabled,
-      ]}
+      hitSlop={hitSlop}
+      // Only the key's place, as with the ring buttons: a pressed key shrinks, and a view that shrinks is hit only where
+      // it still is, so a quick second tap at the key's edge would go through to the pane under the pad.
+      style={styles.keySlot}
       onPressIn={() => input.padKeyDown(padKey)}
       onPressOut={() => input.stopRepeat()}
       onPress={(event) => input.padKeyTap(padKey, upload, pressFromTouch(event))}
       onLongPress={action.kind === 'modifier' ? () => input.padKeyLongPress(padKey) : undefined}
     >
       {({ pressed }) => (
-        <>
+        <View
+          style={[
+            styles.key,
+            opaque && styles.opaque,
+            padKey.glyph === 'enter' && (opaque ? styles.opaqueStrong : styles.keyStrong),
+            modifierMode === 'oneShot' && styles.modifierOneShot,
+            modifierMode === 'locked' && styles.modifierLocked,
+            pressed && (opaque ? styles.opaquePressed : styles.pressed),
+            !enabled && !opaque && styles.disabled,
+          ]}
+        >
           {modifierMode === 'off' ? <Frost radius={PAD_KEY_RADIUS} opaque={opaque} /> : null}
           <CommandPadKeyFace padKey={padKey} color={!enabled && opaque ? CommandPadPalette.FACE_DISABLED : pressed ? faceColors.pressed : faceColors.rest} size={20} busy={busy} />
-        </>
+        </View>
       )}
     </Pressable>
   );
@@ -678,6 +704,11 @@ const createStyles = (appearance: Appearance) => {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: PAD_KEY_GAP,
+  },
+  // A key's place; its look is the backplate inside (`key`).
+  keySlot: {
+    width: PAD_KEY,
+    height: PAD_KEY,
   },
   key: {
     ...glass,
