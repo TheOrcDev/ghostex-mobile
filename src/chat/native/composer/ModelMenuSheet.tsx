@@ -84,10 +84,9 @@ export function ModelMenuSheet({
   menu: JsonRecord | null;
   visible: boolean;
   /**
-   * `modelMenuContext.provider`: the agent a pick changes in place; any other agent's row hands off
-   * or switches a draft. Every tab shows: a started session's pick of another agent's model is the
-   * core's `handoffToModel`, which the chat screen performs with its Handoff / Export sheet
-   * (`HandoffSheet.tsx`).
+   * `modelMenuContext.provider`: the agent whose model a pick changes; any other agent's row
+   * switches the chat to that agent, a new chat and a started one alike (gx-chat-core
+   * `menus/chat_switch.rs`).
    */
   ownProvider: string;
   onClose: () => void;
@@ -193,11 +192,6 @@ export function ModelMenuSheet({
 
   const disabled = isTrue(menu, 'disabled');
   const sessionScope = isTrue(menu, 'sessionScope');
-  const handoffTabs = new Set(
-    arr(menu?.tabs)
-      .filter((entry) => isTrue(entry, 'handoff'))
-      .map((entry) => str(entry, 'id')),
-  );
   const tabs = arr(menu?.tabs)
     .map(obj)
     .filter((entry): entry is JsonRecord => entry !== null);
@@ -376,7 +370,6 @@ export function ModelMenuSheet({
               const id = str(entry, 'id');
               const name = str(entry, 'name');
               const active = isTrue(entry, 'active');
-              const handoff = isTrue(entry, 'handoff');
               const icon = str(entry, 'icon');
               const Icon = icon.length > 0 ? AGENT_ICONS[icon] : undefined;
               return (
@@ -384,8 +377,7 @@ export function ModelMenuSheet({
                   key={id}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
-                  // Only another agent's tab carries the handoff badge (the user's decision in render.rs); its label says what a pick does.
-                  accessibilityLabel={handoff ? `${name}: picking a model hands off to ${name}` : name}
+                  accessibilityLabel={name}
                   onPress={() => {
                     // Each tab starts unfiltered, as Tab does on the desktop pop-up.
                     setQuery('');
@@ -406,11 +398,6 @@ export function ModelMenuSheet({
                       <Glyph name="star-filled" size={18} color={active ? P.menuForeground : P.ink(0.64)} />
                     )}
                   </View>
-                  {handoff ? (
-                    <View style={styles.handoff}>
-                      <Glyph name="switch-horizontal" size={10} color={P.ink(0.64)} strokeWidth={2.4} />
-                    </View>
-                  ) : null}
                   {active ? <View style={styles.underline} /> : null}
                 </Pressable>
               );
@@ -559,7 +546,6 @@ export function ModelMenuSheet({
           menu={menu}
           row={highlighted}
           ownProvider={ownProvider}
-          handoff={highlighted !== null && handoffTabs.has(str(highlighted, 'provider'))}
           disabled={disabled}
           note={degradedNote}
           onApply={apply}
@@ -644,13 +630,12 @@ function ModeChoices({ rows, onChoose }: { rows: JsonRecord[]; onChoose: (comman
 
 /**
  * CDXC:SessionChat 2026-09-25 WHY:
- * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the footer's Reasoning list is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter; with Settings > Chat > Picking a model set to This chat only (`pickSessionOnly`), Use in this session is the primary one. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row hands off (a draft switches agent), which one button names.
+ * The desktop pop-up is driven from the keyboard (keys.rs DECISION): Up and Down move the highlight, Left and Right move its reasoning level, Enter saves the model and level as the agent's default and Option+Enter uses them in this session only (2026-09-29). A phone has no such keys, so a tap on a row only highlights it, the footer's Reasoning list is Left and Right, and these buttons are Enter (Save as default, the primary one) and Option+Enter; with Settings > Chat > Picking a model set to This chat only (`pickSessionOnly`), Use in this session is the primary one. Where the agent cannot apply a pick to one session (`sessionScope` false), both keys save the default, so one Apply button stands for them with the core's `scopeHint`; another agent's row switches the chat to that agent, which one button names.
  */
 function ApplyBar({
   menu,
   row,
   ownProvider,
-  handoff,
   disabled,
   note,
   onApply,
@@ -659,7 +644,6 @@ function ApplyBar({
   menu: JsonRecord | null;
   row: JsonRecord | null;
   ownProvider: string;
-  handoff: boolean;
   disabled: boolean;
   /** A coordinator's quiet note on a low-end pick (`degradedNoteFor`), or ''. */
   note: string;
@@ -706,7 +690,7 @@ function ApplyBar({
         {label !== undefined ? (
           button(label, false, true)
         ) : !own ? (
-          button(handoff ? `Hand off to ${agent}` : `Switch to ${agent}`, true, true)
+          button(`Switch to ${agent}`, true, true)
         ) : isTrue(menu, 'sessionScope') && isTrue(menu, 'pickSessionOnly') ? (
           // CDXC:SessionChat 2026-12-12 SEE-ALSO: with Settings > Chat > Picking a model set to This chat only, the core makes the plain pick the session one (`pick_is_secondary` in gx-chat-core's model_picker.rs, the user's words on `model_pick_scope`), so Use in this session is the primary button and Save as default the other.
           <>
@@ -766,17 +750,6 @@ const useStyles = themedStyles((P) => ({
   tabStrip: { flex: 1, minWidth: 0, alignSelf: 'stretch' },
   tabStripContent: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   tabInitial: { color: P.menuForeground, fontSize: 15, fontWeight: '600' },
-  handoff: {
-    position: 'absolute',
-    right: 6,
-    bottom: 6,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: P.menu,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   // The 44pt tab sits centred in the 48pt bar, so 2pt below it is the bar's own hairline.
   underline: {
     position: 'absolute',

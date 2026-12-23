@@ -118,7 +118,7 @@ import type { TabSwipe } from '../chat/native/TabSwipe';
 import WarmChats from '../chat/native/WarmChats';
 import { useSessionLinksRefresh } from '../chat/native/useSessionLinksRefresh';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
-import { DuoChromeCopy, PanesCopy, RenameCopy, SessionCopy, TerminalHeaderCopy } from '../copy';
+import { DuoChromeCopy, PanesCopy, RemoteScreenCopy, RenameCopy, SessionCopy, TerminalHeaderCopy } from '../copy';
 import { summarizeFailure } from '../inventory/client';
 import { hasPassword } from '../machines/credentials';
 import { useInventoryStore } from '../inventory/store';
@@ -140,6 +140,8 @@ import { useTerminalColours } from '../theme/useTerminalColours';
 import { useAppearance } from '../theme/useAppearance';
 import { HeaderBackdrop } from '../theme/HeaderBackdrop';
 import { machineNameById, useMachinesStore } from '../machines/store';
+import { RemoteScreenIcon } from '../remoteScreen/ui';
+import { useTerminalScreenEntry } from '../remoteScreen/useRemoteScreenHealthAndEntry';
 import { VoiceButton } from '../voice/VoiceButton';
 import { readAloudChatKey, setReadAloudOnScreen } from '../voice/readAloud';
 import { useOpenMachineLink } from '../webPreview/useOpenMachineLink';
@@ -260,8 +262,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const [playbook, setPlaybook] = useState<{ machine: MachineConnectionTarget; projectId: string } | null>(null);
   const [agentProgress, setAgentProgress] = useState<string | null>(null);
   const [exportedTranscript, setExportedTranscript] = useState<ExportedTranscript | null>(null);
-  const [startingTranscriptConversation, setStartingTranscriptConversation] = useState(false);
-  const [exportedTranscriptError, setExportedTranscriptError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [keyboardOcclusionCorrection, setKeyboardOcclusionCorrection] = useState(0);
   const bottomEdgeFrameRef = useRef<ViewInstance>(null);
@@ -1065,7 +1065,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     runDelayedSend,
     cancelDelayedSend,
     toggleCloseAfterDone,
-    startTranscriptConversation,
     promptAttachmentSource,
     handleRefresh,
     handleMenuAction,
@@ -1083,11 +1082,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     setUploading,
     setAgentOverlay,
     setAgentProgress,
-    exportedTranscript,
     setExportedTranscript,
-    startingTranscriptConversation,
-    setStartingTranscriptConversation,
-    setExportedTranscriptError,
     setMenuVisible,
     setChatSearchRequestId,
     navigation,
@@ -1194,10 +1189,43 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const ink = headerChrome.foreground;
   useStatusBarStyle(headerChrome.light);
 
+  // `device-desktop` entry before the headset, terminal view only,
+  // and only while that computer has Remote screen turned on (chat keeps its own screen pill).
+  const terminalScreenEntry = useTerminalScreenEntry(activeMachine, {
+    enabled: !chatModeActive && activeMachine !== null && !isDemoMachineId(activeMachine.id),
+    live: isFocused && !chatModeActive,
+  });
+  const activeComputerLabel = activeTab !== null ? machineNameById(activeTab.machineId) : '';
+  const terminalScreenEntryLabel =
+    terminalScreenEntry.buttonMode === 'setup'
+      ? RemoteScreenCopy.setUpScreen
+      : RemoteScreenCopy.controlScreen(activeComputerLabel);
+  const offersTerminalScreen = !chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null;
+  const openTerminalRemoteScreen = useCallback((): void => {
+    if (activeMachine === null) return;
+    if (terminalScreenEntry.buttonMode === 'setup') {
+      navigation.navigate('MachineForm', { machineId: activeMachine.id });
+    } else {
+      navigation.navigate('RemoteScreen', { machineId: activeMachine.id });
+    }
+  }, [activeMachine, navigation, terminalScreenEntry.buttonMode]);
+
   // The header's buttons on top, or in the iPhone Duo's status band (band); in the rail they are
   // `railButtons` below.
   const headerButtons = (buttonStyle: StyleProp<ViewStyle>) => (
     <>
+      {offersTerminalScreen && bandOverflow.shows('screen') ? (
+        <Pressable
+          testID="terminal-header-open-screen"
+          accessibilityRole="button"
+          accessibilityLabel={terminalScreenEntryLabel}
+          hitSlop={8}
+          style={buttonStyle}
+          onPress={openTerminalRemoteScreen}
+        >
+          <RemoteScreenIcon name="device-desktop" size={20} color={ink} strokeWidth={1.9} />
+        </Pressable>
+      ) : null}
       <VoiceButton machine={activeMachine} style={buttonStyle} color={ink} size={20} activeFill={false} />
       {panesAvailable && bandOverflow.shows('panes') && (
         <Pressable
@@ -1284,6 +1312,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
     panesLabel,
     panesUpright,
     pressPanes,
+    screenLabel: offersTerminalScreen ? terminalScreenEntryLabel : null,
+    openScreen: openTerminalRemoteScreen,
   });
   useRailButtons(railButtons, surfaceBackground, inRail && isFocused);
   const railOverflow = useRailOverflow(railButtons, inRail && isFocused);
@@ -1347,6 +1377,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
       onMore={() => openMenu()}
       onChatView={toggleChatView}
       onUpload={promptAttachmentSource}
+      onOpenScreen={offersTerminalScreen ? openTerminalRemoteScreen : undefined}
+      openScreenLabel={terminalScreenEntryLabel}
       panes={
         panesAvailable
           ? { label: panesLabel, across: !panesUpright, selected: showsTwoPanes, onPress: pressPanes }
@@ -2024,10 +2056,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
           visible
           sessionTitle={exportedTranscript.sessionTitle}
           path={exportedTranscript.path}
-          agentLabel={exportedTranscript.agentLabel}
-          starting={startingTranscriptConversation}
-          error={exportedTranscriptError}
-          onStartNewConversation={() => void startTranscriptConversation()}
           onClose={() => setExportedTranscript(null)}
         />
       ) : null}

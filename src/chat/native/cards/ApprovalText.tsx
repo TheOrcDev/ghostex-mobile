@@ -13,7 +13,7 @@ import { Pressable, ScrollView, Text, View, type StyleProp, type TextStyle } fro
 import { commandText } from '../../../broadcast/drawnRegistry';
 import { arr, obj, str } from './json';
 import { toneLook } from './ToneCard';
-import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { MONO_FONT, themedStyles, useTranscriptTheme, type TranscriptTheme } from '../transcript/theme';
 
 function withAlpha(hex: string, alpha: number): string {
   if (!/^#[0-9a-fA-F]{6}$/.test(hex)) {
@@ -68,6 +68,7 @@ export function ApprovalSpansText({
   selectable,
   compact = false,
   command = false,
+  theme,
 }: {
   display: unknown;
   fallback: string;
@@ -81,9 +82,12 @@ export function ApprovalSpansText({
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   selectable?: boolean;
+  /** Optional explicit transcript theme for surfaces with a fixed appearance (e.g. dark viewer). */
+  theme?: TranscriptTheme;
 }) {
-  const P = useTranscriptTheme();
-  const styles = useStyles();
+  const currentTheme = useTranscriptTheme();
+  const P = theme ?? currentTheme;
+  const styles = useStyles(P);
   const spans = selectSpans(display, expanded, compact);
   const warningHue = toneLook('warning', P.light).hue ?? P.foreground;
   const markerStyle: TextStyle = {
@@ -139,6 +143,7 @@ export function ApprovalCommandBox({
   hideToggle = false,
   cut,
   compact = false,
+  theme,
 }: {
   display: unknown;
   command: string;
@@ -155,8 +160,10 @@ export function ApprovalCommandBox({
    * real end in about eight lines) with no scroll box, so all of it shows above Allow.
    */
   compact?: boolean;
+  /** Optional explicit transcript theme for surfaces with a fixed appearance (e.g. dark viewer). */
+  theme?: TranscriptTheme;
 }) {
-  const styles = useStyles();
+  const styles = useStyles(theme);
   const [localExpanded, setLocalExpanded] = useState(false);
   const expanded = controlledExpanded ?? localExpanded;
   const toggle = onToggleExpand ?? (() => setLocalExpanded((was) => !was));
@@ -173,6 +180,7 @@ export function ApprovalCommandBox({
       prefixStyle={styles.promptSign}
       style={styles.commandText}
       selectable
+      theme={theme}
     />
   );
 

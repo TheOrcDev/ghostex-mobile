@@ -7,6 +7,8 @@
  * testable under `bun test`.
  */
 
+import { parsePushScreenTarget, type PushScreenTarget } from './screenTarget';
+
 /** The warm link's method that registers or removes the phone's push token on a computer (`POST /api/<method>`). */
 export const REGISTER_PUSH_TOKEN_METHOD = 'registerPushToken';
 
@@ -27,6 +29,8 @@ export type PushEvent = {
   notificationId: string;
   worker?: boolean;
   openSessionId?: string;
+  /** Optional privacy-safe waiting-window target attached by newer computers. */
+  screenTarget?: PushScreenTarget;
 };
 
 /** Printable ASCII without spaces, as the computer writes its identifiers. */
@@ -52,6 +56,7 @@ export function pushEventFromData(data: unknown): PushEvent | null {
     notificationId = id;
   }
   const openSessionId = record.openSessionId !== undefined ? identifier(record.openSessionId, 64) : null;
+  const screenTarget = parsePushScreenTarget(record.screenTarget);
   return {
     kind,
     machineId,
@@ -59,6 +64,7 @@ export function pushEventFromData(data: unknown): PushEvent | null {
     notificationId,
     ...(record.worker === true ? { worker: true } : {}),
     ...(openSessionId !== null ? { openSessionId } : {}),
+    ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
 }
 

@@ -26,8 +26,13 @@ export function imageFailureCopy(failure: ChatImageFailure): { title: string; de
   switch (failure.reason) {
     case 'missing':
       return { title: 'Image not found', detail: 'The file was moved or deleted.' };
+    case 'unreachable':
+      return {
+        title: "Couldn't load this image",
+        detail: failure.error.trim().length > 0 ? failure.error.trim() : "Ghostex couldn't reach the computer it's on.",
+      };
     case 'tooLarge':
-      return { title: "Can't preview this image", detail: 'The file is empty or larger than 20 MB.' };
+      return { title: "Can't preview this image", detail: 'The file is empty or larger than 32 MB.' };
     case 'notImage':
       return { title: "Can't open this image", detail: "The file isn't a recognized image." };
     case 'unsupported':
@@ -42,6 +47,11 @@ export function imageFailureCopy(failure: ChatImageFailure): { title: string; de
         detail: failure.error.trim().length > 0 ? failure.error.trim() : "The file couldn't be read.",
       };
   }
+}
+
+/** Reading it again can end differently (desktop `ChatImageFailure::can_try_again`). */
+export function canTryImageAgain(failure: ChatImageFailure): boolean {
+  return failure.reason === 'missing' || failure.reason === 'unreachable' || failure.reason === 'unreadable';
 }
 
 /** The folder and the file name of a path written with either separator. */
@@ -89,11 +99,14 @@ export function ImageUnavailable({
   failure,
   copied,
   onCopied,
+  onTryAgain,
 }: {
   image: ChatImage;
   failure: ChatImageFailure;
   copied: boolean;
   onCopied(): void;
+  /** Reads the picture again; left out for one that has no file to read. */
+  onTryAgain?: () => void;
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
@@ -106,6 +119,7 @@ export function ImageUnavailable({
   const { folder, file } = splitPath(shownPath);
   const name = file.length > 0 ? file : shownLabel;
   const shortened = shortFolder(folder);
+  const tryAgain = canTryImageAgain(failure) ? onTryAgain : undefined;
   return (
     <View style={styles.card} onStartShouldSetResponder={() => true}>
       <View style={styles.header}>
@@ -137,19 +151,32 @@ export function ImageUnavailable({
           ) : null}
         </View>
       ) : null}
-      {copyPath.length > 0 ? (
+      {copyPath.length > 0 || tryAgain !== undefined ? (
         <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Copy path"
-            onPress={() => {
-              void Clipboard.setStringAsync(copyPath).then(onCopied);
-            }}
-            style={({ pressed }) => [styles.button, pressed && { backgroundColor: P.neutralFillPressed }]}
-          >
-            <Glyph name={copied ? 'check' : 'copy'} size={13} color={P.foreground} />
-            <Text style={styles.buttonLabel}>{copied ? 'Copied' : 'Copy path'}</Text>
-          </Pressable>
+          {copyPath.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copy path"
+              onPress={() => {
+                void Clipboard.setStringAsync(copyPath).then(onCopied);
+              }}
+              style={({ pressed }) => [styles.button, pressed && { backgroundColor: P.neutralFillPressed }]}
+            >
+              <Glyph name={copied ? 'check' : 'copy'} size={13} color={P.foreground} />
+              <Text style={styles.buttonLabel}>{copied ? 'Copied' : 'Copy path'}</Text>
+            </Pressable>
+          ) : null}
+          {tryAgain !== undefined ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              onPress={tryAgain}
+              style={({ pressed }) => [styles.button, pressed && { backgroundColor: P.neutralFillPressed }]}
+            >
+              <Glyph name="refresh" size={13} color={P.foreground} />
+              <Text style={styles.buttonLabel}>Try again</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -221,6 +248,8 @@ const useStyles = themedStyles((P) => ({
   actions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+    gap: 6,
     paddingTop: 12,
   },
   button: {

@@ -32,6 +32,8 @@ const EPHEMERAL_CACHE_FOLDERS: readonly string[] = [
   'files-share',
   'logs-export',
   'page-export',
+  'remote-screen-files',
+  'remote-screen-shots',
 ];
 
 const PASTED_IMAGE_PATTERN = /^pasted-image-\d+\.png$/u;
