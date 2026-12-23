@@ -24,6 +24,7 @@ import { Platform, Pressable, StyleSheet, TextInput, View, type FlatListProps, t
 import {
   projectHeaderOf,
   projectKeyForSession,
+  type ActionTarget,
   type SessionItem,
 } from '../../contract/grouping';
 import {
@@ -316,9 +317,16 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   const afterFilterMenu = useRef<(() => void) | null>(null);
   /**
    * The project whose header's long-press menu is open. `moves` is a project group's header, which can move; a heading
-   * inside a status group keeps the place its group gives it, so its menu has Close Project alone.
+   * inside a status group keeps the place its group gives it, so its menu has Close Project alone. `close` is the
+   * project Close Project closes, null for none, held from the opening: the list can change under the open menu (a
+   * computer drops out, another one is selected), and the second tap must close the copy the first one asked about.
    */
-  const [groupMenuFor, setGroupMenuFor] = useState<{ repoKey: string; label: string; moves: boolean } | null>(null);
+  const [groupMenuFor, setGroupMenuFor] = useState<{
+    repoKey: string;
+    label: string;
+    moves: boolean;
+    close: ActionTarget | null;
+  } | null>(null);
   const [snoozeFor, setSnoozeFor] = useState<{ machine: MachineRecord; session: GhostexSession; anchor: MenuAnchor } | null>(
     null,
   );
@@ -832,6 +840,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     }
   };
 
+  const openGroupMenu = (repoKey: string, label: string, moves: boolean): void =>
+    setGroupMenuFor({ repoKey, label, moves, close: closable.get(repoKey) ?? null });
+
   const renderItem: FlatListProps<UnifiedListItem>['renderItem'] = ({ item }) => {
     if (item.kind === 'gap') return <View style={styles.gap} />;
     if (item.kind === 'divider') return <View style={styles.divider} />;
@@ -848,11 +859,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
           icon={repoIcons.get(item.repoKey) ?? null}
           count={item.count}
           onNew={() => openGroupNewSession(item.repoKey)}
-          onMenu={
-            closable.has(item.repoKey)
-              ? () => setGroupMenuFor({ repoKey: item.repoKey, label: item.label, moves: false })
-              : undefined
-          }
+          onMenu={closable.has(item.repoKey) ? () => openGroupMenu(item.repoKey, item.label, false) : undefined}
         />
       );
     }
@@ -865,7 +872,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
           open={item.open}
           onToggle={() => toggleGroup(item.repoKey)}
           onNew={() => openGroupNewSession(item.repoKey)}
-          onMenu={() => setGroupMenuFor({ repoKey: item.repoKey, label: item.label, moves: true })}
+          onMenu={() => openGroupMenu(item.repoKey, item.label, true)}
           urgent={item.urgent}
         />
       );
@@ -1117,9 +1124,8 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   };
 
   /** A project header's Close Project, last in its menu as in the project menu; none for a project that never closes. */
-  const groupCloseItems = (repoKey: string): ContextMenuItem[] => {
-    const copy = closable.get(repoKey);
-    if (copy === undefined) return [];
+  const groupCloseItems = (copy: ActionTarget | null): ContextMenuItem[] => {
+    if (copy === null) return [];
     return [
       {
         kind: 'item',
@@ -1136,8 +1142,8 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     ];
   };
 
-  const groupMenuItems = ({ repoKey, moves }: { repoKey: string; moves: boolean }): ContextMenuItem[] => {
-    const close = groupCloseItems(repoKey);
+  const groupMenuItems = ({ repoKey, moves, close: copy }: NonNullable<typeof groupMenuFor>): ContextMenuItem[] => {
+    const close = groupCloseItems(copy);
     if (!moves) return close;
     if (close.length === 0) return groupMoveItems(repoKey);
     return [...groupMoveItems(repoKey), { kind: 'separator', key: 'close-separator' }, ...close];
