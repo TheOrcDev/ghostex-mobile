@@ -2402,7 +2402,8 @@ export const NotificationChoicesCopy = localized({
   questions: 'Questions',
   questionsDetail: 'An agent asked you a question.',
   workerQuestions: 'Include worker questions',
-  workerQuestionsDetail: 'Also notify when a coordinator’s worker asks a question, even while Workers is Off.',
+  workerQuestionsDetail:
+    'Also notify right away when a coordinator’s worker asks its built-in question tool, before the 1-minute handoff to your coordinator’s Inbox.',
   waiting: 'Waiting',
   waitingDetail: 'An agent is waiting for your reply (not an approval or a question).',
   finished: 'Finished',
@@ -2412,7 +2413,7 @@ export const NotificationChoicesCopy = localized({
   errorsDetail: 'A session stopped on an error, is stuck, or is out of usage on every account.',
   threadReports: 'Workers',
   threadReportsDetail:
-    'A coordinator’s worker finished, asked a question, stopped moving or hit an error. Its coordinator is told first, so this is Off unless you want them too. Approvals use Approvals; worker questions can be enabled under Questions.',
+    'A coordinator’s worker finished, asked its coordinator a question, stopped moving or hit an error. Its coordinator is told first, so this is Off unless you want them too. Approvals use Approvals; any worker question sent to your coordinator’s Inbox (including one still waiting after a minute) uses Questions.',
   kindsCaption:
     'Turned-off kinds stay quiet even when an agent waits; check widgets, Live Activity, or the bell. Silent shows a notice without sound. Security notices never turn off and follow Approvals’ sound; an older Ghostex on a computer can still play a sound for them. Nothing notifies for a session open on screen, or for an agent starting or working.',
   pushCaption:
