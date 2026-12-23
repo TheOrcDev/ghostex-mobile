@@ -395,6 +395,18 @@ export function NativeComposer({
       pendingTrayGen.current += 1;
     }
   }, [sessionId]);
+  // The core dims the levels a coordinator can't run on while the switch is on, and moves the chat off one already
+  // picked (gx-chat-core menus/draft_coordinator.rs). A send turns the switch off itself, which changes nothing there.
+  const coordinatorTold = useRef<boolean | null>(null);
+  const documentReady = document !== null;
+  useEffect(() => {
+    coordinatorTold.current = null;
+  }, [sessionId]);
+  useEffect(() => {
+    if (!documentReady || pendingMoveInFlight || coordinatorTold.current === draftCoordinatorMode) return;
+    coordinatorTold.current = draftCoordinatorMode;
+    dispatch({ type: 'setDraftCoordinator', on: draftCoordinatorMode });
+  }, [dispatch, documentReady, draftCoordinatorMode, pendingMoveInFlight, sessionId]);
   const homeProjectId = effectiveMachineId.length > 0 ? homeProjectIdForMachine(effectiveMachineId) : null;
   const noProjectOn = isHome && (pendingTarget?.isMainHub === true || homeProjectId !== null);
   const setPendingTargetHere = useCallback(
