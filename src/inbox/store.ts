@@ -180,29 +180,44 @@ export async function answerInboxItem(
 }
 
 /** Every computer's Inbox as one list, in the Sessions list's project order. */
+function joinedNow(
+  { projects, leaving }: InboxState,
+  machines: ReturnType<typeof useMachinesStore.getState>['machines'],
+  inventories: ReturnType<typeof useInventoryStore.getState>['inventoriesByMachineId'],
+  feeds: ReturnType<typeof useAttentionFeedStore.getState>['feeds'],
+): InboxList {
+  return joinedInbox(
+    enabledMachines({ machines }).map((machine) => {
+      const summary = inventories[machine.id]?.summary;
+      return {
+        machineId: machine.id,
+        name: machineDisplayLabel(machine),
+        online: feeds[machine.id]?.status !== 'unreachable',
+        projects: projects[machine.id],
+        order: [
+          ...(summary?.workspaceGroups?.projectOrder ?? []),
+          ...(summary?.projects.map((project) => project.projectId) ?? []),
+        ],
+      };
+    }),
+    leaving,
+  );
+}
+
+/** The list as it is now, outside React. */
+export function currentInbox(): InboxList {
+  return joinedNow(
+    useInboxStore.getState(),
+    useMachinesStore.getState().machines,
+    useInventoryStore.getState().inventoriesByMachineId,
+    useAttentionFeedStore.getState().feeds,
+  );
+}
+
 export function useInbox(): InboxList {
-  const { projects, leaving } = useInboxStore();
+  const inbox = useInboxStore();
   const machines = useMachinesStore((state) => state.machines);
   const inventories = useInventoryStore((state) => state.inventoriesByMachineId);
   const feeds = useAttentionFeedStore((state) => state.feeds);
-  return useMemo(
-    () =>
-      joinedInbox(
-        enabledMachines({ machines }).map((machine) => {
-          const summary = inventories[machine.id]?.summary;
-          return {
-            machineId: machine.id,
-            name: machineDisplayLabel(machine),
-            online: feeds[machine.id]?.status !== 'unreachable',
-            projects: projects[machine.id],
-            order: [
-              ...(summary?.workspaceGroups?.projectOrder ?? []),
-              ...(summary?.projects.map((project) => project.projectId) ?? []),
-            ],
-          };
-        }),
-        leaving,
-      ),
-    [projects, leaving, machines, inventories, feeds],
-  );
+  return useMemo(() => joinedNow(inbox, machines, inventories, feeds), [inbox, machines, inventories, feeds]);
 }

@@ -126,6 +126,7 @@ import {
   dockCatchUp,
   dockCatchUpButton,
   useCatchUpRun,
+  useCatchUpStop,
 } from './InboxCatchUp';
 import { animateNextFold } from '../transcript/foldMotion';
 import { useTranscriptBottomStore } from '../transcript/bottomStore';
@@ -578,6 +579,7 @@ export function WorkDock({
   // Catch up: its ▶ in the Inbox bar and the run it starts (InboxCatchUp.tsx); every ask shows in its sheet.
   const catchUp = dockCatchUp(document);
   useCatchUpRun(catchUp, chat.dispatch);
+  useCatchUpStop(dockSessionKey, document, chat.dispatch);
   // The rows the drawer shows before "See all answers" (gx-chat-core extras/recent_answers.rs).
   const recentShownValue = obj(document?.workDock)?.recentShown;
   const recentShown = typeof recentShownValue === 'number' ? recentShownValue : recent.length;

@@ -22,6 +22,8 @@ export type InboxItem = {
   kind: string;
   finished: boolean;
   title: string;
+  /** The name of the chat it is in. */
+  chat: string;
   /** "To-do from Checkout": what it is and who asks. */
   from: string;
   at: number | null;
@@ -114,6 +116,7 @@ function itemOf(row: Fields): InboxItem {
     kind: text(row.kind),
     finished: row.finished === true,
     title: text(row.title),
+    chat: text(row.chat),
     from: text(row.from),
     at: typeof row.at === 'number' ? row.at : null,
     detail: text(row.detail),
