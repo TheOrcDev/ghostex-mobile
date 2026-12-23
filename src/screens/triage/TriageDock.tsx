@@ -57,6 +57,7 @@ import { useWaitingCard } from './waitingCard';
 const CLOCK_TICK_MS = 30_000;
 /** How far each card behind the front one shows above it, and how many show. */
 const STACK_STEP = 7;
+const STACK_INSET = 12;
 const STACK_SHOWN = 2;
 /** The most of the screen's height a card takes; a longer one scrolls. */
 const MAX_HEIGHT_SHARE = 0.6;
@@ -328,20 +329,16 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
       {Array.from({ length: behind }, (_, layer) => {
         // The farthest one first, narrower and higher than the one before it.
         const depth = behind - layer;
+        const top = layer * STACK_STEP;
+        const edge = place.left + depth * STACK_INSET;
         return (
           <View
             key={depth}
             pointerEvents="none"
-            style={[
-              styles.behind,
-              surface,
-              {
-                top: (behind - depth) * STACK_STEP,
-                left: place.left + depth * 12,
-                width: place.width - depth * 24,
-              },
-            ]}
-          />
+            style={[styles.behind, surface, { top, left: edge, width: place.width - 2 * depth * STACK_INSET }]}
+          >
+            <FloatingGlass frame={frame === null ? null : { ...frame, x: frame.x + edge, y: frame.y + top }} />
+          </View>
         );
       })}
       <GestureDetector gesture={pan}>
@@ -420,7 +417,7 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
 
 const styles = StyleSheet.create({
   dock: { position: 'absolute', left: SIDE_GAP, right: SIDE_GAP },
-  behind: { position: 'absolute', height: 2 * RADIUS, borderRadius: RADIUS, borderWidth: 1 },
+  behind: { position: 'absolute', height: 2 * RADIUS, borderRadius: RADIUS, borderWidth: 1, overflow: 'hidden' },
   card: {
     borderRadius: RADIUS,
     borderWidth: 1,
