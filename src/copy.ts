@@ -12,6 +12,15 @@
 import { localized } from './i18n';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
+import {
+  RemoteScreenFilesErrorCopy,
+  RemoteScreenKeyboardCopy,
+  RemoteScreenMicCopy,
+  RemoteScreenMiscCopy,
+  RemoteScreenSecurityCopy,
+  RemoteScreenSnapshotCopy,
+  RemoteScreenVoiceCopy,
+} from './copy/remoteScreen';
 
 /** The first screen, shown while no computer is saved: the app's name over the connect steps. */
 export const WelcomeCopy = localized({
@@ -2743,6 +2752,7 @@ export const AutomationsCopy = localized({
 /** The remote screen viewer (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
 export const RemoteScreenCopy = localized({
   close: 'Close',
+  opening: 'Opening…',
   /** The monitor button in a chat's pill strip, read out (it shows no words). */
   controlScreen: (computer: string) => `Control ${computer} screen`,
   starting: (computer: string) => (computer === '' ? 'Opening the screen…' : `Opening ${computer}'s screen…`),
@@ -2754,9 +2764,9 @@ export const RemoteScreenCopy = localized({
       : `Allow this phone on ${computer} to see its screen.`,
   declinedTitle: 'Remote screen declined',
   declinedBody: (computer: string) =>
-    `${computer === '' ? 'The computer' : computer} said no. Ask again from the computer's page.`,
+    `${computer === '' ? 'The computer' : computer} said no.`,
   timeoutTitle: (computer: string) => (computer === '' ? 'No answer from the computer' : `No answer from ${computer}`),
-  timeoutBody: 'Nobody allowed it in time. Try again.',
+  timeoutBody: 'Nobody allowed it in time.',
   failedTitle: (computer: string) =>
     computer === '' ? "Couldn't open the screen" : `Couldn't open ${computer}'s screen`,
   failedBody: (code: string, message: string, computer: string) => {
@@ -2764,6 +2774,10 @@ export const RemoteScreenCopy = localized({
     switch (code) {
       case 'remoteScreenOff':
         return `Remote screen is off on ${there}.`;
+      case 'remoteScreenDisplayUnavailable':
+        return message !== ''
+          ? message
+          : `The display on ${there} is asleep. Wake it or open the lid, then try again.`;
       case 'remoteScreenHelperMissing':
         return `Ghostex on ${there} has no screen helper yet.`;
       case 'forbidden':
@@ -2792,4 +2806,344 @@ export const RemoteScreenCopy = localized({
   displays: 'Displays',
   displayLabel: (name: string, index: number) => (name.trim() === '' ? `Display ${index + 1}` : name),
   displaySwitchFailed: "Couldn't switch displays. Try again.",
+  /** Brief Android toast on the first bare Back press while a stream is live. */
+  pressBackAgainToClose: 'Press Back again to close',
+  /** Fallback label when a computer has no name. */
+  computerFallback: 'computer',
+  computerFallbackTitle: 'Computer',
+  /** Viewer chrome: header, bottom bar, rails and status readouts. */
+  back: 'Back',
+  cancel: 'Cancel',
+  done: 'Done',
+  gotIt: 'Got it',
+  fit: 'Fit',
+  soundOn: 'Turn sound on',
+  soundOff: 'Turn sound off',
+  notConnected: 'Not connected',
+  delayMs: (ms: number) => `${ms} ms`,
+  percent: (value: number) => `${value}%`,
+  viewOnlyShort: 'View only',
+  releasedMouseButton: 'Let go of the mouse button',
+  releasedHeldKeys: 'Let go of the held keys',
+  bar: {
+    trackpad: 'Trackpad',
+    touch: 'Touch',
+    keyboard: 'Keyboard',
+    voice: 'Voice',
+    controls: 'Controls',
+  },
+  trackpad: {
+    hintMove: 'Slide to move the pointer',
+    hintClick: 'Tap to click',
+    dragHeldTitle: 'The mouse button is held',
+    dragHeldHint: 'Slide to drag, then tap Release',
+    rightClick: 'Right-click',
+    rightShort: 'Right',
+    drag: 'Drag',
+    release: 'Release',
+    scrollStripLabel: 'Scroll strip',
+  },
+  touch: {
+    hintTop: 'Tap to click · Hold for right-click',
+    hintBottom: 'Pinch to zoom',
+  },
+  viewOnlyDeck: {
+    title: 'You are only watching',
+    body: (computer: string) =>
+      `Taps, keys, files and your voice don't reach ${computer === '' ? 'the computer' : computer}. Pinch the picture to look closer.`,
+    takeControl: 'Take control',
+    askForControl: 'Ask for control',
+    controlHeldByOther: (holder: string) =>
+      holder === '' ? 'Someone else has control right now.' : `${holder} has control right now.`,
+  },
+  guide: {
+    title: 'How to move around',
+    note: 'Only a pinch zooms. The keyboard has its own button.',
+    trackpadRows: [
+      { icon: 'hand-move', what: 'Move the pointer', how: 'Slide' },
+      { icon: 'hand-click', what: 'Click', how: 'Tap' },
+      { icon: 'hand-two-fingers', what: 'Right-click', how: 'Hold, or tap two fingers' },
+      { icon: 'arrows-move-vertical', what: 'Scroll', how: 'Slide two fingers' },
+      { icon: 'hand-grab', what: 'Drag', how: 'Double-tap and slide' },
+      { icon: 'zoom-in', what: 'Zoom the picture', how: 'Pinch' },
+    ],
+    touchRows: [
+      { icon: 'hand-click', what: 'Click', how: 'Tap the spot' },
+      { icon: 'hand-two-fingers', what: 'Right-click', how: 'Hold, or tap two fingers' },
+      { icon: 'hand-grab', what: 'Drag', how: 'Slide' },
+      { icon: 'arrows-move-vertical', what: 'Scroll', how: 'Slide two fingers' },
+      { icon: 'zoom-in', what: 'Zoom the picture', how: 'Pinch' },
+      { icon: 'arrows-move', what: 'Move a zoomed picture', how: 'Slide two fingers' },
+    ],
+  },
+  controls: {
+    title: 'Controls',
+    switchApp: 'Switch app',
+    switchWindow: 'Switch window',
+    spotlight: 'Spotlight',
+    startMenu: 'Start menu',
+    superKey: 'Super',
+    missionControl: 'Mission Control',
+    showDesktop: 'Show desktop',
+    screenshot: 'Screenshot',
+    viewOnly: 'View only',
+    files: 'Files',
+    clipboard: 'Clipboard',
+    closeQuitOrLock: 'Close, quit or lock',
+    quitOrLockShort: 'Quit or lock',
+    sessionSettings: 'Session settings',
+    settingsShort: 'Settings',
+    gestures: 'Gestures',
+  },
+  actions: {
+    title: 'Close, quit or lock',
+    closeWindowRow: 'Close the window…',
+    quitAppRow: (app: string) => (app === '' ? 'Quit the app…' : `Quit ${app}…`),
+    forceQuitRow: 'Force quit…',
+    taskManagerRow: 'Task Manager',
+    lockComputerRow: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}…`,
+    lockAndEndRow: 'Lock and end the session…',
+    footerNote: 'Each one asks first and names what it closes.',
+    onComputer: (computer: string) => `on ${computer === '' ? 'the computer' : computer}`,
+    confirmCloseTitle: 'Close this window?',
+    confirmCloseBody: (windowTitle: string, appName: string, computer: string) => {
+      if (windowTitle !== '' && appName !== '') return `${windowTitle} in ${appName} closes.`;
+      if (appName !== '') return `The front window in ${appName} closes.`;
+      return `The front window on ${computer === '' ? 'the computer' : computer} closes.`;
+    },
+    confirmCloseButton: 'Close window',
+    confirmQuitTitle: (app: string) => (app === '' ? 'Quit the app?' : `Quit ${app}?`),
+    confirmQuitBody: (app: string) =>
+      app === ''
+        ? 'Every window of the app in front closes.'
+        : `Every ${app} window closes. Unsaved work is lost.`,
+    confirmQuitButton: (app: string) => (app === '' ? 'Quit the app' : `Quit ${app}`),
+    confirmForceQuitTitle: 'Open Force Quit?',
+    confirmForceQuitBody: (computer: string) =>
+      `The Force Quit window opens on ${computer === '' ? 'the computer' : computer}. Pick the app there.`,
+    confirmForceQuitButton: 'Open it',
+    confirmLockTitle: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}?`,
+    confirmLockBody: "The picture stops here until someone unlocks it there. This phone can't type its password.",
+    confirmLockButton: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}`,
+    confirmLockAndEndTitle: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer} and end?`,
+    confirmLockAndEndBody: (computer: string) =>
+      `The session ends here and ${computer === '' ? 'the computer' : computer} locks.`,
+    confirmLockAndEndButton: 'Lock and end',
+  },
+  screenshot: {
+    title: 'Screenshot',
+    dimensions: (w: number, h: number) => `${w} × ${h}`,
+    saveToPhotos: 'Save to Photos',
+    savedToPhotos: 'Saved to Photos',
+    share: 'Share',
+    copy: 'Copy',
+    copied: 'Copied',
+    failed: "Couldn't take the screenshot. Try again.",
+    copyFailed: "Couldn't copy the screenshot.",
+  },
+  settings: {
+    title: 'Session settings',
+    qualityHeading: 'Picture while things move',
+    sharp: 'Sharp',
+    balanced: 'Balanced',
+    smooth: 'Smooth',
+    qualityDetail: (quality: 'sharp' | 'balanced' | 'smooth') => {
+      switch (quality) {
+        case 'sharp':
+          return 'Readable text, up to 15 frames a second.';
+        case 'smooth':
+          return 'Up to 60 frames a second, text can blur.';
+        default:
+          return 'Up to 60 frames a second, 30 on a slow connection.';
+      }
+    },
+    qualityLive: (fps: number | null, delayMs: number | null) => {
+      if (fps !== null && delayMs !== null) return ` Now: ${fps} frames, ${delayMs} ms.`;
+      if (fps !== null) return ` Now: ${fps} frames.`;
+      if (delayMs !== null) return ` Now: ${delayMs} ms.`;
+      return '';
+    },
+    qualityChangeFailed: "Couldn't change the picture on this computer.",
+    saveDataTitle: 'Save data',
+    saveDataDetail: 'A smaller picture, for mobile internet',
+    pointerHeading: 'Pointer',
+    speedLabel: 'Speed',
+    followPointerLabel: 'Follow the pointer when zoomed',
+    whenEndHeading: 'When I end the session',
+    lockComputerLabel: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}`,
+    lockSetOnComputer: (computer: string) => `Set on ${computer === '' ? 'the computer' : computer}`,
+    allowedHeading: (computer: string) => `Allowed on ${computer === '' ? 'this computer' : computer}`,
+    allowedControl: 'Control',
+    allowedClipboard: 'Clipboard',
+    allowedMic: 'Phone microphone',
+    statusOn: 'On',
+    statusOff: 'Off',
+    statusReady: 'Ready',
+    statusNotSetUp: 'Not set up',
+    allowedFootnote: 'Change these there: Settings › Devices › Remote screen.',
+  },
+  /** Files sheet (`src/remoteScreen/FilesSheet.tsx`). */
+  filesHome: 'Home',
+  filesBack: 'Back',
+  filesSendFiles: 'Send files',
+  filesOpening: 'Opening…',
+  filesEmpty: 'This folder is empty.',
+  filesDownloadAsZip: 'Download as a zip',
+  filesDownloadAsZipBody: 'Download this folder as a zip file to this phone.',
+  filesSendTo: (folder: string) => `Send to ${folder}`,
+  filesSendSubtitle: (computer: string) =>
+    `On ${computer === '' ? 'the computer' : computer}. You can pick several at once.`,
+  filesSourcePhotos: 'Photos and videos',
+  filesSourceCamera: 'Camera',
+  filesSourceFiles: 'Files',
+  filesTransferSent: 'Sent',
+  filesTransferOpen: 'Open',
+  filesTransferStop: 'Stop',
+  filesTransferRetry: 'Try again',
+  filesCameraDeniedTitle: 'Camera is off',
+  filesCameraDeniedBody: 'Allow camera access for Ghostex in Settings to take a photo or video.',
+  filesOpenFailedTitle: "Couldn't open this file",
+  filesCancel: 'Cancel',
+  filesPictureSaveToPhotos: 'Save to Photos',
+  filesPictureSaved: 'Saved',
+  filesPictureShare: 'Share',
+  filesPictureCopy: 'Copy',
+  filesPictureCopied: 'Copied',
+  filesPictureClose: 'Close',
+  /** Two-way Clipboard sheet (`src/remoteScreen/ClipboardSheet.tsx`). */
+  clipboardTitle: 'Clipboard',
+  clipboardDirectionLabel: 'Clipboard direction',
+  clipboardTabSend: 'Send',
+  clipboardTabCopy: 'Copy',
+  clipboardOnThisPhone: 'On this phone',
+  clipboardOnComputer: (computer: string) => `On ${computer === '' ? 'the computer' : computer}`,
+  clipboardSendCaption: (count: number) =>
+    `${plural(count, 'character', 'characters')}. It stays on the phone until you send it.`,
+  clipboardCopyCaption: (count: number) =>
+    `${plural(count, 'character', 'characters')}. This phone keeps it once you tap Copy.`,
+  clipboardSendButton: (computer: string) => `Send to ${computer === '' ? 'the computer' : computer}`,
+  clipboardSending: 'Sending…',
+  clipboardCopyButton: 'Copy to this phone',
+  clipboardSentTitle: (computer: string) =>
+    `On ${computer === '' ? "the computer's" : `${computer}'s`} clipboard`,
+  clipboardCopiedTitle: "On this phone's clipboard",
+  clipboardReceiptDetail: (count: number) => `${plural(count, 'character', 'characters')}, just now`,
+  clipboardPasteNow: 'Paste there now',
+  clipboardDone: 'Done',
+  clipboardOffTitle: (computer: string) =>
+    `Clipboard is off on ${computer === '' ? 'the computer' : computer}`,
+  clipboardOffBody:
+    'Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.',
+  clipboardEmptyTitle: 'Nothing to send',
+  clipboardEmptyBody: 'Copy some text on this phone first.',
+  clipboardNonTextTitle: 'Only text can be sent',
+  clipboardNonTextBody: 'Use Files for pictures and files.',
+  clipboardSendFailedTitle: "Couldn't send it",
+  clipboardSendFailedBody: (computer: string) =>
+    `${computer === '' ? 'The computer' : computer} didn't answer. Try again.`,
+  clipboardSendStaleBody: (computer: string) =>
+    `The picture from ${computer === '' ? 'the computer' : computer} is paused. Wait for a fresh picture, then try again.`,
+  clipboardSendDisconnectedBody: (computer: string) =>
+    `Not connected to ${computer === '' ? 'the computer' : computer}. Try again once the picture is back.`,
+  clipboardLockedTitle: (computer: string) => `${computer === '' ? 'The computer' : computer} is locked`,
+  clipboardLockedBody: 'Unlock it there to use the clipboard.',
+  clipboardViewOnlyTitle: 'You are only watching',
+  clipboardViewOnlyBody: (computer: string) =>
+    `Take control to send clipboard text to ${computer === '' ? 'the computer' : computer}.`,
+  clipboardRemoteEmptyTitle: 'Nothing to copy',
+  clipboardRemoteEmptyBody: (computer: string) =>
+    `Copy some text on ${computer === '' ? 'the computer' : computer} first.`,
+  clipboardRemoteNonTextTitle: 'Only text can be copied',
+  clipboardRemoteFailedTitle: "Couldn't read it",
+  clipboardChecking: (computer: string) => `Checking ${computer === '' ? 'the computer' : computer}…`,
+  clipboardCheckAgain: 'Check again',
+  clipboardOpenFiles: 'Open Files',
+  /** Devices card action buttons. */
+  openScreen: 'Open screen',
+  setUpScreen: 'Set up screen',
+  /** Computer page Setup card. */
+  screenSectionLabel: 'Screen',
+  setupCardTitle: (remaining: number, computer: string) => {
+    const target = computer === '' ? 'this computer' : computer;
+    switch (remaining) {
+      case 1:
+        return `One thing left on ${target}`;
+      case 2:
+        return `Two things left on ${target}`;
+      case 3:
+        return `Three things left on ${target}`;
+      case 4:
+        return `Four things left on ${target}`;
+      default:
+        return `${remaining} things left on ${target}`;
+    }
+  },
+  setupCardSubtitle: (canSee: boolean, canControl: boolean) => {
+    if (!canSee) return "Until then you can't see or control its screen.";
+    if (!canControl) return 'Until then you can see it, but not click or type.';
+    return 'Allow this phone the first time you open its screen.';
+  },
+  setupStepRemoteOn: 'Remote screen is on',
+  setupStepRemoteOnDetail: 'Settings › Devices',
+  setupStepScreenRecording: 'Screen & System Audio Recording (Screen Recording before macOS 15)',
+  setupStepScreenRecordingDetail: 'System Settings › Privacy & Security',
+  setupStepAccessibility: 'Accessibility (Device Control and Data Access on macOS 27)',
+  setupStepAccessibilityDetail: 'Needed to click and type',
+  setupStepPortal: 'Screen sharing allowed',
+  setupStepPortalDetail: 'Asked the first time',
+  setupStepPhoneAllowed: 'This phone is allowed',
+  setupStepPhoneAllowedDetail: 'Asked the first time',
+  copyTheSteps: 'Copy the steps',
+  setupCardFooter: (total: number) =>
+    total === 4
+      ? 'This card goes away by itself when all four are done.'
+      : total === 3
+        ? 'This card goes away by itself when all three are done.'
+        : 'This card goes away by itself when both are done.',
+  /** Waiting for approval screen with live countdown and desktop ask-card replica. */
+  waitingForComputer: (computer: string) =>
+    computer === '' ? 'Waiting for the computer' : `Waiting for ${computer}`,
+  waitingSecondsRemaining: (seconds: number) => `${seconds} seconds remaining`,
+  /** Far from the computer nobody can press it, so it says who must and how to avoid it next time. */
+  waitingPromptHint: (computer: string) =>
+    computer === ''
+      ? 'Someone at the computer has to press Allow once or Always allow on its screen. Always allow lets this phone open it from anywhere later.'
+      : `Someone at ${computer} has to press Allow once or Always allow on its screen. Always allow lets this phone open ${computer} from anywhere later.`,
+  askCardTitle: (phoneName: string) => `Let ${phoneName} see this screen?`,
+  askCardSubtitle: 'You can stop sharing at any time.',
+  askCardViewAndControl: 'View and control',
+  askCardViewOnly: 'View only',
+  askCardControlHint: 'It can move the pointer, type and use files.',
+  askCardDecline: 'Decline',
+  askCardAllowOnce: 'Allow once',
+  askCardAlwaysAllow: 'Always allow',
+  askAgain: 'Ask again',
+  /** Stale picture and weak-link deck/header states. */
+  pictureOld: (seconds: number) => `Picture is ${Math.max(1, Math.round(seconds))} s old`,
+  staleAgeShort: (seconds: number) => `${Math.max(1, Math.round(seconds))} s old`,
+  railControl: 'Control',
+  railAsk: 'Ask',
+  otherHasControl: (holder: string) =>
+    holder.trim() === '' ? 'Another device has control' : `${holder.trim()} has control`,
+  /** Only while a weak link costs the person frames and sharpness (`linkSimplifiesPicture`). */
+  pictureSimplified: 'Slow link · picture simplified',
+  pictureSimplifiedShort: 'Picture simplified',
+  reconnecting: 'Reconnecting',
+  staleWaitingTitle: 'Waiting for a fresh picture',
+  staleWaitingBody: 'Taps and keys are paused, so nothing lands in the wrong place.',
+  useSmallerPicture: 'Use a smaller picture',
+  nowStats: (fps: number, latencyMs: number) => `Now: ${Math.round(fps)} frames, ${Math.round(latencyMs)} ms.`,
+  barTrackpad: 'Trackpad',
+  barTouch: 'Touch',
+  barKeyboard: 'Keyboard',
+  barVoice: 'Voice',
+  barControls: 'Controls',
+  /** Screens 5, 8–10, 11, 12, 13–14, 16 & 18 localized copy (defined in `src/copy/remoteScreen.ts`). */
+  keyboard: RemoteScreenKeyboardCopy,
+  security: RemoteScreenSecurityCopy,
+  snapshot: RemoteScreenSnapshotCopy,
+  mic: RemoteScreenMicCopy,
+  voice: RemoteScreenVoiceCopy,
+  filesErrors: RemoteScreenFilesErrorCopy,
+  misc: RemoteScreenMiscCopy,
 } as const);
