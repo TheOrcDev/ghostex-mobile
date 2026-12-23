@@ -11,25 +11,13 @@
  */
 
 import { useMemo, useState } from 'react';
-import {
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-  type GestureResponderEvent,
-  type LayoutChangeEvent,
-} from 'react-native';
+import { StyleSheet, Switch, Text, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 
 import { SwitchRow } from '../components/common/SwitchRow';
 import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
 import type { RemoteScreenHostDetails, RemoteScreenQuality } from './hostBridge';
-import {
-  POINTER_SPEED_MAX,
-  POINTER_SPEED_MIN,
-  POINTER_SPEED_STEP,
-  clampPointerSpeed,
-} from './preferences';
+import { POINTER_SPEED_MAX, POINTER_SPEED_MIN, POINTER_SPEED_STEP, clampPointerSpeed } from './preferences';
 import {
   ListRow,
   REMOTE_SCREEN_COLORS,
@@ -60,7 +48,6 @@ export type SettingsSheetProps = {
   lockOnEnd: boolean;
   /** True when the computer's own `lockOnEndEnabled` setting is on (forces the Lock row on and read-only). */
   hostLockOnEnd?: boolean;
-  hostReadOnly: boolean;
   hostDetails: RemoteScreenHostDetails | null;
   onChangeQuality: (quality: RemoteScreenQuality) => void;
   onChangeSaveData: (on: boolean) => void;
@@ -84,7 +71,6 @@ export default function SettingsSheet({
   followPointerWhenZoomed,
   lockOnEnd,
   hostLockOnEnd = false,
-  hostReadOnly,
   hostDetails,
   onChangeQuality,
   onChangeSaveData,
@@ -136,7 +122,6 @@ export default function SettingsSheet({
   const lockSetOnComputer = hostLockOnEnd === true || hostDetails?.lockOnEndEnabled === true;
   const effectiveLockOnEnd = lockSetOnComputer || lockOnEnd;
   const showAllowed = hostDetails?.reportsAllowedFlags === true;
-  const controlOn = !hostReadOnly;
   const clipboardOn = hostDetails?.clipboardEnabled === true;
   const micStatus =
     hostDetails?.micActive === true
@@ -169,9 +154,7 @@ export default function SettingsSheet({
         {RemoteScreenCopy.settings.qualityDetail(selectedQuality)}
         {RemoteScreenCopy.settings.qualityLive(liveFps, delayMs)}
       </Text>
-      {qualityError !== null && qualityError.length > 0 ? (
-        <Text style={styles.errorNote}>{qualityError}</Text>
-      ) : null}
+      {qualityError !== null && qualityError.length > 0 ? <Text style={styles.errorNote}>{qualityError}</Text> : null}
 
       <SectionList flush>
         <SwitchRow
@@ -212,11 +195,17 @@ export default function SettingsSheet({
             }}
             onAccessibilityAction={(event) => {
               if (event.nativeEvent.actionName === 'increment') {
-                onChangePointerSpeed(Math.max(effectiveMinSpeed, clampPointerSpeed(clampedPointerSpeed + POINTER_SPEED_STEP)));
+                onChangePointerSpeed(
+                  Math.max(effectiveMinSpeed, clampPointerSpeed(clampedPointerSpeed + POINTER_SPEED_STEP)),
+                );
               } else if (event.nativeEvent.actionName === 'decrement') {
-                onChangePointerSpeed(Math.max(effectiveMinSpeed, clampPointerSpeed(clampedPointerSpeed - POINTER_SPEED_STEP)));
+                onChangePointerSpeed(
+                  Math.max(effectiveMinSpeed, clampPointerSpeed(clampedPointerSpeed - POINTER_SPEED_STEP)),
+                );
               }
             }}
+            // The thumb and track take no touches of their own, or `locationX` would be measured from them.
+            pointerEvents="box-only"
             onLayout={handleSliderLayout}
             onStartShouldSetResponder={() => true}
             onMoveShouldSetResponder={() => true}
@@ -290,12 +279,6 @@ export default function SettingsSheet({
         <>
           <SectionLabel>{RemoteScreenCopy.settings.allowedHeading(trimmedName)}</SectionLabel>
           <SectionList flush>
-            <ListRow
-              compact
-              title={RemoteScreenCopy.settings.allowedControl}
-              value={controlOn ? RemoteScreenCopy.settings.statusOn : RemoteScreenCopy.settings.statusOff}
-              valueColor={controlOn ? REMOTE_SCREEN_COLORS.good : undefined}
-            />
             <ListRow
               compact
               title={RemoteScreenCopy.settings.allowedClipboard}

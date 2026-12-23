@@ -14,7 +14,7 @@
  */
 
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -72,6 +72,8 @@ export type SnapshotViewProps = {
   onClose: () => void;
   onOpenLive: (params: LiveScreenLaunchParams) => void;
   onOpenChat?: () => void;
+  /** The computer shows this phone no pictures (Remote screen off, or not allowed): go to the chat instead. */
+  onScreenRefused?: () => void;
 };
 
 type PendingUpgrade = {
@@ -90,17 +92,29 @@ export default function SnapshotView({
   onClose,
   onOpenLive,
   onOpenChat,
+  onScreenRefused,
 }: SnapshotViewProps) {
   const appearance = useRemoteScreenAppearance();
   const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const fg55 = viewerFg55(appearance);
 
-  // Never let silent background OTA reload interrupt a waiting-window snapshot or approval card.
+  // Never let silent background OTA reload interrupt a waiting-window snapshot or approval card. Only while this screen
+  // is in front: it stays mounted under the chat it opens.
   const snapshotHoldToken = useId();
-  useEffect(() => holdAutoReload(snapshotHoldToken, 'remote-screen-snapshot'), [snapshotHoldToken]);
+  useFocusEffect(useCallback(() => holdAutoReload(snapshotHoldToken, 'remote-screen-snapshot'), [snapshotHoldToken]));
 
   const state = useSnapshotState(machine, link);
+
+  // Only a notification's first answer sends the user on: Remote screen turned off later is worth saying.
+  const answeredLinkRef = useRef<RemoteScreenLink | null>(null);
+  useLayoutEffect(() => {
+    if (state.snapshot === null || answeredLinkRef.current === link) return;
+    answeredLinkRef.current = link;
+    if (state.snapshot.status !== 'error') return;
+    const { code } = state.snapshot;
+    if (code === 'remoteScreenOff' || code === 'remoteScreenApprovalRequired') onScreenRefused?.();
+  }, [state.snapshot, link, onScreenRefused]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pendingUpgrade, setPendingUpgrade] = useState<PendingUpgrade | null>(null);
   /** When host uses `fullDisplayZoom`, start zoomed to `zoomRect`; pinch out shows whole display. */
@@ -175,21 +189,21 @@ export default function SnapshotView({
       if (state.snapshot.scope === 'window' && state.snapshot.window !== null) {
         return state.snapshot.window.appName.trim() || state.snapshot.window.title.trim() || computerName;
       }
-      return resolveSnapshotDisplayTitle(
-        state.snapshot.displayId,
-        state.displays,
-        state.selectedDisplayLabel,
-      );
+      return resolveSnapshotDisplayTitle(state.snapshot.displayId, state.displays, state.selectedDisplayLabel);
     }
     if (currentScope === 'display') {
-      return resolveSnapshotDisplayTitle(
-        state.target.displayId ?? 0,
-        state.displays,
-        state.selectedDisplayLabel,
-      );
+      return resolveSnapshotDisplayTitle(state.target.displayId ?? 0, state.displays, state.selectedDisplayLabel);
     }
     return link.appName ?? computerName;
-  }, [state.snapshot, state.displays, state.selectedDisplayLabel, state.target.displayId, currentScope, link.appName, computerName]);
+  }, [
+    state.snapshot,
+    state.displays,
+    state.selectedDisplayLabel,
+    state.target.displayId,
+    currentScope,
+    link.appName,
+    computerName,
+  ]);
 
   const ageShort = state.freshness !== null ? formatSnapshotAgeShort(state.freshness.ageSeconds) : null;
   const ageLong = state.freshness !== null ? formatSnapshotAgeLong(state.freshness.ageSeconds) : null;
@@ -245,8 +259,7 @@ export default function SnapshotView({
     [],
   );
 
-  const settledReceipt =
-    state.approvalState.kind === 'receipt' && state.approvalState.receipt.status !== 'failed';
+  const settledReceipt = state.approvalState.kind === 'receipt' && state.approvalState.receipt.status !== 'failed';
 
   const pictureNode = useMemo(() => {
     if (machine === null) {
@@ -285,11 +298,7 @@ export default function SnapshotView({
 
     if (snap.status === 'windowClosed' || snap.status === 'windowProtected' || snap.status === 'targetUnverified') {
       const iconName =
-        snap.status === 'windowClosed'
-          ? 'browser-x'
-          : snap.status === 'windowProtected'
-            ? 'lock'
-            : 'alert-triangle';
+        snap.status === 'windowClosed' ? 'browser-x' : snap.status === 'windowProtected' ? 'lock' : 'alert-triangle';
       const title =
         snap.status === 'windowClosed'
           ? SnapshotCopy.windowClosedTitle
@@ -325,7 +334,7 @@ export default function SnapshotView({
           : isOff
             ? SnapshotCopy.remoteScreenOffTitle
             : isOld
-              ? SnapshotCopy.updateNeededTitle
+              ? SnapshotCopy.updateNeededTitle(computerName)
               : SnapshotCopy.errorTitle;
       const body = isLocked
         ? SnapshotCopy.lockedBody
@@ -362,13 +371,9 @@ export default function SnapshotView({
         ? Math.min(2.4, Math.max(1.15, Math.min(0.86 / zoom.width, 0.86 / zoom.height)))
         : 1;
     const txPx =
-      zoom !== null && zoomedToRect && frameSize.width > 0
-        ? (0.5 - (zoom.x + zoom.width / 2)) * frameSize.width
-        : 0;
+      zoom !== null && zoomedToRect && frameSize.width > 0 ? (0.5 - (zoom.x + zoom.width / 2)) * frameSize.width : 0;
     const tyPx =
-      zoom !== null && zoomedToRect && frameSize.height > 0
-        ? (0.5 - (zoom.y + zoom.height / 2)) * frameSize.height
-        : 0;
+      zoom !== null && zoomedToRect && frameSize.height > 0 ? (0.5 - (zoom.y + zoom.height / 2)) * frameSize.height : 0;
 
     const imageEl = (
       <View
@@ -450,9 +455,7 @@ export default function SnapshotView({
     return (
       <View testID="snapshot-fresh-note" style={styles.noteRow}>
         <Text style={styles.noteText}>
-          {layout.isLandscape && ageShort !== null
-            ? SnapshotCopy.stillNoteLandscape(ageShort)
-            : SnapshotCopy.stillNote}
+          {layout.isLandscape && ageShort !== null ? SnapshotCopy.stillNoteLandscape(ageShort) : SnapshotCopy.stillNote}
         </Text>
       </View>
     );
@@ -494,8 +497,7 @@ export default function SnapshotView({
       );
     }
 
-    const liveLabel =
-      currentScope === 'display' ? SnapshotCopy.watchScreenLive : SnapshotCopy.watchWindowLive;
+    const liveLabel = currentScope === 'display' ? SnapshotCopy.watchScreenLive : SnapshotCopy.watchWindowLive;
     return (
       <View style={styles.footerButtons}>
         {state.liveLaunchParams !== null ? (
@@ -539,7 +541,8 @@ export default function SnapshotView({
       computerName={computerName}
       onAllow={() => state.submitApproval('allow')}
       onDeny={() => state.submitApproval('deny')}
-      onOpenChat={onOpenChat}
+      // With the window gone the footer right below has the same button.
+      onOpenChat={isWindowGone ? undefined : onOpenChat}
     />
   );
 
@@ -549,11 +552,7 @@ export default function SnapshotView({
         <View style={[styles.landscapeRow, landscapePadding]}>
           <View style={styles.landscapeLeft}>
             <View style={styles.landscapeTopButtons}>
-              <GlassCircleButton
-                testID="snapshot-close"
-                accessibilityLabel={SnapshotCopy.close}
-                onPress={onClose}
-              >
+              <GlassCircleButton testID="snapshot-close" accessibilityLabel={SnapshotCopy.close} onPress={onClose}>
                 <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
               </GlassCircleButton>
               <GlassCircleButton
@@ -608,11 +607,7 @@ export default function SnapshotView({
               },
             ]}
           >
-            <GlassCircleButton
-              testID="snapshot-close"
-              accessibilityLabel={SnapshotCopy.close}
-              onPress={onClose}
-            >
+            <GlassCircleButton testID="snapshot-close" accessibilityLabel={SnapshotCopy.close} onPress={onClose}>
               <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
             </GlassCircleButton>
 
@@ -693,9 +688,7 @@ export default function SnapshotView({
         onRetryWindows={state.loadSources}
         currentScope={currentScope}
         activeWindowId={
-          state.snapshot?.status === 'ok'
-            ? (state.snapshot.window?.id ?? state.target.windowId)
-            : state.target.windowId
+          state.snapshot?.status === 'ok' ? (state.snapshot.window?.id ?? state.target.windowId) : state.target.windowId
         }
         activeDisplayId={state.snapshot?.status === 'ok' ? state.snapshot.displayId : state.target.displayId}
         onSelectWindow={handleSelectWindow}

@@ -1634,6 +1634,18 @@ function RemoteScreenWifiOff({ size, color, strokeWidth = 1.9 }: TablerIconProps
   );
 }
 
+function RemoteScreenWorld({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" stroke={color} />
+      <Path d="M3.6 9h16.8" stroke={color} />
+      <Path d="M3.6 15h16.8" stroke={color} />
+      <Path d="M11.5 3a17 17 0 0 0 0 18" stroke={color} />
+      <Path d="M12.5 3a17 17 0 0 1 0 18" stroke={color} />
+    </Svg>
+  );
+}
+
 function RemoteScreenX({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
@@ -1830,7 +1842,7 @@ export const REMOTE_SCREEN_ICONS = {
   "volume": RemoteScreenVolume,
   "volume-off": RemoteScreenVolumeOff,
   "wifi-off": RemoteScreenWifiOff,
-  "world": CmdWorld,
+  "world": RemoteScreenWorld,
   "x": RemoteScreenX,
   "zoom-in": RemoteScreenZoomIn,
 } satisfies Record<string, TablerIconComponent>;

@@ -35,7 +35,6 @@ import {
   formatInputRefusedNotice,
   isMainViewerDocumentUrl,
   shouldOpenWebViewSoftKeyboard,
-  shouldUpdateHostReadOnlyFromPage,
 } from '../viewerSessionLogic';
 import { DELAY_POLL_MS } from './types';
 import type { ViewerCore } from './useViewerCore';
@@ -49,7 +48,7 @@ export type ViewerBridgeDerived = {
   landscapeKeyboardFrame: PictureFrame | null;
   reduceMotion: boolean;
   isLandscape: boolean;
-  isViewOnly: boolean;
+  cannotControl: boolean;
   isStaleLive: boolean;
 };
 
@@ -82,8 +81,7 @@ export function useViewerWebViewBridge(
     bridgeReadySeq,
     hostSupportsSlowPointer,
   } = core;
-  const { activePictureFrame, landscapeKeyboardFrame, reduceMotion, isLandscape, isViewOnly, isStaleLive } =
-    derived;
+  const { activePictureFrame, landscapeKeyboardFrame, reduceMotion, isLandscape, cannotControl, isStaleLive } = derived;
 
   const [delaySamples, setDelaySamples] = useState<number[]>([]);
   const bridgeModeRef = useRef(bridgeMode);
@@ -100,7 +98,6 @@ export function useViewerWebViewBridge(
 
   const resetDelay = useCallback(() => {
     setDelaySamples([]);
-    coreRef.current.setDelaySilent(false);
   }, []);
 
   const sendCommand = useCallback(
@@ -123,13 +120,9 @@ export function useViewerWebViewBridge(
     const measure = () => {
       void probeScreenDelayMs(uri).then((ms) => {
         if (!live) return;
-        if (ms === null) {
-          coreRef.current.setDelaySilent(true);
-          setDelaySamples([]);
-        } else {
-          coreRef.current.setDelaySilent(false);
-          setDelaySamples((prev) => [...prev.slice(-2), ms]);
-        }
+        // A slow or lost check only hides the number: on a busy link it waits behind the picture. Whether the screen
+        // is connected is the page's own word (`pageDisconnected`).
+        setDelaySamples((prev) => (ms === null ? [] : [...prev.slice(-2), ms]));
         timer = setTimeout(measure, DELAY_POLL_MS);
       });
     };
@@ -140,7 +133,7 @@ export function useViewerWebViewBridge(
     };
   }, [state]);
 
-  // Sync picture frame, trackpad mode, pointer settings, sound, and view-only with the page.
+  // Sync picture frame, trackpad mode, pointer settings, sound, and paused input with the page.
   const prevModeRef = useRef(mode);
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
@@ -166,8 +159,8 @@ export function useViewerWebViewBridge(
 
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
-    sendCommand({ t: 'trackpad', on: (mode === 'trackpad' || voiceOpen) && !isViewOnly });
-  }, [state.kind, bridgeMode, bridgeReadySeq, mode, voiceOpen, isViewOnly, sendCommand]);
+    sendCommand({ t: 'trackpad', on: (mode === 'trackpad' || voiceOpen) && !cannotControl });
+  }, [state.kind, bridgeMode, bridgeReadySeq, mode, voiceOpen, cannotControl, sendCommand]);
 
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
@@ -185,8 +178,9 @@ export function useViewerWebViewBridge(
 
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
-    sendCommand({ t: 'viewOnly', on: isViewOnly || isStaleLive || locked });
-  }, [state.kind, bridgeMode, bridgeReadySeq, isViewOnly, isStaleLive, locked, sendCommand]);
+    // The page's name for "send no input": a stale picture and a locked computer pause it too.
+    sendCommand({ t: 'viewOnly', on: cannotControl || isStaleLive || locked });
+  }, [state.kind, bridgeMode, bridgeReadySeq, cannotControl, isStaleLive, locked, sendCommand]);
 
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
@@ -207,6 +201,9 @@ export function useViewerWebViewBridge(
       cur.setWebViewReloadKey((n) => n + 1);
       return;
     }
+    // The simple viewer draws no failure card, so its mode goes with its page.
+    bridgeModeRef.current = 'pending';
+    cur.setBridgeMode('pending');
     cur.setState({ kind: 'failed', code: 'pageFailed', message: '', problem: null });
   }, []);
 
@@ -274,8 +271,7 @@ export function useViewerWebViewBridge(
     scheduleLegacyFallbackIfEligible();
   }, [scheduleLegacyFallbackIfEligible]);
 
-  const waitingScreenAccess =
-    state.kind === 'ready' && state.problem?.code === SCREEN_RECORDING_PROBLEM_CODE;
+  const waitingScreenAccess = state.kind === 'ready' && state.problem?.code === SCREEN_RECORDING_PROBLEM_CODE;
   useEffect(() => {
     if (waitingScreenAccess) {
       clearLegacyFallbackTimer();
@@ -334,194 +330,190 @@ export function useViewerWebViewBridge(
     [state],
   );
 
-  const handleWebViewMessage = useCallback((event: WebViewMessageEvent) => {
-    const cur = coreRef.current;
-    const src = sourceRef.current;
-    if (cur.micHandleWebViewMessageRef.current(event)) return;
-    if (cur.onHealthMessageRef.current(event.nativeEvent.data)) return;
-    const keyEvent = parseVoxlKeyboardMessage(event.nativeEvent.data);
-    if (
-      keyEvent !== null &&
-      (keyEvent.t === 'softKey' ||
-        keyEvent.t === 'softText' ||
-        keyEvent.t === 'modifierUsed' ||
-        keyEvent.t === 'oneShotConsumed' ||
-        keyEvent.t === 'releasedAll')
-    ) {
-      cur.keyControllerRef.current?.handleHostEvent(keyEvent);
-      return;
-    }
-    const msg = parseHostMessage(event.nativeEvent.data);
-    if (msg === null) return;
-    if ('type' in msg && msg.type === 'voxl-haptic') {
-      if (Platform.OS === 'android') {
-        const effect =
-          msg.style === 'light'
-            ? Haptics.AndroidHaptics.Keyboard_Tap
-            : Haptics.AndroidHaptics.Context_Click;
-        void Haptics.performAndroidHapticsAsync(effect).catch(() => undefined);
-      } else {
-        const style =
-          msg.style === 'light'
-            ? Haptics.ImpactFeedbackStyle.Light
-            : Haptics.ImpactFeedbackStyle.Medium;
-        void Haptics.impactAsync(style).catch(() => undefined);
+  const handleWebViewMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      const cur = coreRef.current;
+      const src = sourceRef.current;
+      if (cur.micHandleWebViewMessageRef.current(event)) return;
+      if (cur.onHealthMessageRef.current(event.nativeEvent.data)) return;
+      const keyEvent = parseVoxlKeyboardMessage(event.nativeEvent.data);
+      if (
+        keyEvent !== null &&
+        (keyEvent.t === 'softKey' ||
+          keyEvent.t === 'softText' ||
+          keyEvent.t === 'modifierUsed' ||
+          keyEvent.t === 'oneShotConsumed' ||
+          keyEvent.t === 'releasedAll')
+      ) {
+        cur.keyControllerRef.current?.handleHostEvent(keyEvent);
+        return;
       }
-      return;
-    }
-    if (!('t' in msg)) return;
-    switch (msg.t) {
-      case 'bridgeReady':
-        pageLoadedWithoutBridgeRef.current = false;
-        clearLegacyFallbackTimer();
-        bridgeModeRef.current = 'v2';
-        cur.setBridgeMode('v2');
-        cur.setBridgeReadySeq((n) => n + 1);
-        if (msg.deskW > 0 && msg.deskH > 0) cur.setDeskSize({ w: msg.deskW, h: msg.deskH });
-        if (msg.os !== '') cur.setHostOs(normalizeHostOs(msg.os));
-        if (typeof msg.pointerSpeedSupported === 'boolean') {
-          cur.setHostSupportsSlowPointer(msg.pointerSpeedSupported);
-        } else if (msg.capabilities !== undefined) {
-          cur.setHostSupportsSlowPointer(msg.capabilities.includes('pointerSpeedV1'));
+      const msg = parseHostMessage(event.nativeEvent.data);
+      if (msg === null) return;
+      if ('type' in msg && msg.type === 'voxl-haptic') {
+        if (Platform.OS === 'android') {
+          const effect =
+            msg.style === 'light' ? Haptics.AndroidHaptics.Keyboard_Tap : Haptics.AndroidHaptics.Context_Click;
+          void Haptics.performAndroidHapticsAsync(effect).catch(() => undefined);
+        } else {
+          const style = msg.style === 'light' ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium;
+          void Haptics.impactAsync(style).catch(() => undefined);
         }
-        break;
-      case 'bridgeUnsupported':
-        pageLoadedWithoutBridgeRef.current = false;
-        clearLegacyFallbackTimer();
-        bridgeModeRef.current = 'legacy';
-        cur.setBridgeMode('legacy');
-        cur.setHostSupportsSlowPointer(false);
-        break;
-      case 'state':
-        if (msg.capabilities?.includes('mobileHostV2')) {
+        return;
+      }
+      if (!('t' in msg)) return;
+      switch (msg.t) {
+        case 'bridgeReady':
           pageLoadedWithoutBridgeRef.current = false;
           clearLegacyFallbackTimer();
-          if (bridgeModeRef.current !== 'v2') {
-            bridgeModeRef.current = 'v2';
-            cur.setBridgeMode('v2');
-            cur.setBridgeReadySeq((n) => n + 1);
+          bridgeModeRef.current = 'v2';
+          cur.setBridgeMode('v2');
+          cur.setBridgeReadySeq((n) => n + 1);
+          if (msg.deskW > 0 && msg.deskH > 0) cur.setDeskSize({ w: msg.deskW, h: msg.deskH });
+          if (msg.os !== '') cur.setHostOs(normalizeHostOs(msg.os));
+          if (typeof msg.pointerSpeedSupported === 'boolean') {
+            cur.setHostSupportsSlowPointer(msg.pointerSpeedSupported);
+          } else if (msg.capabilities !== undefined) {
+            cur.setHostSupportsSlowPointer(msg.capabilities.includes('pointerSpeedV1'));
           }
-        }
-        if (
-          shouldCheckSessionNow({
-            wasConnected: !cur.pageDisconnected,
-            connected: msg.connected,
-            ended: msg.ended === true,
-            plannedRestart: cur.plannedRestartRef.current,
-          })
-        ) {
-          // Ask the computer now whether this session still lives: a stopped one shows its end
-          // card at once instead of "Reconnecting" until the next heartbeat (awayModel.ts).
-          void sessionRef.current.heartbeat.sendHeartbeatNow();
-        }
-        if (!cur.plannedRestartRef.current) {
-          cur.setPageDisconnected(!msg.connected);
-        }
-        if (msg.os !== '') cur.setHostOs(normalizeHostOs(msg.os));
-        if (msg.capabilities !== undefined) {
-          cur.setHostSupportsSlowPointer(msg.capabilities.includes('pointerSpeedV1'));
-        }
-        if (shouldUpdateHostReadOnlyFromPage(cur.leaseIdRef.current !== null)) {
-          cur.setHostReadOnly(msg.readOnly);
-        }
-        cur.setSoundOffered(msg.sound.offered);
-        if (msg.clipboard !== undefined) {
-          const nextClipboard = msg.clipboard;
-          cur.setHostDetails((prev) => (prev === null ? prev : { ...prev, clipboardEnabled: nextClipboard }));
-        }
-        if (msg.files !== undefined) {
-          cur.setFilesOffered(msg.files.download || msg.files.upload);
-          cur.setFilesCapabilities(msg.files);
-        }
-        if (msg.displays !== undefined) {
-          cur.setDisplays({ selected: msg.displays.selected, available: msg.displays.available });
-        }
-        if (msg.source !== undefined) {
-          src.syncActiveTargetFromScope(msg.source, { updateTitle: true });
-          if (msg.source.kind === 'window') {
-            if (msg.source.state === 'closed') src.setSourceSwitch({ kind: 'closed' });
-            else if (msg.source.state === 'protected') src.setSourceSwitch({ kind: 'protected' });
+          break;
+        case 'bridgeUnsupported':
+          pageLoadedWithoutBridgeRef.current = false;
+          clearLegacyFallbackTimer();
+          bridgeModeRef.current = 'legacy';
+          cur.setBridgeMode('legacy');
+          cur.setHostSupportsSlowPointer(false);
+          break;
+        case 'state':
+          if (msg.capabilities?.includes('mobileHostV2')) {
+            pageLoadedWithoutBridgeRef.current = false;
+            clearLegacyFallbackTimer();
+            if (bridgeModeRef.current !== 'v2') {
+              bridgeModeRef.current = 'v2';
+              cur.setBridgeMode('v2');
+              cur.setBridgeReadySeq((n) => n + 1);
+            }
           }
-        }
-        break;
-      case 'firstFrame': {
-        if (
-          msg.source?.kind === 'window' &&
-          cur.activeTargetRef.current.scope === 'window' &&
-          cur.activeTargetRef.current.windowId !== null &&
-          msg.source.windowId !== undefined &&
-          msg.source.windowId !== cur.activeTargetRef.current.windowId
-        ) {
+          if (
+            shouldCheckSessionNow({
+              wasConnected: !cur.pageDisconnected,
+              connected: msg.connected,
+              ended: msg.ended === true,
+              plannedRestart: cur.plannedRestartRef.current,
+            })
+          ) {
+            // Ask the computer now whether this session still lives: a stopped one shows its end
+            // card at once instead of "Reconnecting" until the next heartbeat (awayModel.ts).
+            void sessionRef.current.heartbeat.sendHeartbeatNow();
+          }
+          if (!cur.plannedRestartRef.current) {
+            cur.setPageDisconnected(!msg.connected);
+          }
+          if (msg.os !== '') cur.setHostOs(normalizeHostOs(msg.os));
+          if (msg.capabilities !== undefined) {
+            cur.setHostSupportsSlowPointer(msg.capabilities.includes('pointerSpeedV1'));
+          }
+          cur.setCannotControl(msg.readOnly);
+          cur.setSoundOffered(msg.sound.offered);
+          if (msg.clipboard !== undefined) {
+            const nextClipboard = msg.clipboard;
+            cur.setHostDetails((prev) => (prev === null ? prev : { ...prev, clipboardEnabled: nextClipboard }));
+          }
+          if (msg.files !== undefined) {
+            cur.setFilesOffered(msg.files.download || msg.files.upload);
+            cur.setFilesCapabilities(msg.files);
+          }
+          if (msg.displays !== undefined) {
+            cur.setDisplays({ selected: msg.displays.selected, available: msg.displays.available });
+          }
+          if (msg.source !== undefined) {
+            src.syncActiveTargetFromScope(msg.source, { updateTitle: true });
+            if (msg.source.kind === 'window') {
+              if (msg.source.state === 'closed') src.setSourceSwitch({ kind: 'closed' });
+              else if (msg.source.state === 'protected') src.setSourceSwitch({ kind: 'protected' });
+            }
+          }
+          break;
+        case 'firstFrame': {
+          if (
+            msg.source?.kind === 'window' &&
+            cur.activeTargetRef.current.scope === 'window' &&
+            cur.activeTargetRef.current.windowId !== null &&
+            msg.source.windowId !== undefined &&
+            msg.source.windowId !== cur.activeTargetRef.current.windowId
+          ) {
+            break;
+          }
+          if (msg.deskW > 0 && msg.deskH > 0) cur.setDeskSize({ w: msg.deskW, h: msg.deskH });
+          cur.setHasFirstRealFrame(true);
+          cur.setOpeningTimedOut(false);
+          cur.setPageDisconnected(false);
+          sessionRef.current.endPlannedRestart();
+          if (cur.saveDataTimeoutRef.current !== null) {
+            clearTimeout(cur.saveDataTimeoutRef.current);
+            cur.saveDataTimeoutRef.current = null;
+          }
+          cur.setSaveDataReopening(false);
+          src.finishOpeningSourceSwitch();
+          if (!cur.recordedSessionRef.current) {
+            cur.recordedSessionRef.current = true;
+            cur.recordSessionStarted();
+          }
+          if (!cur.gestureGuideSeenRef.current && !cur.autoGuideShownRef.current) {
+            cur.autoGuideShownRef.current = true;
+            cur.setActiveSheet('gestureGuide');
+          }
           break;
         }
-        if (msg.deskW > 0 && msg.deskH > 0) cur.setDeskSize({ w: msg.deskW, h: msg.deskH });
-        cur.setHasFirstRealFrame(true);
-        cur.setOpeningTimedOut(false);
-        cur.setPageDisconnected(false);
-        sessionRef.current.endPlannedRestart();
-        if (cur.saveDataTimeoutRef.current !== null) {
-          clearTimeout(cur.saveDataTimeoutRef.current);
-          cur.saveDataTimeoutRef.current = null;
-        }
-        cur.setSaveDataReopening(false);
-        src.finishOpeningSourceSwitch();
-        if (!cur.recordedSessionRef.current) {
-          cur.recordedSessionRef.current = true;
-          cur.recordSessionStarted();
-        }
-        if (!cur.gestureGuideSeenRef.current && !cur.autoGuideShownRef.current) {
-          cur.autoGuideShownRef.current = true;
-          cur.setActiveSheet('gestureGuide');
-        }
-        break;
+        case 'sourceState':
+          if (msg.state === 'closed') {
+            cur.releaseAllInputsRef.current(false);
+            cur.inputRefusedState.clear();
+            src.setSourceSwitch({ kind: 'closed' });
+          } else if (msg.state === 'protected') {
+            cur.releaseAllInputsRef.current(false);
+            cur.inputRefusedState.clear();
+            src.setSourceSwitch({ kind: 'protected' });
+          } else if (msg.state === 'live') {
+            src.finishSourceSwitch();
+          }
+          break;
+        case 'inputRefused':
+          if (msg.reason === 'closed') {
+            cur.releaseAllInputsRef.current(false);
+            src.setSourceSwitch({ kind: 'closed' });
+          } else if (msg.reason === 'protected') {
+            cur.releaseAllInputsRef.current(false);
+            src.setSourceSwitch({ kind: 'protected' });
+          } else {
+            cur.inputRefusedState.show(formatInputRefusedNotice(msg.reason, msg.coveredBy, msg.detail));
+          }
+          break;
+        case 'inputReady':
+          cur.inputRefusedState.clear();
+          break;
+        case 'zoom':
+          cur.setZoomScale(msg.scale);
+          break;
+        case 'dragState':
+          cur.setDragHeld(msg.dragging);
+          break;
+        case 'keyboardState':
+          if (msg.open && shouldOpenWebViewSoftKeyboard(Platform.OS)) {
+            cur.setKeyboardSurface('system');
+          }
+          break;
+        case 'clipboard':
+        case 'clipboardResult':
+          cur.clipboardHandleHostEventRef.current(msg);
+          break;
+        case 'clipRefused':
+          cur.setHostDetails((prev) => (prev === null ? prev : { ...prev, clipboardEnabled: false }));
+          break;
       }
-      case 'sourceState':
-        if (msg.state === 'closed') {
-          cur.releaseAllInputsRef.current(false);
-          cur.inputRefusedState.clear();
-          src.setSourceSwitch({ kind: 'closed' });
-        } else if (msg.state === 'protected') {
-          cur.releaseAllInputsRef.current(false);
-          cur.inputRefusedState.clear();
-          src.setSourceSwitch({ kind: 'protected' });
-        } else if (msg.state === 'live') {
-          src.finishSourceSwitch();
-        }
-        break;
-      case 'inputRefused':
-        if (msg.reason === 'closed') {
-          cur.releaseAllInputsRef.current(false);
-          src.setSourceSwitch({ kind: 'closed' });
-        } else if (msg.reason === 'protected') {
-          cur.releaseAllInputsRef.current(false);
-          src.setSourceSwitch({ kind: 'protected' });
-        } else {
-          cur.inputRefusedState.show(formatInputRefusedNotice(msg.reason, msg.coveredBy, msg.detail));
-        }
-        break;
-      case 'inputReady':
-        cur.inputRefusedState.clear();
-        break;
-      case 'zoom':
-        cur.setZoomScale(msg.scale);
-        break;
-      case 'dragState':
-        cur.setDragHeld(msg.dragging);
-        break;
-      case 'keyboardState':
-        if (msg.open && shouldOpenWebViewSoftKeyboard(Platform.OS)) {
-          cur.setKeyboardSurface('system');
-        }
-        break;
-      case 'clipboard':
-      case 'clipboardResult':
-        cur.clipboardHandleHostEventRef.current(msg);
-        break;
-      case 'clipRefused':
-        cur.setHostDetails((prev) => (prev === null ? prev : { ...prev, clipboardEnabled: false }));
-        break;
-    }
-  }, [clearLegacyFallbackTimer]);
+    },
+    [clearLegacyFallbackTimer],
+  );
 
   return {
     viewerUri,

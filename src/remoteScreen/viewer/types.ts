@@ -37,9 +37,9 @@ export type ViewerRenderContext = {
   openingPhase: 'live' | 'opening' | 'failed';
   isOpeningOrFailed: boolean;
   isWaitingScreenAccess: boolean;
-  isViewOnly: boolean;
+  /** The computer shows its screen but takes no clicks or keys now (`core.cannotControl`). */
+  cannotControl: boolean;
   isStaleLive: boolean;
-  controlHolderName: string | null;
   effectiveLiveFps: number | null;
   selectedDisplayLabel: string;
   activeTab: ViewerBarTab | null;
@@ -95,8 +95,6 @@ export type PendingScopeUpgrade = {
   display: RemoteScreenDisplay;
   label: string;
 };
-
-export type ControlRequestState = 'idle' | 'waiting' | 'declined' | 'timeout';
 
 export const STATUS_POLL_MS = 3_000;
 export const DELAY_POLL_MS = 3_000;

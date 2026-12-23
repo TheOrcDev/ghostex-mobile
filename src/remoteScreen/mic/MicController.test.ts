@@ -18,7 +18,7 @@ declare const expect: (actual: unknown) => Matchers;
 
 import { RemoteScreenMicCopy } from '../../copy/remoteScreen';
 import { MicController } from './MicController';
-import { computerHearing, computerHearingLine } from './micHearingModel';
+import { computerHearing } from './micHearingModel';
 import {
   VOXL_MIC_MESSAGE_TYPE,
   parseMicPageMessage,
@@ -76,7 +76,7 @@ function makeHarness(
     permissions,
     hostContext: {
       connected: true,
-      viewOnly: false,
+      cannotControl: false,
       micEnabled: true,
       micDriver: { ready: true, backend: 'ghostex-driver', deviceName: 'Ghostex Microphone' },
       ...hostOverrides,
@@ -230,15 +230,15 @@ describe('MicController', () => {
     expect(h.controller.getState().keptOn).toBe(false);
   });
 
-  test('supports Live mode toggle and stops cleanly', async () => {
+  test('supports Live mode and stops cleanly', async () => {
     const h = makeHarness();
-    expect(await h.controller.toggleLive()).toBe(true);
+    expect(await h.controller.startLive()).toBe(true);
     expect(h.sent).toEqual([{ action: 'start', mode: 'live' }]);
     h.emitPage({ active: true, armed: true, mode: 'live', level: 0.5, codec: 'pcm', seq: 1 });
     expect(h.controller.getState().status).toBe('on');
     expect(h.controller.getState().mode).toBe('live');
 
-    expect(await h.controller.toggleLive()).toBe(false);
+    expect(await h.controller.toggleKeepOn()).toBe(false);
     expect(h.sent[h.sent.length - 1]).toEqual({ action: 'stop' });
     expect(h.controller.getState().status).toBe('off');
   });
@@ -289,9 +289,9 @@ describe('MicController', () => {
     expect(disabled.controller.getState().status).toBe('host-disabled');
     expect(await disabled.controller.startLive()).toBe(false);
 
-    const viewOnly = makeHarness({ viewOnly: true });
-    expect(viewOnly.controller.getState().status).toBe('view-only');
-    expect(await viewOnly.controller.startLive()).toBe(false);
+    const cannotControl = makeHarness({ cannotControl: true });
+    expect(cannotControl.controller.getState().status).toBe('cannot-control');
+    expect(await cannotControl.controller.startLive()).toBe(false);
   });
 
   test('stops immediately on backgrounding, call interruption, and headset route change', async () => {
@@ -310,8 +310,7 @@ describe('MicController', () => {
     expect(h.sent[h.sent.length - 1]).toEqual({ action: 'stop', reason: 'background' });
 
     // 2. Native phone call / audio focus loss stops active mic.
-    h.controller.clearInterruption();
-    expect(h.controller.getState().status).toBe('off');
+    h.controller.handleAppStateChange('active');
     await h.controller.startLive();
     h.emitPage({ active: true, armed: true, mode: 'live', level: 0.5, seq: 2 });
     h.controller.handleNativeVoiceStatus('focusPaused');
@@ -728,7 +727,13 @@ describe('MicController: the computer follows whether this phone may talk', () =
   test('an input picked on the computer after the switch is reported, not hidden', async () => {
     const h = makeHarness();
     await warmPanel(h);
-    const route = { routed: true, switched: true, previous: 'MacBook Pro Microphone', current: 'Ghostex Microphone', reason: null };
+    const route = {
+      routed: true,
+      switched: true,
+      previous: 'MacBook Pro Microphone',
+      current: 'Ghostex Microphone',
+      reason: null,
+    };
     const listeners = (defaultIsVirtualMic: boolean, defaultInput: string) => ({
       apps: [],
       any: false,
@@ -737,15 +742,35 @@ describe('MicController: the computer follows whether this phone may talk', () =
       elsewhere: [],
     });
     // A report from before the switch arrives late: still "listens now".
-    h.emitPage({ armSupported: true, held: true, armed: true, listeners: listeners(false, 'MacBook Pro Microphone'), seq: 2 });
-    h.emitPage({ armSupported: true, held: true, armed: true, listeners: listeners(false, 'MacBook Pro Microphone'), route, seq: 3 });
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      listeners: listeners(false, 'MacBook Pro Microphone'),
+      seq: 2,
+    });
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      listeners: listeners(false, 'MacBook Pro Microphone'),
+      route,
+      seq: 3,
+    });
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
       'MacBook Pro listens to Ghostex Microphone now, instead of MacBook Pro Microphone.',
     );
     // Then the computer reports it listens to Ghostex Microphone, and later AirPods are picked.
-    h.emitPage({ armSupported: true, held: true, armed: true, listeners: listeners(true, 'Ghostex Microphone'), route, seq: 4 });
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      listeners: listeners(true, 'Ghostex Microphone'),
+      route,
+      seq: 4,
+    });
     h.emitPage({ armSupported: true, held: true, armed: true, listeners: listeners(false, 'AirPods'), route, seq: 5 });
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
       'MacBook Pro uses AirPods. Pick Ghostex Microphone in your app.',
     );
   });
@@ -757,7 +782,13 @@ describe('MicController: the computer follows whether this phone may talk', () =
       discrete += 1;
     });
     await warmPanel(h);
-    const listeners = { apps: ['Skydive'], any: true, defaultInput: 'Ghostex Microphone', defaultIsVirtualMic: true, elsewhere: [] };
+    const listeners = {
+      apps: ['Skydive'],
+      any: true,
+      defaultInput: 'Ghostex Microphone',
+      defaultIsVirtualMic: true,
+      elsewhere: [],
+    };
     const route = { routed: true, switched: true, previous: 'AirPods', current: 'Ghostex Microphone', reason: null };
     h.emitPage({ armSupported: true, held: true, armed: true, listeners, route, seq: 2 });
     const before = discrete;
@@ -826,8 +857,8 @@ describe('MicController: a computer that switches on each press', () => {
     await warmPanel(h);
     h.emitPage({ armSupported: true, held: true, armed: true, route: onPress, listeners: elsewhere, seq: 2 });
     const state = h.controller.getState();
-    expect(computerHearingLine(state, 'MacBook Pro')).toBe(
-      RemoteScreenMicCopy.switchesWhenYouTalk('MacBook Pro'),
+    expect(computerHearing(state, 'MacBook Pro')?.text).toBe(
+      RemoteScreenMicCopy.switchesWhenYouTalk('MacBook Pro', 'Ghostex Microphone'),
     );
   });
 
@@ -836,24 +867,58 @@ describe('MicController: a computer that switches on each press', () => {
     await warmPanel(h);
     h.emitPage({ armSupported: true, held: true, armed: true, route: onPress, listeners: elsewhere, seq: 2 });
     void h.controller.pttDown();
-    const switched = { routed: true, switched: true, previous: 'MacBook Pro Microphone', current: 'Ghostex Microphone', reason: null };
+    const switched = {
+      routed: true,
+      switched: true,
+      previous: 'MacBook Pro Microphone',
+      current: 'Ghostex Microphone',
+      reason: null,
+    };
     // The computer's input is Ghostex Microphone now; the app still records from its own.
     const stillElsewhere = { ...elsewhere, defaultInput: 'Ghostex Microphone', defaultIsVirtualMic: true };
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: stillElsewhere, seq: 3 });
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: stillElsewhere,
+      seq: 3,
+    });
     // Apps that follow the input open it within about 2 s of the switch: no warning yet, and no
     // "nobody listens" either while an app may still move over.
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
-      RemoteScreenMicCopy.listensNowInstead('MacBook Pro', 'MacBook Pro Microphone'),
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
+      RemoteScreenMicCopy.listensNowInstead('MacBook Pro', 'MacBook Pro Microphone', 'Ghostex Microphone'),
     );
     h.advanceClock(2700);
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: stillElsewhere, seq: 4 });
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
-      RemoteScreenMicCopy.listensNowInstead('MacBook Pro', 'MacBook Pro Microphone'),
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: stillElsewhere,
+      seq: 4,
+    });
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
+      RemoteScreenMicCopy.listensNowInstead('MacBook Pro', 'MacBook Pro Microphone', 'Ghostex Microphone'),
     );
     h.advanceClock(800);
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: stillElsewhere, seq: 5 });
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
-      RemoteScreenMicCopy.appListensElsewhere('an app that captures the screen', 'MacBook Pro Microphone'),
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: stillElsewhere,
+      seq: 5,
+    });
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
+      RemoteScreenMicCopy.appListensElsewhere(
+        'an app that captures the screen',
+        'MacBook Pro Microphone',
+        'Ghostex Microphone',
+      ),
     );
   });
 
@@ -862,9 +927,29 @@ describe('MicController: a computer that switches on each press', () => {
     await warmPanel(h);
     h.emitPage({ armSupported: true, held: true, armed: true, route: onPress, listeners: elsewhere, seq: 2 });
     void h.controller.pttDown();
-    const switched = { routed: true, switched: true, previous: 'MacBook Pro Microphone', current: 'Ghostex Microphone', reason: null };
-    const heard = { apps: ['Skydive'], any: true, defaultInput: 'Ghostex Microphone', defaultIsVirtualMic: true, elsewhere: [] };
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: heard, seq: 3 });
+    const switched = {
+      routed: true,
+      switched: true,
+      previous: 'MacBook Pro Microphone',
+      current: 'Ghostex Microphone',
+      reason: null,
+    };
+    const heard = {
+      apps: ['Skydive'],
+      any: true,
+      defaultInput: 'Ghostex Microphone',
+      defaultIsVirtualMic: true,
+      elsewhere: [],
+    };
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: heard,
+      seq: 3,
+    });
     h.controller.pttUp();
     // The last word played: the computer gave its own microphone back, and says so once a second.
     h.emitPage({ armSupported: true, held: true, armed: true, route: switched, listeners: elsewhere, seq: 4 });
@@ -872,7 +957,9 @@ describe('MicController: a computer that switches on each press', () => {
     h.emitPage({ armSupported: true, held: true, armed: true, route: switched, listeners: elsewhere, seq: 5 });
     const state = h.controller.getState();
     expect(state.routeContradicted).toBe(false);
-    expect(computerHearingLine(state, 'MacBook Pro')).toBe(RemoteScreenMicCopy.switchesWhenYouTalk('MacBook Pro'));
+    expect(computerHearing(state, 'MacBook Pro')?.text).toBe(
+      RemoteScreenMicCopy.switchesWhenYouTalk('MacBook Pro', 'Ghostex Microphone'),
+    );
   });
 
   test('nobody listening is said only after the first words had time to find a reader', async () => {
@@ -888,7 +975,7 @@ describe('MicController: a computer that switches on each press', () => {
     h.advanceClock(1300);
     h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: onPress, listeners: none, seq: 5 });
     expect(h.controller.getState().nobodyListening).toBe(true);
-    expect(computerHearingLine(h.controller.getState(), 'MacBook Pro')).toBe(
+    expect(computerHearing(h.controller.getState(), 'MacBook Pro')?.text).toBe(
       'Nobody on MacBook Pro is listening yet. Start the app that should hear you.',
     );
   });
@@ -912,7 +999,13 @@ describe('MicController: each press has its own route', () => {
       current: 'Ghostex Microphone',
       reason: null,
     };
-    const heard = { apps: ['Skydive'], any: true, defaultInput: 'Ghostex Microphone', defaultIsVirtualMic: true, elsewhere: [] };
+    const heard = {
+      apps: ['Skydive'],
+      any: true,
+      defaultInput: 'Ghostex Microphone',
+      defaultIsVirtualMic: true,
+      elsewhere: [],
+    };
     const givenBack = {
       apps: [],
       any: false,
@@ -922,7 +1015,15 @@ describe('MicController: each press has its own route', () => {
     };
     h.emitPage({ armSupported: true, held: true, armed: true, route: onPress, seq: 2 });
     void h.controller.pttDown();
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: heard, seq: 3 });
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: heard,
+      seq: 3,
+    });
     h.controller.pttUp();
     h.emitPage({ armSupported: true, held: true, armed: true, route: switched, listeners: givenBack, seq: 4 });
     h.advanceClock(5000);
@@ -933,7 +1034,15 @@ describe('MicController: each press has its own route', () => {
     expect(atPress.routeContradicted).toBe(false);
     expect(atPress.elsewhereAfterSwitch).toBe(false);
     expect(computerHearing(atPress, 'MacBook Pro')?.warning ?? false).toBe(false);
-    h.emitPage({ armSupported: true, held: true, armed: true, active: true, route: switched, listeners: givenBack, seq: 6 });
+    h.emitPage({
+      armSupported: true,
+      held: true,
+      armed: true,
+      active: true,
+      route: switched,
+      listeners: givenBack,
+      seq: 6,
+    });
     const afterRoute = h.controller.getState();
     expect(afterRoute.routeContradicted).toBe(false);
     expect(computerHearing(afterRoute, 'MacBook Pro')?.warning ?? false).toBe(false);
@@ -999,7 +1108,7 @@ describe('MicController: Keep on after a short drop', () => {
     const left = makeHarness();
     await keptOn(left);
     left.controller.updateHostContext({ connected: false });
-    left.controller.cancelKeepOnResume();
+    left.controller.setPanelChosen(false);
     const leftBefore = startsLive(left);
     await comesBack(left);
     expect(startsLive(left)).toBe(leftBefore);
@@ -1055,6 +1164,7 @@ describe('MicController: Keep on after a drop resumes only when left active on t
     const h = makeHarness();
     await keptOnPanel(h);
     h.controller.setPanelOpen(false); // Trackpad
+    h.controller.setPanelChosen(false);
     h.controller.updateHostContext({ connected: false });
     h.advanceClock(4000);
     h.controller.updateHostContext({ connected: true });
@@ -1069,7 +1179,7 @@ describe('MicController: Keep on after a drop resumes only when left active on t
   });
 
   test('muted, locked or taken over at the computer meanwhile, it stays off once that ends', async () => {
-    for (const blocked of [{ micMuted: true }, { computerLocked: true }, { viewOnly: true }] as const) {
+    for (const blocked of [{ micMuted: true }, { computerLocked: true }, { cannotControl: true }] as const) {
       const h = makeHarness();
       await keptOnPanel(h);
       h.controller.updateHostContext({ connected: false });
@@ -1078,7 +1188,7 @@ describe('MicController: Keep on after a drop resumes only when left active on t
       h.controller.updateHostContext({ connected: true });
       await pageBack(h, 1);
       const before = startsLive(h);
-      h.controller.updateHostContext({ micMuted: false, computerLocked: false, viewOnly: false });
+      h.controller.updateHostContext({ micMuted: false, computerLocked: false, cannotControl: false });
       await pageBack(h, 2);
       expect(startsLive(h)).toBe(before);
       expect(h.controller.getState().keptOn).toBe(false);

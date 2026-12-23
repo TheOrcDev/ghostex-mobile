@@ -55,14 +55,10 @@ export type VoiceAgentDockProps = {
    * viewer screen without clipping. Pass `false` if embedding inside a sized container.
    */
   positioned?: boolean;
-  /**
-   * When true, the Remote screen session is view-only: Freefall stays read-only (live steps,
-   * Stop, and Turn off remain available; starting, typing/dictating, mode changes, and answering
-   * safety confirmations are blocked).
-   */
-  viewOnly?: boolean;
   /** Renderer for the Microphone tab. */
   renderMicTab: () => ReactNode;
+  /** The keys still held on the computer, so a locked ⌘ is never down unseen while Voice is open. */
+  heldKeysRibbon?: ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 };
@@ -81,8 +77,8 @@ export default function VoiceAgentDock({
   computerName,
   landscape,
   positioned = true,
-  viewOnly = false,
   renderMicTab,
+  heldKeysRibbon,
   style,
   testID = 'voice-agent-dock',
 }: VoiceAgentDockProps) {
@@ -93,7 +89,6 @@ export default function VoiceAgentDock({
 
   const host = computerName?.trim() || RemoteScreenVoiceCopy.defaultComputer;
   const ff = dock.freefall;
-  const isViewOnly = viewOnly || ff.viewOnly;
   const st = ff.state;
   const va = dock.voiceAgent;
 
@@ -113,20 +108,18 @@ export default function VoiceAgentDock({
   dictationPhaseRef.current = dock.dictation.phase;
   const cancelDictationRef = useRef(dock.dictation.cancel);
   cancelDictationRef.current = dock.dictation.cancel;
+  const stopDictationRef = useRef(dock.dictation.stop);
+  stopDictationRef.current = dock.dictation.stop;
   const ffScrollRef = useRef<ScrollViewInstance | null>(null);
   const ffUserScrolledUpRef = useRef(false);
   const vaScrollRef = useRef<ScrollViewInstance | null>(null);
   const vaUserScrolledUpRef = useRef(false);
 
   const dictateControlShown =
-    dock.activeTab === 'freefall' &&
-    !isViewOnly &&
-    st?.phase === 'on' &&
-    st.confirm === null &&
-    draft.trim().length === 0;
+    dock.activeTab === 'freefall' && st?.phase === 'on' && st.confirm === null && draft.trim().length === 0;
 
   // React Native does not fire onPressOut when a Pressable unmounts (e.g. stale frame overlay,
-  // drawer closed, view-only downgrade, keyboard opening, or orientation switch). Always stop
+  // drawer closed, keyboard opening, or orientation switch). Always stop
   // an opening or active Freefall dictation recording when the drawer or dictate button disappears.
   useEffect(() => {
     return () => {
@@ -137,10 +130,15 @@ export default function VoiceAgentDock({
     };
   }, []);
 
+  // A question from Freefall takes the button's place mid-sentence: the words are kept and wait in the box.
+  const questionShown = dock.activeTab === 'freefall' && st?.phase === 'on' && st.confirm !== null;
+  const questionShownRef = useRef(questionShown);
+  questionShownRef.current = questionShown;
   useEffect(() => {
     if (!dictateControlShown && (dictatePressedRef.current || dictationPhaseRef.current === 'recording')) {
       dictatePressedRef.current = false;
-      void cancelDictationRef.current();
+      if (questionShownRef.current) void stopDictationRef.current();
+      else void cancelDictationRef.current();
     }
   }, [dictateControlShown]);
 
@@ -190,11 +188,10 @@ export default function VoiceAgentDock({
   }, [dock.dictation]);
 
   const handleDictationStart = useCallback(async () => {
-    if (isViewOnly) return;
     dictatePressedRef.current = true;
     dock.stopOtherMicSources('freefall');
     await dock.dictation.start();
-  }, [dock, isViewOnly]);
+  }, [dock]);
 
   const handleSendDraft = useCallback(async () => {
     const text = draft.trim();
@@ -273,9 +270,7 @@ export default function VoiceAgentDock({
           <TabIconWithBadge
             icon={<FreefallAppIcon size={16} />}
             dotColor={
-              dock.hasPendingFreefallConfirm && dock.activeTab !== 'freefall'
-                ? REMOTE_SCREEN_COLORS.confirm
-                : null
+              dock.hasPendingFreefallConfirm && dock.activeTab !== 'freefall' ? REMOTE_SCREEN_COLORS.confirm : null
             }
           />
         ),
@@ -295,7 +290,11 @@ export default function VoiceAgentDock({
   );
 
   const innerContent = (
-    <View style={[styles.vd, isLandscape && styles.vdLandscape]}>
+    <View
+      style={[styles.vd, isLandscape && styles.vdLandscape]}
+      importantForAccessibility={freefallMenuOpen || agentMenuOpen ? 'no-hide-descendants' : 'auto'}
+    >
+      {heldKeysRibbon}
       <SegmentedControl<VoiceDockTab>
         options={tabOptions}
         selected={dock.activeTab}
@@ -309,7 +308,6 @@ export default function VoiceAgentDock({
         <FreefallTab
           dock={dock}
           host={host}
-          isViewOnly={isViewOnly}
           appearance={appearance}
           styles={styles}
           draft={draft}
@@ -347,7 +345,6 @@ export default function VoiceAgentDock({
     <FreefallMenuSheet
       dock={dock}
       host={host}
-      isViewOnly={isViewOnly}
       positioned={positioned}
       appearance={appearance}
       styles={styles}

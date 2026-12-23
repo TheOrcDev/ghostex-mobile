@@ -212,7 +212,7 @@ export function applyShiftToKeysym(keysym: number, hasShortcutModifier: boolean)
   return charKeysym(upper);
 }
 
-export type DangerousShortcutKind = 'quit' | 'closeWindow' | 'forceQuit' | 'lock' | 'lockAndEnd';
+export type DangerousShortcutKind = 'quit' | 'closeWindow' | 'forceQuit' | 'logOut' | 'lock' | 'lockAndEnd';
 
 export type DangerousShortcutSpec = {
   kind: DangerousShortcutKind;
@@ -248,6 +248,15 @@ export function matchDangerousShortcut(
         kind: 'quit',
         keyCaps: ['⌘', 'Q'],
         keysyms: [XK.SuperL, charKeysym('q')],
+        askOncePerSession: false,
+      };
+    }
+    // ⇧⌘Q — Log out; with ⌥ it logs out at once, without the Mac's own question
+    if (hasMeta && hasShift && !hasCtrl && lower === 'q') {
+      return {
+        kind: 'logOut',
+        keyCaps: hasAlt ? ['⌥', '⇧', '⌘', 'Q'] : ['⇧', '⌘', 'Q'],
+        keysyms: hasAlt ? [XK.AltL, XK.ShiftL, XK.SuperL, charKeysym('Q')] : [XK.ShiftL, XK.SuperL, charKeysym('Q')],
         askOncePerSession: false,
       };
     }
@@ -303,10 +312,7 @@ export function matchDangerousShortcut(
 }
 
 /** Explicit dangerous-shortcut specs for buttons/menus. */
-export function dangerousShortcutForAction(
-  kind: DangerousShortcutKind,
-  os: RemoteHostOs,
-): DangerousShortcutSpec {
+export function dangerousShortcutForAction(kind: DangerousShortcutKind, os: RemoteHostOs): DangerousShortcutSpec {
   switch (kind) {
     case 'quit':
       return {
@@ -334,6 +340,13 @@ export function dangerousShortcutForAction(
         kind: 'forceQuit',
         keyCaps: ['⌥', '⌘', 'Esc'],
         keysyms: [XK.AltL, XK.SuperL, XK.Escape],
+        askOncePerSession: false,
+      };
+    case 'logOut':
+      return {
+        kind: 'logOut',
+        keyCaps: ['⇧', '⌘', 'Q'],
+        keysyms: [XK.ShiftL, XK.SuperL, charKeysym('Q')],
         askOncePerSession: false,
       };
     case 'lock':

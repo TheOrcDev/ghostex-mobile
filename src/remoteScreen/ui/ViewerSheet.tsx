@@ -20,6 +20,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { useFoldSheetMaxHeight } from '../../components/common/foldAvoidance';
 import { useReduceMotion } from '../../components/common/reduceMotion';
 import { useGrabberDrag } from '../../components/common/useGrabberDrag';
@@ -40,6 +41,8 @@ import {
 
 export type ViewerSheetProps = {
   visible: boolean;
+  /** Another dialog or sheet stands over this one, so TalkBack must not reach it. */
+  covered?: boolean;
   onClose: () => void;
   title?: string;
   /** Optional back button shown to the left of the title (returns to parent sheet). */
@@ -69,6 +72,7 @@ export type ViewerSheetProps = {
 
 export default function ViewerSheet({
   visible,
+  covered = false,
   onClose,
   title,
   onBack,
@@ -122,12 +126,7 @@ export default function ViewerSheet({
         </Pressable>
       ) : null}
       {title !== undefined ? (
-        <Text
-          style={styles.title}
-          numberOfLines={1}
-          accessibilityRole="header"
-          maxFontSizeMultiplier={1.4}
-        >
+        <Text style={styles.title} numberOfLines={1} accessibilityRole="header" maxFontSizeMultiplier={1.4}>
           {title}
         </Text>
       ) : (
@@ -176,14 +175,13 @@ export default function ViewerSheet({
       <View
         style={styles.overlayRoot}
         pointerEvents={visible ? 'auto' : 'none'}
-        accessibilityViewIsModal
+        accessibilityViewIsModal={!covered}
+        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
         accessibilityLabel={accessibilityLabel ?? title}
       >
-        <Pressable
-          style={StyleSheet.absoluteFill}
+        <SheetBackdrop
           onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel={resolvedCloseLabel}
+          hasCloseButton={hasHeader && showCloseInLandscape && headerRight === undefined}
         />
         <Animated.View
           testID={testID ?? 'viewer-side-panel'}
@@ -216,17 +214,12 @@ export default function ViewerSheet({
     <View
       style={styles.overlayRoot}
       pointerEvents={visible ? 'auto' : 'none'}
-      accessibilityViewIsModal
+      accessibilityViewIsModal={!covered}
+      importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}
       accessibilityLabel={accessibilityLabel ?? title}
     >
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel={resolvedCloseLabel}
-      >
-        <Animated.View style={[styles.backdrop, { opacity: progress }]} />
-      </Pressable>
+      <Animated.View style={[styles.backdrop, { opacity: progress }]} pointerEvents="none" />
+      <SheetBackdrop onPress={onClose} hasCloseButton={false} />
       <View style={styles.portraitWrap} pointerEvents="box-none">
         {broadcasting ? <View style={{ height: roomForPill(layout) }} pointerEvents="none" /> : null}
         <Animated.View
@@ -237,7 +230,8 @@ export default function ViewerSheet({
             {
               marginLeft: layout.leftInset,
               marginRight: layout.rightInset,
-              paddingBottom: lastFooter.current !== undefined && lastFooter.current !== null ? 0 : effectiveBottomPadding,
+              paddingBottom:
+                lastFooter.current !== undefined && lastFooter.current !== null ? 0 : effectiveBottomPadding,
               maxHeight: resolvedMaxHeight,
               ...(portraitHeight !== undefined ? { height: portraitHeight } : {}),
               transform: [{ translateY: panelTranslate }],

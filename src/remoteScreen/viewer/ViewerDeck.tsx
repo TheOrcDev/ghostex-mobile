@@ -33,8 +33,7 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
     isOpeningOrFailed,
     isWaitingScreenAccess,
     isStaleLive,
-    isViewOnly,
-    controlHolderName,
+    cannotControl,
     selectedDisplayLabel,
     activeTab,
     showHints,
@@ -57,12 +56,10 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
   const {
     state,
     name,
-    hostReadOnly,
     locked,
     saveData,
     saveDataReopening,
     pageDisconnected,
-    delaySilent,
     zoomScale,
     soundOn,
     soundOffered,
@@ -73,15 +70,10 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
     voiceOpen,
     keyboardSurface,
     keyboardOpen,
-    controlAskStatus,
-    controlRequestState,
     copied,
     hostDetails,
     connectionHealth,
     releaseNoticeState,
-    inputRefusedState,
-    backAgainHintState,
-    toastState,
   } = core;
 
   return (
@@ -134,12 +126,6 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
                       }}
                     />
                   ) : null}
-                  <DeckButton
-                    testID="viewer-failed-close"
-                    label={RemoteScreenCopy.close}
-                    variant="neutral"
-                    onPress={session.close}
-                  />
                 </View>
               </DeckCard>
             </View>
@@ -165,22 +151,16 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
                 {state.problem.steps !== '' ? (
                   <Text style={[styles.failedBody, { color: viewerFg74(appearance) }]}>{state.problem.steps}</Text>
                 ) : null}
-                <View style={styles.failedActions}>
-                  {state.problem.fixSteps !== '' ? (
+                {state.problem.fixSteps !== '' ? (
+                  <View style={styles.failedActions}>
                     <DeckButton
                       testID="viewer-waiting-copy-steps"
                       label={copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyFixSteps}
                       variant="neutral"
                       onPress={() => copyFixSteps(state.problem?.fixSteps ?? '')}
                     />
-                  ) : null}
-                  <DeckButton
-                    testID="viewer-waiting-close"
-                    label={RemoteScreenCopy.close}
-                    variant="neutral"
-                    onPress={session.close}
-                  />
-                </View>
+                  </View>
+                ) : null}
               </DeckCard>
             </View>
           ) : openingPhase === 'opening' && !layout.isLandscape ? (
@@ -215,23 +195,31 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
               ]}
             >
               <StaleFrameDeck
-                health={connectionHealth}
                 cellularActive={saveData}
                 landscape={layout.isLandscape}
                 onUseSmallerPicture={() => core.setSaveData(true)}
               />
             </View>
-          ) : !layout.isLandscape && voiceOpen && !isViewOnly && !keyboardOpen ? (
+          ) : !layout.isLandscape && voiceOpen && !cannotControl && !keyboardOpen ? (
             <VoiceAgentDock
               dock={voiceDock}
               computerName={name}
               landscape={false}
               positioned
-              viewOnly={isViewOnly}
               style={{ top: layout.deckTop, bottom: layout.deckBottom }}
+              heldKeysRibbon={
+                keySnapshot.stillHeld.length > 0 ? (
+                  <HeldKeysRibbon
+                    chips={keySnapshot.stillHeld}
+                    variant="deck"
+                    onReleaseModifier={(mod) => keyController.releaseModifier(mod)}
+                    onReleaseAll={() => keyController.releaseAll('user')}
+                  />
+                ) : undefined
+              }
               renderMicTab={renderMicTab}
             />
-          ) : !layout.isLandscape && mode === 'trackpad' && !isViewOnly && !keyboardOpen ? (
+          ) : !layout.isLandscape && mode === 'trackpad' && !cannotControl && !keyboardOpen ? (
             <TrackpadDeck
               layout={layout}
               dragHeld={dragHeld}
@@ -256,7 +244,7 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
           {!layout.isLandscape &&
           mode === 'touch' &&
           !voiceOpen &&
-          !isViewOnly &&
+          !cannotControl &&
           !isStaleLive &&
           !keyboardOpen &&
           (keySnapshot.stillHeld.length > 0 || showFreefallStrip) ? (
@@ -283,14 +271,8 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
             </View>
           ) : null}
 
-          {layout.isLandscape && voiceOpen && !isViewOnly && !isStaleLive && !keyboardOpen ? (
-            <VoiceAgentDock
-              dock={voiceDock}
-              computerName={name}
-              landscape
-              viewOnly={isViewOnly}
-              renderMicTab={renderMicTab}
-            />
+          {layout.isLandscape && voiceOpen && !cannotControl && !isStaleLive && !keyboardOpen ? (
+            <VoiceAgentDock dock={voiceDock} computerName={name} landscape renderMicTab={renderMicTab} />
           ) : null}
 
           <ViewerChrome
@@ -302,13 +284,11 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
             sourceLabel={saveDataReopening ? RemoteScreenCopy.opening : selectedDisplayLabel}
             canPickSource={!isOpeningOrFailed && !saveDataReopening}
             delayMs={saveDataReopening ? null : bridge.meanDelay}
-            disconnected={delaySilent || pageDisconnected}
+            disconnected={pageDisconnected}
             zoomScale={zoomScale}
-            viewOnly={isViewOnly}
-            hostReadOnly={hostReadOnly}
-            controlAskStatus={controlAskStatus}
-            controlHolderName={controlHolderName}
-            takingControl={control.takingControl}
+            cannotControl={cannotControl}
+            // The computer's own notice says the same with its steps (ViewerStage).
+            showCannotControlDeck={state.kind !== 'ready' || state.problem === null || core.problemHidden}
             soundOn={currentScope === 'window' ? false : soundOn}
             soundOffered={currentScope !== 'window' && soundOffered && (hostDetails?.soundEnabled ?? true)}
             mode={mode}
@@ -316,11 +296,10 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
             dragHeld={dragHeld}
             releaseNotice={releaseNoticeState.value}
             showTouchHint={showHints && !voiceOpen}
-            hideBottomBar={keyboardOpen && !isViewOnly && !isStaleLive && !layout.isLandscape}
-            hideLandscapeRails={keyboardOpen && !isViewOnly && !isStaleLive}
+            hideBottomBar={keyboardOpen && !cannotControl && !isStaleLive && !layout.isLandscape}
+            hideLandscapeRails={keyboardOpen && !cannotControl && !isStaleLive}
             opening={isOpeningOrFailed}
             statusOverride={headerStatusOverride}
-            controlRequestState={controlRequestState}
             voiceLive={
               mic.isTalking || mic.keptOn || voiceDock.voiceAgent.active || voiceDock.hasPendingFreefallConfirm
             }
@@ -346,11 +325,10 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
             onSelectTab={control.handleSelectTab}
             onRightClick={control.handleRightClick}
             onToggleDrag={control.handleToggleDrag}
-            onTakeOrAskControl={control.handleTakeOrAskControl}
           />
 
           <KeyboardAccessory
-            visible={!isOpeningOrFailed && keyboardOpen && !isViewOnly && !isStaleLive}
+            visible={!isOpeningOrFailed && keyboardOpen && !cannotControl && !isStaleLive}
             mode={keyboardSurface === 'keys' ? 'keys' : 'system'}
             dockHeight={keyboardDockHeight}
             controller={keyController}
@@ -372,7 +350,7 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
           />
 
           <SpecialKeysDeck
-            visible={!isOpeningOrFailed && keyboardSurface === 'keys' && !isViewOnly && !isStaleLive}
+            visible={!isOpeningOrFailed && keyboardSurface === 'keys' && !cannotControl && !isStaleLive}
             dockHeight={keyboardDockHeight}
             controller={keyController}
             snapshot={keySnapshot}
@@ -410,24 +388,29 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
           ) : null}
         </View>
       )}
-
-      {inputRefusedState.value !== null || backAgainHintState.value !== null || toastState.value !== null ? (
-        <View
-          style={[
-            styles.toast,
-            { bottom: showV2Chrome && !layout.isLandscape ? layout.deckBottom + 12 : layout.bottomInset + 16 },
-          ]}
-          pointerEvents="none"
-        >
-          <Text style={styles.legacyPillText}>
-            {inputRefusedState.value !== null
-              ? inputRefusedState.value
-              : backAgainHintState.value !== null
-                ? RemoteScreenCopy.pressBackAgainToClose
-                : toastState.value}
-          </Text>
-        </View>
-      ) : null}
     </>
+  );
+}
+
+/** The short notice at the bottom. Drawn beside the deck, so a card over the deck does not hide it. */
+export function renderViewerToast({ core, layout, showV2Chrome }: ViewerRenderContext) {
+  const { inputRefusedState, backAgainHintState, toastState } = core;
+  if (inputRefusedState.value === null && backAgainHintState.value === null && toastState.value === null) return null;
+  return (
+    <View
+      style={[
+        styles.toast,
+        { bottom: showV2Chrome && !layout.isLandscape ? layout.deckBottom + 12 : layout.bottomInset + 16 },
+      ]}
+      pointerEvents="none"
+    >
+      <Text style={styles.legacyPillText}>
+        {inputRefusedState.value !== null
+          ? inputRefusedState.value
+          : backAgainHintState.value !== null
+            ? RemoteScreenCopy.pressBackAgainToClose
+            : toastState.value}
+      </Text>
+    </View>
   );
 }

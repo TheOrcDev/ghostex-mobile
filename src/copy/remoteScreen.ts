@@ -12,7 +12,13 @@ import type { DangerousShortcutKind } from '../remoteScreen/keyboard/keysyms';
 
 function securityComputerOrDefault(computerName: string): string {
   const trimmed = computerName.trim();
-  return trimmed.length > 0 ? trimmed : 'computer';
+  return trimmed.length > 0 ? trimmed : 'the computer';
+}
+
+/** The same at the start of a sentence. */
+function securityComputerFirst(computerName: string): string {
+  const trimmed = computerName.trim();
+  return trimmed.length > 0 ? trimmed : 'The computer';
 }
 
 function securityHolderOrDefault(holderName: string | null | undefined): string {
@@ -29,6 +35,7 @@ export const RemoteScreenKeyboardCopy = localized({
   stillHeld: 'Still held',
   releaseAll: 'Release all',
   release: 'Release',
+  releaseKey: (key: string) => `Release ${key}`,
   releaseHeldKeysLabel: 'Release held keys',
   cancel: 'Cancel',
   defaultComputer: 'this computer',
@@ -126,6 +133,12 @@ export const RemoteScreenKeyboardCopy = localized({
           message: `The Force Quit window opens on ${computer}. Pick the app there.`,
           confirmLabel: 'Open it',
         };
+      case 'logOut':
+        return {
+          title: `Log out of ${computer}?`,
+          message: 'Every app there closes. Unsaved work may be lost.',
+          confirmLabel: 'Log out',
+        };
       case 'lock':
         return {
           title: `Lock ${computer}?`,
@@ -142,7 +155,7 @@ export const RemoteScreenKeyboardCopy = localized({
   },
 } as const);
 
-/** Reconnect, privacy cover, control handoff, host-stopped states, lock receipts, and host mute. */
+/** Reconnect, privacy cover, host-stopped states, lock receipts, and host mute. */
 export const RemoteScreenSecurityCopy = localized({
   close: 'Close',
   done: 'Done',
@@ -159,18 +172,6 @@ export const RemoteScreenSecurityCopy = localized({
       : `Nothing you do here reaches ${securityComputerOrDefault(computer)} until it is back. Keys and clicks you were holding are let go there within ${releaseSeconds} seconds.`,
   reconnectTimeoutTitle: (computer: string) => `Couldn't reach ${securityComputerOrDefault(computer)}`,
   reconnectTimeoutBody: 'Check that the computer is online and try again.',
-
-  // Back after reconnect, downgraded to view-only
-  backTitle: 'You are back, only watching',
-  backBody: 'Look at the screen first. It may have changed.',
-  takeControl: 'Take control',
-  takingControl: 'Taking control…',
-  askForControl: 'Ask for control',
-  waitingForControl: 'Waiting…',
-  waitingForControlBody: (computer: string) => `Press Allow on ${securityComputerOrDefault(computer)}.`,
-  controlDeclinedBody: (computer: string) => `${securityComputerOrDefault(computer)} said no.`,
-  controlTimeoutBody: (computer: string) => `${securityComputerOrDefault(computer)} didn't answer. Try again.`,
-  controlFailedBody: (computer: string) => `Couldn't ask ${securityComputerOrDefault(computer)}. Try again.`,
 
   // Computer lock screen deck card: this phone can't type the password. `suggest` (awayModel.ts
   // `suggestsKeepScreenUnlocked`) names the one switch that stops a lock by itself, with its cost,
@@ -189,20 +190,15 @@ export const RemoteScreenSecurityCopy = localized({
   // screen recording again; nobody far away can answer it (awayModel.ts `mayAskScreenRecordingAgain`).
   openingTimeoutBody: (computer: string, mayAskAgain: boolean) =>
     mayAskAgain
-      ? `${securityComputerOrDefault(computer)} didn't send a picture. If nobody is at ${securityComputerOrDefault(computer)}, macOS there may be asking to allow screen recording again (about once a month), and someone at ${securityComputerOrDefault(computer)} has to click Allow.`
-      : `${securityComputerOrDefault(computer)} didn't send a picture. Check that it is awake and try again.`,
-
-  // Another device holds exclusive control
-  otherControlTitle: (holder: string | null | undefined) => `${securityHolderOrDefault(holder)} has control`,
-  otherControlBody: (holder: string | null | undefined) =>
-    `If you take it, ${securityHolderOrDefault(holder)} can only watch.`,
+      ? `${securityComputerFirst(computer)} didn't send a picture. If nobody is at ${securityComputerOrDefault(computer)}, macOS there may be asking to allow screen recording again (about once a month), and someone at ${securityComputerOrDefault(computer)} has to click Allow.`
+      : `${securityComputerFirst(computer)} didn't send a picture. Check that it is awake and try again.`,
 
   // App switcher privacy cover
   screenHiddenTitle: 'Screen hidden',
-  screenHiddenBody: (computer: string) => `${securityComputerOrDefault(computer)} shows again when you come back.`,
+  screenHiddenBody: (computer: string) => `${securityComputerFirst(computer)} shows again when you come back.`,
 
   // Stopped on the computer
-  hostStoppedTitle: (computer: string) => `${securityComputerOrDefault(computer)} stopped sharing`,
+  hostStoppedTitle: (computer: string) => `${securityComputerFirst(computer)} stopped sharing`,
   hostStoppedBody: 'Stop sharing was pressed there.',
   revokedTitle: 'This phone was removed',
   revokedBody: (computer: string) => `Ask again to be allowed on ${securityComputerOrDefault(computer)}.`,
@@ -219,21 +215,19 @@ export const RemoteScreenSecurityCopy = localized({
   askAgainNextTime: (computer: string) =>
     `Next time someone at ${securityComputerOrDefault(computer)} has to allow this phone again, unless they choose Always allow.`,
   screenStoppedTitle: 'The screen stopped',
-  screenStoppedBody: (computer: string) => `${securityComputerOrDefault(computer)} stopped sending it.`,
+  screenStoppedBody: (computer: string) => `${securityComputerFirst(computer)} stopped sending it.`,
 
   // End and lock receipts
-  lockedTitle: (computer: string) => `${securityComputerOrDefault(computer)} is locked`,
-  lockedBody: (computer: string) => `Screen sharing ended. ${securityComputerOrDefault(computer)} confirmed it.`,
-  lockUnknownTitle: (computer: string) => `${securityComputerOrDefault(computer)} may not be locked`,
+  lockedTitle: (computer: string) => `${securityComputerFirst(computer)} is locked`,
+  lockedBody: (computer: string) => `Screen sharing ended. ${securityComputerFirst(computer)} confirmed it.`,
+  lockUnknownTitle: (computer: string) => `${securityComputerFirst(computer)} may not be locked`,
   lockUnknownBody: (computer: string) =>
     `Screen sharing ended, but ${securityComputerOrDefault(computer)} didn't say that it locked. Lock it again, or check it when you can.`,
-  lockDeniedTitle: (computer: string) => `${securityComputerOrDefault(computer)} is not locked`,
-  lockDeniedBody: "This phone may only watch, so it can't lock it.",
-  lockSkippedBody: 'Another device is still watching.',
+  lockDeniedTitle: (computer: string) => `${securityComputerFirst(computer)} is not locked`,
+  lockDeniedBody: "This phone isn't allowed to lock it right now.",
+  lockSkippedBody: 'Another device is still using it.',
   lockItAgain: 'Lock it again',
   locking: 'Locking…',
-
-  // Session-only host microphone mute
 } as const);
 
 /** Waiting-window snapshot viewer, one-tap approval card, and Displays/Windows picker. */
@@ -250,7 +244,8 @@ export const RemoteScreenSnapshotCopy = localized({
   seeWindow: 'See window',
 
   // Typed approval card
-  approvalTitle: (actor: string) => `${actor} wants to run a command`,
+  approvalTitle: (actor: string, shell: boolean) =>
+    shell ? `${actor} wants to run a command` : `${actor} is asking for permission`,
   approvalSub: (tool: string, projectName: string | null | undefined) =>
     projectName !== undefined && projectName !== null && projectName.length > 0 ? `${tool} in ${projectName}` : tool,
   deny: 'Deny',
@@ -266,7 +261,7 @@ export const RemoteScreenSnapshotCopy = localized({
   deniedTitle: 'Denied',
   deniedLine: (actor: string) => `${actor} was told no.`,
   alreadyAnsweredTitle: 'Already answered',
-  alreadyAnsweredLine: (computer: string) => `It was answered on ${computer || 'the computer'}.`,
+  alreadyAnsweredLine: 'This request is no longer waiting.',
   expiredTitle: 'Approval expired',
   expiredLine: (computer: string) => `It timed out on ${computer || 'the computer'}.`,
   permissionDeniedTitle: "Couldn't send your answer",
@@ -298,7 +293,7 @@ export const RemoteScreenSnapshotCopy = localized({
     `Wake the display or open the lid on ${computer || 'the computer'}, then try again.`,
   remoteScreenOffTitle: 'Remote screen is off',
   remoteScreenOffBody: (computer: string) => `Turn on Remote screen on ${computer || 'the computer'} first.`,
-  updateNeededTitle: 'Update Ghostex on this computer',
+  updateNeededTitle: (computer: string) => `Update Ghostex on ${computer || 'this computer'}`,
   updateNeededBody: (computer: string) => `${computer || 'This computer'} doesn't support window pictures yet.`,
   errorTitle: "Couldn't get a fresh picture",
   errorBody: (computer: string) => `${computer || 'The computer'} didn't answer. Try again.`,
@@ -311,7 +306,7 @@ export const RemoteScreenSnapshotCopy = localized({
   windowsTab: 'Windows',
   onlyThisWindow: 'Only this window',
   hiddenByApp: 'Hidden by the app',
-  minimised: 'Minimised',
+  minimised: 'Minimized',
   noDisplays: 'No displays reported right now.',
   noWindows: 'No windows are open.',
   windowsLoadFailed: "Couldn't get the windows.",
@@ -373,18 +368,20 @@ export const RemoteScreenMicCopy = localized({
   stepReloadMacDetail: (computer: string) =>
     `Installed, but ${computer} has not picked it up yet. Click Restart sound on ${computer}: sound stops for a moment, so calls and music cut off and apps that were using sound may need reopening. If it still is not there, restart ${computer} to finish.`,
   stepInstallWinTitle: 'Install a virtual microphone',
-  stepInstallWinFallback: 'Windows needs a virtual microphone, such as VB-CABLE.',
+  stepInstallWinDetail: (computer: string, address: string) => `Open ${address} on ${computer} and install VB-CABLE.`,
+  stepLinuxSoundTitle: 'Install the sound tools',
+  stepLinuxSoundFallback: 'Ghostex needs PipeWire or PulseAudio (pactl) there.',
+  reopenTitle: 'Microphone not ready yet',
+  reopenBody: 'Close this screen and open it again.',
   twoStepsHeading: (computer: string) => `Two steps on ${computer} first`,
   oneStepHeading: (computer: string) => `One step on ${computer} first`,
   setupSettingsLine: 'In Settings › Devices › Remote screen there.',
-  setupFootWindowsDevice: 'your virtual microphone',
+  setupFootWindowsDevice: 'CABLE Output',
   setupFootMacDevice: 'Ghostex Microphone',
   setupFootnote: (device: string) =>
-    `Then pick ${device} in the app that should hear you, for example Skydive. This page opens by itself once it is ready.`,
+    `Then pick ${device} in the app that should hear you. This page opens by itself once it is ready.`,
   mutedOnHostTitle: (computer: string) => `Muted on ${computer}`,
   mutedOnHostBody: (computer: string) => `Only ${computer} can unmute your microphone while this screen is open.`,
-  watchOnlyTitle: 'Watch only',
-  watchOnlyBody: (computer: string) => `Switch to Control to talk into ${computer}'s microphone.`,
   talkingTitle: (computer: string) => `Going to ${computer}'s microphone`,
   idleTitle: (computer: string) => `Talk into ${computer}`,
   keptOnElapsed: (elapsed: string) => `On for ${elapsed}. It stays on in every mode.`,
@@ -396,19 +393,18 @@ export const RemoteScreenMicCopy = localized({
   // computer offers no Restart sound then: the line names what can be done there.
   notReachingComputer: (computer: string) =>
     `${computer} hears nothing. Close and reopen the app that should hear you.`,
-  couldNotSwitchInput: (computer: string) =>
-    `${computer} could not switch to Ghostex Microphone. Pick it in the app that should hear you.`,
-  appListensElsewhere: (app: string, device: string) =>
-    `${app} uses ${device}. Pick Ghostex Microphone in its settings.`,
-  computerUsesOtherInput: (computer: string, device: string) =>
-    `${computer} uses ${device || 'another microphone'}. Pick Ghostex Microphone in your app.`,
+  couldNotSwitchInput: (computer: string, device: string) =>
+    `${computer} could not switch to ${device}. Pick it in the app that should hear you.`,
+  appListensElsewhere: (app: string, other: string, device: string) =>
+    `${app} uses ${other}. Pick ${device} in its settings.`,
+  computerUsesOtherInput: (computer: string, other: string, device: string) =>
+    `${computer} uses ${other || 'another microphone'}. Pick ${device} in your app.`,
   noAppListening: (computer: string) => `Nobody on ${computer} is listening yet. Start the app that should hear you.`,
-  switchesWhenYouTalk: (computer: string) =>
-    `${computer} switches to Ghostex Microphone when you talk.`,
+  switchesWhenYouTalk: (computer: string, device: string) => `${computer} switches to ${device} when you talk.`,
   heardBy: (apps: string) => `Heard by ${apps}.`,
-  listensNow: (computer: string) => `${computer} listens to Ghostex Microphone now.`,
-  listensNowInstead: (computer: string, previous: string) =>
-    `${computer} listens to Ghostex Microphone now, instead of ${previous}.`,
+  listensNow: (computer: string, device: string) => `${computer} listens to ${device} now.`,
+  listensNowInstead: (computer: string, previous: string, device: string) =>
+    `${computer} listens to ${device} now, instead of ${previous}.`,
   tapToMute: 'Tap to mute',
   mutedTapToTalk: 'Muted. Tap to talk',
   starting: 'Starting…',
@@ -462,11 +458,12 @@ export const RemoteScreenMicCopy = localized({
   interruptedRouteChange: 'Microphone stopped because your headset or audio output changed.',
   interruptedTrackEnded: 'Microphone stopped unexpectedly. Tap to start again.',
   interruptedHostRevoked: 'Microphone was turned off on the computer or taken by another device.',
-  interruptedDisconnected: 'Microphone stopped because the screen connection closed.',
+  interruptedDisconnected: 'Microphone stopped because the connection dropped or was too slow.',
   driverMissingFallback:
     'Install Ghostex Microphone on the computer in Settings › Devices › Remote screen to use your phone microphone.',
   viewerNotReady: 'Remote screen is not ready yet.',
-  viewOnlyMessage: 'Switch from Watch only to Control to use your phone microphone.',
+  computerLockedMessage: 'Unlock it there to use your phone microphone.',
+  cannotControlMessage: "This computer doesn't take your phone microphone right now.",
   updateNeededMessage: 'Update Ghostex on the computer to use your phone microphone.',
   hostDisabledMessage: 'Phone microphone is turned off on the computer (Settings › Devices › Remote screen).',
   mutedByHostMessage: 'Muted on the computer while this screen is open. Only the computer can unmute it.',
@@ -515,18 +512,14 @@ export const RemoteScreenVoiceCopy = localized({
   ghostexClosedBody: 'Open it there to use Freefall.',
   checkAgain: 'Check again',
   freefallDisabledTitle: (host: string) => `Freefall is off on ${host}`,
-  freefallDisabledBody: (host: string) =>
-    `Turn it on in Settings › Extensions › Freefall on ${host} to use it here.`,
+  freefallDisabledBody: (host: string) => `Turn it on in Settings › Extensions › Freefall on ${host} to use it here.`,
+  freefallUnsupportedTitle: (host: string) => `Freefall doesn't run on ${host}`,
   freefallOffTitle: 'Freefall is off',
-  freefallOffBody: (host: string) =>
-    `It opens apps, clicks and types on ${host} for you, and you watch it here.`,
-  freefallOffViewOnlyBody: (host: string) =>
-    `This phone has view-only access on ${host}. Ask for control to start or drive Freefall.`,
+  freefallOffBody: (host: string) => `It opens apps, clicks and types on ${host} for you, and you watch it here.`,
   startFreefall: 'Start Freefall',
   freefallMicStaysOff: (host: string) => `${host}'s own microphone stays off.`,
   notInstalledTitle: "Freefall isn't installed",
   notInstalledBody: 'It takes a few minutes the first time.',
-  notInstalledViewOnlyBody: (host: string) => `Ask for control on ${host} to install Freefall.`,
   installFreefall: 'Install Freefall',
   installingEllipsis: 'Installing…',
   cantReachComputer: (host: string) => `Can't reach ${host}`,
@@ -543,16 +536,13 @@ export const RemoteScreenVoiceCopy = localized({
   stopTaskLabel: 'Stop Freefall task',
   stop: 'Stop',
   freefallOptionsLabel: 'Freefall options',
-  allowPermissions: (permissions: string, host: string) =>
-    `Allow ${permissions} for Ghostex on ${host}.`,
+  allowPermissions: (permissions: string, host: string) => `Allow ${permissions} for Ghostex on ${host}.`,
   emptyRowsHint: 'Type or hold the microphone. You see every step here.',
   workingEllipsis: 'Working…',
   questionEnded: 'That question ended.',
   dismissErrorLabel: 'Dismiss error',
   dismissDictationErrorLabel: 'Dismiss dictation error',
   freefallAsksFirst: 'Freefall asks first',
-  viewOnlyConfirmNote: (host: string) => `View-only access: approve or deny this on ${host} or ask for control.`,
-  viewOnlyFooterNote: (host: string) => `View-only on ${host}. Ask for control to send Freefall instructions.`,
   dontAllow: "Don't allow",
   allow: 'Allow',
   sendingEllipsis: 'Sending…',
@@ -586,7 +576,7 @@ export const RemoteScreenVoiceCopy = localized({
   // Freefall compact strip overlay
   overlayOpenConfirmLabel: 'Freefall asks first. Open Freefall to answer.',
   overlayOpenWorkingLabel: (text: string) => `Open Freefall: ${text}`,
-  overlayAnswerLabel: 'Answer Freefall confirmation',
+  overlayAnswerLabel: 'Answer Freefall',
   answer: 'Answer',
   freefallIsWorking: 'Freefall is working',
 
@@ -602,6 +592,8 @@ export const RemoteScreenVoiceCopy = localized({
   holdToSpeak: 'Hold to speak',
   holdToTalk: 'Hold to talk',
   voiceAgentOptionsLabel: 'Voice agent options',
+  /** The phone has one call for all computers; this one is with another computer. */
+  onCallWith: (computer: string) => `On a call with ${computer}`,
   goAheadListening: "Go ahead, I'm listening.",
   typeToAgentPlaceholder: 'Type to your voice agent…',
   sendAgentMessageLabel: 'Send typed message to voice agent',
@@ -619,7 +611,6 @@ export const RemoteScreenVoiceCopy = localized({
   callModeRegular: 'Regular',
   stopSpeakingTitle: 'Stop speaking',
   stopSpeakingDetail: 'Interrupt the current reply',
-  hangUp: 'Hang up',
 
   // Microphone fallback inside VoiceAgentDock
   sessionSettings: 'Screen settings',
@@ -628,34 +619,28 @@ export const RemoteScreenVoiceCopy = localized({
   dictationNothingHeard: 'Nothing was heard. Try speaking again.',
   dictationUnavailable: 'Dictation is not available on this computer.',
   dictationSaveFailed: 'Could not save the recording. Try again.',
-  errTurnedOff: (host: string) =>
-    `Freefall is off on ${host}. Turn it on in Settings > Extensions > Freefall there.`,
+  errTurnedOff: (host: string) => `Freefall is off on ${host}. Turn it on in Settings › Extensions › Freefall there.`,
   errNotInstalled: (host: string) => `Freefall isn't installed on ${host} yet.`,
   errNotRunning: 'Freefall is not running right now. Turn it on first.',
-  errMissingKey: (host: string) =>
-    `Live mode needs an API key in Settings > Extensions > Freefall on ${host}.`,
+  errMissingKey: (host: string) => `Live mode needs an API key in Settings › Extensions › Freefall on ${host}.`,
   errDriveNotAllowed: (host: string) =>
-    `Drive mode is off on ${host}. Allow it in Settings > Extensions > Freefall there.`,
-  errConfirmExpired: 'That confirmation is no longer waiting.',
-  errConfirmMismatch: 'A newer confirmation is waiting now. Check the latest one.',
-  errDependencyUnavailable: (host: string) =>
-    `The Ghostex app isn't open on ${host}. Open it there and try again.`,
+    `Drive mode is off on ${host}. Allow it in Settings › Extensions › Freefall there.`,
+  errConfirmExpired: 'That question is no longer waiting.',
+  errConfirmMismatch: 'A newer question is waiting. Check that one.',
+  errDependencyUnavailable: (host: string) => `The Ghostex app isn't open on ${host}. Open it there and try again.`,
   errUnreachable: (host: string) => `Can't reach Ghostex on ${host} right now.`,
-  errViewOnly: (host: string) =>
-    `This phone only has view-only access on ${host}. Ask for control to drive Freefall.`,
+  errNoAnswerToText: (host: string) => `No answer from ${host}. Check the steps above before sending it again.`,
+  errPhoneNotAllowed: (host: string) => `Allow this phone for Remote screen on ${host} first.`,
+  errRemoteScreenOff: (host: string) => `Turn on Allow remote screen on ${host} first.`,
   errForbidden: 'Only your own devices can control Freefall.',
   errGeneric: 'Freefall could not finish that. Try again.',
   errUnexpectedState: 'Could not read Freefall from the computer.',
   errCouldNotReach: 'Could not reach the computer.',
   errTypeFirst: 'Type or dictate an instruction first.',
-  errMissingConfirmId: 'That confirmation is no longer waiting.',
-  errConfirmInFlight: 'Sending your confirmation answer…',
+  errMissingConfirmId: 'That question is no longer waiting.',
+  errConfirmInFlight: 'Sending your answer…',
   errDefaultComputer: 'that computer',
   errUpdateToControl: (host: string) => `Update Ghostex on ${host} to control Freefall from your phone.`,
-  summaryConfirmWaiting: 'Freefall confirmation waiting',
-  summaryMacMicLive: 'Mac mic live',
-  summaryFreefallOn: 'Freefall on',
-  summaryVoiceAgentLive: 'Voice agent live',
 } as const);
 
 /** Files transfer & picker fallback error copy (`filesApi.ts`, `FilesSheet.tsx`). */
@@ -664,7 +649,7 @@ export const RemoteScreenFilesErrorCopy = localized({
   notFound: 'Not found on this computer.',
   tooLarge: 'File is too large.',
   noSpace: 'Not enough free space on the computer.',
-  httpFailed: (status: number) => `Failed (HTTP ${status}).`,
+  httpFailed: "That didn't work. Try again.",
   noAnswer: 'The computer did not answer.',
   noAnswerTryAgain: 'The computer did not answer. Try again.',
   openFolderTryAgain: 'Could not open this folder. Try again.',
@@ -689,17 +674,16 @@ export const RemoteScreenMiscCopy = localized({
   stepHelperInstalledMissing: (computer: string) => `Update Ghostex on ${computer} to install the screen helper.`,
   stepRemoteOnTitle: 'Remote screen turned on',
   stepRemoteOnReady: (computer: string) => `Remote screen is on for ${computer}.`,
-  stepRemoteOnMissing: (computer: string) =>
-    `Open Settings > Devices > Remote screen on ${computer} and turn it on.`,
+  stepRemoteOnMissing: (computer: string) => `Open Settings › Devices › Remote screen on ${computer} and turn it on.`,
   // These rows are used only when an older computer sends no steps of its own; a newer one names
   // each row as its own macOS does (server switch.rs). So they name both: macOS 15 renamed Screen
   // Recording, and macOS 27 renamed Accessibility.
   stepScreenRecordingTitle: 'Screen & System Audio Recording (Screen Recording before macOS 15)',
   stepScreenRecordingReady: (computer: string) => `Allowed for GhostexScreen on ${computer}.`,
   stepScreenRecordingMissing: (computer: string) =>
-    `On ${computer}, turn on GhostexScreen in System Settings > Privacy & Security > Screen & System Audio Recording (Screen Recording before macOS 15).`,
+    `On ${computer}, turn on GhostexScreen in System Settings › Privacy & Security › Screen & System Audio Recording (Screen Recording before macOS 15).`,
   stepAccessibilityTitle: 'Accessibility (mouse & keyboard)',
   stepAccessibilityReady: (computer: string) => `Allowed for GhostexScreen on ${computer}.`,
   stepAccessibilityMissing: (computer: string) =>
-    `On ${computer}, turn on GhostexScreen in System Settings > Privacy & Security > Accessibility (Device Control and Data Access on macOS 27) to control the screen.`,
+    `On ${computer}, turn on GhostexScreen in System Settings › Privacy & Security › Accessibility (Device Control and Data Access on macOS 27) to control the screen.`,
 } as const);

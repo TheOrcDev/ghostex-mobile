@@ -1,7 +1,7 @@
 /**
  * Unified portrait and landscape viewer chrome for the Remote screen:
- * - Portrait: top glass header (Close, computer pill with live delay dot + display/zoom/view-only
- *   line, conditional Fit, Sound), lower Touch hint or View-only card, and bottom 5-item bar.
+ * - Portrait: top glass header (Close, computer pill with live delay dot + display/zoom
+ *   line, conditional Fit, Sound), lower Touch hint or "can't control" card, and bottom 5-item bar.
  * - Landscape / Wide (>= 600 pt): left glass rail (Close, delay, Displays, Sound, Fit while zoomed,
  *   Right & Drag/Release in Trackpad mode) and right 5-item vertical rail — nothing floats over the
  *   picture.
@@ -11,16 +11,14 @@ import { useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { RemoteScreenCopy } from '../copy';
+import { RemoteScreenMicCopy } from '../copy/remoteScreen';
 import { GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
 import type { RemoteScreenConnectionHealth } from './connectionHealth';
 import { resolveLandscapeRailBottomMode, resolveViewerStatusLine } from './landscapeRailStatus';
 import { MicHeaderStatus } from './mic';
 import type { PointerInputMode } from './preferences';
-import { resolveAskControlCopy } from './securityCopy';
-import type { ControlAskStatus } from './sessionState';
 import {
-  DeckButton,
   DeckCard,
   GlassCircleButton,
   KeyboardIcon,
@@ -54,23 +52,17 @@ export type ViewerChromeProps = {
   disconnected: boolean;
   /** Current pinch zoom scale (`1` when fitted). */
   zoomScale: number;
-  /** True when the user toggled View only OR the computer enforces read-only access. */
-  viewOnly: boolean;
-  /** True when the computer itself restricts this phone to viewing only. */
-  hostReadOnly: boolean;
-  /** Request feedback state when tapping Ask for control on a host-restricted view-only session. */
-  controlAskStatus?: ControlAskStatus;
-  /** Non-null when another device holds exclusive control (`iPad` or `""` for unknown). */
-  controlHolderName?: string | null;
-  /** True while acquiring or requesting control from the computer. */
-  takingControl?: boolean;
+  /** The computer shows its screen but takes no clicks or keys from this phone now. */
+  cannotControl: boolean;
+  /** False while the computer's own notice already says so over the picture. */
+  showCannotControlDeck?: boolean;
   /** Whether computer audio playback is currently enabled. */
   soundOn: boolean;
   /** Whether the computer offers audio. */
   soundOffered: boolean;
   /** Current pointer mode (`trackpad` or `touch`). */
   mode: PointerInputMode;
-  /** Currently highlighted bar item (null when none, e.g. View only). */
+  /** Currently highlighted bar item (null when none). */
   activeTab: ViewerBarTab | null;
   /** Whether the left mouse button is latched down via Drag. */
   dragHeld: boolean;
@@ -84,10 +76,8 @@ export type ViewerChromeProps = {
   hideLandscapeRails?: boolean;
   /** Dim controls and disable everything except Close while opening or failed before first frame. */
   opening?: boolean;
-  /** Explicit header/rail status override (Opening…, Not connected, Reconnecting, <Device> has control). */
+  /** Explicit header/rail status override (Opening…, Not connected, Reconnecting). */
   statusOverride?: { text: string; dotColor: string } | null;
-  /** Progress/result state for Ask for control on view-only devices. */
-  controlRequestState?: 'idle' | 'waiting' | 'declined' | 'timeout';
   /** Show a live red recording dot on the Voice tab. */
   voiceLive?: boolean;
   /** True while phone microphone audio is actively transmitting (shows red `Microphone on` in header). */
@@ -107,7 +97,6 @@ export type ViewerChromeProps = {
   onSelectTab: (tab: ViewerBarTab) => void;
   onRightClick: () => void;
   onToggleDrag: () => void;
-  onTakeOrAskControl: () => void;
 };
 
 const SLOW_DELAY_MS = 150;
@@ -121,11 +110,8 @@ export default function ViewerChrome({
   delayMs,
   disconnected,
   zoomScale,
-  viewOnly,
-  hostReadOnly,
-  controlAskStatus = 'idle',
-  controlHolderName = null,
-  takingControl = false,
+  cannotControl,
+  showCannotControlDeck = true,
   soundOn,
   soundOffered,
   mode,
@@ -137,7 +123,6 @@ export default function ViewerChrome({
   hideLandscapeRails = false,
   opening = false,
   statusOverride = null,
-  controlRequestState = 'idle',
   voiceLive = false,
   micTalking = false,
   transfersActive = false,
@@ -151,7 +136,6 @@ export default function ViewerChrome({
   onSelectTab,
   onRightClick,
   onToggleDrag,
-  onTakeOrAskControl,
 }: ViewerChromeProps) {
   const appearance = useRemoteScreenAppearance();
   const fallbackLayout = useRemoteScreenLayout();
@@ -215,8 +199,7 @@ export default function ViewerChrome({
         isStale,
         staleAgeSecs:
           connectionHealth !== undefined ? Math.max(1, Math.round(connectionHealth.frameAgeMs / 1000)) : null,
-        controlHolderName,
-        viewOnly,
+        cannotControl,
         pictureSimplified,
         isZoomed,
         zoomPercent,
@@ -227,8 +210,7 @@ export default function ViewerChrome({
           reconnecting: RemoteScreenCopy.reconnecting,
           pictureOld: RemoteScreenCopy.pictureOld,
           staleAgeShort: RemoteScreenCopy.staleAgeShort,
-          otherHasControl: RemoteScreenCopy.otherHasControl,
-          viewOnlyShort: RemoteScreenCopy.viewOnlyShort,
+          cannotControlShort: RemoteScreenCopy.cannotControl.short,
           pictureSimplified: RemoteScreenCopy.pictureSimplified,
           pictureSimplifiedShort: RemoteScreenCopy.pictureSimplifiedShort,
           percent: RemoteScreenCopy.percent,
@@ -243,8 +225,7 @@ export default function ViewerChrome({
       disconnected,
       isStale,
       connectionHealth,
-      controlHolderName,
-      viewOnly,
+      cannotControl,
       pictureSimplified,
       isZoomed,
       zoomPercent,
@@ -282,9 +263,7 @@ export default function ViewerChrome({
         {
           id: 'controls' as const,
           label: RemoteScreenCopy.bar.controls,
-          renderIcon: (color: string) => (
-            <RemoteScreenIcon name="adjustments-horizontal" size={20} color={color} />
-          ),
+          renderIcon: (color: string) => <RemoteScreenIcon name="adjustments-horizontal" size={20} color={color} />,
         },
       ] as const,
     [],
@@ -296,9 +275,7 @@ export default function ViewerChrome({
     const bottomMode = resolveLandscapeRailBottomMode({
       hasMicRail: !opening && landscapeMicRail !== undefined && landscapeMicRail !== null,
       isStale,
-      viewOnly: !opening && viewOnly,
-      controlHolderName,
-      hostReadOnly,
+      cannotControl: !opening && cannotControl,
       mode,
     });
     const hasBottomButtons = bottomMode !== 'none';
@@ -313,22 +290,14 @@ export default function ViewerChrome({
     return (
       <>
         {/* Left rail: Close, status line, Displays, Sound, spacer, Fit (when zoomed), bottom actions. */}
-        <View
-          testID="viewer-left-rail"
-          pointerEvents="box-none"
-          style={[styles.railLeft, { left: layout.leftRailX }]}
-        >
-          <GlassCircleButton
-            testID="viewer-close-button"
-            accessibilityLabel={RemoteScreenCopy.close}
-            onPress={onClose}
-          >
+        <View testID="viewer-left-rail" pointerEvents="box-none" style={[styles.railLeft, { left: layout.leftRailX }]}>
+          <GlassCircleButton testID="viewer-close-button" accessibilityLabel={RemoteScreenCopy.close} onPress={onClose}>
             <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
           </GlassCircleButton>
 
           {railStatus.kind === 'mic' ? (
             <View style={styles.railDelay} pointerEvents="none">
-              <MicHeaderStatus visible label="Mic on" />
+              <MicHeaderStatus visible label={RemoteScreenMicCopy.micOnShort} />
             </View>
           ) : (
             <View style={styles.railDelay} pointerEvents="none">
@@ -336,10 +305,7 @@ export default function ViewerChrome({
                 <View style={[styles.dot, styles.railDot, { backgroundColor: railStatusDotColor }]} />
               ) : null}
               <Text
-                style={[
-                  styles.railDelayText,
-                  railStatus.tone === 'warn' ? { color: REMOTE_SCREEN_COLORS.slow } : null,
-                ]}
+                style={[styles.railDelayText, railStatus.tone === 'warn' ? { color: REMOTE_SCREEN_COLORS.slow } : null]}
                 numberOfLines={2}
                 maxFontSizeMultiplier={1.2}
               >
@@ -385,20 +351,6 @@ export default function ViewerChrome({
 
           {!opening && bottomMode === 'mic' ? (
             landscapeMicRail
-          ) : !opening && (bottomMode === 'control' || bottomMode === 'ask') ? (
-            <RailButton
-              testID="viewer-take-control-button"
-              label={bottomMode === 'ask' ? RemoteScreenCopy.railAsk : RemoteScreenCopy.railControl}
-              accessibilityLabel={
-                bottomMode === 'ask'
-                  ? RemoteScreenCopy.viewOnlyDeck.askForControl
-                  : RemoteScreenCopy.viewOnlyDeck.takeControl
-              }
-              icon="pointer"
-              iconSize={19}
-              disabled={takingControl}
-              onPress={onTakeOrAskControl}
-            />
           ) : bottomMode === 'trackpad' ? (
             <>
               <RailButton
@@ -432,7 +384,7 @@ export default function ViewerChrome({
         >
           <View style={styles.vbar}>
             {barItems.map((item) => {
-              const disabled = opening || ((viewOnly || isStale || controlHolderName !== null) && item.id !== 'controls');
+              const disabled = opening || ((cannotControl || isStale) && item.id !== 'controls');
               const selected = !disabled && activeTab === item.id;
               const iconColor = selected ? appearance.accent : appearance.foreground;
               return (
@@ -477,7 +429,14 @@ export default function ViewerChrome({
   // Reserve symmetrical room so the centered pill never overlaps Close on the left or Fit+Sound on the right.
   const pillMaxWidth = Math.max(
     140,
-    layout.width - layout.leftInset - layout.rightInset - 24 - 44 - rightButtonCount * 44 - (rightButtonCount + 1) * 8 - 8,
+    layout.width -
+      layout.leftInset -
+      layout.rightInset -
+      24 -
+      44 -
+      rightButtonCount * 44 -
+      (rightButtonCount + 1) * 8 -
+      8,
   );
   const touchHintTop =
     layout.pictureTop + Math.round((layout.touchPictureFrame.h + layout.portraitPictureHeight) / 2) + 16;
@@ -497,11 +456,7 @@ export default function ViewerChrome({
           },
         ]}
       >
-        <GlassCircleButton
-          testID="viewer-close-button"
-          accessibilityLabel={RemoteScreenCopy.close}
-          onPress={onClose}
-        >
+        <GlassCircleButton testID="viewer-close-button" accessibilityLabel={RemoteScreenCopy.close} onPress={onClose}>
           <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
         </GlassCircleButton>
 
@@ -544,19 +499,13 @@ export default function ViewerChrome({
                 )}
               </View>
             </View>
-            {canPickSource ? (
-              <RemoteScreenIcon name="chevron-down" size={15} color={fg55} strokeWidth={2.2} />
-            ) : null}
+            {canPickSource ? <RemoteScreenIcon name="chevron-down" size={15} color={fg55} strokeWidth={2.2} /> : null}
           </Pressable>
         </View>
 
         <View style={styles.headerRightGroup} pointerEvents="box-none">
           {!opening && isZoomed ? (
-            <GlassCircleButton
-              testID="viewer-fit-button"
-              accessibilityLabel={RemoteScreenCopy.fit}
-              onPress={onFit}
-            >
+            <GlassCircleButton testID="viewer-fit-button" accessibilityLabel={RemoteScreenCopy.fit} onPress={onFit}>
               <Text style={styles.fitLabel} maxFontSizeMultiplier={1.2}>
                 {RemoteScreenCopy.fit}
               </Text>
@@ -575,7 +524,7 @@ export default function ViewerChrome({
       </View>
 
       {/* Portrait Touch mode hint below the centered computer picture (first 5 sessions, unzoomed only). */}
-      {!opening && mode === 'touch' && !viewOnly && !isStale && !isZoomed && showTouchHint && !hideBottomBar ? (
+      {!opening && mode === 'touch' && !cannotControl && !isStale && !isZoomed && showTouchHint && !hideBottomBar ? (
         <View
           pointerEvents="none"
           style={[
@@ -592,41 +541,25 @@ export default function ViewerChrome({
         </View>
       ) : null}
 
-      {/* Portrait View-only deck. Hidden when another device holds control (ReconnectOverlay owns that card). */}
-      {!opening && viewOnly && controlHolderName === null && !isStale && !hideBottomBar ? (() => {
-        const defaultBody = RemoteScreenCopy.viewOnlyDeck.body(computerName);
-        const effectiveAskStatus: ControlAskStatus =
-          controlAskStatus !== 'idle' ? controlAskStatus : controlRequestState;
-        const askCopy = hostReadOnly
-          ? resolveAskControlCopy(effectiveAskStatus, computerName, defaultBody)
-          : null;
-        return (
-          <DeckCard
-            testID="viewer-view-only-deck"
-            style={[
-              styles.viewOnlyDeck,
-              {
-                top: layout.deckTop,
-                bottom: layout.deckBottom,
-                left: layout.leftInset + 12,
-                right: layout.rightInset + 12,
-              },
-            ]}
-          >
-            <RemoteScreenIcon name="eye" size={38} color={fg74} strokeWidth={1.5} />
-            <Text style={styles.viewOnlyTitle}>{RemoteScreenCopy.viewOnlyDeck.title}</Text>
-            <Text style={styles.viewOnlyBody}>{askCopy !== null ? askCopy.body : defaultBody}</Text>
-            <DeckButton
-              testID="viewer-take-control-button"
-              label={askCopy !== null ? askCopy.buttonLabel : RemoteScreenCopy.viewOnlyDeck.takeControl}
-              disabled={askCopy?.disabled === true}
-              variant="primary"
-              onPress={onTakeOrAskControl}
-              style={styles.viewOnlyButton}
-            />
-          </DeckCard>
-        );
-      })() : null}
+      {/* Portrait: the computer takes no clicks or keys (a Mac without the permission, or an older computer). */}
+      {!opening && cannotControl && showCannotControlDeck && !isStale && !hideBottomBar ? (
+        <DeckCard
+          testID="viewer-cannot-control-deck"
+          style={[
+            styles.cannotControlDeck,
+            {
+              top: layout.deckTop,
+              bottom: layout.deckBottom,
+              left: layout.leftInset + 12,
+              right: layout.rightInset + 12,
+            },
+          ]}
+        >
+          <RemoteScreenIcon name="eye" size={38} color={fg74} strokeWidth={1.5} />
+          <Text style={styles.cannotControlTitle}>{RemoteScreenCopy.cannotControl.title(computerName)}</Text>
+          <Text style={styles.cannotControlBody}>{RemoteScreenCopy.cannotControl.body(computerName)}</Text>
+        </DeckCard>
+      ) : null}
 
       {/* Portrait bottom bar (5 items, matching sessions-screen/BottomBar.tsx). */}
       {!hideBottomBar ? (
@@ -642,7 +575,7 @@ export default function ViewerChrome({
           ]}
         >
           {barItems.map((item) => {
-            const disabled = opening || ((viewOnly || isStale || controlHolderName !== null) && item.id !== 'controls');
+            const disabled = opening || ((cannotControl || isStale) && item.id !== 'controls');
             const selected = !disabled && activeTab === item.id;
             const iconColor = selected ? appearance.accent : appearance.foreground;
             return (
@@ -766,7 +699,7 @@ const createStyles = (appearance: Appearance) => {
       lineHeight: 19,
       textAlign: 'center',
     },
-    viewOnlyDeck: {
+    cannotControlDeck: {
       position: 'absolute',
       zIndex: 14,
       alignItems: 'center',
@@ -774,7 +707,7 @@ const createStyles = (appearance: Appearance) => {
       paddingHorizontal: 34,
       gap: 6,
     },
-    viewOnlyTitle: {
+    cannotControlTitle: {
       color: appearance.foreground,
       fontSize: 17,
       lineHeight: 22,
@@ -782,15 +715,11 @@ const createStyles = (appearance: Appearance) => {
       marginTop: 8,
       textAlign: 'center',
     },
-    viewOnlyBody: {
+    cannotControlBody: {
       color: fg74,
       fontSize: 14,
       lineHeight: 20,
       textAlign: 'center',
-    },
-    viewOnlyButton: {
-      marginTop: 16,
-      paddingHorizontal: 26,
     },
     bottomBar: {
       position: 'absolute',

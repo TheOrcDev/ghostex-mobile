@@ -91,10 +91,12 @@ function sampleState(overrides: Record<string, unknown> = {}): Record<string, un
   };
 }
 
-function createHarness(options: {
-  link?: GxserverLink | null;
-  rpcHandler?: (method: string, params: unknown) => Promise<RpcAnswer> | RpcAnswer;
-} = {}) {
+function createHarness(
+  options: {
+    link?: GxserverLink | null;
+    rpcHandler?: (method: string, params: unknown) => Promise<RpcAnswer> | RpcAnswer;
+  } = {},
+) {
   let currentLink: GxserverLink | null =
     options.link !== undefined
       ? options.link
@@ -433,7 +435,7 @@ test('offline and socket drop reconnect with backoff and recover live state', as
   await wait(25);
   expect(controller.store.getState().connection).toEqual('offline');
 
-  // Computer comes back online; next retry connects with repair=true and reaches live.
+  // Computer comes back online; the next retry reaches live without repairing the shared link.
   harness.setLink({
     localPort: 58900,
     authToken: 'tok-recovered',
@@ -441,7 +443,7 @@ test('offline and socket drop reconnect with backoff and recover live state', as
   });
   await wait(35);
   expect(harness.sockets.length).toBeGreaterThanOrEqual(1);
-  expect(harness.linkCalls.some((c) => c.repair === true)).toEqual(true);
+  expect(harness.linkCalls.some((c) => c.repair === true)).toEqual(false);
 
   const sock1 = harness.sockets[harness.sockets.length - 1]!;
   sock1.emitJson({ type: 'eventStreamReady' });
@@ -503,22 +505,21 @@ test('deriveFreefallOverlay hides when idle, shows working step, and prioritizes
   expect(deriveFreefallOverlay(working)).toEqual({
     kind: 'working',
     text: 'Typing them in Launch notes',
+    canStop: true,
   });
 
-  const checking = parseFreefallState(
-    sampleState({ phase: 'checking', active: true, statusText: '', rows: [] }),
-  );
+  const checking = parseFreefallState(sampleState({ phase: 'checking', active: true, statusText: '', rows: [] }));
   expect(deriveFreefallOverlay(checking)).toEqual({
     kind: 'working',
     text: 'Checking Freefall…',
+    canStop: false,
   });
 
-  const starting = parseFreefallState(
-    sampleState({ phase: 'starting', active: true, statusText: '', rows: [] }),
-  );
+  const starting = parseFreefallState(sampleState({ phase: 'starting', active: true, statusText: '', rows: [] }));
   expect(deriveFreefallOverlay(starting)).toEqual({
     kind: 'working',
     text: 'Starting Freefall…',
+    canStop: false,
   });
 
   const asking = parseFreefallState(
@@ -535,79 +536,13 @@ test('deriveFreefallOverlay hides when idle, shows working step, and prioritizes
   });
 });
 
-test('view-only mode blocks Freefall control and confirmations locally while allowing status, stop, and turnOff', async () => {
-  expect(
-    freefallErrorMessage({ code: 'remoteScreenViewOnly', message: '' }, 'MacBook Pro'),
-  ).toEqual(
-    'This phone only has view-only access on MacBook Pro. Ask for control to drive Freefall.',
+test('Remote screen refusals say what to turn on, on which computer', () => {
+  expect(freefallErrorMessage({ code: 'remoteScreenOff', message: '' }, 'MacBook Pro')).toEqual(
+    'Turn on Allow remote screen on MacBook Pro first.',
   );
-
-  const harness = createHarness({
-    rpcHandler: (_method, params) => {
-      const p = params as { action: string };
-      if (p.action === 'turnOff') {
-        return { result: sampleState({ revision: 6, phase: 'off', active: false }), error: null };
-      }
-      return { result: sampleState({ revision: 5, statusText: 'Ready', confirm: null }), error: null };
-    },
-  });
-
-  const controller = createFreefallStore({ viewOnly: true });
-  controller.openSession(harness.transport);
-  await flushMicrotasks();
-  harness.sockets[0]!.emitJson({ type: 'eventStreamReady' });
-  harness.sockets[0]!.emitJson({
-    type: FREEFALL_STATE_CHANGED_EVENT,
-    ...sampleState({
-      revision: 4,
-      statusText: 'Waiting for you',
-      confirm: { id: 'c-view', summary: 'Send email' },
-    }),
-  });
-
-  // Control and approval commands are refused locally without sending any RPC.
-  const startRes = await controller.start({ startIn: 'ask' });
-  const textRes = await controller.sendText('Open Mail');
-  const confirmRes = await controller.answerConfirm('c-view', true);
-  const modeRes = await controller.setInputMode('drive');
-  const liveRes = await controller.setLive(true);
-  const muteRes = await controller.setMuted(false);
-  const talkRes = await controller.setTalking(true);
-  const installRes = await controller.install();
-  const retryRes = await controller.retry();
-
-  for (const res of [
-    startRes,
-    textRes,
-    confirmRes,
-    modeRes,
-    liveRes,
-    muteRes,
-    talkRes,
-    installRes,
-    retryRes,
-  ]) {
-    expect(res.ok).toEqual(false);
-    if (!res.ok) {
-      expect(res.error.code).toEqual('remoteScreenViewOnly');
-    }
-  }
-  expect(harness.rpcCalls.length).toEqual(0);
-
-  // Safe inspection and emergency stop actions still work while view-only.
-  expect((await controller.refresh()).ok).toEqual(true);
-  expect((await controller.stopTask()).ok).toEqual(true);
-  expect((await controller.turnOff()).ok).toEqual(true);
-  expect(harness.rpcCalls.map((c) => (c.params as { action: string }).action)).toEqual([
-    'status',
-    'stop',
-    'turnOff',
-  ]);
-
-  // Switching to control lifts the local guard cleanly.
-  controller.setViewOnly(false);
-  expect((await controller.sendText('Open Notes')).ok).toEqual(true);
-  expect(harness.rpcCalls.length).toEqual(4);
+  expect(freefallErrorMessage({ code: 'remoteScreenApprovalRequired', message: '' }, 'MacBook Pro')).toEqual(
+    'Allow this phone for Remote screen on MacBook Pro first.',
+  );
 });
 
 test('Freefall dictation stops recorder when released during opening, deactivated, backgrounded, or disposed', async () => {

@@ -1,6 +1,6 @@
 /**
  * Viewer session lifecycle hook: single `openStream` starter, Save-data reopen, 3 s status poll,
- * lease heartbeat, unexpected-disconnect view-only downgrade, and Close / Lock-on-end receipt flow.
+ * lease heartbeat, and Close / Lock-on-end receipt flow.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -8,30 +8,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { RemoteScreenCopy } from '../../copy';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import {
-  controlRemoteScreen,
   leaveRemoteScreen,
   listRemoteScreenDisplays,
   lockRemoteScreen,
   readRemoteScreenStatus,
   startRemoteScreen,
-  type RemoteScreenAccessLevel,
   type RemoteScreenStart,
   type RemoteScreenStopReason,
 } from '../api';
 import { LOCK_WATCH_START, nextLockWatch } from '../awayModel';
 import { useRemoteScreenFilesStore } from '../filesApi';
 import { useRemoteScreenHeartbeat } from '../security';
-import {
-  interpretLockOutcome,
-  shouldRequestLockOnClose,
-  type LockReceiptKind,
-} from '../sessionState';
+import { interpretLockOutcome, shouldRequestLockOnClose, type LockReceiptKind } from '../sessionState';
 import { cancelRemoteScreenApproval } from '../useRemoteScreenHealthAndEntry';
-import {
-  buildViewerStartOptions,
-  resolveCloseBehavior,
-  type ViewerStreamTarget,
-} from '../viewerSessionLogic';
+import { buildViewerStartOptions, resolveCloseBehavior, type ViewerStreamTarget } from '../viewerSessionLogic';
 import { NO_DISPLAYS, OPENING_TIMEOUT_MS, STATUS_POLL_MS } from './types';
 import type { ViewerCore } from './useViewerCore';
 
@@ -40,8 +30,6 @@ export type OpenStreamFn = (
   target: ViewerStreamTarget,
   opts: {
     saveData: boolean;
-    accessLevel: RemoteScreenAccessLevel;
-    takeControl: boolean;
     applyReady?: (answer: Extract<RemoteScreenStart, { kind: 'ready' }>) => boolean | void;
   },
 ) => Promise<RemoteScreenStart>;
@@ -61,13 +49,9 @@ export function useViewerSession(core: ViewerCore) {
     displays,
     activeTargetRef,
     leaseIdRef,
-    isViewOnlyRef,
-    hostReadOnlyRef,
     plannedRestart,
     plannedRestartRef,
-    saveDataReopening,
     saveDataTimeoutRef,
-    pageDisconnected,
     recordedSessionRef,
     autoGuideShownRef,
     webViewRecoveryCountRef,
@@ -76,7 +60,6 @@ export function useViewerSession(core: ViewerCore) {
   } = core;
 
   const [stoppedReason, setStoppedReason] = useState<RemoteScreenStopReason | null>(null);
-  const [downgradedOnReconnect, setDowngradedOnReconnect] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [closingLockPending, setClosingLockPending] = useState(false);
   const [lockReceipt, setLockReceipt] = useState<LockReceiptKind>('not_requested');
@@ -85,8 +68,13 @@ export function useViewerSession(core: ViewerCore) {
   const closingRef = useRef(false);
   const exitedWhileLockingRef = useRef(false);
   const leavingExplicitlyRef = useRef(false);
-  const wasDisconnectedRef = useRef(false);
-  const downgradedOnReconnectRef = useRef(false);
+  const unmountedRef = useRef(false);
+  /**
+   * The computer started a stream for this screen and was not told to stop it yet. Kept apart from
+   * the drawn state: a page that failed, or a start answered late, still leaves one running, and a
+   * computer on 14.1.0 or older never stops it by itself.
+   */
+  const startedRef = useRef(false);
   const stoppedReasonRef = useRef<RemoteScreenStopReason | null>(null);
   stoppedReasonRef.current = stoppedReason;
 
@@ -115,10 +103,7 @@ export function useViewerSession(core: ViewerCore) {
   const beginPlannedRestart = useCallback(() => {
     clearPlannedRestartTimer();
     plannedRestartRef.current = true;
-    wasDisconnectedRef.current = false;
-    downgradedOnReconnectRef.current = false;
     coreRef.current.setPlannedRestart(true);
-    setDowngradedOnReconnect(false);
     coreRef.current.setPageDisconnected(false);
   }, [clearPlannedRestartTimer, plannedRestartRef]);
 
@@ -150,15 +135,7 @@ export function useViewerSession(core: ViewerCore) {
     onHeartbeat: (hb) => {
       if (plannedRestartRef.current) return;
       if (leaseIdRef.current !== null && hb.leaseId !== leaseIdRef.current) return;
-      const cur = coreRef.current;
-      cur.setHostReadOnly(hb.grantedAccessLevel === 'view');
-      if (downgradedOnReconnectRef.current) {
-        cur.setLocalViewOnly(true);
-      } else {
-        cur.setLocalViewOnly(!hb.hasControl);
-        if (hb.hasControl) cur.setControlRequestState('idle');
-      }
-      cur.syncActiveTargetRef.current(hb.scope, { windowScopeLocked: hb.windowScopeLocked });
+      coreRef.current.syncActiveTargetRef.current(hb.scope, { windowScopeLocked: hb.windowScopeLocked });
     },
     onSessionEnded: () => {
       if (leavingExplicitlyRef.current || plannedRestartRef.current) return;
@@ -181,51 +158,23 @@ export function useViewerSession(core: ViewerCore) {
   const heartbeatRef = useRef(heartbeat);
   heartbeatRef.current = heartbeat;
 
-  // After an unexpected link drop recovers, stay watch-only AND release control on the computer
-  // until the user explicitly taps Take control.
-  useEffect(() => {
-    if (state.kind !== 'ready') {
-      wasDisconnectedRef.current = false;
-      downgradedOnReconnectRef.current = false;
-      setDowngradedOnReconnect(false);
-      return;
-    }
-    if (plannedRestart || saveDataReopening) {
-      wasDisconnectedRef.current = false;
-      return;
-    }
-    if (pageDisconnected) {
-      if (recordedSessionRef.current) wasDisconnectedRef.current = true;
-    } else if (wasDisconnectedRef.current) {
-      wasDisconnectedRef.current = false;
-      downgradedOnReconnectRef.current = true;
-      setDowngradedOnReconnect(true);
-      coreRef.current.setLocalViewOnly(true);
-      if (machine !== null && leaseIdRef.current !== null && !hostReadOnlyRef.current) {
-        void controlRemoteScreen(machine, {
-          action: 'release',
-          leaseId: leaseIdRef.current,
-          sharingEpoch: readySessionRef.current?.sharingEpoch ?? null,
-        });
-      }
-    }
-  }, [state.kind, pageDisconnected, plannedRestart, saveDataReopening, machine]);
-
   const openStream: OpenStreamFn = useCallback(
     async (targetMachine, target, streamOpts) => {
       const startOpts = buildViewerStartOptions(target, {
         saveData: streamOpts.saveData,
-        accessLevel: streamOpts.accessLevel,
-        takeControl: streamOpts.takeControl,
         leaseId: leaseIdRef.current,
       });
       const answer = await startRemoteScreen(targetMachine, startOpts);
       if (answer.kind === 'ready') {
+        if (unmountedRef.current || closingRef.current) {
+          startedRef.current = false;
+          void leaveRemoteScreen(targetMachine, { leaseId: answer.leaseId, lock: false }).catch(() => undefined);
+          return answer;
+        }
+        startedRef.current = true;
         if (streamOpts.applyReady?.(answer) === false) return answer;
         leaseIdRef.current = answer.leaseId;
         const cur = coreRef.current;
-        cur.setHostReadOnly(answer.grantedAccessLevel === 'view');
-        cur.setLocalViewOnly(!answer.hasControl);
         cur.setState(answer);
       }
       return answer;
@@ -253,7 +202,7 @@ export function useViewerSession(core: ViewerCore) {
     webViewRecoveryCountRef.current = 0;
     cur.setHasFirstRealFrame(false);
     cur.setOpeningTimedOut(false);
-    cur.setControlRequestState('idle');
+    cur.setCannotControl(false);
     cur.inputRefusedState.clear();
     cur.setActiveSheet('none');
     cur.setVoiceOpen(false);
@@ -268,8 +217,6 @@ export function useViewerSession(core: ViewerCore) {
     cur.setPageDisconnected(false);
     void openStream(cur.machine, activeTargetRef.current, {
       saveData: initialSaveData,
-      accessLevel: 'control',
-      takeControl: false,
       applyReady: (answer) => {
         if (!live) return false;
         if (answer.windowId !== null) {
@@ -289,7 +236,7 @@ export function useViewerSession(core: ViewerCore) {
     };
   }, [machineId, attempt, prefsHydrated, openStream]);
 
-  // Live Save data toggle: keeps Session settings open and reopens the picture cleanly.
+  // Live Save data toggle: keeps Screen settings open and reopens the picture cleanly.
   useEffect(() => {
     if (!prefsHydrated) return;
     if (appliedSaveDataRef.current === null || appliedSaveDataRef.current === saveData) return;
@@ -304,7 +251,6 @@ export function useViewerSession(core: ViewerCore) {
     }
     beginPlannedRestart();
     coreRef.current.setSaveDataReopening(true);
-    const keepControl = !isViewOnlyRef.current;
     const targetForRestart: ViewerStreamTarget =
       activeTargetRef.current.scope === 'window'
         ? activeTargetRef.current
@@ -316,8 +262,6 @@ export function useViewerSession(core: ViewerCore) {
           };
     void openStream(ctx.machine, targetForRestart, {
       saveData,
-      accessLevel: keepControl ? 'control' : 'view',
-      takeControl: keepControl,
       applyReady: () => {
         if (saveDataSeqRef.current !== seq) return false;
         const cur = coreRef.current;
@@ -377,9 +321,7 @@ export function useViewerSession(core: ViewerCore) {
           if (status.micDriver !== null) cur.setHostMicDriver(status.micDriver);
           // Same list as last time: keep the old array so nothing re-renders every poll.
           const shortcuts = status.voiceShortcuts;
-          cur.setHostVoiceShortcuts((prev) =>
-            JSON.stringify(prev) === JSON.stringify(shortcuts) ? prev : shortcuts,
-          );
+          cur.setHostVoiceShortcuts((prev) => (JSON.stringify(prev) === JSON.stringify(shortcuts) ? prev : shortcuts));
           cur.setHostDetails((prev) =>
             prev === null
               ? status.hostDetails
@@ -431,30 +373,37 @@ export function useViewerSession(core: ViewerCore) {
     return () => {
       const currentReady = readySessionRef.current;
       if (currentReady !== null) {
-        const store = useRemoteScreenFilesStore.getState();
-        const existing = Object.values(store.transfersByViewer).flat();
-        const hasRunning = existing.some((t) => t.status === 'running');
-        if (!hasRunning) store.clearViewer(currentReady.uri);
+        // A transfer still running is stopped too: a reopened screen has a new address and would never show it again.
+        useRemoteScreenFilesStore.getState().clearViewer(currentReady.uri);
       }
       const currentMachine = coreRef.current.machine;
       if (
         currentMachine === null ||
         leavingExplicitlyRef.current ||
         stoppedReasonRef.current !== null ||
-        currentReady === null
+        !startedRef.current
       ) {
         return;
       }
+      startedRef.current = false;
       void leaveRemoteScreen(currentMachine, {
         leaseId: leaseIdRef.current,
-        lock: lockOnEndRef.current && !hostReadOnlyRef.current,
+        lock: currentReady !== null && lockOnEndRef.current,
       });
     };
   }, [machineId]);
 
   useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+    };
+  }, []);
+
+  useEffect(() => {
     if (stoppedReason === null) return;
     leavingExplicitlyRef.current = true;
+    startedRef.current = false;
     releaseAllInputsRef.current(false);
     coreRef.current.setActiveSheet('none');
     coreRef.current.setVoiceOpen(false);
@@ -519,16 +468,16 @@ export function useViewerSession(core: ViewerCore) {
     const currentMachine = coreRef.current.machine;
     const shouldLock = shouldRequestLockOnClose(
       stoppedReasonRef.current,
-      readySessionRef.current !== null && !hostReadOnlyRef.current,
+      readySessionRef.current !== null,
       lockOnEndRef.current,
     );
     const behavior = resolveCloseBehavior({
       hasMachine: currentMachine !== null,
-      hasReadySession: readySessionRef.current !== null,
+      hasReadySession: startedRef.current,
       stoppedReason: stoppedReasonRef.current,
       lockRequested: shouldLock,
-      hostReadOnly: hostReadOnlyRef.current,
     });
+    startedRef.current = false;
     if (behavior.kind === 'exitImmediately') {
       if (behavior.fireBackgroundLeave && currentMachine !== null) {
         void leaveRemoteScreen(currentMachine, { leaseId: leaseIdRef.current, lock: false }).catch(() => undefined);
@@ -537,7 +486,7 @@ export function useViewerSession(core: ViewerCore) {
       return;
     }
     beginLockAndLeave();
-  }, [releaseAllInputsRef, dismissKeyboardRef, beginLockAndLeave, leaseIdRef, hostReadOnlyRef]);
+  }, [releaseAllInputsRef, dismissKeyboardRef, beginLockAndLeave, leaseIdRef]);
 
   const handleRetryLock = useCallback(() => {
     const currentMachine = coreRef.current.machine;
@@ -561,15 +510,17 @@ export function useViewerSession(core: ViewerCore) {
     const currentMachine = coreRef.current.machine;
     if (currentMachine !== null) {
       void cancelRemoteScreenApproval(currentMachine).catch(() => undefined);
+      if (startedRef.current) {
+        startedRef.current = false;
+        void leaveRemoteScreen(currentMachine, { leaseId: leaseIdRef.current, lock: false }).catch(() => undefined);
+      }
     }
     coreRef.current.goBack();
-  }, []);
+  }, [leaseIdRef]);
 
   const resetForRetry = useCallback(() => {
     setStoppedReason(null);
-    setDowngradedOnReconnect(false);
     setLeaving(false);
-    coreRef.current.setControlAskStatus('idle');
     leaseIdRef.current = null;
     closingRef.current = false;
     leavingExplicitlyRef.current = false;
@@ -585,9 +536,6 @@ export function useViewerSession(core: ViewerCore) {
     armPlannedRestartTimeout,
     stoppedReason,
     setStoppedReason,
-    downgradedOnReconnect,
-    setDowngradedOnReconnect,
-    downgradedOnReconnectRef,
     leaving,
     setLeaving,
     closingLockPending,

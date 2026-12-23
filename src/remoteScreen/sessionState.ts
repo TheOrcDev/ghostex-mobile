@@ -2,14 +2,13 @@
  * Pure, framework-agnostic state machines and helpers for Remote screen session security:
  * - heartbeat cadence from server `idleTimeoutSecs`,
  * - app-background privacy curtain gating,
- * - safe reconnect state machine (blank stage + input paused + view-only downgrade until fresh frame),
+ * - safe reconnect state machine (blank stage + input paused until a fresh frame),
  * - honest lock-on-end receipt interpretation.
  *
  * Kept free of React Native imports so both the headless hooks (`useRemoteScreenSession.ts`) and
  * unit tests (`sessionState.test.ts`) share the exact same logic.
  */
 import type {
-  RemoteScreenAccessLevel,
   RemoteScreenLeaveResult,
   RemoteScreenLockStatus,
   RemoteScreenMicDriver,
@@ -48,32 +47,9 @@ const KNOWN_LOCK_STATUSES: ReadonlySet<RemoteScreenLockStatus> = new Set([
   'other',
 ]);
 
-/**
- * Parses an access level with fail-closed semantics for unknown non-null strings and `control`
- * fallback when absent (pre-accessLevel servers).
- */
-export function parseAccessLevel(
-  value: unknown,
-  fallback: RemoteScreenAccessLevel = 'control',
-): RemoteScreenAccessLevel {
-  if (value === null || value === undefined) return fallback;
-  if (typeof value !== 'string') return 'view';
-  const normalized = value.trim().toLowerCase();
-  if (normalized === 'control') return 'control';
-  if (normalized === 'view') return 'view';
-  return 'view';
-}
-
-export function parseOptionalAccessLevel(value: unknown): RemoteScreenAccessLevel | null {
-  if (value === null || value === undefined) return null;
-  return parseAccessLevel(value, 'view');
-}
-
 export function parseStopReason(value: unknown): RemoteScreenStopReason | null {
   if (typeof value !== 'string' || value.length === 0) return null;
-  return KNOWN_STOP_REASONS.has(value as RemoteScreenStopReason)
-    ? (value as RemoteScreenStopReason)
-    : 'other';
+  return KNOWN_STOP_REASONS.has(value as RemoteScreenStopReason) ? (value as RemoteScreenStopReason) : 'other';
 }
 
 export function parseLockStatus(
@@ -81,9 +57,7 @@ export function parseLockStatus(
   fallback: RemoteScreenLockStatus = 'notRequested',
 ): RemoteScreenLockStatus {
   if (typeof value !== 'string' || value.length === 0) return fallback;
-  return KNOWN_LOCK_STATUSES.has(value as RemoteScreenLockStatus)
-    ? (value as RemoteScreenLockStatus)
-    : 'other';
+  return KNOWN_LOCK_STATUSES.has(value as RemoteScreenLockStatus) ? (value as RemoteScreenLockStatus) : 'other';
 }
 
 export function parseScope(value: unknown): RemoteScreenScope | null {
@@ -156,12 +130,12 @@ export function heartbeatIntervalMs(idleTimeoutSecs: number | null | undefined):
 }
 
 /**
- * Returns true whenever the app is not actively in the foreground (`inactive`, `background`,
- * `unknown`, `extension`), so the iOS/Android app switcher never retains a screenshot of the
- * remote computer.
+ * True while the app is leaving or behind another (`inactive`, `background`), so the iOS/Android app
+ * switcher never retains a screenshot of the remote computer. `unknown` is only "not said yet" and
+ * may never be followed by a change, so it does not cover.
  */
 export function shouldCoverForAppState(appState: string): boolean {
-  return appState !== 'active';
+  return appState === 'inactive' || appState === 'background';
 }
 
 export type LockReceiptKind =
@@ -194,25 +168,21 @@ export function interpretLockOutcome(
 }
 
 /**
- * Builds `/api/remoteScreenStart` parameters, always sending explicit `accessLevel` and
- * `takeControl` so newer servers distinguish modern clients from 13.10.0 clients that omit both
- * and rely on automatic control takeover.
+ * Builds `/api/remoteScreenStart` parameters. `clipboardSwitch` says this phone knows the
+ * computer's own clipboard setting, so the computer applies it; for phones that don't send it the
+ * clipboard stays on, as they expect. Older computers ignore it.
  */
 export function buildRemoteScreenStartParams(
   options: RemoteScreenStartOptions,
   deviceName: string,
   defaultMaxPixels: number,
 ): Record<string, unknown> {
-  const accessLevel: RemoteScreenAccessLevel =
-    options.accessLevel ?? (options.viewOnly === true ? 'view' : 'control');
   const params: Record<string, unknown> = {
     maxPixels: options.maxPixels ?? defaultMaxPixels,
     deviceName,
     waitForApproval: options.waitForApproval ?? true,
-    accessLevel,
-    takeControl: options.takeControl === true,
+    clipboardSwitch: true,
   };
-  if (options.viewOnly !== undefined) params.viewOnly = options.viewOnly;
   if (options.leaseId !== undefined) params.leaseId = options.leaseId;
   if (options.display !== undefined) params.display = options.display;
   if (options.windowId !== undefined) params.windowId = options.windowId;
@@ -232,18 +202,9 @@ export function shouldRequestLockOnClose(
   return stoppedReason === null && hasReadySession && lockOnEnd;
 }
 
-export type ControlAskStatus = 'idle' | 'waiting' | 'declined' | 'timeout' | 'failed';
-
 export type SecurityOverlayMode =
   | { kind: 'reconnecting'; timedOut?: boolean }
   | { kind: 'locked' }
-  | {
-      kind: 'downgraded';
-      hostReadOnly?: boolean;
-      takingControl?: boolean;
-      controlAskStatus?: ControlAskStatus;
-    }
-  | { kind: 'controlHeld'; holderName: string | null; takingControl?: boolean }
   | { kind: 'stopped'; reason: RemoteScreenStopReason };
 
 export type ResolveSecurityOverlayInput = {
@@ -253,13 +214,6 @@ export type ResolveSecurityOverlayInput = {
   hasReadySession: boolean;
   pageDisconnected: boolean;
   locked: boolean;
-  effectiveHasControl: boolean;
-  effectiveGranted: RemoteScreenAccessLevel;
-  effectiveHolder: string | null;
-  downgradedOnReconnect: boolean;
-  hostReadOnly: boolean;
-  takingControl: boolean;
-  controlAskStatus: ControlAskStatus;
 };
 
 /**
@@ -269,9 +223,7 @@ export type ResolveSecurityOverlayInput = {
  * - Routes computer-locked state into a proper lower-deck / side-panel card instead of floating
  *   over an active-looking trackpad.
  */
-export function resolveSecurityOverlayMode(
-  input: ResolveSecurityOverlayInput,
-): SecurityOverlayMode | null {
+export function resolveSecurityOverlayMode(input: ResolveSecurityOverlayInput): SecurityOverlayMode | null {
   if (input.leaving || input.lockReceipt !== 'not_requested') {
     return null;
   }
@@ -286,25 +238,6 @@ export function resolveSecurityOverlayMode(
   }
   if (input.locked) {
     return { kind: 'locked' };
-  }
-  if (
-    !input.effectiveHasControl &&
-    input.effectiveHolder !== null &&
-    input.effectiveGranted === 'control'
-  ) {
-    return {
-      kind: 'controlHeld',
-      holderName: input.effectiveHolder,
-      takingControl: input.takingControl,
-    };
-  }
-  if (input.downgradedOnReconnect) {
-    return {
-      kind: 'downgraded',
-      hostReadOnly: input.hostReadOnly || input.effectiveGranted === 'view',
-      takingControl: input.takingControl,
-      controlAskStatus: input.controlAskStatus,
-    };
   }
   return null;
 }

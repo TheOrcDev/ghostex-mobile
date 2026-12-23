@@ -9,6 +9,7 @@ import { useMemo, useRef, type ReactNode } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { WIDE_MAX_WIDTH } from '../../components/common/dialog/DialogSheet';
+import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { useReduceMotion } from '../../components/common/reduceMotion';
 import { useGrabberDrag } from '../../components/common/useGrabberDrag';
 import { useSheetPresence } from '../../components/common/useSheetPresence';
@@ -90,9 +91,8 @@ export default function ViewerDialog({
       accessibilityViewIsModal
       accessibilityLabel={data.title}
     >
-      <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessibilityRole="button" accessibilityLabel={RemoteScreenCopy.cancel}>
-        <Animated.View style={[styles.backdrop, { opacity: progress }]} />
-      </Pressable>
+      <Animated.View style={[styles.backdrop, { opacity: progress }]} pointerEvents="none" />
+      <SheetBackdrop onPress={onDismiss} hasCloseButton={data.actions.length > 0} />
       <View
         style={[
           styles.layer,
@@ -160,10 +160,7 @@ export default function ViewerDialog({
                 ]}
               >
                 <Text
-                  style={[
-                    styles.buttonLabel,
-                    action.kind === 'destructive' && { color: REMOTE_SCREEN_COLORS.danger },
-                  ]}
+                  style={[styles.buttonLabel, action.kind === 'destructive' && { color: REMOTE_SCREEN_COLORS.danger }]}
                 >
                   {action.label}
                 </Text>

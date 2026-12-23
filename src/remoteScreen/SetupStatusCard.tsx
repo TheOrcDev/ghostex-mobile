@@ -26,10 +26,7 @@ export type SetupChecklistRow = {
 };
 
 /** Builds the OS-specific checklist rows. */
-export function buildSetupChecklistRows(
-  computerName: string,
-  model: RemoteScreenEntryModel,
-): SetupChecklistRow[] {
+export function buildSetupChecklistRows(computerName: string, model: RemoteScreenEntryModel): SetupChecklistRow[] {
   const status = model.status;
   if (status === null) return [];
   const target = computerName || status.computer || 'this computer';
@@ -39,17 +36,26 @@ export function buildSetupChecklistRows(
   const isLinux = !isMac && (platform.startsWith('linux') || stepById.has('portal'));
 
   const enabledDone = status.enabled && status.helperInstalled;
-  const phoneAllowedDone =
-    status.deviceApproval.state === 'approved' || status.deviceApproval.state === 'notRequired';
+  const phoneAllowedDone = status.deviceApproval.state === 'approved' || status.deviceApproval.state === 'notRequired';
 
+  const helperStep = status.helperInstalled ? undefined : stepById.get('helper');
   const rows: SetupChecklistRow[] = [
-    {
-      id: 'enabled',
-      title: RemoteScreenCopy.setupStepRemoteOn,
-      detail: RemoteScreenCopy.setupStepRemoteOnDetail,
-      done: enabledDone,
-      fixStep: stepById.get('enabled')?.detail || `Open Settings > Devices > Remote screen on ${target} and turn it on.`,
-    },
+    helperStep !== undefined
+      ? {
+          id: 'enabled',
+          title: helperStep.title,
+          detail: helperStep.detail,
+          done: false,
+          fixStep: helperStep.detail,
+        }
+      : {
+          id: 'enabled',
+          title: RemoteScreenCopy.setupStepRemoteOn,
+          detail: RemoteScreenCopy.setupStepRemoteOnDetail,
+          done: enabledDone,
+          fixStep:
+            stepById.get('enabled')?.detail || `Open Settings > Devices > Remote screen on ${target} and turn it on.`,
+        },
   ];
 
   if (isMac) {
@@ -81,15 +87,14 @@ export function buildSetupChecklistRows(
     );
   } else if (isLinux) {
     const portalStep = stepById.get('portal');
-    const portalDone = portalStep ? portalStep.status === 'ready' : status.canSee;
+    const portalDone = portalStep ? portalStep.status !== 'missing' : status.canSee;
     rows.push({
       id: 'portal',
       title: RemoteScreenCopy.setupStepPortal,
       detail: RemoteScreenCopy.setupStepPortalDetail,
       done: portalDone,
       fixStep:
-        portalStep?.detail ||
-        `Allow screen sharing on ${target}'s desktop portal when prompted on first connect.`,
+        portalStep?.detail || `Allow screen sharing on ${target}'s desktop portal when prompted on first connect.`,
     });
   }
 
@@ -102,6 +107,12 @@ export function buildSetupChecklistRows(
   });
 
   return rows;
+}
+
+/** What is left to do on the computer itself; the card shows only while this is above zero. */
+export function setupStepsLeft(rows: readonly SetupChecklistRow[]): number {
+  // After Allow once the phone is asked about again next time, so that row alone never keeps the card.
+  return rows.filter((row) => !row.done && row.id !== 'phoneAllowed').length;
 }
 
 export function buildSetupFixStepsText(computerName: string, rows: readonly SetupChecklistRow[]): string {
@@ -130,7 +141,7 @@ export function SetupStatusCard({
   const [copied, setCopied] = useState(false);
 
   const rows = useMemo(() => buildSetupChecklistRows(computerName, model), [computerName, model]);
-  const remaining = useMemo(() => rows.filter((r) => !r.done).length, [rows]);
+  const remaining = setupStepsLeft(rows);
 
   const copySteps = useCallback(() => {
     const text =
@@ -158,11 +169,7 @@ export function SetupStatusCard({
           </Text>
         </View>
         {rows.map((row, index) => (
-          <View
-            key={row.id}
-            testID={`setup-step-${row.id}`}
-            style={[styles.row, index === 0 ? styles.rowFirst : null]}
-          >
+          <View key={row.id} testID={`setup-step-${row.id}`} style={[styles.row, index === 0 ? styles.rowFirst : null]}>
             <View style={styles.iconWrap}>
               {row.done ? (
                 <RemoteScreenIcon
@@ -189,9 +196,7 @@ export function SetupStatusCard({
             onPress={copySteps}
             style={({ pressed }) => [styles.button, pressed ? styles.buttonPressed : null]}
           >
-            <Text style={styles.buttonLabel}>
-              {copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyTheSteps}
-            </Text>
+            <Text style={styles.buttonLabel}>{copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyTheSteps}</Text>
           </Pressable>
         </View>
       </View>

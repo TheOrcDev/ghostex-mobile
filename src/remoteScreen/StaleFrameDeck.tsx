@@ -28,7 +28,6 @@ import {
 export const STALE_PICTURE_OPACITY = 0.4;
 
 export type StaleFrameDeckProps = {
-  health: RemoteScreenConnectionHealth;
   /** True when Save data (720p cellular preset) is already active — hides "Use a smaller picture". */
   cellularActive: boolean;
   /** When true, styles the card as a floating landscape side panel (`16i-stale-land`). */
@@ -39,7 +38,6 @@ export type StaleFrameDeckProps = {
 };
 
 export function StaleFrameDeck({
-  health,
   cellularActive,
   landscape = false,
   onUseSmallerPicture,
@@ -117,11 +115,7 @@ export function WeakLinkSuggestionRow({
       style={({ pressed }) => [styles.banner, pressed ? styles.bannerPressed : null]}
     >
       <RemoteScreenIcon name="wifi-off" size={16} color={REMOTE_SCREEN_COLORS.slow} strokeWidth={1.9} />
-      <Text
-        numberOfLines={1}
-        maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
-        style={styles.bannerText}
-      >
+      <Text numberOfLines={1} maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale} style={styles.bannerText}>
         {RemoteScreenCopy.useSmallerPicture}
       </Text>
     </Pressable>

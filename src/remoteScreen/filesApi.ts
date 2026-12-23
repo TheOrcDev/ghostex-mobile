@@ -268,19 +268,27 @@ export function mimeTypeForFileName(name: string): string {
   return MIME_BY_EXTENSION[extensionOf(name)] ?? 'application/octet-stream';
 }
 
-/** Extracts `{"error": ...}` or plain-text refusal from voxl or gxserver proxy responses. */
+/** A sentence written for people, not a short internal reason such as `uploads are disabled`. */
+function isSentence(text: string): boolean {
+  return /^\p{Lu}.*[.!?]$/su.test(text);
+}
+
+/**
+ * What to say about a refused file request: the computer's own words when they are a sentence,
+ * else the phone's words for that status.
+ */
 export function parseFilesError(body: string, status: number): string {
   const trimmed = body.trim();
   if (trimmed.length > 0) {
     try {
       const parsed = JSON.parse(trimmed) as { error?: unknown };
-      if (typeof parsed.error === 'string' && parsed.error.trim().length > 0) {
+      if (typeof parsed.error === 'string' && isSentence(parsed.error.trim())) {
         return parsed.error.trim();
       }
     } catch {
       // Plain text error body (e.g. from gxserver proxy.rs)
     }
-    if (!trimmed.startsWith('<')) {
+    if (isSentence(trimmed)) {
       return trimmed.length > 160 ? `${trimmed.slice(0, 159)}…` : trimmed;
     }
   }
@@ -288,7 +296,7 @@ export function parseFilesError(body: string, status: number): string {
   if (status === 404) return RemoteScreenFilesErrorCopy.notFound;
   if (status === 413) return RemoteScreenFilesErrorCopy.tooLarge;
   if (status === 507) return RemoteScreenFilesErrorCopy.noSpace;
-  return status > 0 ? RemoteScreenFilesErrorCopy.httpFailed(status) : RemoteScreenFilesErrorCopy.noAnswer;
+  return status > 0 ? RemoteScreenFilesErrorCopy.httpFailed : RemoteScreenFilesErrorCopy.noAnswer;
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -298,11 +306,12 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function isAbortError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const name = error.name.toLowerCase();
-  const message = error.message.toLowerCase();
-  return name === 'aborterror' || message.includes('cancel') || message.includes('abort');
+/** The system's own download error only carries the status inside its text (`… HTTP 403`). */
+function downloadErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  if (message === RemoteScreenFilesErrorCopy.downloadIncomplete) return message;
+  const status = /\b([45]\d{2})\b/u.exec(message);
+  return status === null ? RemoteScreenFilesErrorCopy.downloadFailed : parseFilesError('', Number(status[1]));
 }
 
 /** Lists a shared folder (`""` is the shared root / Home). */
@@ -358,9 +367,7 @@ export async function listRemoteFiles(
   }
 }
 
-export type HandedFileResult =
-  | { kind: 'picture'; uri: string; name: string; mediaType: string }
-  | { kind: 'handled' };
+export type HandedFileResult = { kind: 'picture'; uri: string; name: string; mediaType: string } | { kind: 'handled' };
 
 /**
  * Hands a completed download to the phone: pictures return metadata for the in-app picture viewer;
@@ -554,10 +561,7 @@ type RemoteScreenFilesState = {
   clearViewer: (viewerUri: string) => void;
 };
 
-function updateTransferList(
-  viewerKey: string,
-  updater: (current: RemoteTransfer[]) => RemoteTransfer[],
-): void {
+function updateTransferList(viewerKey: string, updater: (current: RemoteTransfer[]) => RemoteTransfer[]): void {
   useRemoteScreenFilesStore.setState((state) => {
     const current = state.transfersByViewer[viewerKey] ?? [];
     const next = trimFinishedTransfers(updater(current));
@@ -570,11 +574,7 @@ function updateTransferList(
   });
 }
 
-function patchTransfer(
-  viewerKey: string,
-  transferId: string,
-  patch: Partial<RemoteTransfer>,
-): RemoteTransfer | null {
+function patchTransfer(viewerKey: string, transferId: string, patch: Partial<RemoteTransfer>): RemoteTransfer | null {
   let updated: RemoteTransfer | null = null;
   updateTransferList(viewerKey, (current) =>
     current.map((item) => {
@@ -584,6 +584,16 @@ function patchTransfer(
     }),
   );
   return updated;
+}
+
+type TransferHandle<T> = { promise: Promise<T>; cancel: () => void };
+
+function startTransfer<T>(start: () => TransferHandle<T>): TransferHandle<T> {
+  try {
+    return start();
+  } catch (error) {
+    return { promise: Promise.reject(error), cancel: () => undefined };
+  }
 }
 
 function runDownloadTask(
@@ -597,20 +607,23 @@ function runDownloadTask(
   const url = buildRemoteFilesUrl(viewerUri, 'download', { path: remotePath });
   const knownSize = entry.dir ? 0 : Math.max(0, entry.size);
 
-  const handle = activeTransport.download({
-    url,
-    fileName: saveName,
-    transferId,
-    onProgress: (bytesWritten, reportedTotal) => {
-      if (cancelledIds.has(transferId)) return;
-      const totalBytes = reportedTotal > 0 ? reportedTotal : knownSize;
-      patchTransfer(viewerKey, transferId, {
-        bytesMoved: Math.max(0, bytesWritten),
-        totalBytes,
-        percent: computePercent(bytesWritten, totalBytes),
-      });
-    },
-  });
+  // A full disk throws before there is a promise, which would leave the row running for good.
+  const handle = startTransfer(() =>
+    activeTransport.download({
+      url,
+      fileName: saveName,
+      transferId,
+      onProgress: (bytesWritten, reportedTotal) => {
+        if (cancelledIds.has(transferId)) return;
+        const totalBytes = reportedTotal > 0 ? reportedTotal : knownSize;
+        patchTransfer(viewerKey, transferId, {
+          bytesMoved: Math.max(0, bytesWritten),
+          totalBytes,
+          percent: computePercent(bytesWritten, totalBytes),
+        });
+      },
+    }),
+  );
   activeHandles.set(transferId, handle.cancel);
 
   void handle.promise
@@ -633,13 +646,13 @@ function runDownloadTask(
     .catch((error) => {
       activeHandles.delete(transferId);
       activeTransport.cleanupLocalDir(transferId);
-      if (cancelledIds.delete(transferId) || isAbortError(error)) {
+      if (cancelledIds.delete(transferId)) {
         updateTransferList(viewerKey, (current) => current.filter((item) => item.id !== transferId));
         return;
       }
       patchTransfer(viewerKey, transferId, {
         status: 'failed',
-        error: errorMessage(error, RemoteScreenFilesErrorCopy.downloadFailed),
+        error: downloadErrorMessage(error),
       });
     });
 }
@@ -660,20 +673,22 @@ function pumpUploads(viewerKey: string): void {
   const url = buildRemoteFilesUrl(viewerUri, 'upload', { path: folder, name: safeName });
   const knownSize = typeof file.size === 'number' && file.size > 0 ? file.size : 0;
 
-  const handle = activeTransport.upload({
-    url,
-    localUri: file.uri,
-    mimeType: file.mimeType ?? mimeTypeForFileName(safeName),
-    onProgress: (bytesSent, reportedTotal) => {
-      if (cancelledIds.has(transferId)) return;
-      const totalBytes = reportedTotal > 0 ? reportedTotal : knownSize;
-      patchTransfer(viewerKey, transferId, {
-        bytesMoved: Math.max(0, bytesSent),
-        totalBytes,
-        percent: computePercent(bytesSent, totalBytes),
-      });
-    },
-  });
+  const handle = startTransfer(() =>
+    activeTransport.upload({
+      url,
+      localUri: file.uri,
+      mimeType: file.mimeType ?? mimeTypeForFileName(safeName),
+      onProgress: (bytesSent, reportedTotal) => {
+        if (cancelledIds.has(transferId)) return;
+        const totalBytes = reportedTotal > 0 ? reportedTotal : knownSize;
+        patchTransfer(viewerKey, transferId, {
+          bytesMoved: Math.max(0, bytesSent),
+          totalBytes,
+          percent: computePercent(bytesSent, totalBytes),
+        });
+      },
+    }),
+  );
   activeHandles.set(transferId, handle.cancel);
 
   void handle.promise
@@ -710,15 +725,15 @@ function pumpUploads(viewerKey: string): void {
         });
       }
     })
-    .catch((error) => {
+    .catch(() => {
       activeHandles.delete(transferId);
-      if (cancelledIds.delete(transferId) || isAbortError(error)) {
+      if (cancelledIds.delete(transferId)) {
         updateTransferList(viewerKey, (current) => current.filter((item) => item.id !== transferId));
         return;
       }
       patchTransfer(viewerKey, transferId, {
         status: 'failed',
-        error: errorMessage(error, RemoteScreenFilesErrorCopy.uploadFailed),
+        error: RemoteScreenFilesErrorCopy.uploadFailed,
       });
     })
     .finally(() => {
@@ -897,7 +912,9 @@ export const useRemoteScreenFilesStore = create<RemoteScreenFilesState>(() => ({
 /** Current session's transfer rows (newest first). */
 export function useRemoteScreenTransfers(viewerUri: string | null): readonly RemoteTransfer[] {
   const key = viewerUri ? viewerKeyFor(viewerUri) : '';
-  return useRemoteScreenFilesStore((state) => (key ? (state.transfersByViewer[key] ?? EMPTY_TRANSFERS) : EMPTY_TRANSFERS));
+  return useRemoteScreenFilesStore((state) =>
+    key ? (state.transfersByViewer[key] ?? EMPTY_TRANSFERS) : EMPTY_TRANSFERS,
+  );
 }
 
 /** True while any upload or download for this viewer is still running (drives the Controls accent dot). */

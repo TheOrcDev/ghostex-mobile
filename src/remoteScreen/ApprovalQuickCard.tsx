@@ -18,11 +18,7 @@ import { useTranscriptTheme } from '../chat/native/transcript/theme';
 import { GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
 import { SnapshotCopy } from './snapshotCopy';
-import {
-  resolveFailedRetryDecision,
-  type ApprovalUiState,
-  type TypedApprovalTarget,
-} from './snapshotModel';
+import { resolveFailedRetryDecision, type ApprovalUiState, type TypedApprovalTarget } from './snapshotModel';
 import { DeckButton, REMOTE_SCREEN_COLORS, RemoteScreenIcon, useRemoteScreenAppearance, viewerFg74 } from './ui';
 
 export type ApprovalQuickCardProps = {
@@ -85,7 +81,11 @@ export default function ApprovalQuickCard({
     let iconName: 'circle-check' | 'square-rounded-x' | 'clock' | 'shield-lock' = 'circle-check';
     let iconColor: string = REMOTE_SCREEN_COLORS.good;
     let title: string = SnapshotCopy.allowedTitle;
-    let line: string = SnapshotCopy.allowedLine(actor, approval.summary);
+    let line: string = SnapshotCopy.allowedLine(
+      actor,
+      // The marked and shortened text the card showed, never the raw command.
+      isShellTool(approval.tool) ? (commandDisplay?.previewText ?? null) : null,
+    );
 
     if (receipt.status === 'denied') {
       iconName = 'square-rounded-x';
@@ -96,7 +96,7 @@ export default function ApprovalQuickCard({
       iconName = 'circle-check';
       iconColor = fg74;
       title = SnapshotCopy.alreadyAnsweredTitle;
-      line = SnapshotCopy.alreadyAnsweredLine(computerName);
+      line = SnapshotCopy.alreadyAnsweredLine;
     } else if (receipt.status === 'expired') {
       iconName = 'clock';
       iconColor = REMOTE_SCREEN_COLORS.slow;
@@ -143,7 +143,7 @@ export default function ApprovalQuickCard({
       <View style={styles.header}>
         <RemoteScreenIcon name="shield-check" size={18} color={REMOTE_SCREEN_COLORS.confirm} strokeWidth={1.9} />
         <View style={styles.headerText}>
-          <Text style={styles.title}>{SnapshotCopy.approvalTitle(actor)}</Text>
+          <Text style={styles.title}>{SnapshotCopy.approvalTitle(actor, isShellTool(approval.tool))}</Text>
           <Text style={styles.caption}>{SnapshotCopy.approvalSub(approval.tool, approval.projectName)}</Text>
         </View>
       </View>

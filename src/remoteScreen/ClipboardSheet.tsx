@@ -41,6 +41,10 @@ export type RemoteClipboardDirection = 'send' | 'copy';
 export type PhoneClipboardState =
   | { kind: 'loading' }
   | { kind: 'empty' }
+  /** iOS: there is text, not read yet, because reading it makes iOS ask. */
+  | { kind: 'unread' }
+  /** iOS: there is text, but the person said no to reading it. */
+  | { kind: 'denied' }
   | { kind: 'nonText' }
   | { kind: 'text'; text: string };
 
@@ -59,9 +63,7 @@ export type RemoteClipboardSendFailureReason =
   | 'timeout'
   | 'failed';
 
-export type RemoteClipboardSendResult =
-  | { ok: true }
-  | { ok: false; reason?: RemoteClipboardSendFailureReason };
+export type RemoteClipboardSendResult = { ok: true } | { ok: false; reason?: RemoteClipboardSendFailureReason };
 
 export type ClipboardSendFailureView = {
   icon: 'clipboard-off' | 'eye' | 'alert-circle';
@@ -89,8 +91,8 @@ export function resolveClipboardSendFailure(
       return {
         icon: 'eye',
         tone: 'muted',
-        title: RemoteScreenCopy.clipboardViewOnlyTitle,
-        body: RemoteScreenCopy.clipboardViewOnlyBody(computerName),
+        title: RemoteScreenCopy.cannotControl.title(computerName),
+        body: RemoteScreenCopy.cannotControl.body(computerName),
         canRetry: false,
       };
     case 'inputPaused':
@@ -218,6 +220,17 @@ export async function readPhoneClipboard(
     return { kind: 'empty' };
   } catch {
     return { kind: 'empty' };
+  }
+}
+
+/** Whether the phone has text to send, without reading it (reading makes iOS ask). */
+export async function phoneClipboardHasText(
+  provider: PhoneClipboardProvider = defaultClipboardProvider,
+): Promise<boolean> {
+  try {
+    return (await provider.hasStringAsync()) || (await provider.hasUrlAsync?.()) === true;
+  } catch {
+    return false;
   }
 }
 
@@ -369,8 +382,8 @@ export type ClipboardSheetProps = {
   clipboardEnabled: boolean;
   /** From `RemoteScreenStatus.locked`. */
   locked?: boolean;
-  /** View-only sessions cannot send clipboard text to the computer. */
-  viewOnly?: boolean;
+  /** The computer takes no input from this phone now, clipboard text included. */
+  cannotControl?: boolean;
   /** Latest computer clipboard pushed reactively by the viewer bridge. */
   computerClipboard?: RemoteComputerClipboard;
   bridge: RemoteClipboardBridge;
@@ -393,7 +406,7 @@ export default function ClipboardSheet({
   remoteOs = 'macos',
   clipboardEnabled,
   locked = false,
-  viewOnly = false,
+  cannotControl = false,
   computerClipboard,
   bridge,
   onOpenFiles,
@@ -420,13 +433,18 @@ export default function ClipboardSheet({
   const gate = resolveClipboardGate({ clipboardEnabled, locked });
   const pasteShortcut = useMemo(() => pasteShortcutForOs(remoteOs), [remoteOs]);
 
-  const refreshPhoneClipboard = useCallback(async () => {
-    const seq = ++readSeqRef.current;
-    setPhoneClip({ kind: 'loading' });
-    const next = await readPhoneClipboard(clipboardProvider);
-    if (seq !== readSeqRef.current) return;
-    setPhoneClip(next);
-  }, [clipboardProvider]);
+  const refreshPhoneClipboard = useCallback(
+    async (asked: boolean) => {
+      const seq = ++readSeqRef.current;
+      setPhoneClip({ kind: 'loading' });
+      const hasText = Platform.OS === 'ios' && (await phoneClipboardHasText(clipboardProvider));
+      const next: PhoneClipboardState =
+        hasText && !asked ? { kind: 'unread' } : await readPhoneClipboard(clipboardProvider);
+      if (seq !== readSeqRef.current) return;
+      setPhoneClip(hasText && next.kind === 'empty' ? { kind: 'denied' } : next);
+    },
+    [clipboardProvider],
+  );
 
   const refreshRemoteClipboard = useCallback(async () => {
     if (bridge.readComputerClipboard === undefined) return;
@@ -462,17 +480,22 @@ export default function ClipboardSheet({
   useEffect(() => {
     if (!visible || gate !== 'ready') return;
     if (direction === 'send') {
-      void refreshPhoneClipboard();
+      void refreshPhoneClipboard(false);
     } else {
       void refreshRemoteClipboard();
     }
   }, [visible, gate, direction, refreshPhoneClipboard, refreshRemoteClipboard]);
 
+  // Text copied on the computer while the sheet is open is newer than what was read before it.
+  useEffect(() => {
+    setFetchedRemote(null);
+  }, [computerClipboard]);
+
   // Prefer live pushed remote clipboard when available, else on-demand read result.
   const effectiveRemote: RemoteComputerClipboard =
     fetchedRemote !== null && fetchedRemote.kind !== 'empty'
       ? fetchedRemote
-      : computerClipboard ?? fetchedRemote ?? { kind: 'empty' };
+      : (computerClipboard ?? fetchedRemote ?? { kind: 'empty' });
 
   const handleSelectDirection = useCallback((next: RemoteClipboardDirection) => {
     setDirection(next);
@@ -546,12 +569,7 @@ export default function ClipboardSheet({
             body={RemoteScreenCopy.clipboardLockedBody}
             appearance={appearance}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -566,12 +584,7 @@ export default function ClipboardSheet({
             body={RemoteScreenCopy.clipboardOffBody}
             appearance={appearance}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -611,32 +624,22 @@ export default function ClipboardSheet({
             onPress={handlePasteThereNow}
             style={styles.primaryAction}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
 
-    if (viewOnly) {
+    if (cannotControl) {
       return (
         <>
           <MiddleState
             icon="eye"
             iconColor={fg74}
-            title={RemoteScreenCopy.clipboardViewOnlyTitle}
-            body={RemoteScreenCopy.clipboardViewOnlyBody(computerName)}
+            title={RemoteScreenCopy.cannotControl.title(computerName)}
+            body={RemoteScreenCopy.cannotControl.body(computerName)}
             appearance={appearance}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -644,11 +647,7 @@ export default function ClipboardSheet({
     if (sendPhase === 'failed') {
       const failure = resolveClipboardSendFailure(sendFailureReason, computerName);
       const failureIconColor =
-        failure.tone === 'warning'
-          ? REMOTE_SCREEN_COLORS.slow
-          : failure.tone === 'danger'
-            ? appearance.danger
-            : fg74;
+        failure.tone === 'warning' ? REMOTE_SCREEN_COLORS.slow : failure.tone === 'danger' ? appearance.danger : fg74;
       return (
         <>
           <MiddleState
@@ -668,12 +667,7 @@ export default function ClipboardSheet({
               style={styles.primaryAction}
             />
           ) : null}
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -706,11 +700,28 @@ export default function ClipboardSheet({
               style={styles.primaryAction}
             />
           ) : null}
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
+        </>
+      );
+    }
+
+    if (phoneClip.kind === 'unread' || phoneClip.kind === 'denied') {
+      const denied = phoneClip.kind === 'denied';
+      return (
+        <>
+          <MiddleState
+            icon="clipboard"
+            iconColor={fg74}
+            title={denied ? RemoteScreenCopy.clipboardDeniedTitle : RemoteScreenCopy.clipboardUnreadTitle}
+            body={denied ? RemoteScreenCopy.clipboardDeniedBody : RemoteScreenCopy.clipboardUnreadBody}
+            appearance={appearance}
+          />
           <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
+            testID="remote-clip-show-text"
+            label={denied ? RemoteScreenCopy.tryAgain : RemoteScreenCopy.clipboardShowText}
+            variant="primary"
             radius={12}
-            onPress={onClose}
+            onPress={() => void refreshPhoneClipboard(true)}
           />
         </>
       );
@@ -730,7 +741,7 @@ export default function ClipboardSheet({
             testID="remote-clip-check-again"
             label={RemoteScreenCopy.clipboardCheckAgain}
             radius={12}
-            onPress={() => void refreshPhoneClipboard()}
+            onPress={() => void refreshPhoneClipboard(false)}
           />
         </>
       );
@@ -772,12 +783,7 @@ export default function ClipboardSheet({
             body={RemoteScreenCopy.clipboardReceiptDetail(receiptCount)}
             appearance={appearance}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -809,12 +815,7 @@ export default function ClipboardSheet({
             onPress={() => void refreshRemoteClipboard()}
             style={styles.primaryAction}
           />
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -839,12 +840,7 @@ export default function ClipboardSheet({
               style={styles.primaryAction}
             />
           ) : null}
-          <DeckButton
-            testID="remote-clip-done"
-            label={RemoteScreenCopy.clipboardDone}
-            radius={12}
-            onPress={onClose}
-          />
+          <DeckButton testID="remote-clip-done" label={RemoteScreenCopy.clipboardDone} radius={12} onPress={onClose} />
         </>
       );
     }
@@ -873,9 +869,7 @@ export default function ClipboardSheet({
 
     return (
       <>
-        <SectionLabel style={styles.sectionLabel}>
-          {RemoteScreenCopy.clipboardOnComputer(computerName)}
-        </SectionLabel>
+        <SectionLabel style={styles.sectionLabel}>{RemoteScreenCopy.clipboardOnComputer(computerName)}</SectionLabel>
         <View style={styles.previewBox} testID="remote-clip-copy-preview">
           <ScrollView nestedScrollEnabled bounces={false} style={styles.previewScroll}>
             <Text style={styles.previewText}>{effectiveRemote.text}</Text>

@@ -31,7 +31,7 @@ import {
 export type UseFreefallDictationOptions = {
   machine: MachineConnectionTarget | null;
   /**
-   * When false (e.g. drawer closed, different tab, or view-only), any in-flight or active
+   * When false (e.g. drawer closed, or a different tab), any in-flight or active
    * dictation recording is stopped immediately and new starts are ignored. Defaults to true.
    */
   active?: boolean;
@@ -86,12 +86,7 @@ export function useFreefallDictation({
       transcribeComputerRecording: (recording, isCancelled) => {
         const target = machineRef.current;
         if (target === null) return Promise.resolve(null);
-        return saveAndTranscribe(
-          target,
-          { kind: 'local', recording },
-          isCancelled,
-          () => undefined,
-        );
+        return saveAndTranscribe(target, { kind: 'local', recording }, isCancelled, () => undefined);
       },
       forgetComputerRecording: (id) => forgetRecording(id),
       messages: {

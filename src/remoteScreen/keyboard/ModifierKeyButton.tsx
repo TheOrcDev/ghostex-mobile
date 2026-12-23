@@ -7,7 +7,14 @@ import type { MutableRefObject } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { Appearance } from '../../theme/useAppearance';
-import { GlobeIcon, KeyCap, REMOTE_SCREEN_COLORS, REMOTE_SCREEN_LAYOUT, type KeyCapState } from '../ui';
+import {
+  GlobeIcon,
+  KeyCap,
+  minimumScaleFor,
+  REMOTE_SCREEN_COLORS,
+  REMOTE_SCREEN_LAYOUT,
+  type KeyCapState,
+} from '../ui';
 import { RemoteScreenKeyboardCopy } from './copy';
 import type { KeyChordController, KeyChordSnapshot, ModifierVisualState } from './KeyChordController';
 import { modifierAccessibilityName, modifierLabel, type ModifierId } from './keysyms';
@@ -96,11 +103,7 @@ export function ModifierKeyButton({
     >
       {id === 'fn' ? (
         <View style={[styles.fnRow, tag !== undefined && styles.fnRowTagged]}>
-          <GlobeIcon
-            size={tag !== undefined ? 12 : compact ? 14 : 15}
-            color={ink}
-            strokeWidth={1.9}
-          />
+          <GlobeIcon size={tag !== undefined ? 12 : compact ? 14 : 15} color={ink} strokeWidth={1.9} />
           <Text
             style={[
               styles.fnLabel,
@@ -110,7 +113,7 @@ export function ModifierKeyButton({
             ]}
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.7}
+            minimumFontScale={minimumScaleFor(tag !== undefined ? 14 : compact ? 13 : 15)}
             maxFontSizeMultiplier={1.18}
           >
             {label}
@@ -126,7 +129,7 @@ export function ModifierKeyButton({
           ]}
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.75}
+          minimumFontScale={minimumScaleFor(tag !== undefined ? 14 : isWordMod || compact ? 13 : 15)}
           maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
         >
           {label}

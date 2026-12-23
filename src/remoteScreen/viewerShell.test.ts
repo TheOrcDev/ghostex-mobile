@@ -36,33 +36,25 @@ mock.module('../chat/rust/machine-link', () => ({ chatMachineLink: () => ({}) })
 mock.module('../machines/pairing', () => ({ pairingDeviceName: () => 'Test iPhone' }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const {
-  buildHostCommandScript,
-  parseHostMessage,
-  withHostBarParam,
-} = require('./hostBridge') as typeof import('./hostBridge');
+const { buildHostCommandScript, parseHostMessage, withHostBarParam } =
+  require('./hostBridge') as typeof import('./hostBridge');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { remoteScreenAndroidWebViewProps } = require('./android/webViewConfig') as typeof import('./android/webViewConfig');
+const { remoteScreenAndroidWebViewProps } =
+  require('./android/webViewConfig') as typeof import('./android/webViewConfig');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const {
-  parseWebViewHealthMessage,
-  reduceConnectionHealth,
-  INITIAL_CONNECTION_HEALTH,
-} = require('./connectionHealth') as typeof import('./connectionHealth');
+const { parseWebViewHealthMessage, reduceConnectionHealth, INITIAL_CONNECTION_HEALTH } =
+  require('./connectionHealth') as typeof import('./connectionHealth');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const {
   SAVE_DATA_MAX_PIXELS,
   buildViewerStartOptions,
   formatInputRefusedNotice,
   resolveCloseBehavior,
-  resolveEffectiveControlHolder,
   resolveFrontWindowTarget,
   resolveHeaderStatusOverride,
   resolveSourceSwitchStrategy,
-  resolveTakeControlAction,
   shouldOpenWebViewSoftKeyboard,
   shouldSuppressReconnectOverlay,
-  shouldUpdateHostReadOnlyFromPage,
 } = require('./viewerSessionLogic') as typeof import('./viewerSessionLogic');
 
 const SCREEN_SRC =
@@ -71,33 +63,21 @@ const SCREEN_SRC =
   fs.readFileSync(path.resolve(__dirname, './viewer/ViewerStage.tsx'), 'utf8');
 
 describe('Remote screen viewer shell regressions', () => {
-  test('hello.readOnly does not lock hostReadOnly on lease servers, and start/restarts preserve scope + explicit accessLevel/takeControl', () => {
-    expect(shouldUpdateHostReadOnlyFromPage(true)).toBe(false);
-    expect(shouldUpdateHostReadOnlyFromPage(false)).toBe(true);
-
-    expect(resolveTakeControlAction({ hasMachine: true, hostReadOnly: false, hasLease: true })).toBe('acquire');
-    expect(resolveTakeControlAction({ hasMachine: true, hostReadOnly: true, hasLease: true })).toBe('startControl');
-
+  test('start and restarts preserve the scope', () => {
     const winTarget = { scope: 'window' as const, windowId: 77, displayId: null, lockWindowScope: true };
     const firstStart = buildViewerStartOptions(winTarget, { saveData: false });
     expect(firstStart).toEqual({
       maxPixels: 1920 * 1080,
-      accessLevel: 'control',
-      takeControl: false,
       windowId: 77,
       lockWindowScope: true,
     });
 
     const cellularRestart = buildViewerStartOptions(winTarget, {
       saveData: true,
-      accessLevel: 'control',
-      takeControl: false,
       leaseId: 'lease-1',
     });
     expect(cellularRestart).toEqual({
       maxPixels: SAVE_DATA_MAX_PIXELS,
-      accessLevel: 'control',
-      takeControl: false,
       leaseId: 'lease-1',
       windowId: 77,
       lockWindowScope: true,
@@ -105,18 +85,18 @@ describe('Remote screen viewer shell regressions', () => {
   });
 
   test('locked single-window switch uses startRemoteScreen restart instead of 403 display/window switch', () => {
-    expect(resolveSourceSwitchStrategy({ currentScope: 'window', windowScopeLocked: true, targetKind: 'display' })).toBe(
-      'restart',
-    );
+    expect(
+      resolveSourceSwitchStrategy({ currentScope: 'window', windowScopeLocked: true, targetKind: 'display' }),
+    ).toBe('restart');
     expect(resolveSourceSwitchStrategy({ currentScope: 'window', windowScopeLocked: true, targetKind: 'window' })).toBe(
       'restart',
     );
-    expect(resolveSourceSwitchStrategy({ currentScope: 'display', windowScopeLocked: false, targetKind: 'display' })).toBe(
-      'inPlace',
-    );
-    expect(resolveSourceSwitchStrategy({ currentScope: 'display', windowScopeLocked: false, targetKind: 'window' })).toBe(
-      'inPlace',
-    );
+    expect(
+      resolveSourceSwitchStrategy({ currentScope: 'display', windowScopeLocked: false, targetKind: 'display' }),
+    ).toBe('inPlace');
+    expect(
+      resolveSourceSwitchStrategy({ currentScope: 'display', windowScopeLocked: false, targetKind: 'window' }),
+    ).toBe('inPlace');
   });
 
   test('hostBridge serializes commands and parses mobileHostV2 page messages without injecting page code', () => {
@@ -192,7 +172,9 @@ describe('Remote screen viewer shell regressions', () => {
       t: 'dragState',
       dragging: true,
     });
-    expect(parseHostMessage(JSON.stringify({ t: 'sourceState', scope: 'window', windowId: 42, state: 'closed' }))).toEqual({
+    expect(
+      parseHostMessage(JSON.stringify({ t: 'sourceState', scope: 'window', windowId: 42, state: 'closed' })),
+    ).toEqual({
       t: 'sourceState',
       scope: 'window',
       windowId: 42,
@@ -252,7 +234,6 @@ describe('Remote screen viewer shell regressions', () => {
         hasReadySession: true,
         stoppedReason: 'idleTimeout',
         lockRequested: true,
-        hostReadOnly: false,
       }),
     ).toEqual({ kind: 'exitImmediately', fireBackgroundLeave: false });
 
@@ -262,7 +243,6 @@ describe('Remote screen viewer shell regressions', () => {
         hasReadySession: true,
         stoppedReason: null,
         lockRequested: false,
-        hostReadOnly: false,
       }),
     ).toEqual({ kind: 'exitImmediately', fireBackgroundLeave: true });
 
@@ -272,7 +252,6 @@ describe('Remote screen viewer shell regressions', () => {
         hasReadySession: true,
         stoppedReason: null,
         lockRequested: true,
-        hostReadOnly: false,
       }),
     ).toEqual({ kind: 'lockAndWait' });
 
@@ -340,50 +319,14 @@ describe('Remote screen viewer shell regressions', () => {
       resolveHeaderStatusOverride({
         openingPhase: 'opening',
         pageDisconnected: false,
-        controlHolderName: null,
-        hasControl: true,
       })?.text,
     ).toBe('Opening…');
     expect(
       resolveHeaderStatusOverride({
         openingPhase: 'live',
         pageDisconnected: true,
-        controlHolderName: null,
-        hasControl: true,
       })?.text,
     ).toBe('Reconnecting');
-    expect(
-      resolveHeaderStatusOverride({
-        openingPhase: 'live',
-        pageDisconnected: false,
-        controlHolderName: 'iPad',
-        hasControl: false,
-      })?.text,
-    ).toBe('iPad has control');
-
-    expect(
-      resolveEffectiveControlHolder({
-        heartbeatHasControl: false,
-        heartbeatHolderName: null,
-        sessionHasControl: true,
-        sessionHolderName: 'iPhone',
-      }),
-    ).toBeNull();
-    expect(
-      resolveEffectiveControlHolder({
-        heartbeatHasControl: null,
-        heartbeatHolderName: null,
-        sessionHasControl: true,
-        sessionHolderName: 'iPhone',
-      }),
-    ).toBeNull();
-    expect(
-      resolveEffectiveControlHolder({
-        heartbeatHasControl: false,
-        heartbeatHolderName: 'iPad',
-        sessionHasControl: true,
-        sessionHolderName: 'iPhone',
-      }),
-    ).toBe('iPad');
+    expect(resolveHeaderStatusOverride({ openingPhase: 'live', pageDisconnected: false })).toBeNull();
   });
 });

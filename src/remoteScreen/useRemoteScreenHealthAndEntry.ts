@@ -32,7 +32,7 @@ import {
   type RemoteScreenEntryStatus,
   type TerminalScreenEntryButtonMode,
 } from './entryModel';
-import { subscribeRemoteScreenState } from './stateStream';
+import { REMOTE_SCREEN_STATE_PUSH_CAPABILITY, subscribeRemoteScreenState } from './stateStream';
 
 function useAppActive(): boolean {
   const [active, setActive] = useState(() => (AppState.currentState ?? 'active') === 'active');
@@ -50,17 +50,6 @@ const SWITCH_TIMEOUT_MS = 15_000;
 function machineDisplayName(machine: MachineConnectionTarget): string {
   const name = (machine as { name?: unknown }).name;
   return typeof name === 'string' && name.length > 0 ? name : machine.host;
-}
-
-function isOlderSwitchError(code: string | null | undefined): boolean {
-  return (
-    code === 'notFound' ||
-    code === 'unknownEndpoint' ||
-    code === 'badRequest' ||
-    code === 'unknownAction' ||
-    code === '' ||
-    code === null
-  );
 }
 
 // ---- Connection Health Hook ----
@@ -119,9 +108,7 @@ export type ReadRemoteScreenEntryResult = {
  * computer that genuinely lacks the `remoteScreen` capability (`unsupported`) from a transient
  * failure (`failed`) so callers preserve their last good state and retry cleanly.
  */
-export async function readRemoteScreenEntry(
-  machine: MachineConnectionTarget,
-): Promise<ReadRemoteScreenEntryResult> {
+export async function readRemoteScreenEntry(machine: MachineConnectionTarget): Promise<ReadRemoteScreenEntryResult> {
   const fetchedAtMs = Date.now();
   const link = chatMachineLink(machine);
   if ((await link.route()) !== 'socket') {
@@ -131,14 +118,13 @@ export async function readRemoteScreenEntry(
     return { outcome: 'unsupported', status: null, source: 'none', fetchedAtMs };
   }
 
-  const entryAnswer = await link.rpc('remoteScreenSwitch', { action: 'entry' }, SWITCH_TIMEOUT_MS);
-  if (entryAnswer.error === null) {
-    const parsed = parseRemoteScreenEntryStatus(entryAnswer.result);
+  // Computers without this capability refuse `entry`, so they are asked the old way only.
+  if (link.capabilities()?.includes(REMOTE_SCREEN_STATE_PUSH_CAPABILITY) === true) {
+    const entryAnswer = await link.rpc('remoteScreenSwitch', { action: 'entry' }, SWITCH_TIMEOUT_MS);
+    const parsed = entryAnswer.error === null ? parseRemoteScreenEntryStatus(entryAnswer.result) : null;
     if (parsed !== null) {
       return { outcome: 'ok', status: parsed, source: 'entry', fetchedAtMs: Date.now() };
     }
-  } else if (!isOlderSwitchError(entryAnswer.error.code)) {
-    // Non-compatibility error (e.g. disconnected mid-call): still try legacy status before giving up.
   }
 
   const legacy = await link.rpc('remoteScreenStatus', {}, SWITCH_TIMEOUT_MS);
@@ -192,7 +178,7 @@ export type UseRemoteScreenEntryResult = {
 };
 
 const EMPTY_MACHINES: readonly MachineConnectionTarget[] = [];
-const EMPTY_ENTRY_MODEL: RemoteScreenEntryModel = buildRemoteScreenEntryModel(null, 'none', 0, null, '');
+const EMPTY_ENTRY_MODEL: RemoteScreenEntryModel = buildRemoteScreenEntryModel(null);
 
 export type UseMachinesScreenEntriesOptions = {
   /**
@@ -258,26 +244,14 @@ function useMachinesScreenEntriesInternal(
       if (res.outcome === 'ok' || res.outcome === 'unsupported') {
         if (res.status !== null) hasGoodByIdRef.current.add(id);
         else hasGoodByIdRef.current.delete(id);
-        const model = buildRemoteScreenEntryModel(
-          res.status,
-          res.source,
-          res.fetchedAtMs,
-          res.fetchedAtMs,
-          machineDisplayName(machine),
-        );
+        const model = buildRemoteScreenEntryModel(res.status);
         setEntriesByMachineId((prev) => ({ ...prev, [id]: model }));
         setFetchedAtByMachineId((prev) => ({ ...prev, [id]: res.fetchedAtMs }));
         setFailedInitialById((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
       } else if (!hasGoodByIdRef.current.has(id)) {
         // Transient initial failure: keep retrying lightly while visible; if a good state already
         // exists in `hasGoodByIdRef`, keep it intact so Open screen does not vanish.
-        const unavailable = buildRemoteScreenEntryModel(
-          null,
-          'none',
-          res.fetchedAtMs,
-          res.fetchedAtMs,
-          machineDisplayName(machine),
-        );
+        const unavailable = buildRemoteScreenEntryModel(null);
         setEntriesByMachineId((prev) => ({ ...prev, [id]: unavailable }));
         setFetchedAtByMachineId((prev) => ({ ...prev, [id]: res.fetchedAtMs }));
         setFailedInitialById((prev) => (prev[id] ? prev : { ...prev, [id]: true }));
@@ -453,8 +427,10 @@ export function useRemoteScreenEntry(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled, machineId],
   );
-  const { entriesByMachineId, fetchedAtByMachineId, loading, refreshAll } =
-    useMachinesScreenEntriesInternal(list, { live, pollMs });
+  const { entriesByMachineId, fetchedAtByMachineId, loading, refreshAll } = useMachinesScreenEntriesInternal(list, {
+    live,
+    pollMs,
+  });
   const [refreshing, setRefreshing] = useState(false);
   const [tickNowMs, setTickNowMs] = useState(() => Date.now());
   const machineRef = useRef(machine);
@@ -489,11 +465,8 @@ export function useRemoteScreenEntry(
   }, [refresh]);
 
   const approvalRemainingMs =
-    model.status !== null
-      ? computeApprovalRemainingMs(model.status.deviceApproval, tickNowMs, fetchedAtMs)
-      : null;
-  const approvalRemainingSecs =
-    approvalRemainingMs !== null ? Math.ceil(approvalRemainingMs / 1000) : null;
+    model.status !== null ? computeApprovalRemainingMs(model.status.deviceApproval, tickNowMs, fetchedAtMs) : null;
+  const approvalRemainingSecs = approvalRemainingMs !== null ? Math.ceil(approvalRemainingMs / 1000) : null;
 
   return { model, loading, refreshing, approvalRemainingSecs, refresh, cancelApproval };
 }
@@ -505,13 +478,13 @@ export function useRemoteScreenEntry(
  */
 export function useTerminalScreenEntry(
   machine: MachineConnectionTarget | null,
-  options: { hasActiveLocalSession?: boolean; enabled?: boolean } = {},
+  options: { enabled?: boolean; live?: boolean } = {},
 ): UseRemoteScreenEntryResult & {
   showEntryButton: boolean;
   buttonMode: TerminalScreenEntryButtonMode;
 } {
-  const entry = useRemoteScreenEntry(machine, { enabled: options.enabled });
-  const buttonMode = resolveTerminalEntryButtonMode(entry.model, options.hasActiveLocalSession === true);
+  const entry = useRemoteScreenEntry(machine, { enabled: options.enabled, live: options.live });
+  const buttonMode = resolveTerminalEntryButtonMode(entry.model);
   return {
     ...entry,
     buttonMode,

@@ -4,8 +4,7 @@
  * `bun test`. Up to 4 shortcuts are stored per computer:
  * - A computer that reports its voice apps (`voiceShortcuts`) gives one button per app shortcut,
  *   with the keys that app uses now (`resolveMicShortcuts`).
- * - An older computer: macOS starts with Skydive (`⌃` `Space`) and Stop (`Esc` `Esc`); Windows
- *   and Linux start empty (`Add a shortcut`).
+ * - A computer that reports none starts empty (`Add a shortcut`).
  */
 
 import { RemoteScreenMicCopy } from '../../copy/remoteScreen';
@@ -63,26 +62,6 @@ export function isMacPlatform(platform?: MicComputerPlatform | null): boolean {
   if (!platform) return true;
   const p = platform.toLowerCase();
   return p === 'macos' || p === 'darwin' || p === 'mac';
-}
-
-export function defaultMicShortcuts(platform?: MicComputerPlatform | null): MicShortcut[] {
-  if (!isMacPlatform(platform)) {
-    return [];
-  }
-  return [
-    {
-      id: 'skydive',
-      label: 'Skydive',
-      icon: 'skydive',
-      keys: ['⌃', 'Space'],
-    },
-    {
-      id: 'stop',
-      label: 'Stop',
-      icon: 'stop',
-      keys: ['Esc', 'Esc'],
-    },
-  ];
 }
 
 export function normalizeMicShortcut(raw: unknown, fallbackId: string): MicShortcut | null {
@@ -150,41 +129,6 @@ export function parseDismissedJson(jsonText: string | null): string[] {
   }
 }
 
-function sameKeys(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((key, i) => key === b[i]);
-}
-
-/** The Mac buttons the phone app started with before computers reported their voice apps. */
-const UNCHANGED_EARLIER_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
-  skydive: ['⌃', 'Space'],
-  stop: ['Esc', 'Esc'],
-};
-
-/**
- * A list stored by the phone app before computers reported their voice apps (no record of
- * removals beside it), taken over once as it is read: on a Mac, a Skydive or Stop button still
- * with its old default keys was never changed and follows the computer from now on, and one
- * missing was removed by the user. Elsewhere the app started empty, so nothing changes. Only
- * here, never on every look: a user who later sets the same keys on purpose keeps them.
- */
-export function adoptEarlierList(
-  stored: readonly MicShortcut[],
-  platform?: MicComputerPlatform | null,
-): { stored: MicShortcut[]; dismissed: string[] } {
-  if (!isMacPlatform(platform)) return { stored: [...stored], dismissed: [] };
-  return {
-    stored: stored.map((item) => {
-      const earlier = UNCHANGED_EARLIER_DEFAULTS[item.id];
-      return item.follows === undefined && earlier !== undefined && sameKeys(item.keys, earlier)
-        ? { ...item, follows: item.id }
-        : item;
-    }),
-    dismissed: Object.keys(UNCHANGED_EARLIER_DEFAULTS).filter(
-      (id) => !stored.some((item) => item.id === id),
-    ),
-  };
-}
-
 /** The user picked keys for this button in the sheet: it no longer follows the computer. */
 export function takeOverShortcut(item: MicShortcut, keys: string[]): MicShortcut {
   const { follows: _follows, app: _app, keysSource: _keysSource, ...own } = item;
@@ -210,17 +154,14 @@ function fromComputer(shortcut: ComputerVoiceShortcut): MicShortcut {
 /**
  * The buttons to show for one computer.
  *
- * CDXC:RemoteScreen 2026-12-22 DECISION: Voice shortcut bindings come from the computer's own app settings rather than being hard-coded on the phone. A shortcut that follows the computer takes the keys the app uses now; an app the computer no longer has shows no button; a shortcut whose keys the user changed on the phone, and every shortcut they added, stays as they set it; one they removed stays removed. An older computer that reports nothing keeps the phone's own list and its defaults.
+ * CDXC:RemoteScreen 2026-12-22 WHY: Voice shortcut bindings come from the computer's own app settings rather than being hard-coded on the phone. A shortcut that follows the computer takes the keys the app uses now; an app the computer no longer has shows no button; a shortcut whose keys the user changed on the phone, and every shortcut they added, stays as they set it; one they removed stays removed. A computer that reports nothing keeps the phone's own list.
  */
 export function resolveMicShortcuts(
   stored: readonly MicShortcut[] | null,
   dismissed: readonly string[],
   computer: readonly ComputerVoiceShortcut[] | null,
-  platform?: MicComputerPlatform | null,
 ): MicShortcut[] {
-  if (computer === null) {
-    return stored !== null ? [...stored] : defaultMicShortcuts(platform);
-  }
+  if (computer === null) return [...(stored ?? [])];
   if (stored === null) {
     return computer
       .filter((shortcut) => !dismissed.includes(shortcut.id))
@@ -399,35 +340,6 @@ export function micShortcutKeyPresetsForPlatform(
     { label: RemoteScreenMicCopy.presetReturn, keys: ['Return'] },
   ];
 }
-
-/** Quick preset key sequences offered if an external All-keys picker isn't attached yet. */
-export const MIC_SHORTCUT_KEY_PRESETS: readonly MicShortcutKeyPreset[] = [
-  {
-    label: RemoteScreenMicCopy.fnOncePresetLabel,
-    caption: RemoteScreenMicCopy.fnOnceCaption,
-    suggestedTitle: RemoteScreenMicCopy.fnOncePreset,
-    suggestedIcon: 'dictation',
-    keys: ['fn'],
-  },
-  {
-    label: RemoteScreenMicCopy.doubleFnPreset,
-    caption: RemoteScreenMicCopy.doubleFnCaption,
-    keys: ['fn', 'fn'],
-  },
-  { label: RemoteScreenMicCopy.presetControlSpace, keys: ['⌃', 'Space'] },
-  { label: RemoteScreenMicCopy.presetOptionSpace, keys: ['⌥', 'Space'] },
-  { label: RemoteScreenMicCopy.presetCommandSpace, keys: ['⌘', 'Space'] },
-  { label: RemoteScreenMicCopy.presetDoubleEscape, keys: ['Esc', 'Esc'] },
-  { label: RemoteScreenMicCopy.presetEscape, keys: ['Esc'] },
-  { label: RemoteScreenMicCopy.presetReturn, keys: ['Return'] },
-  {
-    label: RemoteScreenMicCopy.presetWinDictation,
-    caption: RemoteScreenMicCopy.dictationPresetTitle,
-    suggestedTitle: RemoteScreenMicCopy.dictationPresetTitle,
-    suggestedIcon: 'dictation',
-    keys: ['Win', 'H'],
-  },
-];
 
 /** Formats elapsed seconds as `M:SS` (e.g. `0:42`, `1:05`) matching. */
 export function formatMicElapsed(totalSeconds: number): string {

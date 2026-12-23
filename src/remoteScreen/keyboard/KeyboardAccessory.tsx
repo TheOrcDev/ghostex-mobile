@@ -22,6 +22,7 @@ import {
   DeckCard,
   HashIcon,
   KeyCap,
+  minimumScaleFor,
   KeyboardDismissIcon,
   KeyboardIcon,
   REMOTE_SCREEN_COLORS,
@@ -63,6 +64,8 @@ export { LANDSCAPE_ACCESSORY_HEIGHT, PORTRAIT_ACCESSORY_HEIGHT };
 
 /** Invisible sentinel kept in the hidden IME TextInput so Backspace fires on an empty field. */
 const IME_SENTINEL = '\u200b';
+/** How long after a reset the phone's own text field may still answer with the old text. */
+const STALE_TEXT_MS = 1000;
 
 export type KeyboardAccessoryProps = {
   visible: boolean;
@@ -112,6 +115,8 @@ export default function KeyboardAccessory({
   const wasInteractiveRef = useRef(false);
   const [imeBuffer, setImeBuffer] = useState(IME_SENTINEL);
   const imeValueRef = useRef(IME_SENTINEL);
+  /** Text a reset took out of the field, while the field may still answer with it in front. */
+  const staleTextRef = useRef<{ text: string; until: number } | null>(null);
 
   const isInteractive = visible && !disabled;
   useEffect(() => {
@@ -139,6 +144,7 @@ export default function KeyboardAccessory({
   }, [controller]);
 
   const resetImeBuffer = () => {
+    staleTextRef.current = null;
     imeValueRef.current = IME_SENTINEL;
     setImeBuffer(IME_SENTINEL);
   };
@@ -182,7 +188,17 @@ export default function KeyboardAccessory({
   }, [imeActive, imeBuffer]);
 
   const handleImeTextChange = (next: string) => {
-    const prev = imeValueRef.current;
+    // A fast typist's next key can land in the field before our reset does, so the change still
+    // carries the text that was already typed on the computer. Compare against that text, not the
+    // empty field, or it is all typed a second time.
+    const stale = staleTextRef.current;
+    const incoming = next.split(IME_SENTINEL).join('').normalize('NFC');
+    const stillHasStale =
+      stale !== null &&
+      Date.now() < stale.until &&
+      (incoming.startsWith(stale.text) || (incoming.length >= 8 && stale.text.startsWith(incoming)));
+    if (!stillHasStale) staleTextRef.current = null;
+    const prev = stillHasStale ? `${IME_SENTINEL}${stale.text}` : imeValueRef.current;
     if (next.length === 0) {
       const prevChars = [...prev.split(IME_SENTINEL).join('')];
       const deleteCount = Math.max(1, prevChars.length);
@@ -215,6 +231,10 @@ export default function KeyboardAccessory({
       controller.getSnapshot().pendingConfirm !== null;
     if (shouldTrim) {
       resetImeBuffer();
+      // Short text (an ask-first key such as ⌘Q) is left out: the same letter typed next is new.
+      if (nextChars.length >= 16) {
+        staleTextRef.current = { text: nextClean, until: Date.now() + STALE_TEXT_MS };
+      }
     } else {
       const stored = next.startsWith(IME_SENTINEL) ? next : `${IME_SENTINEL}${next}`;
       imeValueRef.current = stored;
@@ -316,10 +336,14 @@ export default function KeyboardAccessory({
         onPress={() => controller.triggerQuickShortcut(def.modifier, def.keysym)}
       >
         <Text
-          style={[styles.keyText, (isWordShortcut || compact) && styles.wordShortcutText, { color: appearance.foreground }]}
+          style={[
+            styles.keyText,
+            (isWordShortcut || compact) && styles.wordShortcutText,
+            { color: appearance.foreground },
+          ]}
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.72}
+          minimumFontScale={minimumScaleFor(isWordShortcut || compact ? 13 : 15)}
           maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
         >
           {def.label}
@@ -353,7 +377,7 @@ export default function KeyboardAccessory({
         style={[styles.keyText, compact && styles.compactKeyText, { color: appearance.foreground }]}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        minimumFontScale={minimumScaleFor(compact ? 13 : 15)}
         maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
       >
         esc
@@ -387,7 +411,7 @@ export default function KeyboardAccessory({
     </KeyCap>
   );
 
-  // CDXC:RemoteScreen 2026-12-22 DECISION: One switch key at the start of row 2 (first key in
+  // CDXC:RemoteScreen 2026-12-22 WHY: One switch key at the start of row 2 (first key in
   // landscape) toggles between the phone keyboard and the keys page in place, where iOS puts its
   // own 123/ABC key. Brighter primary fill with the terminal's Keys glyph (HashIcon) in the accent
   // colour and "Keys", flipping to KeyboardIcon and "ABC" while the keys page takes the phone
@@ -425,7 +449,7 @@ export default function KeyboardAccessory({
           ]}
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.7}
+          minimumFontScale={minimumScaleFor(compact ? 13 : 14)}
           maxFontSizeMultiplier={1.18}
         >
           {showingKeys ? RemoteScreenKeyboardCopy.abcButton : RemoteScreenKeyboardCopy.keysButton}
@@ -464,6 +488,9 @@ export default function KeyboardAccessory({
         autoCorrect={false}
         autoCapitalize="none"
         spellCheck={false}
+        autoComplete="off"
+        textContentType="none"
+        importantForAutofill="no"
         blurOnSubmit={false}
         disableFullscreenUI={Platform.OS === 'android'}
         showSoftInputOnFocus
@@ -487,11 +514,7 @@ export default function KeyboardAccessory({
             },
           ]}
         >
-          <Text
-            style={[styles.slimPadHint, { color: fg55 }]}
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.3}
-          >
+          <Text style={[styles.slimPadHint, { color: fg55 }]} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {RemoteScreenKeyboardCopy.slimTrackpadHint}
           </Text>
         </DeckCard>

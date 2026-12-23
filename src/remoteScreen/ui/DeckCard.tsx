@@ -9,13 +9,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewProps, type
 import { GhostexStrokeWidth } from '../../theme/palette';
 import type { Appearance } from '../../theme/useAppearance';
 import { RemoteScreenIcon, type RemoteScreenIconName } from './icons';
-import {
-  REMOTE_SCREEN_COLORS,
-  REMOTE_SCREEN_LAYOUT,
-  useRemoteScreenAppearance,
-  viewerFg55,
-  viewerFg74,
-} from './theme';
+import { REMOTE_SCREEN_COLORS, REMOTE_SCREEN_LAYOUT, useRemoteScreenAppearance, viewerFg55, viewerFg74 } from './theme';
 
 export type DeckCardProps = {
   children?: ReactNode;
@@ -138,20 +132,13 @@ export function ListRow({
     <>
       {leading}
       <View style={styles.rowText}>
-        <Text
-          style={[styles.rowTitle, destructive && { color: REMOTE_SCREEN_COLORS.danger }]}
-          numberOfLines={2}
-        >
+        <Text style={[styles.rowTitle, destructive && { color: REMOTE_SCREEN_COLORS.danger }]} numberOfLines={2}>
           {title}
         </Text>
-        {detail !== undefined && detail.length > 0 ? (
-          <Text style={styles.rowDetail}>{detail}</Text>
-        ) : null}
+        {detail !== undefined && detail.length > 0 ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       </View>
       {value !== undefined && value.length > 0 ? (
-        <Text style={[styles.rowValue, valueColor !== undefined ? { color: valueColor } : null]}>
-          {value}
-        </Text>
+        <Text style={[styles.rowValue, valueColor !== undefined ? { color: valueColor } : null]}>{value}</Text>
       ) : null}
       {right}
       {chevron ? <RemoteScreenIcon name="chevron-right" size={16} color={fg55} strokeWidth={2.2} /> : null}
@@ -163,7 +150,10 @@ export function ListRow({
       <Pressable
         testID={testID}
         accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel ?? title}
+        accessibilityLabel={
+          accessibilityLabel ??
+          [title, detail, value].filter((part) => part !== undefined && part.length > 0).join(', ')
+        }
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
@@ -211,11 +201,7 @@ export function SegmentedControl<K extends string>({
   const fg74 = viewerFg74(appearance);
 
   return (
-    <View
-      accessibilityRole="tablist"
-      accessibilityLabel={accessibilityLabel}
-      style={[styles.segTrack, style]}
-    >
+    <View accessibilityRole="tablist" accessibilityLabel={accessibilityLabel} style={[styles.segTrack, style]}>
       {options.map((option) => {
         const active = option.key === selected;
         const ink = active ? appearance.foreground : fg74;
@@ -224,6 +210,7 @@ export function SegmentedControl<K extends string>({
             key={option.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => onSelect(option.key)}
             style={({ pressed }) => [
               styles.segItem,

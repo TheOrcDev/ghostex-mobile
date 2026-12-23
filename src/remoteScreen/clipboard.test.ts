@@ -36,9 +36,12 @@ jest.mock('../copy', () => ({
   DocsCopy: {},
   RemoteScreenCopy: {
     clipboardOffTitle: (computer: string) => `Clipboard is off on ${computer || 'the computer'}`,
-    clipboardOffBody: 'Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.',
-    clipboardViewOnlyTitle: 'You are only watching',
-    clipboardViewOnlyBody: (computer: string) => `Take control to send clipboard text to ${computer || 'the computer'}.`,
+    clipboardOffBody:
+      'Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.',
+    cannotControl: {
+      title: (computer: string) => `Can't control ${computer}`,
+      body: (computer: string) => `Finish the setup on ${computer}.`,
+    },
     clipboardSendFailedTitle: "Couldn't send it",
     clipboardSendFailedBody: (computer: string) => `${computer || 'The computer'} didn't answer. Try again.`,
     clipboardSendStaleBody: (computer: string) =>
@@ -59,12 +62,8 @@ jest.mock('./ui', () => ({
   viewerFg74: () => '',
 }));
 
-const {
-  createVoxlClipboardBridge,
-  readPhoneClipboard,
-  resolveClipboardGate,
-  resolveClipboardSendFailure,
-} = await import('./ClipboardSheet');
+const { createVoxlClipboardBridge, readPhoneClipboard, resolveClipboardGate, resolveClipboardSendFailure } =
+  await import('./ClipboardSheet');
 
 describe('remoteScreen ClipboardSheet logic', () => {
   test('resolveClipboardGate prioritizes locked, then off, then ready', () => {
@@ -159,8 +158,8 @@ describe('remoteScreen ClipboardSheet logic', () => {
     expect(resolveClipboardSendFailure('readOnly', 'MacBook Pro')).toEqual({
       icon: 'eye',
       tone: 'muted',
-      title: 'You are only watching',
-      body: 'Take control to send clipboard text to MacBook Pro.',
+      title: "Can't control MacBook Pro",
+      body: 'Finish the setup on MacBook Pro.',
       canRetry: false,
     });
     expect(resolveClipboardSendFailure('disconnected', 'MacBook Pro')).toEqual({

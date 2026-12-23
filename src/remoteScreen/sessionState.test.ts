@@ -7,12 +7,10 @@ import {
   DEFAULT_HEARTBEAT_INTERVAL_MS,
   heartbeatIntervalMs,
   interpretLockOutcome,
-  parseAccessLevel,
   parseLockStatus,
   parseMicDriver,
   parseMicMode,
   parseNotificationTargetMode,
-  parseOptionalAccessLevel,
   parseScope,
   parseStopReason,
   resolveSecurityOverlayMode,
@@ -45,7 +43,7 @@ describe('remoteScreen sessionState', () => {
     expect(shouldCoverForAppState('active')).toBe(false);
     expect(shouldCoverForAppState('inactive')).toBe(true);
     expect(shouldCoverForAppState('background')).toBe(true);
-    expect(shouldCoverForAppState('unknown')).toBe(true);
+    expect(shouldCoverForAppState('unknown')).toBe(false);
   });
 
   test('interpretLockOutcome never reports confirmed_locked without host locked=true', () => {
@@ -64,15 +62,7 @@ describe('remoteScreen sessionState', () => {
     expect(interpretLockOutcome({ lockRequested: true, lockStatus: 'failed', locked: false })).toBe('lock_failed');
   });
 
-  test('wire parsers handle legacy defaults and fail closed on unknown access levels', () => {
-    expect(parseAccessLevel(undefined)).toBe('control');
-    expect(parseAccessLevel(null)).toBe('control');
-    expect(parseAccessLevel('view')).toBe('view');
-    expect(parseAccessLevel('control')).toBe('control');
-    expect(parseAccessLevel('future-mode')).toBe('view');
-    expect(parseOptionalAccessLevel(null)).toBeNull();
-    expect(parseOptionalAccessLevel('bogus')).toBe('view');
-
+  test('wire parsers handle legacy defaults and unknown values', () => {
     expect(parseStopReason('idleTimeout')).toBe('idleTimeout');
     expect(parseStopReason('futureStopReason')).toBe('other');
     expect(parseStopReason(null)).toBeNull();
@@ -137,41 +127,29 @@ describe('remoteScreen sessionState', () => {
     expect(resolveLockReceiptCopy('lock_denied', 'MacBook Pro')).toEqual({
       tone: 'warning',
       title: 'MacBook Pro is not locked',
-      body: "This phone may only watch, so it can't lock it.",
+      body: "This phone isn't allowed to lock it right now.",
       canRetryLock: false,
     });
     expect(resolveLockReceiptCopy('lock_skipped', 'MacBook Pro')).toEqual({
       tone: 'warning',
       title: 'MacBook Pro is not locked',
-      body: 'Another device is still watching.',
+      body: 'Another device is still using it.',
       canRetryLock: false,
     });
   });
 
-  test('buildRemoteScreenStartParams always sends explicit accessLevel and takeControl on first start', () => {
+  test('buildRemoteScreenStartParams says it knows the clipboard switch and keeps the picked display', () => {
     expect(buildRemoteScreenStartParams({}, 'Test iPhone', 1920 * 1080)).toEqual({
       maxPixels: 1920 * 1080,
       deviceName: 'Test iPhone',
       waitForApproval: true,
-      accessLevel: 'control',
-      takeControl: false,
+      clipboardSwitch: true,
     });
-    expect(buildRemoteScreenStartParams({ viewOnly: true }, 'Test iPhone', 1920 * 1080)).toEqual({
-      maxPixels: 1920 * 1080,
-      deviceName: 'Test iPhone',
-      waitForApproval: true,
-      accessLevel: 'view',
-      takeControl: false,
-      viewOnly: true,
-    });
-    expect(
-      buildRemoteScreenStartParams({ accessLevel: 'control', takeControl: true, display: 2 }, 'Test iPhone', 1280 * 720),
-    ).toEqual({
+    expect(buildRemoteScreenStartParams({ display: 2 }, 'Test iPhone', 1280 * 720)).toEqual({
       maxPixels: 1280 * 720,
       deviceName: 'Test iPhone',
       waitForApproval: true,
-      accessLevel: 'control',
-      takeControl: true,
+      clipboardSwitch: true,
       display: 2,
     });
   });
@@ -193,20 +171,11 @@ describe('remoteScreen sessionState', () => {
       hasReadySession: true,
       pageDisconnected: false,
       locked: false,
-      effectiveHasControl: true,
-      effectiveGranted: 'control',
-      effectiveHolder: null,
-      downgradedOnReconnect: false,
-      hostReadOnly: false,
-      takingControl: false,
-      controlAskStatus: 'idle',
     };
 
     // Closing or displaying the lock verification sheet suppresses Reconnecting underneath.
     expect(resolveSecurityOverlayMode({ ...base, leaving: true, pageDisconnected: true })).toBeNull();
-    expect(
-      resolveSecurityOverlayMode({ ...base, lockReceipt: 'confirmed_locked', pageDisconnected: true }),
-    ).toBeNull();
+    expect(resolveSecurityOverlayMode({ ...base, lockReceipt: 'confirmed_locked', pageDisconnected: true })).toBeNull();
     expect(
       resolveSecurityOverlayMode({ ...base, lockReceipt: 'lock_unknown', stoppedReason: 'hostStopped' }),
     ).toBeNull();
@@ -215,25 +184,9 @@ describe('remoteScreen sessionState', () => {
     expect(resolveSecurityOverlayMode({ ...base, locked: true })).toEqual({ kind: 'locked' });
 
     // Host stop takes priority over disconnect and lets the person leave cleanly.
-    expect(
-      resolveSecurityOverlayMode({ ...base, stoppedReason: 'hostStopped', pageDisconnected: true }),
-    ).toEqual({ kind: 'stopped', reason: 'hostStopped' });
-
-    // Downgraded view-only session preserves Ask for control feedback status.
-    expect(
-      resolveSecurityOverlayMode({
-        ...base,
-        downgradedOnReconnect: true,
-        hostReadOnly: true,
-        effectiveGranted: 'view',
-        effectiveHasControl: false,
-        controlAskStatus: 'declined',
-      }),
-    ).toEqual({
-      kind: 'downgraded',
-      hostReadOnly: true,
-      takingControl: false,
-      controlAskStatus: 'declined',
+    expect(resolveSecurityOverlayMode({ ...base, stoppedReason: 'hostStopped', pageDisconnected: true })).toEqual({
+      kind: 'stopped',
+      reason: 'hostStopped',
     });
   });
 });

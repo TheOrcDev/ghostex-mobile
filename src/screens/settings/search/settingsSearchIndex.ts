@@ -1019,7 +1019,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Remote screen',
     description: 'Open or check Remote screen on your computers (permissions, control, microphone, clipboard, lock on end).',
     catalog: 'remoteScreenEnabled',
-    keywords: ['open screen', 'phone microphone', 'clipboard', 'lock on end', 'idle timeout', 'waiting window', 'view only'],
+    keywords: ['open screen', 'phone microphone', 'clipboard', 'lock on end', 'idle timeout', 'waiting window'],
   },
   {
     page: 'connection',

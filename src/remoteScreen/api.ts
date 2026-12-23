@@ -21,18 +21,13 @@ import { RemoteScreenMiscCopy } from '../copy/remoteScreen';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { pairingDeviceName } from '../machines/pairing';
 import { parseComputerVoiceShortcuts, type ComputerVoiceShortcut } from './mic/micShortcutsModel';
-import {
-  parseHostDetailsFromStatusRecord,
-  type RemoteScreenHostDetails,
-} from './hostBridge';
+import { parseHostDetailsFromStatusRecord, type RemoteScreenHostDetails } from './hostBridge';
 import {
   buildRemoteScreenStartParams,
-  parseAccessLevel,
   parseLockStatus,
   parseMicDriver,
   parseMicMode,
   parseNotificationTargetMode,
-  parseOptionalAccessLevel,
   parseScope,
   parseStopReason,
   PHONE_MAX_PIXELS,
@@ -41,12 +36,10 @@ import {
 
 export {
   buildRemoteScreenStartParams,
-  parseAccessLevel,
   parseLockStatus,
   parseMicDriver,
   parseMicMode,
   parseNotificationTargetMode,
-  parseOptionalAccessLevel,
   parseScope,
   parseStopReason,
   PHONE_MAX_PIXELS,
@@ -65,8 +58,6 @@ const STATUS_TIMEOUT_MS = 15_000;
 const START_TIMEOUT_MS = 80_000;
 const DISPLAYS_TIMEOUT_MS = 15_000;
 const LOCK_TIMEOUT_MS = 15_000;
-
-export type RemoteScreenAccessLevel = 'view' | 'control';
 
 export type RemoteScreenScope =
   | { kind: 'display'; displayId: number | null; name: string | null }
@@ -110,9 +101,6 @@ export type RemoteScreenLockStatus =
 export type RemoteScreenNotificationTargetMode = 'windowOnly' | 'fullDisplayZoom';
 
 export type RemoteScreenStartOptions = {
-  accessLevel?: RemoteScreenAccessLevel;
-  viewOnly?: boolean;
-  takeControl?: boolean;
   leaseId?: string;
   maxPixels?: number;
   display?: string | number;
@@ -142,13 +130,9 @@ export type RemoteScreenStart =
       problem: RemoteScreenProblem | null;
       startedAtMs: number | null;
       leaseId: string | null;
-      accessLevel: RemoteScreenAccessLevel;
-      grantedAccessLevel: RemoteScreenAccessLevel;
-      hasControl: boolean;
       expiresAtMs: number | null;
       idleTimeoutSecs: number | null;
       viewerCount: number;
-      controlHolderName: string | null;
       windowId: number | null;
       scope: RemoteScreenScope | null;
       windowScopeLocked: boolean;
@@ -167,11 +151,6 @@ export type RemoteScreenStatus = {
   running: boolean;
   /** The computer's lock screen is up, so the stream shows nothing until it is unlocked. */
   locked: boolean;
-  /** True while the running session currently has no active control holder (null when idle or older). */
-  viewOnly: boolean | null;
-  /** Effective access level of the running stream, or null when idle / older gxserver. */
-  accessLevel: RemoteScreenAccessLevel | null;
-  controlHolderName: string | null;
   viewerCount: number;
   /** Screen requests that wait on the computer's ask-once prompt (any device's). */
   pendingApprovals: number;
@@ -224,15 +203,10 @@ export type RemoteScreenHeartbeatResult =
   | {
       kind: 'ok';
       leaseId: string;
-      accessLevel: RemoteScreenAccessLevel;
-      grantedAccessLevel: RemoteScreenAccessLevel;
-      hasControl: boolean;
-      viewOnly: boolean;
       expiresAtMs: number | null;
       idleTimeoutSecs: number | null;
       locked: boolean;
       viewerCount: number;
-      controlHolderName: string | null;
       windowId: number | null;
       scope: RemoteScreenScope | null;
       windowScopeLocked: boolean;
@@ -240,28 +214,6 @@ export type RemoteScreenHeartbeatResult =
     }
   | { kind: 'ended'; code: string; message: string }
   | { kind: 'unreachable'; code: string; message: string };
-
-export type RemoteScreenControlAction = 'acquire' | 'release' | 'status';
-
-export type RemoteScreenControlResult =
-  | {
-      kind: 'ok';
-      leaseId: string;
-      accessLevel: RemoteScreenAccessLevel;
-      grantedAccessLevel: RemoteScreenAccessLevel;
-      hasControl: boolean;
-      viewOnly: boolean;
-      changed: boolean;
-      controlHolderName: string | null;
-      windowId: number | null;
-      scope: RemoteScreenScope | null;
-      windowScopeLocked: boolean;
-      sharingEpoch?: number | null;
-    }
-  | { kind: 'viewOnly'; message: string }
-  | { kind: 'heldByOther'; holderName: string | null; message: string }
-  | { kind: 'ended'; code: string; message: string }
-  | { kind: 'failed'; code: string; message: string };
 
 export type RemoteScreenLockResult = {
   lockStatus: RemoteScreenLockStatus;
@@ -385,23 +337,15 @@ export async function startRemoteScreen(
     typeof first === 'object' && first !== null ? readRemoteScreenProblem(first as Record<string, unknown>) : null;
   if (problem !== null) logAppEvent(`Remote screen opened in part: ${problem.title}`);
   const startedAtMs = readOptionalNumber(result.startedAtMs);
-  const viewOnlyFallback: RemoteScreenAccessLevel = result.viewOnly === true ? 'view' : 'control';
-  const accessLevel = parseAccessLevel(result.accessLevel, viewOnlyFallback);
-  const grantedAccessLevel = parseAccessLevel(result.grantedAccessLevel, accessLevel);
-  const hasControl = typeof result.hasControl === 'boolean' ? result.hasControl : accessLevel === 'control';
   return {
     kind: 'ready',
     uri: `http://127.0.0.1:${gxserver.localPort}${path}`,
     problem,
     startedAtMs,
     leaseId: readOptionalString(result.leaseId),
-    accessLevel,
-    grantedAccessLevel,
-    hasControl,
     expiresAtMs: readOptionalNumber(result.expiresAtMs),
     idleTimeoutSecs: readOptionalNumber(result.idleTimeoutSecs),
     viewerCount: readOptionalNumber(result.viewerCount) ?? 1,
-    controlHolderName: readOptionalString(result.controlHolderName),
     windowId: readOptionalNumber(result.windowId),
     scope: parseScope(result.scope),
     windowScopeLocked: result.windowScopeLocked === true,
@@ -425,7 +369,7 @@ export async function leaveRemoteScreen(
   const answer = await link.rpc('remoteScreenLeave', params, options.lock ? LOCK_TIMEOUT_MS : STATUS_TIMEOUT_MS);
   if (answer.error !== null) {
     const code = answer.error.code ?? '';
-    const olderServer = code === 'notFound' || code === 'unknownEndpoint' || code === '';
+    const olderServer = code === 'notFound' || code === 'unknownEndpoint';
     if (olderServer) {
       await link.rpc('remoteScreenStop', {}, STATUS_TIMEOUT_MS);
       return {
@@ -460,12 +404,7 @@ export async function leaveRemoteScreen(
   };
 }
 
-/** Ends the phone's screen session (legacy alias; on newer servers only leaves this device's lease). */
-export async function stopRemoteScreen(machine: MachineConnectionTarget): Promise<void> {
-  await chatMachineLink(machine).rpc('remoteScreenStop', {}, STATUS_TIMEOUT_MS);
-}
-
-/** Renews this viewer's lease and returns updated control and lock state. */
+/** Renews this viewer's lease and returns the updated lock state. */
 export async function heartbeatRemoteScreen(
   machine: MachineConnectionTarget,
   options: { leaseId?: string | null; sharingEpoch?: number | null } = {},
@@ -484,71 +423,13 @@ export async function heartbeatRemoteScreen(
     return { kind: 'unreachable', code, message: answer.error.message };
   }
   const result = (answer.result ?? {}) as Record<string, unknown>;
-  const accessLevel = parseAccessLevel(result.accessLevel, 'view');
   return {
     kind: 'ok',
     leaseId: readOptionalString(result.leaseId) ?? options.leaseId ?? '',
-    accessLevel,
-    grantedAccessLevel: parseAccessLevel(result.grantedAccessLevel, accessLevel),
-    hasControl: result.hasControl === true,
-    viewOnly: result.viewOnly === true || result.hasControl !== true,
     expiresAtMs: readOptionalNumber(result.expiresAtMs),
     idleTimeoutSecs: readOptionalNumber(result.idleTimeoutSecs),
     locked: result.locked === true,
     viewerCount: readOptionalNumber(result.viewerCount) ?? 1,
-    controlHolderName: readOptionalString(result.controlHolderName),
-    windowId: readOptionalNumber(result.windowId),
-    scope: parseScope(result.scope),
-    windowScopeLocked: result.windowScopeLocked === true,
-    sharingEpoch: readOptionalNumber(result.sharingEpoch),
-  };
-}
-
-/** Acquires, releases, or queries the exclusive server-side control lease. */
-export async function controlRemoteScreen(
-  machine: MachineConnectionTarget,
-  options: {
-    action: RemoteScreenControlAction;
-    leaseId?: string | null;
-    takeControl?: boolean;
-    sharingEpoch?: number | null;
-  },
-): Promise<RemoteScreenControlResult> {
-  const params: Record<string, unknown> = { action: options.action };
-  if (typeof options.leaseId === 'string' && options.leaseId.length > 0) params.leaseId = options.leaseId;
-  if (options.takeControl === true) params.takeControl = true;
-  if (typeof options.sharingEpoch === 'number' && Number.isInteger(options.sharingEpoch) && options.sharingEpoch >= 0) {
-    params.sharingEpoch = options.sharingEpoch;
-  }
-  const answer = await chatMachineLink(machine).rpc('remoteScreenControl', params, STATUS_TIMEOUT_MS);
-  if (answer.error !== null) {
-    const code = answer.error.code ?? 'failed';
-    if (code === 'remoteScreenViewOnly') {
-      return { kind: 'viewOnly', message: answer.error.message };
-    }
-    if (code === 'remoteScreenControlHeld') {
-      return {
-        kind: 'heldByOther',
-        holderName: null,
-        message: answer.error.message,
-      };
-    }
-    if (code === 'notFound' || code === 'remoteScreenOff') {
-      return { kind: 'ended', code, message: answer.error.message };
-    }
-    return { kind: 'failed', code, message: answer.error.message };
-  }
-  const result = (answer.result ?? {}) as Record<string, unknown>;
-  const accessLevel = parseAccessLevel(result.accessLevel, 'view');
-  return {
-    kind: 'ok',
-    leaseId: readOptionalString(result.leaseId) ?? options.leaseId ?? '',
-    accessLevel,
-    grantedAccessLevel: parseAccessLevel(result.grantedAccessLevel, accessLevel),
-    hasControl: result.hasControl === true,
-    viewOnly: result.viewOnly === true || result.hasControl !== true,
-    changed: result.changed === true,
-    controlHolderName: readOptionalString(result.controlHolderName),
     windowId: readOptionalNumber(result.windowId),
     scope: parseScope(result.scope),
     windowScopeLocked: result.windowScopeLocked === true,
@@ -569,7 +450,9 @@ export async function lockRemoteScreen(
   if (answer.error !== null) {
     const code = answer.error.code ?? 'failed';
     const lockStatus: RemoteScreenLockStatus =
-      code === 'remoteScreenViewOnly' || code === 'remoteScreenOff' || code === 'forbidden' ? 'denied' : 'failed';
+      code === 'remoteScreenApprovalRequired' || code === 'remoteScreenOff' || code === 'forbidden'
+        ? 'denied'
+        : 'failed';
     return { lockStatus, locked: false, lockError: answer.error.message };
   }
   const result = (answer.result ?? {}) as Record<string, unknown>;
@@ -589,9 +472,6 @@ export function parseRemoteScreenStatus(raw: unknown): RemoteScreenStatus {
     sharingEpoch: readOptionalNumber(result.sharingEpoch),
     running: result.running === true,
     locked: result.locked === true,
-    viewOnly: typeof result.viewOnly === 'boolean' ? result.viewOnly : null,
-    accessLevel: parseOptionalAccessLevel(result.accessLevel),
-    controlHolderName: readOptionalString(result.controlHolderName),
     viewerCount: readOptionalNumber(result.viewerCount) ?? viewerListLen,
     pendingApprovals: Array.isArray(result.pendingApprovals) ? result.pendingApprovals.length : 0,
     startedAtMs: readOptionalNumber(result.startedAtMs),

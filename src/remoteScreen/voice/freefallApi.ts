@@ -33,14 +33,7 @@ const DEFAULT_STATUS_TIMEOUT_MS = 10_000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 20_000;
 const MAX_ROWS = 200;
 
-export type FreefallPhase =
-  | 'off'
-  | 'checking'
-  | 'needsInstall'
-  | 'installing'
-  | 'starting'
-  | 'on'
-  | 'failed';
+export type FreefallPhase = 'off' | 'checking' | 'needsInstall' | 'installing' | 'starting' | 'on' | 'failed';
 
 export type FreefallInputMode = 'dry-run' | 'background' | 'drive' | '';
 export type FreefallStartIn = 'live' | 'ask';
@@ -120,10 +113,7 @@ export interface FreefallSocketLike {
   close(): void;
 }
 
-export type FreefallSocketFactory = (
-  url: string,
-  headers: Record<string, string>,
-) => FreefallSocketLike;
+export type FreefallSocketFactory = (url: string, headers: Record<string, string>) => FreefallSocketLike;
 
 /** Transport abstraction satisfied by both `chatMachineLink` and direct loopback/test transports. */
 export interface FreefallTransport {
@@ -273,15 +263,16 @@ export function parseFreefallState(value: unknown): FreefallRemoteState | null {
 }
 
 /** Whether a computer's gxserver advertises `/api/freefallCommand` and `stream=freefall`. */
-export function hasFreefallRemoteCapability(
-  link: Pick<GxserverLink, 'capabilities'> | null | undefined,
-): boolean {
+export function hasFreefallRemoteCapability(link: Pick<GxserverLink, 'capabilities'> | null | undefined): boolean {
   return link?.capabilities?.includes(FREEFALL_REMOTE_CAPABILITY) === true;
 }
 
 /** Plain user-facing sentence for a Freefall command error. */
 export function freefallErrorMessage(error: FreefallCommandError, computerName?: string): string {
   const host = computerName?.trim() || RemoteScreenVoiceCopy.errDefaultComputer;
+  // These two are about the phone, so the phone's own words come before the computer's.
+  if (error.code === 'remoteScreenApprovalRequired') return RemoteScreenVoiceCopy.errPhoneNotAllowed(host);
+  if (error.code === 'remoteScreenOff') return RemoteScreenVoiceCopy.errRemoteScreenOff(host);
   if (error.message.trim().length > 0) return error.message.trim();
   switch (error.code) {
     case 'turnedOff':
@@ -302,8 +293,6 @@ export function freefallErrorMessage(error: FreefallCommandError, computerName?:
       return RemoteScreenVoiceCopy.errDependencyUnavailable(host);
     case 'unreachable':
       return RemoteScreenVoiceCopy.errUnreachable(host);
-    case 'remoteScreenViewOnly':
-      return RemoteScreenVoiceCopy.errViewOnly(host);
     case 'forbidden':
       return RemoteScreenVoiceCopy.errForbidden;
     default:
@@ -377,10 +366,7 @@ export function sendFreefallText(
   return sendFreefallCommand(transport, { action: 'sendText', text, ...options });
 }
 
-export function setFreefallLive(
-  transport: FreefallTransport,
-  live: boolean,
-): Promise<FreefallCommandResult> {
+export function setFreefallLive(transport: FreefallTransport, live: boolean): Promise<FreefallCommandResult> {
   return sendFreefallCommand(transport, { action: 'setLive', live });
 }
 
@@ -391,17 +377,11 @@ export function setFreefallInputMode(
   return sendFreefallCommand(transport, { action: 'setInputMode', inputMode });
 }
 
-export function setFreefallMuted(
-  transport: FreefallTransport,
-  muted: boolean,
-): Promise<FreefallCommandResult> {
+export function setFreefallMuted(transport: FreefallTransport, muted: boolean): Promise<FreefallCommandResult> {
   return sendFreefallCommand(transport, { action: 'setMuted', muted });
 }
 
-export function setFreefallTalking(
-  transport: FreefallTransport,
-  down: boolean,
-): Promise<FreefallCommandResult> {
+export function setFreefallTalking(transport: FreefallTransport, down: boolean): Promise<FreefallCommandResult> {
   return sendFreefallCommand(transport, { action: 'setTalking', down });
 }
 

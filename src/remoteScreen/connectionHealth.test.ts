@@ -351,8 +351,7 @@ describe('remoteScreen connectionHealth', () => {
       reconnecting: 'Reconnecting',
       pictureOld: (s: number) => `Picture is ${s} s old`,
       staleAgeShort: (s: number) => `${s} s old`,
-      otherHasControl: (h: string) => `${h} has control`,
-      viewOnlyShort: 'View only',
+      cannotControlShort: "Can't control",
       pictureSimplified: 'Slow link · picture simplified',
       pictureSimplifiedShort: 'Picture simplified',
       percent: (p: number) => `${p}%`,
@@ -365,8 +364,7 @@ describe('remoteScreen connectionHealth', () => {
         disconnected: false,
         isStale: false,
         staleAgeSecs: null,
-        controlHolderName: null,
-        viewOnly: false,
+        cannotControl: false,
         pictureSimplified,
         sourceLabel: 'Display 1',
         delayText: '20 ms',
@@ -450,57 +448,12 @@ describe('remoteScreen connectionHealth', () => {
     expect(afterReconnect.suggestCellular).toBe(false);
   });
 
-  test('picks Control/Ask/none/Trackpad rail bottom action cleanly', () => {
-    expect(
-      resolveLandscapeRailBottomMode({
-        hasMicRail: false,
-        isStale: true,
-        viewOnly: true,
-        controlHolderName: null,
-        hostReadOnly: false,
-        mode: 'trackpad',
-      }),
-    ).toBe('none');
-    expect(
-      resolveLandscapeRailBottomMode({
-        hasMicRail: false,
-        isStale: false,
-        viewOnly: true,
-        controlHolderName: null,
-        hostReadOnly: false,
-        mode: 'trackpad',
-      }),
-    ).toBe('control');
-    expect(
-      resolveLandscapeRailBottomMode({
-        hasMicRail: false,
-        isStale: false,
-        viewOnly: true,
-        controlHolderName: null,
-        hostReadOnly: true,
-        mode: 'trackpad',
-      }),
-    ).toBe('ask');
-    expect(
-      resolveLandscapeRailBottomMode({
-        hasMicRail: false,
-        isStale: false,
-        viewOnly: false,
-        controlHolderName: 'iPad',
-        hostReadOnly: false,
-        mode: 'trackpad',
-      }),
-    ).toBe('control');
-    expect(
-      resolveLandscapeRailBottomMode({
-        hasMicRail: false,
-        isStale: false,
-        viewOnly: false,
-        controlHolderName: null,
-        hostReadOnly: false,
-        mode: 'trackpad',
-      }),
-    ).toBe('trackpad');
+  test('keeps the trackpad buttons off the rail while the picture is stale or the computer takes no input', () => {
+    const rail = { hasMicRail: false, isStale: false, cannotControl: false, mode: 'trackpad' as const };
+    expect(resolveLandscapeRailBottomMode({ ...rail, isStale: true })).toBe('none');
+    expect(resolveLandscapeRailBottomMode({ ...rail, cannotControl: true })).toBe('none');
+    expect(resolveLandscapeRailBottomMode(rail)).toBe('trackpad');
+    expect(resolveLandscapeRailBottomMode({ ...rail, hasMicRail: true })).toBe('mic');
   });
 });
 
@@ -534,18 +487,20 @@ describe('remoteScreen entryModel', () => {
     expect(parsed.setupSteps.length).toBe(4);
 
     // 15s elapsed since fetch: countdown drops from 60s to 45s regardless of host clock skew.
-    const model = buildRemoteScreenEntryModel(parsed, 'entry', 25_000, 10_000);
+    const model = buildRemoteScreenEntryModel(parsed);
     expect(model.kind).toBe('pending_approval');
     expect(computeApprovalRemainingMs(parsed.deviceApproval, 25_000, 10_000)).toBe(45_000);
-    expect(resolveTerminalEntryButtonMode(model, false)).toBe('pending');
+    expect(resolveTerminalEntryButtonMode(model)).toBe('pending');
 
     // Once approved (still without Accessibility), entry transitions cleanly to watch_only.
-    const approved = { ...parsed, deviceApproval: { state: 'approved' as const, approvalId: null, expiresAtMs: null, remainingMs: null } };
-    const watchOnlyModel = buildRemoteScreenEntryModel(approved, 'entry', 30_000, 30_000);
+    const approved = {
+      ...parsed,
+      deviceApproval: { state: 'approved' as const, approvalId: null, expiresAtMs: null, remainingMs: null },
+    };
+    const watchOnlyModel = buildRemoteScreenEntryModel(approved);
     expect(watchOnlyModel.kind).toBe('watch_only');
     expect(watchOnlyModel.canOpenScreen).toBe(true);
-    expect(resolveTerminalEntryButtonMode(watchOnlyModel, false)).toBe('watch_only');
-    expect(resolveTerminalEntryButtonMode(watchOnlyModel, true)).toBe('return');
+    expect(resolveTerminalEntryButtonMode(watchOnlyModel)).toBe('watch_only');
   });
 
   test('synthesizes entry status from legacy remoteScreenStatus for older gxservers', () => {
@@ -557,19 +512,19 @@ describe('remoteScreen entryModel', () => {
       platform: 'macos',
       permissions: { screenRecording: false, accessibility: false },
     });
-    const setupModel = buildRemoteScreenEntryModel(legacyMissingScreen, 'status-fallback', 1_000, 1_000);
+    const setupModel = buildRemoteScreenEntryModel(legacyMissingScreen);
     expect(setupModel.kind).toBe('needs_setup');
     expect(setupModel.canOpenScreen).toBe(false);
-    expect(resolveTerminalEntryButtonMode(setupModel, false)).toBe('setup');
+    expect(resolveTerminalEntryButtonMode(setupModel)).toBe('setup');
 
     const legacyDisabled = synthesizeEntryFromLegacyStatus('Work Mac', {
       enabled: false,
       helperInstalled: true,
       platform: 'macos',
     });
-    const disabledModel = buildRemoteScreenEntryModel(legacyDisabled, 'status-fallback', 1_000, 1_000);
+    const disabledModel = buildRemoteScreenEntryModel(legacyDisabled);
     expect(disabledModel.kind).toBe('disabled');
-    expect(resolveTerminalEntryButtonMode(disabledModel, false)).toBe('hidden');
+    expect(resolveTerminalEntryButtonMode(disabledModel)).toBe('hidden');
 
     const legacyReady = synthesizeEntryFromLegacyStatus('Linux Box', {
       enabled: true,
@@ -578,10 +533,9 @@ describe('remoteScreen entryModel', () => {
       locked: false,
       platform: 'linux-x11',
     });
-    const readyModel = buildRemoteScreenEntryModel(legacyReady, 'status-fallback', 1_000, 1_000);
+    const readyModel = buildRemoteScreenEntryModel(legacyReady);
     expect(readyModel.kind).toBe('ready');
-    expect(resolveTerminalEntryButtonMode(readyModel, false)).toBe('open');
-    expect(resolveTerminalEntryButtonMode(readyModel, true)).toBe('return');
+    expect(resolveTerminalEntryButtonMode(readyModel)).toBe('open');
     expect(resolveDevicesCardScreenActionKind(readyModel)).toBe('open');
     expect(resolveDevicesCardScreenActionKind(setupModel)).toBe('setup');
     expect(resolveDevicesCardScreenActionKind(disabledModel)).toBe('hidden');
@@ -596,7 +550,7 @@ describe('remoteScreen entryModel', () => {
       permissions: { screenRecording: true, accessibility: true },
       quality: 'balanced',
     });
-    const lockedModel = buildRemoteScreenEntryModel(legacyLocked, 'status-fallback', 1_000, 1_000);
+    const lockedModel = buildRemoteScreenEntryModel(legacyLocked);
     expect(lockedModel.kind).toBe('locked');
     expect(lockedModel.canOpenScreen).toBe(false);
     expect(resolveDevicesCardScreenActionKind(lockedModel)).toBe('open_locked');
@@ -612,9 +566,6 @@ describe('remoteScreen entryModel', () => {
         platform: 'macos',
         permissions: { screenRecording: false, accessibility: false },
       }),
-      'entry',
-      1_000,
-      1_000,
     );
     expect(entryNeedsLivePoll(missingBoth)).toBe(true);
     expect(entryLivePollIntervalMs(missingBoth, true)).toBe(REMOTE_SCREEN_MISSING_POLL_MS);
@@ -634,9 +585,6 @@ describe('remoteScreen entryModel', () => {
         platform: 'macos',
         permissions: { screenRecording: true, accessibility: false },
       }),
-      'entry',
-      1_000,
-      1_000,
     );
     expect(entryNeedsLivePoll(missingAccessibility)).toBe(true);
     expect(entryLivePollIntervalMs(missingAccessibility, true)).toBe(REMOTE_SCREEN_MISSING_POLL_MS);
@@ -656,9 +604,6 @@ describe('remoteScreen entryModel', () => {
         platform: 'macos',
         permissions: { screenRecording: true, accessibility: true },
       }),
-      'entry',
-      1_000,
-      1_000,
     );
     expect(entryNeedsLivePoll(ready)).toBe(false);
     expect(entryLivePollIntervalMs(ready, true)).toBeNull();
@@ -679,9 +624,6 @@ describe('remoteScreen entryModel', () => {
         platform: 'macos',
         permissions: { screenRecording: true, accessibility: true },
       }),
-      'entry',
-      1_000,
-      1_000,
     );
     expect(entryNeedsLivePoll(disabled)).toBe(false);
     expect(entryLivePollIntervalMs(disabled, true)).toBeNull();
@@ -698,7 +640,7 @@ describe('remoteScreen entryModel', () => {
     expect(parseRemoteScreenStateEvent(null)).toBeNull();
 
     // Failed initial read retries lightly even when stream is already open; unsupported does not poll.
-    const unavailable = buildRemoteScreenEntryModel(null, 'none', 1_000, 1_000, 'Work Mac');
+    const unavailable = buildRemoteScreenEntryModel(null);
     expect(entryLivePollIntervalMs(unavailable, true, false)).toBeNull();
     expect(entryLivePollIntervalMs(unavailable, true, true)).toBe(REMOTE_SCREEN_MISSING_POLL_MS);
     expect(entryLivePollIntervalMs(undefined, false, true)).toBe(REMOTE_SCREEN_MISSING_POLL_MS);
@@ -706,10 +648,18 @@ describe('remoteScreen entryModel', () => {
 
   test('computeApprovalRemainingMs clamps at zero and ignores non-pending states', () => {
     expect(
-      computeApprovalRemainingMs({ state: 'approved', approvalId: null, expiresAtMs: 50_000, remainingMs: 10_000 }, 20_000, 10_000),
+      computeApprovalRemainingMs(
+        { state: 'approved', approvalId: null, expiresAtMs: 50_000, remainingMs: 10_000 },
+        20_000,
+        10_000,
+      ),
     ).toBeNull();
     expect(
-      computeApprovalRemainingMs({ state: 'pending', approvalId: 'a', expiresAtMs: null, remainingMs: 5_000 }, 20_000, 10_000),
+      computeApprovalRemainingMs(
+        { state: 'pending', approvalId: 'a', expiresAtMs: null, remainingMs: 5_000 },
+        20_000,
+        10_000,
+      ),
     ).toBe(0);
     expect(
       computeApprovalRemainingMs({ state: 'pending', approvalId: 'a', expiresAtMs: 35_000, remainingMs: null }, 20_000),

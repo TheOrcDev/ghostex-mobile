@@ -11,12 +11,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { RemoteScreenVoiceCopy } from '../../copy/remoteScreen';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import type { Appearance } from '../../theme/useAppearance';
-import {
-  REMOTE_SCREEN_COLORS,
-  REMOTE_SCREEN_LAYOUT,
-  RemoteScreenIcon,
-  useRemoteScreenAppearance,
-} from '../ui';
+import { REMOTE_SCREEN_COLORS, REMOTE_SCREEN_LAYOUT, RemoteScreenIcon, useRemoteScreenAppearance } from '../ui';
 import type { FreefallRemoteState } from './freefallApi';
 import { deriveFreefallOverlay, type FreefallOverlayModel } from './freefallOverlayModel';
 import { FreefallAppIcon } from './voiceIcons';
@@ -58,10 +53,7 @@ export default function FreefallOverlay({
   const isConfirm = model.kind === 'confirm';
 
   return (
-    <View
-      testID={testID}
-      style={[styles.strip, isConfirm && styles.stripConfirm, style]}
-    >
+    <View testID={testID} style={[styles.strip, isConfirm && styles.stripConfirm, style]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={
@@ -92,21 +84,13 @@ export default function FreefallOverlay({
           accessibilityRole="button"
           accessibilityLabel={RemoteScreenVoiceCopy.overlayAnswerLabel}
           onPress={onOpenFreefall}
-          style={({ pressed }) => [
-            styles.actionBtn,
-            styles.answerBtn,
-            pressed && styles.answerBtnPressed,
-          ]}
+          style={({ pressed }) => [styles.actionBtn, styles.answerBtn, pressed && styles.answerBtnPressed]}
         >
-          <Text
-            style={styles.answerText}
-            numberOfLines={1}
-            maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
-          >
+          <Text style={styles.answerText} numberOfLines={1} maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}>
             {RemoteScreenVoiceCopy.answer}
           </Text>
         </Pressable>
-      ) : (
+      ) : model.canStop ? (
         <Pressable
           testID="freefall-overlay-stop"
           accessibilityRole="button"
@@ -114,15 +98,11 @@ export default function FreefallOverlay({
           onPress={onStopTask}
           style={({ pressed }) => [styles.actionBtn, pressed && styles.stopBtnPressed]}
         >
-          <Text
-            style={styles.stopText}
-            numberOfLines={1}
-            maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
-          >
+          <Text style={styles.stopText} numberOfLines={1} maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}>
             {RemoteScreenVoiceCopy.stop}
           </Text>
         </Pressable>
-      )}
+      ) : null}
     </View>
   );
 }

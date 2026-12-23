@@ -2,7 +2,7 @@
  * Freefall tab content inside `VoiceAgentDock`.
  */
 
-import type { RefObject } from 'react';
+import { useRef, type RefObject } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -83,7 +83,6 @@ function freefallHeaderWord(
 export type FreefallTabProps = {
   dock: VoiceDockController;
   host: string;
-  isViewOnly: boolean;
   appearance: Appearance;
   styles: VoiceDockStyles;
   draft: string;
@@ -101,7 +100,6 @@ export type FreefallTabProps = {
 export function FreefallTab({
   dock,
   host,
-  isViewOnly,
   appearance,
   styles,
   draft,
@@ -167,9 +165,7 @@ export function FreefallTab({
 
   const isWorking =
     st?.phase === 'on' &&
-    (st.statusText.toLowerCase() === 'working' ||
-      st.statusText.toLowerCase() === 'thinking' ||
-      st.partial !== null);
+    (st.statusText.toLowerCase() === 'working' || st.statusText.toLowerCase() === 'thinking' || st.partial !== null);
   const canStop = st?.phase === 'on' && (isWorking || st.confirm !== null);
 
   if (ff.connection === 'unsupported') {
@@ -199,6 +195,15 @@ export function FreefallTab({
     );
   }
 
+  if (st !== null && !st.supported) {
+    return (
+      <View style={styles.centeredPane}>
+        <FreefallAppIcon size={56} />
+        <Text style={styles.centeredTitle}>{RemoteScreenVoiceCopy.freefallUnsupportedTitle(host)}</Text>
+      </View>
+    );
+  }
+
   if (st !== null && !st.enabled) {
     return (
       <View style={styles.centeredPane}>
@@ -215,26 +220,20 @@ export function FreefallTab({
         <View style={styles.centeredPane}>
           <FreefallAppIcon size={56} />
           <Text style={styles.centeredTitle}>{RemoteScreenVoiceCopy.freefallOffTitle}</Text>
-          <Text style={styles.centeredSubtitle}>
-            {isViewOnly
-              ? RemoteScreenVoiceCopy.freefallOffViewOnlyBody(host)
-              : RemoteScreenVoiceCopy.freefallOffBody(host)}
-          </Text>
-          {!isViewOnly ? (
-            <DeckButton
-              testID="freefall-start-button"
-              label={
-                ff.busyAction === 'starting'
-                  ? RemoteScreenVoiceCopy.statusStartingEllipsis
-                  : RemoteScreenVoiceCopy.startFreefall
-              }
-              onPress={() => void ff.start({ startIn: 'ask' })}
-              variant="primary"
-              radius={14}
-              disabled={ff.busyAction !== null}
-              style={styles.centeredCta}
-            />
-          ) : null}
+          <Text style={styles.centeredSubtitle}>{RemoteScreenVoiceCopy.freefallOffBody(host)}</Text>
+          <DeckButton
+            testID="freefall-start-button"
+            label={
+              ff.busyAction === 'starting'
+                ? RemoteScreenVoiceCopy.statusStartingEllipsis
+                : RemoteScreenVoiceCopy.startFreefall
+            }
+            onPress={() => void ff.start({ startIn: 'ask' })}
+            variant="primary"
+            radius={14}
+            disabled={ff.busyAction !== null}
+            style={styles.centeredCta}
+          />
           {ff.lastError !== null ? <Text style={styles.errorInline}>{ff.lastError.message}</Text> : null}
         </View>
         <Text style={styles.offFootNote}>{RemoteScreenVoiceCopy.freefallMicStaysOff(host)}</Text>
@@ -247,41 +246,31 @@ export function FreefallTab({
       <View style={styles.centeredPane}>
         <FreefallAppIcon size={56} />
         <Text style={styles.centeredTitle}>{RemoteScreenVoiceCopy.notInstalledTitle}</Text>
-        <Text style={styles.centeredSubtitle}>
-          {isViewOnly
-            ? RemoteScreenVoiceCopy.notInstalledViewOnlyBody(host)
-            : RemoteScreenVoiceCopy.notInstalledBody}
-        </Text>
-        {!isViewOnly ? (
-          <DeckButton
-            testID="freefall-install-button"
-            label={
-              ff.busyAction === 'installing'
-                ? RemoteScreenVoiceCopy.installingEllipsis
-                : RemoteScreenVoiceCopy.installFreefall
-            }
-            onPress={() => void ff.install()}
-            variant="primary"
-            radius={14}
-            disabled={ff.busyAction !== null}
-            style={styles.centeredCta}
-          />
-        ) : null}
+        <Text style={styles.centeredSubtitle}>{RemoteScreenVoiceCopy.notInstalledBody}</Text>
+        <DeckButton
+          testID="freefall-install-button"
+          label={
+            ff.busyAction === 'installing'
+              ? RemoteScreenVoiceCopy.installingEllipsis
+              : RemoteScreenVoiceCopy.installFreefall
+          }
+          onPress={() => void ff.install()}
+          variant="primary"
+          radius={14}
+          disabled={ff.busyAction !== null}
+          style={styles.centeredCta}
+        />
+        {ff.lastError !== null ? <Text style={styles.errorInline}>{ff.lastError.message}</Text> : null}
       </View>
     );
   }
 
-  if (
-    st === null ||
-    st.phase === 'checking' ||
-    st.phase === 'starting' ||
-    st.phase === 'installing'
-  ) {
+  if (st === null || st.phase === 'checking' || st.phase === 'starting' || st.phase === 'installing') {
     const waitLine =
       ff.connection === 'offline'
         ? RemoteScreenVoiceCopy.cantReachComputer(host)
         : st?.phase === 'installing'
-          ? st.installStep ?? RemoteScreenVoiceCopy.installingFreefall
+          ? (st.installStep ?? RemoteScreenVoiceCopy.installingFreefall)
           : st?.phase === 'starting'
             ? RemoteScreenVoiceCopy.startingFreefall
             : RemoteScreenVoiceCopy.checkingFreefall;
@@ -310,17 +299,15 @@ export function FreefallTab({
         <Text style={styles.centeredSubtitle}>
           {st.error?.message ?? ff.lastError?.message ?? RemoteScreenVoiceCopy.freefallStoppedFallback}
         </Text>
-        {!isViewOnly ? (
-          <DeckButton
-            testID="freefall-retry-button"
-            label={RemoteScreenVoiceCopy.tryAgain}
-            onPress={() => void ff.retry()}
-            variant="primary"
-            radius={14}
-            disabled={ff.busyAction !== null}
-            style={styles.centeredCta}
-          />
-        ) : null}
+        <DeckButton
+          testID="freefall-retry-button"
+          label={RemoteScreenVoiceCopy.tryAgain}
+          onPress={() => void ff.retry()}
+          variant="primary"
+          radius={14}
+          disabled={ff.busyAction !== null}
+          style={styles.centeredCta}
+        />
       </View>
     );
   }
@@ -366,11 +353,7 @@ export function FreefallTab({
           accessibilityRole="button"
           accessibilityLabel={RemoteScreenVoiceCopy.freefallOptionsLabel}
           onPress={onOpenMenu}
-          style={({ pressed }) => [
-            styles.smallPill,
-            styles.dotsPill,
-            pressed && styles.smallPillPressed,
-          ]}
+          style={({ pressed }) => [styles.smallPill, styles.dotsPill, pressed && styles.smallPillPressed]}
         >
           <DotsGlyph size={16} color={appearance.foreground} />
         </Pressable>
@@ -443,47 +426,13 @@ export function FreefallTab({
       ) : null}
 
       {st.confirm !== null ? (
-        <View testID="freefall-confirm-card" style={styles.confirmCard}>
-          <View style={styles.confirmHeader}>
-            <RemoteScreenIcon name="shield-check" size={19} color={REMOTE_SCREEN_COLORS.confirm} />
-            <View style={styles.confirmTextCol}>
-              <Text style={styles.confirmTitle}>{RemoteScreenVoiceCopy.freefallAsksFirst}</Text>
-              <Text style={styles.confirmSummary}>{st.confirm.summary}</Text>
-            </View>
-          </View>
-          {isViewOnly ? (
-            <Text style={styles.viewOnlyNote}>{RemoteScreenVoiceCopy.viewOnlyConfirmNote(host)}</Text>
-          ) : (
-            <View style={styles.confirmButtons}>
-              <DeckButton
-                testID="freefall-confirm-deny"
-                label={RemoteScreenVoiceCopy.dontAllow}
-                onPress={() => onConfirmAnswer(st.confirm!.id, false)}
-                variant="neutral"
-                radius={12}
-                disabled={ff.pendingConfirmId === st.confirm.id}
-                style={styles.confirmBtn}
-              />
-              <DeckButton
-                testID="freefall-confirm-allow"
-                label={
-                  ff.pendingConfirmId === st.confirm.id
-                    ? RemoteScreenVoiceCopy.sendingEllipsis
-                    : RemoteScreenVoiceCopy.allow
-                }
-                onPress={() => onConfirmAnswer(st.confirm!.id, true)}
-                variant="primary"
-                radius={12}
-                disabled={ff.pendingConfirmId === st.confirm.id}
-                style={styles.confirmBtn}
-              />
-            </View>
-          )}
-        </View>
-      ) : isViewOnly ? (
-        <View style={styles.viewOnlyFooter}>
-          <Text style={styles.viewOnlyNote}>{RemoteScreenVoiceCopy.viewOnlyFooterNote(host)}</Text>
-        </View>
+        <FreefallConfirmCard
+          key={st.confirm.id}
+          summary={st.confirm.summary}
+          sending={ff.pendingConfirmId === st.confirm.id}
+          styles={styles}
+          onAnswer={(approved) => onConfirmAnswer(st.confirm!.id, approved)}
+        />
       ) : (
         <View style={styles.sayRow}>
           <TextInput
@@ -524,9 +473,7 @@ export function FreefallTab({
               testID="freefall-dictate-button"
               accessibilityRole="button"
               accessibilityLabel={
-                isRecording
-                  ? RemoteScreenVoiceCopy.releaseDictationLabel
-                  : RemoteScreenVoiceCopy.holdDictationLabel
+                isRecording ? RemoteScreenVoiceCopy.releaseDictationLabel : RemoteScreenVoiceCopy.holdDictationLabel
               }
               disabled={!dock.dictation.available || isTranscribing}
               onPressIn={onDictationStart}
@@ -551,6 +498,59 @@ export function FreefallTab({
           )}
         </View>
       )}
+    </View>
+  );
+}
+
+/** Taps this soon after a question appears were aimed at what was there before it. */
+const CONFIRM_SETTLE_MS = 500;
+
+/** One question; keyed by its id, so a question that replaces another starts its own settle time. */
+function FreefallConfirmCard({
+  summary,
+  sending,
+  styles,
+  onAnswer,
+}: {
+  summary: string;
+  sending: boolean;
+  styles: VoiceDockStyles;
+  onAnswer: (approved: boolean) => void;
+}) {
+  const shownAtRef = useRef(Date.now());
+  const answer = (approved: boolean) => {
+    if (Date.now() - shownAtRef.current < CONFIRM_SETTLE_MS) return;
+    onAnswer(approved);
+  };
+  return (
+    <View testID="freefall-confirm-card" style={styles.confirmCard}>
+      <View style={styles.confirmHeader}>
+        <RemoteScreenIcon name="shield-check" size={19} color={REMOTE_SCREEN_COLORS.confirm} />
+        <View style={styles.confirmTextCol}>
+          <Text style={styles.confirmTitle}>{RemoteScreenVoiceCopy.freefallAsksFirst}</Text>
+          <Text style={styles.confirmSummary}>{summary}</Text>
+        </View>
+      </View>
+      <View style={styles.confirmButtons}>
+        <DeckButton
+          testID="freefall-confirm-deny"
+          label={RemoteScreenVoiceCopy.dontAllow}
+          onPress={() => answer(false)}
+          variant="neutral"
+          radius={12}
+          disabled={sending}
+          style={styles.confirmBtn}
+        />
+        <DeckButton
+          testID="freefall-confirm-allow"
+          label={sending ? RemoteScreenVoiceCopy.sendingEllipsis : RemoteScreenVoiceCopy.allow}
+          onPress={() => answer(true)}
+          variant="primary"
+          radius={12}
+          disabled={sending}
+          style={styles.confirmBtn}
+        />
+      </View>
     </View>
   );
 }

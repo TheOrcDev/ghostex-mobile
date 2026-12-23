@@ -10,7 +10,8 @@ import type { FreefallRemoteState } from './freefallApi';
 export type FreefallOverlayModel =
   | { kind: 'hidden' }
   | { kind: 'confirm'; text: string; confirmId: string }
-  | { kind: 'working'; text: string };
+  /** `canStop`: the computer takes Stop only while Freefall is on, not while it starts or installs. */
+  | { kind: 'working'; text: string; canStop: boolean };
 
 /** Derives what the non-Voice trackpad/touch Freefall strip should render. */
 export function deriveFreefallOverlay(state: FreefallRemoteState | null): FreefallOverlayModel {
@@ -42,12 +43,12 @@ export function deriveFreefallOverlay(state: FreefallRemoteState | null): Freefa
   const lastRow = state.rows.length > 0 ? state.rows[state.rows.length - 1] : null;
   const text =
     state.partial?.text ??
-    (state.phase === 'installing' ? state.installStep ?? RemoteScreenVoiceCopy.installingFreefall : null) ??
+    (state.phase === 'installing' ? (state.installStep ?? RemoteScreenVoiceCopy.installingFreefall) : null) ??
     (state.phase === 'checking' ? RemoteScreenVoiceCopy.checkingFreefall : null) ??
     (state.phase === 'starting' ? RemoteScreenVoiceCopy.startingFreefall : null) ??
     lastRow?.text ??
     (state.statusText.length > 0 ? state.statusText : null) ??
     RemoteScreenVoiceCopy.freefallIsWorking;
 
-  return { kind: 'working', text };
+  return { kind: 'working', text, canStop: state.phase === 'on' };
 }

@@ -2,8 +2,13 @@
  * App-switcher privacy cover for Remote screen.
  * Mounts an opaque `#000` view over the entire viewer the instant React Native leaves the `active`
  * `AppState` (`inactive` or `background`), so iOS App Switcher and Android Recents never retain a
- * snapshot of the computer's screen. At the same instant it notifies `onBackground` so held keys,
- * mouse buttons, and microphone audio are released while the session stays connected.
+ * snapshot of the computer's screen. At the same instant `onCover` lets go of held keys and mouse
+ * buttons; the session stays connected.
+ *
+ * CDXC:RemoteScreen 2026-12-23 WHY: iOS reports the same `inactive` for the app switcher as for Control Center,
+ * a call banner or a permission question, and takes its app switcher picture right after, so the cover has to show for
+ * all of them. The microphone and dictation stop only on `background` (`onBackground`): a glance at Control Center, or
+ * the microphone question itself, must not cut the voice.
  */
 
 import { useMemo } from 'react';
@@ -25,21 +30,21 @@ export type SessionGuardProps = {
   enabled: boolean;
   /** Computer display name shown in the cover hint (`MacBook Pro shows again when you come back.`). */
   computerName: string;
-  /** Called immediately when leaving `active` (release held keys/mouse and stop mic). */
+  /** Called immediately when leaving `active` (release held keys and mouse buttons). */
+  onCover?: () => void;
+  /** Called when the app is really in the background (stop the microphone and dictation). */
   onBackground?: () => void;
   /** Called when returning to `active`. */
   onForeground?: () => void;
-  /** Forces the cover visible (used by deterministic QA / screenshot verification). */
-  forceVisible?: boolean;
   testID?: string;
 };
 
 export default function SessionGuard({
   enabled,
   computerName,
+  onCover,
   onBackground,
   onForeground,
-  forceVisible = false,
   testID,
 }: SessionGuardProps) {
   const appearance = useRemoteScreenAppearance();
@@ -47,12 +52,12 @@ export default function SessionGuard({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const { privacyCovered } = useRemoteScreenPrivacyGuard({
     enabled,
+    onCover,
     onBackground,
     onForeground,
   });
 
-  const visible = forceVisible || privacyCovered;
-  if (!visible) return null;
+  if (!privacyCovered) return null;
 
   const fg55 = viewerFg55(appearance);
 
@@ -76,9 +81,7 @@ export default function SessionGuard({
       <Text style={styles.title} accessibilityRole="header">
         {RemoteScreenSecurityCopy.screenHiddenTitle}
       </Text>
-      <Text style={styles.subtitle}>
-        {RemoteScreenSecurityCopy.screenHiddenBody(computerName)}
-      </Text>
+      <Text style={styles.subtitle}>{RemoteScreenSecurityCopy.screenHiddenBody(computerName)}</Text>
     </View>
   );
 }

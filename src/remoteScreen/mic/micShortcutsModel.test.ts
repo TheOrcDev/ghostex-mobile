@@ -10,10 +10,8 @@ declare const test: (name: string, body: () => void | Promise<void>) => void;
 declare const expect: (actual: unknown) => Matchers;
 
 import {
-  adoptEarlierList,
   applyMicShortcutEdit,
   createFnMicShortcut,
-  defaultMicShortcuts,
   micShortcutKeyPresetsForPlatform,
   normalizeMicShortcuts,
   parseComputerVoiceShortcuts,
@@ -39,16 +37,17 @@ const stop: ComputerVoiceShortcut = {
   keys: ['Esc', 'Esc'],
   source: 'default',
 };
+const followed: MicShortcut[] = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop]);
 const custom: MicShortcut = { id: 'custom-3', label: 'Dictate', icon: 'custom', keys: ['⌥', 'Space'] };
 
 describe('voice shortcuts from the computer', () => {
-  test('an older computer that says nothing keeps the phone list and old defaults', () => {
-    expect(resolveMicShortcuts(null, [], null, 'macos')).toEqual(defaultMicShortcuts('macos'));
-    expect(resolveMicShortcuts([custom], [], null, 'macos')).toEqual([custom]);
+  test('an older computer that says nothing keeps the phone list', () => {
+    expect(resolveMicShortcuts(null, [], null)).toEqual([]);
+    expect(resolveMicShortcuts([custom], [], null)).toEqual([custom]);
   });
 
   test('with nothing saved on the phone, the computer gives the buttons and their keys', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop]);
     expect(shown.map((s) => [s.id, s.keys, s.keysSource])).toEqual([
       ['skydive', ['⌥', 'Space'], 'setting'],
       ['stop', ['Esc', 'Esc'], 'default'],
@@ -56,54 +55,52 @@ describe('voice shortcuts from the computer', () => {
   });
 
   test('a changed shortcut on the computer reaches a list the phone saved earlier', () => {
-    // Saved by the earlier phone app with its untouched defaults, plus one of the user's own.
-    const earlier = adoptEarlierList([...defaultMicShortcuts('macos'), custom], 'macos');
-    const shown = resolveMicShortcuts(earlier.stored, earlier.dismissed, [skydive(['⌃', '⇧', 'Space']), stop], 'macos');
-    expect(shown.map((s) => s.keys)).toEqual([['⌃', '⇧', 'Space'], ['Esc', 'Esc'], ['⌥', 'Space']]);
+    const earlier = { stored: [...followed, custom], dismissed: [] };
+    const shown = resolveMicShortcuts(earlier.stored, earlier.dismissed, [skydive(['⌃', '⇧', 'Space']), stop]);
+    expect(shown.map((s) => s.keys)).toEqual([
+      ['⌃', '⇧', 'Space'],
+      ['Esc', 'Esc'],
+      ['⌥', 'Space'],
+    ]);
     expect(shown[0]?.follows).toBe('skydive');
     expect(shown[2]?.follows).toBeUndefined();
   });
 
-  test('an app the computer no longer has shows no button; the user\'s own stay', () => {
-    const earlier = adoptEarlierList([...defaultMicShortcuts('macos'), custom], 'macos');
-    expect(resolveMicShortcuts(earlier.stored, earlier.dismissed, [], 'macos')).toEqual([custom]);
+  test("an app the computer no longer has shows no button; the user's own stay", () => {
+    const earlier = { stored: [...followed, custom], dismissed: [] };
+    expect(resolveMicShortcuts(earlier.stored, earlier.dismissed, [])).toEqual([custom]);
   });
 
   test('keys the user set to the old default on the phone stay theirs', () => {
     // Skydive uses Option Space; on the phone the user picked Control Space for its button.
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop]);
     const mine = shown.map((s) => (s.id === 'skydive' ? takeOverShortcut(s, ['⌃', 'Space']) : s));
     const { stored, dismissed } = applyMicShortcutEdit(shown, mine, []);
-    const later = resolveMicShortcuts(stored, dismissed, [skydive(['⌥', 'Space']), stop], 'macos');
+    const later = resolveMicShortcuts(stored, dismissed, [skydive(['⌥', 'Space']), stop]);
     expect(later.map((s) => [s.id, s.keys])).toEqual([
       ['skydive', ['⌃', 'Space']],
       ['stop', ['Esc', 'Esc']],
     ]);
     // And when Skydive is uninstalled the button stays: it is the user's own now.
-    expect(resolveMicShortcuts(stored, dismissed, [], 'macos').map((s) => s.id)).toEqual(['skydive']);
+    expect(resolveMicShortcuts(stored, dismissed, []).map((s) => s.id)).toEqual(['skydive']);
   });
 
   test('a computer change while the sheet is open does not take a button over', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop]);
     const draft = shown.map((s) => ({ ...s, keys: [...s.keys] })); // copied as the sheet opened
-    const nowShown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop], 'macos');
+    const nowShown = resolveMicShortcuts(null, [], [skydive(['⌥', 'Space']), stop]);
     const { stored } = applyMicShortcutEdit(nowShown, draft, []);
-    expect(resolveMicShortcuts(stored, [], [skydive(['⌥', 'Space']), stop], 'macos')[0]?.keys).toEqual(['⌥', 'Space']);
-  });
-
-  test('an earlier Windows or Linux list never counts Skydive or Stop as removed', () => {
-    expect(adoptEarlierList([custom], 'windows')).toEqual({ stored: [custom], dismissed: [] });
-    expect(adoptEarlierList([custom], 'linux').dismissed).toEqual([]);
+    expect(resolveMicShortcuts(stored, [], [skydive(['⌥', 'Space']), stop])[0]?.keys).toEqual(['⌥', 'Space']);
   });
 
   test('keys the user changed on the phone stay theirs', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space'], 'default'), stop], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space'], 'default'), stop]);
     // Picking keys in the sheet takes the button over (`takeOverShortcut`).
     const edited = shown.map((s) => (s.id === 'skydive' ? takeOverShortcut(s, ['⌘', 'K']) : s));
     const { stored, dismissed } = applyMicShortcutEdit(shown, edited, []);
     expect(stored[0]?.follows).toBeUndefined();
     // Later the computer reports another shortcut: the user's keys win.
-    const later = resolveMicShortcuts(stored, dismissed, [skydive(['⌥', 'Space']), stop], 'macos');
+    const later = resolveMicShortcuts(stored, dismissed, [skydive(['⌥', 'Space']), stop]);
     expect(later.map((s) => [s.id, s.keys])).toEqual([
       ['skydive', ['⌘', 'K']],
       ['stop', ['Esc', 'Esc']],
@@ -111,32 +108,28 @@ describe('voice shortcuts from the computer', () => {
   });
 
   test('a renamed button keeps following the computer', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop]);
     const renamed = shown.map((s) => (s.id === 'stop' ? { ...s, label: 'Halt' } : s));
     const { stored } = applyMicShortcutEdit(shown, renamed, []);
-    const later = resolveMicShortcuts(stored, [], [skydive(['⌃', 'Space']), { ...stop, keys: ['⌃', '.'] }], 'macos');
+    const later = resolveMicShortcuts(stored, [], [skydive(['⌃', 'Space']), { ...stop, keys: ['⌃', '.'] }]);
     expect(later[1]).toMatchObject({ label: 'Halt', keys: ['⌃', '.'], follows: 'stop' });
   });
 
   test('a removed button stays removed', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop], 'macos');
-    const { stored, dismissed } = applyMicShortcutEdit(shown, shown.filter((s) => s.id !== 'stop'), []);
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space']), stop]);
+    const { stored, dismissed } = applyMicShortcutEdit(
+      shown,
+      shown.filter((s) => s.id !== 'stop'),
+      [],
+    );
     expect(dismissed).toEqual(['stop']);
-    expect(resolveMicShortcuts(stored, dismissed, [skydive(['⌃', 'Space']), stop], 'macos').map((s) => s.id)).toEqual([
+    expect(resolveMicShortcuts(stored, dismissed, [skydive(['⌃', 'Space']), stop]).map((s) => s.id)).toEqual([
       'skydive',
     ]);
   });
 
-  test('a button the earlier phone app had removed does not come back', () => {
-    const earlier = adoptEarlierList([defaultMicShortcuts('macos')[0] as MicShortcut], 'macos');
-    expect(earlier.dismissed).toEqual(['stop']);
-    expect(
-      resolveMicShortcuts(earlier.stored, earlier.dismissed, [skydive(['⌃', 'Space']), stop], 'macos').map((s) => s.id),
-    ).toEqual(['skydive']);
-  });
-
   test('follow marks survive storage, and an unknown answer from the computer reads as none', () => {
-    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space'], 'unreadable')], 'macos');
+    const shown = resolveMicShortcuts(null, [], [skydive(['⌃', 'Space'], 'unreadable')]);
     const round = normalizeMicShortcuts(JSON.parse(JSON.stringify(shown)));
     expect(round[0]).toMatchObject({ follows: 'skydive', app: 'Skydive', keysSource: 'unreadable' });
     expect(parseComputerVoiceShortcuts(undefined)).toBeNull();

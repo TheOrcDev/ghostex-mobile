@@ -38,6 +38,7 @@ import {
   type SnapshotFreshness,
   type SnapshotRequestParams,
   type SnapshotResponse,
+  type TypedApprovalReceipt,
   type TypedApprovalTarget,
 } from './snapshotApi';
 import { SnapshotCopy } from './snapshotCopy';
@@ -113,9 +114,17 @@ export function useSnapshotState(
   const [keyedApprovalUi, setKeyedApprovalUi] = useState<KeyedApprovalUiState>(null);
   const [retainedApproval, setRetainedApproval] = useState<TypedApprovalTarget | null>(null);
 
+  // The store replaces the machine's object on every regular check of the computer; only its id starts a new picture.
+  const machineRef = useRef(machine);
+  machineRef.current = machine;
+  const machineId = machine?.id ?? null;
+
   const reqSeqRef = useRef(0);
   const mountedRef = useRef(true);
   const guardRef = useRef(new ApprovalSubmitGuard());
+  /** The answered request whose receipt the card shows; it outlives the guard's own record of it. */
+  const shownReceiptRef = useRef<{ key: string; receipt: TypedApprovalReceipt } | null>(null);
+  const linkSeenRef = useRef(false);
   const previousTargetRef = useRef<SnapshotTargetSelection>(target);
   const pendingSwitchLabelRef = useRef<string | undefined>(undefined);
   const switchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -130,15 +139,26 @@ export function useSnapshotState(
 
   // Reset target cleanly if the route receives a new notification deep link while mounted.
   useEffect(() => {
+    // The first run is the mount: the state already holds this link.
+    if (!linkSeenRef.current) {
+      linkSeenRef.current = true;
+      return;
+    }
     pendingSwitchLabelRef.current = undefined;
-    setTarget({
+    guardRef.current = new ApprovalSubmitGuard();
+    shownReceiptRef.current = null;
+    const next: SnapshotTargetSelection = {
       windowId: link.windowId,
       displayId: link.displayId,
       expectedPid: link.pid,
       expectedBundleId: link.bundleId,
       notificationId: link.notificationId,
       mode: link.mode,
-    });
+    };
+    previousTargetRef.current = next;
+    setTarget(next);
+    setSnapshot(null);
+    setFetchEpoch((n) => n + 1);
     setKeyedApprovalUi(null);
     setRetainedApproval(null);
     setSwitchState({ kind: 'idle' });
@@ -163,11 +183,14 @@ export function useSnapshotState(
 
   const fetchWithTarget = useCallback(
     async (nextTarget: SnapshotTargetSelection, options: { isRefresh?: boolean; switchLabel?: string } = {}) => {
+      const machine = machineRef.current;
       if (machine === null) {
         setLoading(false);
         return;
       }
       const seq = ++reqSeqRef.current;
+      const guard = guardRef.current;
+      const startedTick = guard.snapshotStarted();
       if (options.switchLabel !== undefined) {
         const label = options.switchLabel;
         setSnapshot(null);
@@ -218,13 +241,24 @@ export function useSnapshotState(
         result.status === 'windowProtected' ||
         result.status === 'targetUnverified'
       ) {
-        setRetainedApproval((prev) => {
-          const settledPrev = prev !== null ? guardRef.current.settledReceipt(prev) : null;
-          return reconcileRetainedApproval(prev, result.typedApproval, settledPrev);
-        });
+        const shown = result.typedApproval;
+        guard.noteSnapshot(startedTick, shown);
+        const receipt = shownReceiptRef.current;
+        if (shown !== null && receipt !== null && guard.settledReceipt(shown) === null) {
+          // A request is waiting that nobody answered yet, even when it reads like the last one.
+          shownReceiptRef.current = null;
+          setKeyedApprovalUi((prev) => (prev?.key === receipt.key ? null : prev));
+        }
+        setRetainedApproval((prev) =>
+          reconcileRetainedApproval(
+            prev,
+            shown,
+            prev !== null && receipt?.key === typedApprovalKey(prev) ? receipt.receipt : null,
+          ),
+        );
       }
     },
-    [machine, link.projectId, link.sessionId, clearSwitchTimer],
+    [link.projectId, link.sessionId, clearSwitchTimer],
   );
 
   // Single fetch trigger for mount, target changes, and source switches (never double-fires).
@@ -232,11 +266,12 @@ export function useSnapshotState(
     const switchLabel = pendingSwitchLabelRef.current;
     pendingSwitchLabelRef.current = undefined;
     void fetchWithTarget(target, { isRefresh: false, switchLabel });
-  }, [machine?.id, target.windowId, target.displayId, target.mode, fetchEpoch, fetchWithTarget]);
+  }, [machineId, target.windowId, target.displayId, target.mode, fetchEpoch, fetchWithTarget]);
 
   // Populate display names automatically when viewing a whole-screen snapshot so the header shows
   // the real display name without waiting for the user to open the picker.
   useEffect(() => {
+    const machine = machineRef.current;
     if (machine === null || displays.available.length > 0) return;
     const isDisplayScope =
       (snapshot?.status === 'ok' && snapshot.scope === 'display') ||
@@ -251,7 +286,14 @@ export function useSnapshotState(
     return () => {
       live = false;
     };
-  }, [machine, snapshot?.status, snapshot?.status === 'ok' ? snapshot.scope : null, target.mode, target.windowId, displays.available.length]);
+  }, [
+    machineId,
+    snapshot?.status,
+    snapshot?.status === 'ok' ? snapshot.scope : null,
+    target.mode,
+    target.windowId,
+    displays.available.length,
+  ]);
 
   // 1-second freshness ticker while a picture is displayed.
   useEffect(() => {
@@ -277,13 +319,11 @@ export function useSnapshotState(
   }, [fetchWithTarget, target]);
 
   const loadSources = useCallback(() => {
+    const machine = machineRef.current;
     if (machine === null) return;
     setSourcesLoading(true);
     setWindowsError(null);
-    void Promise.all([
-      listPickerDisplays(machine),
-      listRemoteScreenWindows(machine, { includeProtected: true }),
-    ])
+    void Promise.all([listPickerDisplays(machine), listRemoteScreenWindows(machine, { includeProtected: true })])
       .then(([disp, winRes]) => {
         if (!mountedRef.current) return;
         setDisplays(disp);
@@ -304,7 +344,7 @@ export function useSnapshotState(
       .finally(() => {
         if (mountedRef.current) setSourcesLoading(false);
       });
-  }, [machine]);
+  }, []);
 
   const selectWindow = useCallback(
     (win: RemoteScreenWindowItem) => {
@@ -362,17 +402,21 @@ export function useSnapshotState(
 
   const submitApproval = useCallback(
     (decision: 'allow' | 'deny') => {
+      const machine = machineRef.current;
       if (machine === null || typedApproval === null) return;
+      const guard = guardRef.current;
       const approval = typedApproval;
       const approvalKey = typedApprovalKey(approval);
-      if (guardRef.current.isInFlight(approval) || guardRef.current.settledReceipt(approval) !== null) {
+      if (guard.isInFlight(approval) || guard.settledReceipt(approval) !== null) {
         return;
       }
       setKeyedApprovalUi({ key: approvalKey, state: { kind: 'submitting', decision } });
-      void guardRef.current
+      void guard
         .run(approval, () => answerTypedApproval(machine, approval, decision))
         .then(({ duplicate, receipt }) => {
-          if (!mountedRef.current || receipt === null) return;
+          // A guard replaced meanwhile belongs to the link of an earlier notification.
+          if (!mountedRef.current || receipt === null || guardRef.current !== guard) return;
+          if (receipt.status !== 'failed') shownReceiptRef.current = { key: approvalKey, receipt };
           if (duplicate && receipt.status !== 'failed') {
             setKeyedApprovalUi({
               key: approvalKey,
@@ -388,13 +432,13 @@ export function useSnapshotState(
             key: approvalKey,
             state: { kind: 'receipt', decision, receipt },
           });
-          // Refresh the picture right after answering so the user sees the updated window.
-          if (receipt.status === 'approved' || receipt.status === 'denied') {
+          // Refresh right after answering, so the user sees the updated window or the request that replaced this one.
+          if (receipt.status !== 'failed') {
             void fetchWithTarget(target, { isRefresh: true });
           }
         });
     },
-    [machine, typedApproval, fetchWithTarget, target],
+    [typedApproval, fetchWithTarget, target],
   );
 
   const freshness = useMemo(() => {
@@ -403,9 +447,9 @@ export function useSnapshotState(
   }, [snapshot, nowMs]);
 
   const liveLaunchParams = useMemo(() => {
-    if (machine === null || snapshot?.status !== 'ok') return null;
-    return buildLiveScreenLaunchParams(machine.id, snapshot);
-  }, [machine, snapshot]);
+    if (machineId === null || snapshot?.status !== 'ok') return null;
+    return buildLiveScreenLaunchParams(machineId, snapshot);
+  }, [machineId, snapshot]);
 
   return {
     snapshot,

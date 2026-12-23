@@ -1,15 +1,14 @@
 /**
  * Waiting-for-approval view.
  * Always dark (inside the viewer). Shows:
- * - Close glass circle top-left,
  * - 64x64 circular SVG countdown ring to `expiresAtMs`,
  * - "Waiting for <Computer>" + plain instruction,
  * - A drawn miniature replica of the computer's ask-once prompt carrying this phone's own name
  *   (never a baked image),
  * - Full-width Cancel button at the bottom that cancels the pending approval and closes.
  */
-import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 
@@ -18,9 +17,7 @@ import { pairingDeviceName } from '../machines/pairing';
 import type { Appearance } from '../theme/useAppearance';
 import {
   DeckButton,
-  GlassCircleButton,
   REMOTE_SCREEN_COLORS,
-  REMOTE_SCREEN_LAYOUT,
   RemoteScreenIcon,
   useRemoteScreenAppearance,
   viewerFg55,
@@ -35,7 +32,7 @@ const DEFAULT_APPROVAL_SECS = 60;
 
 export type WaitingApprovalViewProps = {
   computerName: string;
-  /** Live seconds remaining until the computer's prompt times out (defaults to 60). */
+  /** Live seconds until the computer's prompt times out; null: an older computer doesn't say, so it counts from 60 here. */
   remainingSecs: number | null;
   totalSecs?: number;
   /** Optional phone name override (defaults to `pairingDeviceName()`). */
@@ -55,53 +52,53 @@ export function WaitingApprovalView({
   const appearance = useRemoteScreenAppearance();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const displaySecs = Math.max(0, Math.min(totalSecs, remainingSecs ?? totalSecs));
+  const [waitedSecs, setWaitedSecs] = useState(0);
+  const countsHere = remainingSecs === null;
+  useEffect(() => {
+    if (!countsHere) return undefined;
+    const startedAt = Date.now();
+    const timer = setInterval(() => setWaitedSecs(Math.floor((Date.now() - startedAt) / 1_000)), 1_000);
+    return () => clearInterval(timer);
+  }, [countsHere]);
+  const displaySecs = Math.max(0, Math.min(totalSecs, remainingSecs ?? totalSecs - waitedSecs));
   const progress = totalSecs > 0 ? displaySecs / totalSecs : 0;
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress);
   const deviceLabel = phoneName && phoneName.trim().length > 0 ? phoneName : pairingDeviceName();
 
   return (
     <View testID={testID} style={styles.page}>
-      <View style={[styles.header, { top: insets.top + 3 }]}>
-        <GlassCircleButton
-          testID="waiting-approval-close"
-          accessibilityLabel={RemoteScreenCopy.close}
-          onPress={onCancel}
-        >
-          <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
-        </GlassCircleButton>
-      </View>
-
       <View style={styles.center}>
-        <View style={styles.ringWrap} accessibilityLabel={RemoteScreenCopy.waitingSecondsRemaining(displaySecs)}>
-          <Svg
-            width={RING_SIZE}
-            height={RING_SIZE}
-            viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
-            style={styles.ringSvg}
-          >
-            <Circle
-              cx={RING_SIZE / 2}
-              cy={RING_SIZE / 2}
-              r={RING_RADIUS}
-              fill="none"
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth={RING_STROKE}
-            />
-            <Circle
-              cx={RING_SIZE / 2}
-              cy={RING_SIZE / 2}
-              r={RING_RADIUS}
-              fill="none"
-              stroke={appearance.accent}
-              strokeWidth={RING_STROKE}
-              strokeLinecap="round"
-              strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={dashOffset}
-            />
-          </Svg>
-          <Text style={styles.ringText}>{displaySecs}</Text>
-        </View>
+        {remainingSecs === null ? (
+          // An older computer doesn't say how long is left.
+          <View style={styles.ringWrap}>
+            <ActivityIndicator size="large" color={appearance.accent} />
+          </View>
+        ) : (
+          <View style={styles.ringWrap} accessibilityLabel={RemoteScreenCopy.waitingSecondsRemaining(displaySecs)}>
+            <Svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} style={styles.ringSvg}>
+              <Circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS}
+                fill="none"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth={RING_STROKE}
+              />
+              <Circle
+                cx={RING_SIZE / 2}
+                cy={RING_SIZE / 2}
+                r={RING_RADIUS}
+                fill="none"
+                stroke={appearance.accent}
+                strokeWidth={RING_STROKE}
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={dashOffset}
+              />
+            </Svg>
+            <Text style={styles.ringText}>{displaySecs}</Text>
+          </View>
+        )}
 
         <Text style={styles.title}>{RemoteScreenCopy.waitingForComputer(computerName)}</Text>
         <Text style={styles.subtitle}>{RemoteScreenCopy.waitingPromptHint(computerName)}</Text>
@@ -114,28 +111,11 @@ export function WaitingApprovalView({
             </View>
             <View style={styles.askHeaderText}>
               <Text style={styles.askTitle} numberOfLines={2}>
-                {RemoteScreenCopy.askCardTitle(deviceLabel)}
+                {RemoteScreenCopy.askCardTitle}
               </Text>
-              <Text style={styles.askSub} numberOfLines={1}>
-                {RemoteScreenCopy.askCardSubtitle}
-              </Text>
+              <Text style={styles.askSub}>{RemoteScreenCopy.askCardBody(deviceLabel)}</Text>
             </View>
           </View>
-
-          <View style={styles.askSeg}>
-            <View style={[styles.askSegItem, styles.askSegItemActive]}>
-              <Text style={styles.askSegActiveText} numberOfLines={1}>
-                {RemoteScreenCopy.askCardViewAndControl}
-              </Text>
-            </View>
-            <View style={styles.askSegItem}>
-              <Text style={styles.askSegText} numberOfLines={1}>
-                {RemoteScreenCopy.askCardViewOnly}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.askHint}>{RemoteScreenCopy.askCardControlHint}</Text>
 
           <View style={styles.askButtons}>
             <View style={styles.askBtn}>
@@ -177,11 +157,6 @@ const createStyles = (appearance: Appearance) => {
     page: {
       flex: 1,
       backgroundColor: REMOTE_SCREEN_COLORS.page,
-    },
-    header: {
-      position: 'absolute',
-      left: REMOTE_SCREEN_LAYOUT.headerSideGap,
-      zIndex: 4,
     },
     center: {
       flex: 1,
@@ -259,42 +234,6 @@ const createStyles = (appearance: Appearance) => {
       marginTop: 2,
       color: fg55,
       fontSize: 12,
-      lineHeight: 16,
-    },
-    askSeg: {
-      marginTop: 12,
-      flexDirection: 'row',
-      backgroundColor: REMOTE_SCREEN_COLORS.segmentTrack,
-      borderRadius: 8,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(255,255,255,0.12)',
-      padding: 2,
-    },
-    askSegItem: {
-      flex: 1,
-      height: 28,
-      borderRadius: 6,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 6,
-    },
-    askSegItemActive: {
-      backgroundColor: REMOTE_SCREEN_COLORS.segmentActive,
-    },
-    askSegActiveText: {
-      color: appearance.foreground,
-      fontSize: 12,
-      fontWeight: '600',
-    },
-    askSegText: {
-      color: fg74,
-      fontSize: 12,
-      fontWeight: '500',
-    },
-    askHint: {
-      marginTop: 8,
-      color: fg55,
-      fontSize: 11.5,
       lineHeight: 16,
     },
     askButtons: {

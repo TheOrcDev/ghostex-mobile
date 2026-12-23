@@ -7,8 +7,10 @@
  * remote screen (Q672, over the air): "Waiting for approval" while the computer's ask-once prompt is up,
  * a notice over the screen while the computer is locked, and switching between its displays. All of it
  * is drawn here in React Native over the viewer page, so it ships without a new app build.
- * CDXC:RemoteScreen 2026-12-21 DECISION: opening from a notification starts in single-window scope
- * until the user explicitly widens it.
+ * CDXC:RemoteScreen 2026-12-23 DECISION: every device allowed to open the screen controls it; there
+ * is no View only (user, Q2384: "I own all the devices in my mesh. so this is a weird limitation?").
+ * CDXC:RemoteScreen 2026-12-21 WHY: opening from a notification starts in single-window scope until
+ * the person widens it, so a tap on one window's notice does not show the rest of the screen.
  * CDXC:RemoteScreen 2026-12-21 WHY: trackpad glides pass straight to the viewer page via a
  * `pointerEvents="none"` deck to avoid per-frame RN bridge hops, and closing without a lock
  * request exits immediately while telling the computer in the background so a dropped link never
@@ -56,23 +58,17 @@ import {
 } from '../remoteScreen/ui';
 import { readRemoteScreenEntry, useRemoteScreenEntry } from '../remoteScreen/useRemoteScreenHealthAndEntry';
 import type { ViewerBarTab } from '../remoteScreen/ViewerChrome';
-import {
-  OPENING_TIMEOUT_MS,
-  STATUS_POLL_MS,
-  stateCard,
-  type ViewerRenderContext,
-} from '../remoteScreen/viewer/types';
+import { OPENING_TIMEOUT_MS, STATUS_POLL_MS, stateCard, type ViewerRenderContext } from '../remoteScreen/viewer/types';
 import { useSourceSwitch } from '../remoteScreen/viewer/useSourceSwitch';
 import { useViewerControl } from '../remoteScreen/viewer/useViewerControl';
 import { useViewerCore } from '../remoteScreen/viewer/useViewerCore';
 import { useViewerSession } from '../remoteScreen/viewer/useViewerSession';
 import { useViewerWebViewBridge } from '../remoteScreen/viewer/useViewerWebViewBridge';
-import { renderViewerDeck } from '../remoteScreen/viewer/ViewerDeck';
+import { renderViewerDeck, renderViewerToast } from '../remoteScreen/viewer/ViewerDeck';
 import { renderViewerSheets } from '../remoteScreen/viewer/ViewerSheets';
 import { renderViewerStage } from '../remoteScreen/viewer/ViewerStage';
 import { viewerStyles as styles } from '../remoteScreen/viewer/viewerStyles';
 import {
-  resolveEffectiveControlHolder,
   resolveFrontWindowTarget,
   resolveHeaderStatusOverride,
   shouldSuppressReconnectOverlay,
@@ -107,8 +103,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     enabled: core.state.kind === 'starting',
     pollMs: STATUS_POLL_MS,
   });
-  const isWaitingApproval =
-    core.state.kind === 'starting' && startingEntry.model.deviceApproval.state === 'pending';
+  const isWaitingApproval = core.state.kind === 'starting' && startingEntry.model.deviceApproval.state === 'pending';
   // Whether this start waited for an answer at the computer (Allow once or Always allow).
   const [waitedForApproval, setWaitedForApproval] = useState(false);
   const startingApproval = startingEntry.model.deviceApproval.state;
@@ -148,23 +143,11 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const keyboardTop = useKeyboardTop();
   const keyboardFrame = useKeyboardFrame();
 
-  const effectiveControlHolder =
-    session.readySession !== null
-      ? resolveEffectiveControlHolder({
-          heartbeatHasControl: session.heartbeat.hasControl,
-          heartbeatHolderName: session.heartbeat.controlHolderName,
-          sessionHasControl: session.readySession.hasControl,
-          sessionHolderName: session.readySession.controlHolderName,
-        })
-      : null;
-  const controlHolderName =
-    session.readySession !== null &&
-    !(session.heartbeat.hasControl ?? session.readySession.hasControl) &&
-    (session.heartbeat.grantedAccessLevel ?? session.readySession.grantedAccessLevel) === 'control'
-      ? effectiveControlHolder
-      : null;
-  const isViewOnly = core.localViewOnly || core.hostReadOnly || controlHolderName !== null;
-  core.isViewOnlyRef.current = isViewOnly;
+  const { cannotControl } = core;
+
+  // Locked says why there is no picture (none may ever come), so it neither waits for the first
+  // one nor counts as an opening that failed. Older pages never report a first picture at all.
+  const isLockedReady = core.state.kind === 'ready' && core.locked;
 
   const isStaleLive =
     core.state.kind === 'ready' &&
@@ -181,7 +164,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     core.state.problem?.code === SCREEN_RECORDING_PROBLEM_CODE;
 
   const openingPhase: 'live' | 'opening' | 'failed' =
-    core.state.kind === 'failed' || (core.openingTimedOut && !core.hasFirstRealFrame && !isWaitingScreenAccess)
+    core.state.kind === 'failed' ||
+    (core.openingTimedOut && !core.hasFirstRealFrame && !isWaitingScreenAccess && !isLockedReady)
       ? 'failed'
       : core.state.kind === 'starting' ||
           isWaitingScreenAccess ||
@@ -228,7 +212,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
 
   const keyboardDockHeight = useMemo(
     () =>
-      core.keyboardOpen && !isViewOnly && !isStaleLive
+      core.keyboardOpen && !cannotControl && !isStaleLive
         ? computeKeyboardDockHeight(
             layout,
             core.keyboardSurface,
@@ -242,7 +226,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     [
       layout,
       core.keyboardOpen,
-      isViewOnly,
+      cannotControl,
       isStaleLive,
       core.keyboardSurface,
       keyboardTop,
@@ -254,7 +238,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
 
   const landscapeKeyboardFrame = useMemo(
     () =>
-      layout.isLandscape && core.keyboardOpen && !isViewOnly && !isStaleLive
+      layout.isLandscape && core.keyboardOpen && !cannotControl && !isStaleLive
         ? computeLandscapeKeyboardPictureFrame(
             layout,
             core.keyboardSurface,
@@ -268,7 +252,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     [
       layout,
       core.keyboardOpen,
-      isViewOnly,
+      cannotControl,
       isStaleLive,
       core.keyboardSurface,
       keyboardTop,
@@ -279,19 +263,32 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   );
 
   useEffect(() => {
-    if (openingPhase !== 'opening' || isWaitingApproval || isWaitingScreenAccess) return;
+    if (openingPhase !== 'opening' || isWaitingApproval || isWaitingScreenAccess || isLockedReady) return;
     const timer = setTimeout(() => core.setOpeningTimedOut(true), OPENING_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [openingPhase, isWaitingApproval, isWaitingScreenAccess, core.attempt, core.webViewReloadKey]);
+  }, [openingPhase, isWaitingApproval, isWaitingScreenAccess, isLockedReady, core.attempt, core.webViewReloadKey]);
 
   const activePictureFrame: PictureFrame = useMemo(() => {
     if (landscapeKeyboardFrame !== null) return landscapeKeyboardFrame;
     if (layout.isLandscape) return layout.landscapePictureFrame;
-    if (openingPhase !== 'live' || isViewOnly || isStaleLive || core.voiceOpen || core.keyboardOpen) {
+    // The locked and reconnecting cards take the deck's place, so the picture leaves them that room.
+    const cardInDeck = core.locked || core.pageDisconnected;
+    if (openingPhase !== 'live' || cardInDeck || cannotControl || isStaleLive || core.voiceOpen || core.keyboardOpen) {
       return layout.trackpadPictureFrame;
     }
     return core.mode === 'touch' ? layout.touchPictureFrame : layout.trackpadPictureFrame;
-  }, [landscapeKeyboardFrame, layout, core.mode, openingPhase, isViewOnly, isStaleLive, core.voiceOpen, core.keyboardOpen]);
+  }, [
+    landscapeKeyboardFrame,
+    layout,
+    core.mode,
+    openingPhase,
+    core.locked,
+    core.pageDisconnected,
+    cannotControl,
+    isStaleLive,
+    core.voiceOpen,
+    core.keyboardOpen,
+  ]);
 
   useLayoutEffect(() => {
     navigation.setOptions({ autoHideHomeIndicator: layout.isLandscape });
@@ -305,8 +302,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     transport: keyTransport,
     os: normalizeRemoteOs(core.hostOs),
     fnKeySupported: core.hostSupportsFnKey,
-    connected: core.state.kind === 'ready' && !core.pageDisconnected && !core.delaySilent,
-    viewOnly: isViewOnly,
+    connected: core.state.kind === 'ready' && !core.pageDisconnected,
+    cannotControl,
     displayId: core.displays.selected,
     onAutoReleased: () => core.releaseNoticeState.show(RemoteScreenCopy.releasedHeldKeys),
   });
@@ -316,9 +313,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const mic = useRemoteScreenMic({
     webViewRef: core.webViewRef,
     hostContext: {
-      connected:
-        core.state.kind === 'ready' && !core.pageDisconnected && !core.delaySilent && session.stoppedReason === null,
-      viewOnly: isViewOnly,
+      connected: core.state.kind === 'ready' && !core.pageDisconnected && session.stoppedReason === null,
+      cannotControl,
       micEnabled: core.hostDetails?.micEnabled ?? null,
       micMuted: core.hostMicMuted,
       computerLocked: core.locked,
@@ -330,7 +326,13 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const micRef = useRef(mic);
   micRef.current = mic;
   core.micHandleWebViewMessageRef.current = mic.handleWebViewMessage;
-  const micShortcuts = useMicShortcuts(machineId, core.hostOs || 'macos', true, core.hostVoiceShortcuts);
+  // Close may stay up while the computer locks, and another screen can open over this one: the
+  // microphone is off in both.
+  useEffect(() => {
+    if (session.leaving) micRef.current.stop();
+  }, [session.leaving]);
+  useEffect(() => navigation.addListener('blur', () => micRef.current.stop()), [navigation]);
+  const micShortcuts = useMicShortcuts(machineId, core.hostVoiceShortcuts);
 
   const micHandle = useMemo(
     () => ({
@@ -347,7 +349,6 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     machine,
     machineName: name,
     open: core.state.kind === 'ready' && (core.voiceOpen || core.freefallOpenedOnce),
-    viewOnly: isViewOnly,
     mic: micHandle,
     computerSummary,
   });
@@ -358,10 +359,14 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const clipboardController = useMemo(
     () =>
       createVoxlClipboardBridge({
-        postCommand: (command) => core.sendCommandRef.current(command),
+        postCommand: (command) => {
+          // As in `handleSendKeys`: a held modifier would be added to the paste keys and then look held.
+          if (command.t === 'keys') core.keyControllerRef.current?.releaseAll('user');
+          core.sendCommandRef.current(command);
+        },
         onRemoteChange: (next) => core.setRemoteClipboard(next),
       }),
-    [core.sendCommandRef],
+    [core.sendCommandRef, core.keyControllerRef],
   );
   core.clipboardHandleHostEventRef.current = (msg) => clipboardController.handleHostEvent(msg);
   useEffect(() => () => clipboardController.dispose(), [clipboardController]);
@@ -374,14 +379,14 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     landscapeKeyboardFrame,
     reduceMotion,
     isLandscape: layout.isLandscape,
-    isViewOnly,
+    cannotControl,
     isStaleLive,
   });
   core.sendCommandRef.current = bridge.sendCommand;
   core.resetDelayRef.current = bridge.resetDelay;
 
   const control = useViewerControl(core, session, sourceSwitch, bridge, {
-    isViewOnly,
+    cannotControl,
     isStaleLive,
     isLandscape: layout.isLandscape,
   });
@@ -389,7 +394,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   core.dismissKeyboardRef.current = control.dismissWebViewKeyboard;
 
   const autoReloadBlockState =
-    core.state.kind === 'ready' && !isViewOnly
+    core.state.kind === 'ready' && !cannotControl
       ? 'remote-screen-control'
       : mic.isTalking || mic.isArmed || mic.keptOn
         ? 'remote-screen-mic'
@@ -405,13 +410,6 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   useEffect(() => {
     if (core.state.kind !== 'ready') clearBackAgainHint();
   }, [core.state.kind, clearBackAgainHint]);
-
-  useEffect(() => {
-    if (!core.hostReadOnly) {
-      core.setControlAskStatus('idle');
-      core.setControlRequestState('idle');
-    }
-  }, [core.hostReadOnly]);
 
   useRemoteScreenAndroidBack({
     live: core.state.kind === 'ready',
@@ -453,7 +451,6 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   }, []);
 
   const transfersActive = useHasActiveRemoteTransfers(core.state.kind === 'ready' ? core.state.uri : null);
-  const effectiveHasControl = session.heartbeat.hasControl ?? session.readySession?.hasControl ?? !core.localViewOnly;
   const suppressReconnectOverlay = shouldSuppressReconnectOverlay({
     closingLockPending: session.closingLockPending,
     lockReceipt: session.lockReceipt,
@@ -464,16 +461,9 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
         leaving: session.leaving || suppressReconnectOverlay || core.plannedRestart,
         lockReceipt: session.lockReceipt,
         stoppedReason: session.stoppedReason,
-        hasReadySession: session.readySession !== null && core.hasFirstRealFrame,
+        hasReadySession: session.readySession !== null,
         pageDisconnected: !core.plannedRestart && core.hasFirstRealFrame && core.pageDisconnected,
         locked: core.locked,
-        effectiveHasControl,
-        effectiveGranted: session.heartbeat.grantedAccessLevel ?? session.readySession?.grantedAccessLevel ?? 'view',
-        effectiveHolder: effectiveControlHolder,
-        downgradedOnReconnect: session.downgradedOnReconnect,
-        hostReadOnly: core.hostReadOnly,
-        takingControl: control.takingControl,
-        controlAskStatus: core.controlAskStatus,
       }),
     [
       session.leaving,
@@ -485,13 +475,6 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       core.hasFirstRealFrame,
       core.pageDisconnected,
       core.locked,
-      effectiveHasControl,
-      session.heartbeat.grantedAccessLevel,
-      effectiveControlHolder,
-      session.downgradedOnReconnect,
-      core.hostReadOnly,
-      control.takingControl,
-      core.controlAskStatus,
     ],
   );
 
@@ -500,10 +483,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       resolveHeaderStatusOverride({
         openingPhase,
         pageDisconnected: !core.plannedRestart && core.hasFirstRealFrame && core.pageDisconnected,
-        controlHolderName: effectiveControlHolder,
-        hasControl: effectiveHasControl,
       }),
-    [openingPhase, core.plannedRestart, core.hasFirstRealFrame, core.pageDisconnected, effectiveControlHolder, effectiveHasControl],
+    [openingPhase, core.plannedRestart, core.hasFirstRealFrame, core.pageDisconnected],
   );
 
   const frontWindow = useMemo(
@@ -543,7 +524,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       ? 'controls'
       : core.voiceOpen
         ? 'voice'
-        : isViewOnly || isStaleLive
+        : cannotControl || isStaleLive
           ? null
           : core.keyboardOpen
             ? 'keyboard'
@@ -555,17 +536,20 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   );
   const showFreefallStrip = !isOpeningOrFailed && !core.voiceOpen && freefallOverlayModel.kind !== 'hidden';
   const showLandscapeMicRail =
-    !isOpeningOrFailed && layout.isLandscape && !isViewOnly && !isStaleLive && (core.voiceOpen || mic.isTalking || mic.keptOn);
+    !isOpeningOrFailed &&
+    layout.isLandscape &&
+    !cannotControl &&
+    !isStaleLive &&
+    (core.voiceOpen || mic.isTalking || mic.keptOn);
   const card = stateCard(core.state, name, core.openingTimedOut, core.hostMacosVersion);
   // The microphone panel is on screen: the computer switches its input to Ghostex Microphone and
   // the page keeps the capture warm, so a press sends at once (nothing is sent before a press).
   // Freefall dictation and a Ghostex call record on this phone themselves: the panel lets go
   // while they run, also in landscape where the panel's rail stays beside their tabs.
-  const otherVoiceSource =
-    voiceDock.voiceAgent.active || voiceDock.dictation?.phase === 'recording';
+  const otherVoiceSource = voiceDock.voiceAgent.active || voiceDock.dictation?.phase === 'recording';
   const micPanelOpen =
     !isOpeningOrFailed &&
-    !isViewOnly &&
+    !cannotControl &&
     !isStaleLive &&
     core.voiceOpen &&
     !otherVoiceSource &&
@@ -578,10 +562,10 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   // a Keep on that a short drop ended must come back then; leaving Voice or its microphone tab
   // keeps it off.
   const micPanelChosen = core.voiceOpen && (voiceDock.activeTab === 'mic' || layout.isLandscape);
-  const cancelKeepOnResume = mic.cancelKeepOnResume;
+  const setMicPanelChosen = mic.setPanelChosen;
   useEffect(() => {
-    if (!micPanelChosen) cancelKeepOnResume();
-  }, [micPanelChosen, cancelKeepOnResume]);
+    setMicPanelChosen(micPanelChosen);
+  }, [micPanelChosen, setMicPanelChosen]);
   const setMicOtherVoiceSource = mic.setOtherVoiceSource;
   useEffect(() => {
     setMicOtherVoiceSource(otherVoiceSource);
@@ -623,13 +607,12 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   const renderMicTab = () => (
     <MicHoldBar
       mic={mic}
-      computerId={machineId}
       computerName={name}
       computerPlatform={core.hostOs || 'macos'}
       micSupported={core.hostDetails === null || core.hostDetails.micEnabled !== null || mic.pageOffered === true}
       micEnabled={core.hostDetails?.micEnabled ?? null}
       micDriver={core.hostMicDriver}
-      shortcuts={micShortcuts.shortcuts}
+      shortcuts={core.hostDetails === null ? null : micShortcuts.shortcuts}
       onSendShortcut={sendShortcutWhenRouted}
       onEditShortcuts={() => core.setActiveSheet('micShortcuts')}
     />
@@ -678,9 +661,8 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     openingPhase,
     isOpeningOrFailed,
     isWaitingScreenAccess,
-    isViewOnly,
+    cannotControl,
     isStaleLive,
-    controlHolderName,
     effectiveLiveFps,
     selectedDisplayLabel,
     activeTab,
@@ -707,7 +689,6 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     deckRibbonNode,
     copyFixSteps,
     onBackground: () => {
-      control.releaseAllInputs(false);
       micRef.current.handleAppStateChange('background');
       void voiceDockRef.current.dictation?.cancel?.();
     },
@@ -718,11 +699,29 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
     asksAgainNextTime,
   };
 
+  // Android's TalkBack ignores `accessibilityViewIsModal`, so what is behind a sheet or dialog is hidden from it here.
+  const coveredByLayer =
+    core.activeSheet !== 'none' ||
+    keySnapshot.pendingConfirm !== null ||
+    sourceSwitch.pendingScopeUpgrade !== null ||
+    session.closingLockPending ||
+    session.lockReceipt !== 'not_requested' ||
+    securityOverlayMode?.kind === 'stopped';
+
   return (
     <View style={styles.page}>
       <StatusBar style="light" hidden={layout.isLandscape} />
-      {renderViewerStage(renderCtx)}
-      {renderViewerDeck(renderCtx)}
+      <View
+        // Never flattened: the page would move to another parent each time a sheet opens.
+        collapsable={false}
+        style={styles.behindSheets}
+        pointerEvents="box-none"
+        importantForAccessibility={coveredByLayer ? 'no-hide-descendants' : 'auto'}
+      >
+        {renderViewerStage(renderCtx)}
+        {renderViewerDeck(renderCtx)}
+      </View>
+      {renderViewerToast(renderCtx)}
       {renderViewerSheets(renderCtx)}
     </View>
   );

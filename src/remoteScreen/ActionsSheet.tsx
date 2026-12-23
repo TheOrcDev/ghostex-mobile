@@ -13,11 +13,7 @@ import { RemoteScreenCopy } from '../copy';
 import { savePicture, sharePicture, type PictureFile } from '../files/handToPhone';
 import { GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
-import {
-  fetchScreenScreenshot,
-  type CapturedScreenshot,
-  type RemoteHostOs,
-} from './hostBridge';
+import { fetchScreenScreenshot, type CapturedScreenshot, type RemoteHostOs } from './hostBridge';
 import {
   DeckButton,
   KeyBadgeRow,
@@ -29,14 +25,12 @@ import {
   useRemoteScreenLayout,
   viewerFg74,
 } from './ui';
-import {
-  XK,
-  charKeysym,
-  type DangerousShortcutKind,
-} from './keyboard';
+import { XK, charKeysym, type DangerousShortcutKind } from './keyboard';
 
 export type ActionsSheetProps = {
   visible: boolean;
+  /** The question an action asks first stands over this sheet. */
+  covered?: boolean;
   computerName: string;
   hostOs: RemoteHostOs;
   /** Frontmost application name when reported by the computer (empty if unknown). */
@@ -52,6 +46,7 @@ export type ActionsSheetProps = {
 
 export default function ActionsSheet({
   visible,
+  covered = false,
   computerName,
   hostOs,
   frontAppName = '',
@@ -76,6 +71,7 @@ export default function ActionsSheet({
   return (
     <ViewerSheet
       visible={visible}
+      covered={covered}
       onClose={onClose}
       onBack={onBack}
       backAccessibilityLabel={RemoteScreenCopy.back}
@@ -174,8 +170,11 @@ export function ScreenshotSheet({ visible, viewerUri, onClose }: ScreenshotSheet
   const [copiedImage, setCopiedImage] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const shotRef = useRef<CapturedScreenshot | null>(null);
+  /** The newest capture; one that answers later (closed or taken again) deletes its picture. */
+  const requestRef = useRef(0);
 
   const dropCurrent = useCallback(() => {
+    requestRef.current += 1;
     shotRef.current?.drop();
     shotRef.current = null;
     setShot(null);
@@ -184,17 +183,23 @@ export function ScreenshotSheet({ visible, viewerUri, onClose }: ScreenshotSheet
   const capture = useCallback(() => {
     if (viewerUri.length === 0) return;
     dropCurrent();
+    const request = requestRef.current;
     setLoading(true);
     setError(null);
     setSavedNotice(null);
     setCopiedImage(false);
     void fetchScreenScreenshot(viewerUri)
       .then((captured) => {
+        if (request !== requestRef.current) {
+          captured.drop();
+          return;
+        }
         shotRef.current = captured;
         setShot(captured);
         setLoading(false);
       })
       .catch(() => {
+        if (request !== requestRef.current) return;
         setError(RemoteScreenCopy.screenshot.failed);
         setLoading(false);
       });
@@ -284,12 +289,7 @@ export function ScreenshotSheet({ visible, viewerUri, onClose }: ScreenshotSheet
         ) : (
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>{error ?? RemoteScreenCopy.screenshot.failed}</Text>
-            <DeckButton
-              label={RemoteScreenCopy.tryAgain}
-              radius={10}
-              onPress={capture}
-              style={styles.retryButton}
-            />
+            <DeckButton label={RemoteScreenCopy.tryAgain} radius={10} onPress={capture} style={styles.retryButton} />
           </View>
         )}
       </View>

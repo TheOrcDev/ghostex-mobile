@@ -15,7 +15,6 @@ import type { VoiceDockController } from './hooks';
 export type FreefallMenuSheetProps = {
   dock: VoiceDockController;
   host: string;
-  isViewOnly: boolean;
   positioned: boolean;
   appearance: Appearance;
   styles: VoiceDockStyles;
@@ -30,7 +29,6 @@ export type FreefallMenuSheetProps = {
 export function FreefallMenuSheet({
   dock,
   host,
-  isViewOnly,
   positioned,
   appearance,
   styles,
@@ -53,85 +51,73 @@ export function FreefallMenuSheet({
       title={RemoteScreenVoiceCopy.freefallMenuTitle}
       testID="freefall-options-sheet"
     >
-      {!isViewOnly ? (
-        <>
-          <SectionLabel>{RemoteScreenVoiceCopy.whatFreefallMayDo}</SectionLabel>
-          <SectionList flush>
-            {(
-              [
-                {
-                  mode: 'dry-run' as FreefallInputMode,
-                  title: RemoteScreenVoiceCopy.modeDryRunTitle,
-                  detail: RemoteScreenVoiceCopy.modeDryRunDetail,
-                  show: true,
-                },
-                {
-                  mode: 'background' as FreefallInputMode,
-                  title: RemoteScreenVoiceCopy.modeBackgroundTitle,
-                  detail: RemoteScreenVoiceCopy.modeBackgroundDetail,
-                  show: st?.backgroundAvailable === true,
-                },
-                {
-                  mode: 'drive' as FreefallInputMode,
-                  title: RemoteScreenVoiceCopy.modeDriveTitle,
-                  detail: RemoteScreenVoiceCopy.modeDriveDetail,
-                  show: st?.allowDrive === true,
-                },
-              ] as const
-            )
-              .filter((item) => item.show)
-              .map((item) => (
-                <ListRow
-                  key={item.mode}
-                  title={item.title}
-                  detail={item.detail}
-                  right={
-                    st?.inputMode === item.mode ? (
-                      <CheckGlyph size={18} color={appearance.accent} />
-                    ) : null
-                  }
-                  onPress={() => {
-                    onCloseFreefallMenu();
-                    if (item.mode !== '') void ff.setInputMode(item.mode);
-                  }}
-                />
-              ))}
-          </SectionList>
-
-          <SectionLabel>{RemoteScreenVoiceCopy.computerMicrophoneSection}</SectionLabel>
-          <SectionList flush>
+      <SectionLabel>{RemoteScreenVoiceCopy.whatFreefallMayDo}</SectionLabel>
+      <SectionList flush>
+        {(
+          [
+            {
+              mode: 'dry-run' as FreefallInputMode,
+              title: RemoteScreenVoiceCopy.modeDryRunTitle,
+              detail: RemoteScreenVoiceCopy.modeDryRunDetail,
+              show: true,
+            },
+            {
+              mode: 'background' as FreefallInputMode,
+              title: RemoteScreenVoiceCopy.modeBackgroundTitle,
+              detail: RemoteScreenVoiceCopy.modeBackgroundDetail,
+              show: st?.backgroundAvailable === true,
+            },
+            {
+              mode: 'drive' as FreefallInputMode,
+              title: RemoteScreenVoiceCopy.modeDriveTitle,
+              detail: RemoteScreenVoiceCopy.modeDriveDetail,
+              show: st?.allowDrive === true,
+            },
+          ] as const
+        )
+          .filter((item) => item.show)
+          .map((item) => (
             <ListRow
-              title={RemoteScreenVoiceCopy.listenOnComputerMic(host)}
-              detail={
-                st?.live
-                  ? RemoteScreenVoiceCopy.computerMicListening(host)
-                  : RemoteScreenVoiceCopy.computerMicTurnsOn(host)
-              }
-              value={st?.live ? RemoteScreenVoiceCopy.on : RemoteScreenVoiceCopy.off}
-              valueColor={st?.live ? REMOTE_SCREEN_COLORS.slow : fg74}
+              key={item.mode}
+              title={item.title}
+              detail={item.detail}
+              right={st?.inputMode === item.mode ? <CheckGlyph size={18} color={appearance.accent} /> : null}
               onPress={() => {
                 onCloseFreefallMenu();
-                void ff.setLive(!(st?.live ?? false));
+                if (item.mode !== '') void ff.setInputMode(item.mode);
               }}
             />
-            {st?.live ? (
-              <ListRow
-                title={
-                  st.muted
-                    ? RemoteScreenVoiceCopy.unmuteComputerMic(host)
-                    : RemoteScreenVoiceCopy.muteComputerMic(host)
-                }
-                onPress={() => {
-                  onCloseFreefallMenu();
-                  void ff.setMuted(!st.muted);
-                }}
-              />
-            ) : null}
-          </SectionList>
-        </>
-      ) : null}
+          ))}
+      </SectionList>
 
-      <SectionList flush style={!isViewOnly ? styles.sheetDangerGroup : undefined}>
+      <SectionLabel>{RemoteScreenVoiceCopy.computerMicrophoneSection}</SectionLabel>
+      <SectionList flush>
+        <ListRow
+          title={RemoteScreenVoiceCopy.listenOnComputerMic(host)}
+          detail={
+            st?.live ? RemoteScreenVoiceCopy.computerMicListening(host) : RemoteScreenVoiceCopy.computerMicTurnsOn(host)
+          }
+          value={st?.live ? RemoteScreenVoiceCopy.on : RemoteScreenVoiceCopy.off}
+          valueColor={st?.live ? REMOTE_SCREEN_COLORS.slow : fg74}
+          onPress={() => {
+            onCloseFreefallMenu();
+            void ff.setLive(!(st?.live ?? false));
+          }}
+        />
+        {st?.live ? (
+          <ListRow
+            title={
+              st.muted ? RemoteScreenVoiceCopy.unmuteComputerMic(host) : RemoteScreenVoiceCopy.muteComputerMic(host)
+            }
+            onPress={() => {
+              onCloseFreefallMenu();
+              void ff.setMuted(!st.muted);
+            }}
+          />
+        ) : null}
+      </SectionList>
+
+      <SectionList flush style={styles.sheetDangerGroup}>
         <ListRow
           title={RemoteScreenVoiceCopy.turnOffFreefall}
           destructive
@@ -169,9 +155,7 @@ export function FreefallMenuSheet({
               : RemoteScreenVoiceCopy.callModeHandsFreeDetail
           }
           value={
-            va.callMode === 'pushToTalk'
-              ? RemoteScreenVoiceCopy.callModePtt
-              : RemoteScreenVoiceCopy.callModeRegular
+            va.callMode === 'pushToTalk' ? RemoteScreenVoiceCopy.callModePtt : RemoteScreenVoiceCopy.callModeRegular
           }
           onPress={() => {
             onCloseAgentMenu();
@@ -184,16 +168,6 @@ export function FreefallMenuSheet({
           onPress={() => {
             onCloseAgentMenu();
             va.interrupt();
-          }}
-        />
-      </SectionList>
-      <SectionList flush style={styles.sheetDangerGroup}>
-        <ListRow
-          title={RemoteScreenVoiceCopy.hangUp}
-          destructive
-          onPress={() => {
-            onCloseAgentMenu();
-            va.hangUp();
           }}
         />
       </SectionList>

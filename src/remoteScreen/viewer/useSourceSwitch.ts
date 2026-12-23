@@ -6,23 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { RemoteScreenCopy } from '../../copy';
-import {
-  listRemoteScreenDisplays,
-  switchRemoteScreenDisplay,
-  type RemoteScreenDisplay,
-} from '../api';
-import {
-  listRemoteScreenWindows,
-  switchRemoteScreenWindow,
-  type RemoteScreenWindowItem,
-} from '../snapshotApi';
+import { listRemoteScreenDisplays, switchRemoteScreenDisplay, type RemoteScreenDisplay } from '../api';
+import { listRemoteScreenWindows, switchRemoteScreenWindow, type RemoteScreenWindowItem } from '../snapshotApi';
 import { SnapshotCopy } from '../snapshotCopy';
 import { resolveSourceSwitchStrategy, type ViewerStreamTarget } from '../viewerSessionLogic';
-import {
-  SOURCE_SWITCH_TIMEOUT_MS,
-  type PendingScopeUpgrade,
-  type SourceSwitchState,
-} from './types';
+import { SOURCE_SWITCH_TIMEOUT_MS, type PendingScopeUpgrade, type SourceSwitchState } from './types';
 import type { ViewerCore } from './useViewerCore';
 import type { ViewerSession } from './useViewerSession';
 
@@ -31,7 +19,7 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
   coreRef.current = core;
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const { activeTargetRef, isViewOnlyRef } = core;
+  const { activeTargetRef } = core;
 
   const [activeWindowTitle, setActiveWindowTitle] = useState<string>('');
   const activeWindowTitleRef = useRef<string>('');
@@ -239,13 +227,10 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
         sessionRef.current.endPlannedRestart();
       }
     }, SOURCE_SWITCH_TIMEOUT_MS);
-    const keepControl = !isViewOnlyRef.current;
     const revertWithOpenStream = () => {
       void sessionRef.current
         .openStream(machine, prev.target, {
           saveData: coreRef.current.saveData,
-          accessLevel: keepControl ? 'control' : 'view',
-          takeControl: keepControl,
         })
         .then((answer) => {
           if (answer.kind !== 'ready') sessionRef.current.endPlannedRestart();
@@ -299,7 +284,7 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
       return;
     }
     curSession.endPlannedRestart();
-  }, [activeTargetRef, isViewOnlyRef]);
+  }, [activeTargetRef]);
 
   const restartStreamForTarget = useCallback(
     (nextTarget: ViewerStreamTarget, label: string, nextWindowTitle: string, seq: number) => {
@@ -308,12 +293,9 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
       if (machine === null) return;
       sessionRef.current.beginPlannedRestart();
       switchCommittedOnServerRef.current = true;
-      const keepControl = !isViewOnlyRef.current;
       void sessionRef.current
         .openStream(machine, nextTarget, {
           saveData: curCore.saveData,
-          accessLevel: keepControl ? 'control' : 'view',
-          takeControl: keepControl,
           applyReady: () => {
             if (sourceSwitchSeqRef.current !== seq) return false;
             coreRef.current.setActiveTarget(nextTarget);
@@ -333,7 +315,7 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
           failSourceSwitch(label);
         });
     },
-    [isViewOnlyRef, failSourceSwitch],
+    [failSourceSwitch],
   );
 
   const commitDisplaySwitch = useCallback(
@@ -439,7 +421,7 @@ export function useSourceSwitch(core: ViewerCore, session: ViewerSession) {
         scope: 'window',
         windowId: win.id,
         displayId: null,
-        lockWindowScope: activeTargetRef.current.lockWindowScope || true,
+        lockWindowScope: true,
       };
       const strategy = resolveSourceSwitchStrategy({
         currentScope: activeTargetRef.current.scope,

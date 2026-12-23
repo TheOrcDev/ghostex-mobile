@@ -11,7 +11,7 @@
  *   headset/Bluetooth route changes, MediaStreamTrack ending, host revocation, disconnect, or
  *   app leaving the foreground (`background` / `inactive`).
  * - Exposes clear, deterministic states (`off`, `connecting`, `armed`, `on`, `blocked`,
- *  `driver-missing`, `host-disabled`, `view-only`, `interrupted`, `error`) for UI.
+ *  `driver-missing`, `host-disabled`, `computer-locked`, `cannot-control`, `interrupted`, `error`) for UI.
  */
 
 import { RemoteScreenMicCopy } from '../../copy/remoteScreen';
@@ -71,6 +71,8 @@ const OPTIMISTIC_CONFIRM_MS = 700;
 const ROUTE_REPORT_GRACE_MS = 1500;
 /** How soon a page that still holds a let-go panel is told again. */
 const DISARM_RESEND_MS = 500;
+/** How long after the permission answer the app may take to be in front again. */
+const ACTIVE_AFTER_ASKING_MS = 2000;
 
 export type MicControllerListener = (snapshot: RemoteScreenMicSnapshot) => void;
 export type MicLevelListener = (meter: RemoteScreenMicLevel) => void;
@@ -91,7 +93,7 @@ export type MicControllerOptions = {
 
 const DEFAULT_HOST_CONTEXT: RemoteScreenMicHostContext = {
   connected: false,
-  viewOnly: false,
+  cannotControl: false,
   micEnabled: null,
   micSupported: true,
   micMuted: false,
@@ -169,6 +171,11 @@ export class MicController {
 
   /** The Voice > Microphone panel is on screen (`setPanelOpen`). */
   private panelOpen = false;
+  /** The person has the microphone panel picked, also while a stale picture hides it. */
+  private panelChosen = false;
+  /** The system's microphone question is up; it makes the app inactive by itself. */
+  private askingPermission = false;
+  private activeWaiters: Array<() => void> = [];
   /** `arm(true)` went to the page for this panel. */
   private armRequested = false;
   private pageArmSupported = false;
@@ -248,11 +255,14 @@ export class MicController {
   setPanelOpen(open: boolean): void {
     if (this.disposed || this.panelOpen === open) return;
     this.panelOpen = open;
-    // Another tab or leaving Voice ends a Keep on that a drop interrupted.
-    if (!open) this.keepOnResume = null;
     if (open) {
+      this.panelChosen = true;
       // Only arm with the permission already given: asking happens on the first press.
-      void this.refreshPermissionSilent().then(() => this.syncArm());
+      void this.refreshPermissionSilent().then(() => {
+        this.syncArm();
+        // The picture is back after a stall that hid the panel.
+        if (!this.disposed) this.resumeKeepOnAfterDrop(this.pageOffered === true);
+      });
     } else {
       this.syncArm();
     }
@@ -308,12 +318,7 @@ export class MicController {
     // one, since the switch happens before the first word, never in the middle of a press.
     return (
       this.armRequested &&
-      (this.keptOn ||
-        this.pttHeld ||
-        this.connecting ||
-        this.pageActive ||
-        this.optimisticOn ||
-        this.pttCommandSent)
+      (this.keptOn || this.pttHeld || this.connecting || this.pageActive || this.optimisticOn || this.pttCommandSent)
     );
   }
 
@@ -325,7 +330,7 @@ export class MicController {
       !this.inCall &&
       !this.otherVoiceSource &&
       host.connected &&
-      !host.viewOnly &&
+      !host.cannotControl &&
       !host.computerLocked &&
       host.micSupported !== false &&
       host.micEnabled !== false &&
@@ -371,10 +376,7 @@ export class MicController {
    * CDXC:RemoteScreen 2026-12-22 WHY: a press right after opening Voice should not wait in "Starting…" until the page's capture opens or get dropped by a quick release; the first press counts while the panel arms, turns red immediately, and keeps the sound. The page queues a press that comes while its capture opens (voxl `web/src/client/mic.ts` `start`) and ignores the initial `devicechange` event Safari fires right after capture opens (`micDevices.ts`).
    */
   private canPressAtOnce(): boolean {
-    return (
-      this.isWarm() ||
-      (this.armRequested && this.pageArmSupported && this.permission === 'granted')
-    );
+    return this.isWarm() || (this.armRequested && this.pageArmSupported && this.permission === 'granted');
   }
 
   /** Subscribes to high-frequency audio level meter updates (~20 Hz while talking) without re-rendering parents. */
@@ -397,11 +399,13 @@ export class MicController {
       this.emit();
     } else if (this.permission === 'granted') {
       this.permission = 'denied';
+      this.canAskAgain = true;
+      this.permissionMessage = null;
       this.emit();
     }
   }
 
-  /** Updates host/session context (connection, view-only, `remoteScreenMic`, driver status). */
+  /** Updates host/session context (connection, lock, `remoteScreenMic`, driver status). */
   updateHostContext(patch: Partial<RemoteScreenMicHostContext>): void {
     if (this.disposed) return;
     const prev = this.hostContext;
@@ -427,7 +431,7 @@ export class MicController {
     // Muted, locked or taken over at the computer, or its microphone gone: whatever the phone was
     // doing, a Keep on that a drop interrupted stays off.
     if (
-      (!prev.viewOnly && next.viewOnly) ||
+      (!prev.cannotControl && next.cannotControl) ||
       (!prev.computerLocked && next.computerLocked) ||
       (!prev.micMuted && next.micMuted) ||
       (prev.micEnabled !== false && next.micEnabled === false) ||
@@ -436,7 +440,7 @@ export class MicController {
       this.keepOnResume = null;
     }
 
-    if (!prev.viewOnly && next.viewOnly && wasLiveOrArmed) {
+    if (!prev.cannotControl && next.cannotControl && wasLiveOrArmed) {
       this.stopInternal(null, true);
       return;
     }
@@ -520,13 +524,15 @@ export class MicController {
     if (this.disposed) return;
     this.keepOnResume = null;
     const wasConnectingPtt = this.connecting && this.mode === 'ptt';
+    // A press the page never confirmed is let go too: it may still be opening its capture.
+    const heldUnconfirmed = this.pttHeld && !wasConnectingPtt;
     this.pttHeld = false;
     // Invalidate any in-flight `pttDown()` awaiting permission so it never starts after release.
     if (wasConnectingPtt) {
       this.actionToken += 1;
       this.connecting = false;
     }
-    const shouldNotifyPage = this.pageActive || this.pageArmed || this.pttCommandSent;
+    const shouldNotifyPage = this.pageActive || this.pageArmed || this.pttCommandSent || heldUnconfirmed;
     this.pttCommandSent = false;
     this.optimisticOn = false;
     if (shouldNotifyPage) {
@@ -553,17 +559,6 @@ export class MicController {
       this.emit();
     }
     return started;
-  }
-
-  /** Toggles continuous Live microphone streaming on or off. */
-  async toggleLive(): Promise<boolean> {
-    if (this.disposed) return false;
-    this.keepOnResume = null;
-    if (this.keptOn || this.pageActive || this.connecting) {
-      this.stop();
-      return false;
-    }
-    return this.startLive();
   }
 
   /**
@@ -614,18 +609,22 @@ export class MicController {
     return resumed;
   }
 
-  /** Stops the microphone cleanly and releases OS capture hardware. */
-  /** The person left the microphone panel (or Voice): Keep on lost to a drop stays off. */
-  cancelKeepOnResume(): void {
-    this.keepOnResume = null;
+  /**
+   * Whether the person has the microphone panel picked. A stale picture hides the panel without
+   * that changing; leaving the panel (or Voice) keeps a Keep on that a drop ended off.
+   */
+  setPanelChosen(chosen: boolean): void {
+    this.panelChosen = chosen;
+    if (!chosen) this.keepOnResume = null;
   }
 
   /**
-   * The link dropped (the phone saw it go, or the page said its socket closed): Keep on comes back
-   * by itself only as it was left, on and on the Voice panel. Returns whether it stopped anything.
+   * The link dropped (the phone saw it go, or the page stopped the microphone for it): Keep on
+   * comes back by itself only as it was left, on and on the Voice panel. Returns whether it
+   * stopped anything.
    */
   private noteLinkDrop(wasLiveOrArmed: boolean): boolean {
-    if (this.keptOn && this.panelOpen) {
+    if (this.keptOn && this.panelChosen) {
       this.keepOnResume = { untilMs: this.now() + KEEP_ON_RESUME_MS, muted: this.keptMuted };
     }
     if (!wasLiveOrArmed) return false;
@@ -643,6 +642,8 @@ export class MicController {
     // The link and the page's offer may take a moment to come back: that is waited for, and so is
     // a page that still says its socket is closed (it ends that once it takes the arm or a press).
     if (!offered || !this.hostContext.connected || this.lastPageInterruption === 'disconnected') return;
+    // The panel comes back a moment after the page does (`setPanelOpen` asks again).
+    if (!this.panelOpen && this.panelChosen && this.now() <= resume.untilMs) return;
     this.keepOnResume = null;
     // Anything else on return ends it for good.
     if (
@@ -667,6 +668,7 @@ export class MicController {
     void this.startLive();
   }
 
+  /** Stops the microphone cleanly and releases OS capture hardware. */
   stop(reason?: RemoteScreenMicInterruptionReason): void {
     if (this.disposed) return;
     this.keepOnResume = null;
@@ -686,12 +688,7 @@ export class MicController {
     // A call, the background, a revoked microphone: Keep on stays off after the link is back.
     if (reason !== 'disconnected') this.keepOnResume = null;
     const talking =
-      this.pageActive ||
-      this.connecting ||
-      this.pttHeld ||
-      this.keptOn ||
-      this.optimisticOn ||
-      this.pttCommandSent;
+      this.pageActive || this.connecting || this.pttHeld || this.keptOn || this.optimisticOn || this.pttCommandSent;
     const quiet = reason === 'background' || reason === 'call';
     if (talking || (this.pageArmed && !quiet)) {
       this.interruptInternal(reason, reason !== 'disconnected');
@@ -717,9 +714,14 @@ export class MicController {
     if (away === this.inBackground) return;
     this.inBackground = away;
     if (away) {
+      // The microphone question itself takes the app out of front; the press waits for its answer.
+      if (this.askingPermission) return;
       this.keepOnResume = null;
       this.handleInterruption('background');
     } else {
+      this.flushActiveWaiters();
+      // The person may have allowed the microphone in the phone's Settings meanwhile.
+      void this.refreshPermissionSilent();
       // Back in front: a call that ended meanwhile no longer holds the panel off, also when
       // `focusResumed` never came (Ghostex's own voice session, which sends it, can end with the
       // call). A call still going on takes the audio again and the page says so.
@@ -747,13 +749,6 @@ export class MicController {
     }
   }
 
-  /** Clears a displayed interruption banner so the UI returns cleanly to `'off'`. */
-  clearInterruption(): void {
-    if (this.disposed || this.interruptionReason === null) return;
-    this.interruptionReason = null;
-    this.emit();
-  }
-
   /** Opens iOS/Android app Settings so the user can re-enable a blocked microphone permission. */
   async openPermissionSettings(): Promise<boolean> {
     if (this.disposed) return false;
@@ -772,6 +767,7 @@ export class MicController {
       this.armRequested = false;
     }
     this.flushRouteWaiters();
+    this.flushActiveWaiters();
     this.disposed = true;
     this.pttHeld = false;
     this.pttCommandSent = false;
@@ -817,9 +813,7 @@ export class MicController {
       const warm = this.isWarm();
       ++this.actionToken;
       this.onBeforeStart?.();
-      const sent = this.transport.send(
-        mode === 'ptt' ? { action: 'pttDown' } : { action: 'start', mode: 'live' },
-      );
+      const sent = this.transport.send(mode === 'ptt' ? { action: 'pttDown' } : { action: 'start', mode: 'live' });
       if (sent) {
         if (mode === 'ptt') this.pttCommandSent = true;
         this.optimisticOn = true;
@@ -840,8 +834,16 @@ export class MicController {
     this.onBeforeStart?.();
     this.emit();
 
+    this.askingPermission = true;
     const perm = await this.permissions.request('send your microphone to the computer');
-    if (this.disposed || token !== this.actionToken) {
+    this.askingPermission = false;
+    if (this.disposed) return false;
+    // Kept also when the press is over by now: the next one needn't ask.
+    this.permission = perm.status;
+    this.canAskAgain = perm.canAskAgain;
+    this.permissionMessage = perm.message;
+    if (token !== this.actionToken) {
+      this.emit();
       return false;
     }
     if (mode === 'ptt' && !this.pttHeld) {
@@ -850,15 +852,20 @@ export class MicController {
       return false;
     }
 
-    this.permission = perm.status;
-    this.canAskAgain = perm.canAskAgain;
-    this.permissionMessage = perm.message;
-
     if (perm.status !== 'granted') {
       this.connecting = false;
       this.pttHeld = false;
       this.emit();
       return false;
+    }
+
+    if (this.inBackground) {
+      await this.whenActive();
+      if (this.disposed || token !== this.actionToken) return false;
+      if (this.inBackground) {
+        this.handleInterruption('background');
+        return false;
+      }
     }
 
     // Re-check host blockers in case status changed while permission prompt was open.
@@ -869,9 +876,7 @@ export class MicController {
       return false;
     }
 
-    const sent = this.transport.send(
-      mode === 'ptt' ? { action: 'pttDown' } : { action: 'start', mode: 'live' },
-    );
+    const sent = this.transport.send(mode === 'ptt' ? { action: 'pttDown' } : { action: 'start', mode: 'live' });
     if (!sent) {
       this.connecting = false;
       this.pttHeld = false;
@@ -894,7 +899,24 @@ export class MicController {
     return true;
   }
 
-  /** A page that refuses a press without a word (gone to the background, view only) must not leave "on" showing. */
+  /** Resolves once the app is in front again, or after `ACTIVE_AFTER_ASKING_MS`. */
+  private whenActive(): Promise<void> {
+    return new Promise<void>((resolve) => {
+      const timer = this.setTimer(() => this.flushActiveWaiters(), ACTIVE_AFTER_ASKING_MS);
+      this.activeWaiters.push(() => {
+        this.clearTimer(timer);
+        resolve();
+      });
+    });
+  }
+
+  private flushActiveWaiters(): void {
+    const waiters = this.activeWaiters;
+    this.activeWaiters = [];
+    for (const resolve of waiters) resolve();
+  }
+
+  /** A page that refuses a press without a word (gone to the background, input paused) must not leave "on" showing. */
   private armOptimisticTimer(confirmMs: number): void {
     this.clearOptimisticTimer();
     this.optimisticTimer = this.setTimer(() => {
@@ -969,10 +991,7 @@ export class MicController {
       this.routeConfirmed = false;
       if (first) this.flushRouteWaiters();
     }
-    if (
-      msg.listeners !== null &&
-      JSON.stringify(msg.listeners) !== JSON.stringify(this.computerListeners)
-    ) {
+    if (msg.listeners !== null && JSON.stringify(msg.listeners) !== JSON.stringify(this.computerListeners)) {
       this.computerListeners = msg.listeners;
       if (this.route !== null && msg.listeners.defaultIsVirtualMic === true) {
         this.routeConfirmed = true;
@@ -1007,8 +1026,7 @@ export class MicController {
     // Self-correcting guard: if the page reports `active: true` while neither PTT is held
     // nor unmuted Keep-on is active (e.g. quick PTT release, stop/background during getUserMedia,
     // or Keep-on muted while connecting), immediately stop/release it and never show the mic on.
-    const userWantsAudio =
-      (this.mode === 'ptt' && this.pttHeld) || (this.keptOn && !this.keptMuted);
+    const userWantsAudio = (this.mode === 'ptt' && this.pttHeld) || (this.keptOn && !this.keptMuted);
     if (msg.active && !userWantsAudio) {
       const keepWarmPtt =
         msg.mode === 'ptt' && this.interruptionReason === null && !this.keptMuted && !this.hostContext.micMuted;
@@ -1024,6 +1042,15 @@ export class MicController {
       this.emit();
       return;
     }
+
+    // Computers up to 14.1.0's page stop the microphone on a late picture without saying why.
+    const stoppedWithoutReason =
+      this.pageActive &&
+      !msg.active &&
+      msg.error === null &&
+      msg.interruptedReason === null &&
+      this.keptOn &&
+      !this.keptMuted;
 
     this.pageOffered = msg.offered;
     this.pageActive = msg.active;
@@ -1051,7 +1078,12 @@ export class MicController {
       this.keptOn = false;
       this.keptMuted = false;
       this.liveStartedAtMs = null;
-      if (msg.errorCode === 'not-allowed') {
+      if (msg.errorCode === 'not-allowed' && this.permission === 'granted') {
+        // The phone allowed it, so only the page's own capture refused: a normal error, and the
+        // next press asks the phone again, which knows whether it is blocked.
+        this.permission = 'unknown';
+        if (msg.error !== prevError) this.onError?.(msg.error, msg.errorCode);
+      } else if (msg.errorCode === 'not-allowed') {
         this.permission = 'blocked';
         this.canAskAgain = false;
         this.permissionMessage = msg.error;
@@ -1065,8 +1097,7 @@ export class MicController {
     }
 
     // CDXC:RemoteScreen 2026-12-22 WHY: a window, display, control or Save data switch restarts the stream while the phone's link stays up, so the page's 'disconnected' is the only sign of it. Ignoring it would leave "Kept on · Starting…" with nothing sent; treating a new 'disconnected' as a link drop (`noteLinkDrop`: Keep on noted as it was left, then off) lets Keep on resume once the page clears it (after taking the arm again, or when the new page loads). The page repeats the reason until then, so repeats neither stop it again nor record the drop twice.
-    const linkDroppedAtPage =
-      msg.interruptedReason === 'disconnected' && prevPageInterruption !== 'disconnected';
+    const linkDroppedAtPage = msg.interruptedReason === 'disconnected' && prevPageInterruption !== 'disconnected';
     if (
       msg.interruptedReason !== null &&
       msg.interruptedReason !== 'disconnected' &&
@@ -1088,7 +1119,7 @@ export class MicController {
     }
 
     this.updateHearing();
-    if (linkDroppedAtPage && this.noteLinkDrop(wasLiveOrArmed)) return;
+    if ((linkDroppedAtPage || stoppedWithoutReason) && this.noteLinkDrop(wasLiveOrArmed)) return;
     this.emit();
     this.resumeKeepOnAfterDrop(msg.offered);
   }
@@ -1162,31 +1193,33 @@ export class MicController {
    * Note: OS permission `'blocked'` is NOT checked before `request()` if `canAskAgain` is true so
    * the user gets another chance after a temporary `'denied'` answer.
    */
-  private blockingStatus(): 'view-only' | 'host-disabled' | 'muted-by-host' | 'driver-missing' | null {
-    if (this.hostContext.viewOnly) return 'view-only';
-    if (this.hostContext.computerLocked) return 'view-only';
+  private blockingStatus():
+    | 'computer-locked'
+    | 'cannot-control'
+    | 'host-disabled'
+    | 'muted-by-host'
+    | 'driver-missing'
+    | null {
+    if (this.hostContext.computerLocked) return 'computer-locked';
+    if (this.hostContext.cannotControl) return 'cannot-control';
     if (this.hostContext.micSupported === false) return 'host-disabled';
     if (this.hostContext.micEnabled === false) return 'host-disabled';
     if (this.hostContext.micEnabled == null && this.pageOffered !== true) return 'host-disabled';
     if (this.hostContext.micMuted) return 'muted-by-host';
     if (this.hostContext.micDriver !== undefined && this.hostContext.micDriver !== null) {
       if (!this.hostContext.micDriver.ready) return 'driver-missing';
-    } else if (
-      this.hostContext.micEnabled === true &&
-      this.hostContext.connected &&
-      this.pageOffered === false
-    ) {
+    } else if (this.hostContext.micEnabled === true && this.hostContext.connected && this.pageOffered === false) {
       return 'driver-missing';
     }
     return null;
   }
 
   private deriveStatus(): { status: RemoteScreenMicStatus; message: string | null } {
-    if (this.hostContext.viewOnly) {
-      return {
-        status: 'view-only',
-        message: RemoteScreenMicCopy.viewOnlyMessage,
-      };
+    if (this.hostContext.computerLocked) {
+      return { status: 'computer-locked', message: RemoteScreenMicCopy.computerLockedMessage };
+    }
+    if (this.hostContext.cannotControl) {
+      return { status: 'cannot-control', message: RemoteScreenMicCopy.cannotControlMessage };
     }
     if (this.hostContext.micSupported === false) {
       return {
@@ -1227,7 +1260,7 @@ export class MicController {
         message: driverMissingMessage(this.hostContext),
       };
     }
-    if (this.permission === 'blocked' || this.permission === 'denied') {
+    if (this.permission === 'blocked' || (this.permission === 'denied' && !this.canAskAgain)) {
       return {
         status: 'blocked',
         message: this.permissionMessage ?? RemoteScreenMicCopy.permissionNeededMessage,
@@ -1251,6 +1284,10 @@ export class MicController {
     if (this.pageError !== null) {
       return { status: 'error', message: this.pageError };
     }
+    if (this.permission === 'denied' && this.permissionMessage !== null) {
+      // Refused once: the next press asks again.
+      return { status: 'error', message: this.permissionMessage };
+    }
     return { status: 'off', message: null };
   }
 
@@ -1259,7 +1296,7 @@ export class MicController {
     const hostAllowsOrOffered = this.hostContext.micEnabled === true || this.pageOffered === true;
     const canTalk =
       this.hostContext.connected &&
-      !this.hostContext.viewOnly &&
+      !this.hostContext.cannotControl &&
       !this.hostContext.computerLocked &&
       this.hostContext.micSupported !== false &&
       hostAllowsOrOffered &&

@@ -13,7 +13,7 @@
  * - Dangerous shortcuts (⌘Q, ⌘W, ⌥⌘Esc, ⌃⌘Q, Alt+F4, Super+L) open confirmation regardless of how
  *   they were entered on screen (strip, panel, or armed modifier + software keyboard letter).
  *   Cancel sends nothing and releases waiting modifiers. ⌘W asks once per session.
- * - Automatic release on rotation, backgrounding, disconnect, display switch, or View only.
+ * - Automatic release on rotation, backgrounding, disconnect, display switch, or when the computer stops taking input.
  * Free of React Native UI dependencies so it runs directly under `bun test`.
  */
 
@@ -44,7 +44,7 @@ export const FN_TAP_FLASH_MS = 140;
 
 export type ModifierVisualState = 'neutral' | 'oneShot' | 'locked' | 'held' | 'pressed';
 
-export type AutoReleaseReason = 'rotate' | 'background' | 'disconnect' | 'displayChange' | 'viewOnly';
+export type AutoReleaseReason = 'rotate' | 'background' | 'disconnect' | 'displayChange' | 'cannotControl';
 export type ReleaseReason = 'user' | 'host' | AutoReleaseReason;
 
 export type PendingShortcutConfirm = {
@@ -87,7 +87,7 @@ export type KeyChordControllerOptions = {
   fnKeySupported?: boolean;
   haptics?: KeyChordHaptics;
   hapticsEnabled?: () => boolean;
-  /** Called when an automatic interruption (rotate/background/disconnect/display/viewOnly) released held keys. */
+  /** Called when an automatic interruption (rotate/background/disconnect/display/cannotControl) released held keys. */
   onAutoReleased?: (reason: AutoReleaseReason) => void;
 };
 
@@ -215,7 +215,7 @@ export class KeyChordController {
   /**
    * Finger touches down on a modifier key (`fn`, `⌃`, `⌥`, `⌘`, `⇧`).
    *
-   * CDXC:RemoteScreen 2026-12-22 DECISION: On macOS, `fn` / Globe is an immediate real key, not a
+   * CDXC:RemoteScreen 2026-12-22 WHY: On macOS, `fn` / Globe is an immediate real key, not a
    * lazy 1×/LOCK modifier: finger down sends `fn` down on the Mac at once and finger up sends `fn`
    * up at once. Single-press dictation apps (such as Raycast) start and stop on one tap, push-to-talk
    * dictation ends the instant the finger lifts, two taps send two presses with no waiting window,
@@ -718,7 +718,7 @@ export class KeyChordController {
         reason === 'background' ||
         reason === 'disconnect' ||
         reason === 'displayChange' ||
-        reason === 'viewOnly')
+        reason === 'cannotControl')
     ) {
       this.onAutoReleased?.(reason);
     }

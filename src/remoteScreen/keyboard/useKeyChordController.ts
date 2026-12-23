@@ -1,7 +1,7 @@
 /**
  * React hook wiring `KeyChordController` to platform haptics, the user's `keyBarHapticsEnabled`
  * setting, and automatic safety releases (rotation, backgrounding, disconnect, display switch,
- * View only).
+ * a computer that stops taking input).
  */
 
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
@@ -42,7 +42,7 @@ export type UseKeyChordControllerOptions = {
   os: RemoteHostOs;
   fnKeySupported?: boolean;
   connected?: boolean;
-  viewOnly?: boolean;
+  cannotControl?: boolean;
   displayId?: number | null;
   /** Called when an automatic interruption released held keys (show header notice for 2 s). */
   onAutoReleased?: (reason: AutoReleaseReason) => void;
@@ -58,7 +58,7 @@ export function useKeyChordController({
   os,
   fnKeySupported = true,
   connected = true,
-  viewOnly = false,
+  cannotControl = false,
   displayId = null,
   onAutoReleased,
 }: UseKeyChordControllerOptions): UseKeyChordControllerResult {
@@ -112,14 +112,14 @@ export function useKeyChordController({
     prevConnectedRef.current = connected;
   }, [controller, connected]);
 
-  // Release everything when View only turns on.
-  const prevViewOnlyRef = useRef(viewOnly);
+  // Release everything when the computer stops taking input.
+  const prevCannotControlRef = useRef(cannotControl);
   useEffect(() => {
-    if (!prevViewOnlyRef.current && viewOnly) {
-      controller.releaseAll('viewOnly');
+    if (!prevCannotControlRef.current && cannotControl) {
+      controller.releaseAll('cannotControl');
     }
-    prevViewOnlyRef.current = viewOnly;
-  }, [controller, viewOnly]);
+    prevCannotControlRef.current = cannotControl;
+  }, [controller, cannotControl]);
 
   // Release everything when the active display changes.
   const prevDisplayRef = useRef(displayId);

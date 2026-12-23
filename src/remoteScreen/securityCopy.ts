@@ -1,12 +1,12 @@
 /**
- * Copy and state-to-copy mappers for reconnect, privacy cover, control handoff,
+ * Copy and state-to-copy mappers for reconnect, privacy cover,
  * host-stopped states, verified lock-on-end receipts, and session-only mic mute.
  * Canonical localized strings live in `src/copy/remoteScreen.ts` (re-exported on `RemoteScreenCopy.security`).
  */
 
 import { RemoteScreenSecurityCopy } from '../copy/remoteScreen';
 import type { RemoteScreenStopReason } from './api';
-import type { ControlAskStatus, LockReceiptKind } from './sessionState';
+import type { LockReceiptKind } from './sessionState';
 
 export { RemoteScreenSecurityCopy };
 
@@ -128,52 +128,6 @@ export function resolveLockReceiptCopy(
         title: RemoteScreenSecurityCopy.lockDeniedTitle(computerName),
         body: RemoteScreenSecurityCopy.lockSkippedBody,
         canRetryLock: false,
-      };
-  }
-}
-
-export type AskControlCopy = {
-  buttonLabel: string;
-  disabled: boolean;
-  body: string;
-};
-
-/** Maps a view-only phone's "Ask for control" request state to deck copy. */
-export function resolveAskControlCopy(
-  status: ControlAskStatus,
-  computerName: string,
-  defaultBody: string,
-): AskControlCopy {
-  switch (status) {
-    case 'waiting':
-      return {
-        buttonLabel: RemoteScreenSecurityCopy.waitingForControl,
-        disabled: true,
-        body: RemoteScreenSecurityCopy.waitingForControlBody(computerName),
-      };
-    case 'declined':
-      return {
-        buttonLabel: RemoteScreenSecurityCopy.askForControl,
-        disabled: false,
-        body: RemoteScreenSecurityCopy.controlDeclinedBody(computerName),
-      };
-    case 'timeout':
-      return {
-        buttonLabel: RemoteScreenSecurityCopy.askForControl,
-        disabled: false,
-        body: RemoteScreenSecurityCopy.controlTimeoutBody(computerName),
-      };
-    case 'failed':
-      return {
-        buttonLabel: RemoteScreenSecurityCopy.askForControl,
-        disabled: false,
-        body: RemoteScreenSecurityCopy.controlFailedBody(computerName),
-      };
-    case 'idle':
-      return {
-        buttonLabel: RemoteScreenSecurityCopy.askForControl,
-        disabled: false,
-        body: defaultBody,
       };
   }
 }

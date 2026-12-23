@@ -1,16 +1,12 @@
 /**
- * Pure session-lifecycle, scope, control, close, and header-status rules for `RemoteScreenScreen`.
+ * Pure session-lifecycle, scope, close, and header-status rules for `RemoteScreenScreen`.
  *
  * Keeping these decisions in pure TypeScript helpers allows deterministic regression tests for
- * single-window scope confinement, exclusive control handoff, non-blocking Close, and viewer
+ * single-window scope confinement, non-blocking Close, and viewer
  * header/overlay status consistency across iOS and Android.
  */
 
-import type {
-  RemoteScreenAccessLevel,
-  RemoteScreenStartOptions,
-  RemoteScreenStopReason,
-} from './api';
+import type { RemoteScreenStartOptions, RemoteScreenStopReason } from './api';
 import { PHONE_MAX_PIXELS, SAVE_DATA_MAX_PIXELS, type LockReceiptKind } from './sessionState';
 import type { RemoteScreenWindowItem } from './snapshotModel';
 
@@ -29,31 +25,20 @@ export type ViewerStreamTarget = {
 
 export type BuildViewerStartOpts = {
   saveData: boolean;
-  /** Explicit requested access level (always sent on modern phones for old-phone compat). */
-  accessLevel?: RemoteScreenAccessLevel;
-  /** Explicit takeControl flag (always sent on modern phones so initial start does not steal). */
-  takeControl?: boolean;
   /** Existing lease id when restarting an active stream (e.g. quality/cellular or scope switch). */
   leaseId?: string | null;
 };
 
 /**
  * Builds the `startRemoteScreen` request options from the live stream target.
- *
- * Always includes explicit `accessLevel` and `takeControl` so servers distinguishing legacy
- * 13.10.0 clients (which omit both) from modern phones never silently steal control from another
- * active viewer, and always preserves the current window/display scope across restarts.
+ * Always preserves the current window/display scope across restarts.
  */
 export function buildViewerStartOptions(
   target: ViewerStreamTarget,
   opts: BuildViewerStartOpts,
 ): RemoteScreenStartOptions {
   const maxPixels = opts.saveData ? SAVE_DATA_MAX_PIXELS : DEFAULT_PHONE_MAX_PIXELS;
-  const result: RemoteScreenStartOptions = {
-    maxPixels,
-    accessLevel: opts.accessLevel ?? 'control',
-    takeControl: opts.takeControl ?? false,
-  };
+  const result: RemoteScreenStartOptions = { maxPixels };
   if (typeof opts.leaseId === 'string' && opts.leaseId.length > 0) {
     result.leaseId = opts.leaseId;
   }
@@ -67,45 +52,13 @@ export function buildViewerStartOptions(
   return result;
 }
 
-/**
- * On modern servers that issue a viewer `leaseId`, the page's `hello.readOnly` flag reflects
- * transient `!hasControl` (e.g. toggling View only or another viewer taking control), NOT the
- * device's permanent `grantedAccessLevel`. Only legacy pre-lease servers rely on `msg.readOnly`.
- */
-export function shouldUpdateHostReadOnlyFromPage(hasServerLease: boolean): boolean {
-  return !hasServerLease;
-}
-
-export type TakeControlAction = 'acquire' | 'startControl' | 'local' | 'noop';
-
-/**
- * Decides how tapping Take control / Ask for control acts:
- * - Devices granted `'control'` (`!hostReadOnly`) always acquire on the existing lease so window
- *   scope is never widened and Allow-once devices do not re-prompt.
- * - Devices genuinely restricted to `'view'` (`hostReadOnly`) start a control upgrade carrying
- *   the current target scope.
- */
-export function resolveTakeControlAction(input: {
-  hasMachine: boolean;
-  hostReadOnly: boolean;
-  hasLease: boolean;
-}): TakeControlAction {
-  if (!input.hasMachine) {
-    return input.hostReadOnly ? 'noop' : 'local';
-  }
-  if (input.hostReadOnly) {
-    return 'startControl';
-  }
-  return input.hasLease ? 'acquire' : 'startControl';
-}
-
 export type SourceSwitchStrategy = 'inPlace' | 'restart';
 
 /**
  * A stream locked to one window (`windowScopeLocked === true`) rejects `/api/remoteScreenDisplays`
  * and `/api/remoteScreenWindows` with `403 remoteScreenScopeLocked`; widening to a display or
  * switching to another window while locked must restart via `/api/remoteScreenStart` with the
- * confirmed target while preserving the current control state.
+ * confirmed target.
  */
 export function resolveSourceSwitchStrategy(input: {
   currentScope: 'display' | 'window';
@@ -117,9 +70,7 @@ export function resolveSourceSwitchStrategy(input: {
   return 'inPlace';
 }
 
-export type CloseBehavior =
-  | { kind: 'exitImmediately'; fireBackgroundLeave: boolean }
-  | { kind: 'lockAndWait' };
+export type CloseBehavior = { kind: 'exitImmediately'; fireBackgroundLeave: boolean } | { kind: 'lockAndWait' };
 
 /**
  * Determines how Close / Done behaves:
@@ -134,12 +85,11 @@ export function resolveCloseBehavior(input: {
   hasReadySession: boolean;
   stoppedReason: RemoteScreenStopReason | null;
   lockRequested: boolean;
-  hostReadOnly: boolean;
 }): CloseBehavior {
   if (!input.hasMachine || !input.hasReadySession || input.stoppedReason !== null) {
     return { kind: 'exitImmediately', fireBackgroundLeave: false };
   }
-  if (!input.lockRequested || input.hostReadOnly) {
+  if (!input.lockRequested) {
     return { kind: 'exitImmediately', fireBackgroundLeave: true };
   }
   return { kind: 'lockAndWait' };
@@ -165,17 +115,13 @@ export function shouldOpenWebViewSoftKeyboard(platformOs: string): boolean {
 }
 
 /** Formats a concise plain-language notice for `inputRefused` events from single-window streams. */
-export function formatInputRefusedNotice(
-  reason: string,
-  coveredBy?: string | null,
-  detail?: string | null,
-): string {
+export function formatInputRefusedNotice(reason: string, coveredBy?: string | null, detail?: string | null): string {
   const by = (coveredBy ?? '').trim();
   switch (reason) {
     case 'covered':
       return by.length > 0 ? `${by} covers this window` : 'Another window covers it';
     case 'minimized':
-      return 'That window is minimised';
+      return 'That window is minimized';
     case 'closed':
       return 'That window is closed';
     case 'protected':
@@ -200,14 +146,12 @@ export type HeaderStatusOverride = {
 };
 
 /**
- * Aligns the viewer header pill / landscape rail line with opening, failed, reconnecting, and
- * control-held overlay cards.
+ * Aligns the viewer header pill / landscape rail line with the opening, failed and reconnecting
+ * overlay cards.
  */
 export function resolveHeaderStatusOverride(input: {
   openingPhase: 'live' | 'opening' | 'failed';
   pageDisconnected: boolean;
-  controlHolderName: string | null;
-  hasControl: boolean;
   reconnectingTimedOut?: boolean;
 }): HeaderStatusOverride | null {
   if (input.openingPhase === 'opening') {
@@ -220,12 +164,6 @@ export function resolveHeaderStatusOverride(input: {
     return {
       text: input.reconnectingTimedOut ? 'Not connected' : 'Reconnecting',
       dotColor: input.reconnectingTimedOut ? DOT_COLOR_DANGER : DOT_COLOR_SLOW,
-    };
-  }
-  if (!input.hasControl && input.controlHolderName !== null && input.controlHolderName.trim().length > 0) {
-    return {
-      text: `${input.controlHolderName.trim()} has control`,
-      dotColor: DOT_COLOR_SLOW,
     };
   }
   return null;
@@ -248,22 +186,6 @@ export function resolveFrontWindowTarget(
   const front = windows.find((w) => w.active && w.onScreen) ?? windows.find((w) => w.onScreen) ?? windows[0];
   if (front === undefined) return { appName: '', windowTitle: '' };
   return { appName: front.appName.trim(), windowTitle: front.title.trim() };
-}
-
-/**
- * Resolves the other device holding exclusive control without falling back to this phone's own
- * stale initial `controlHolderName` after releasing control via View only.
- */
-export function resolveEffectiveControlHolder(input: {
-  heartbeatHasControl: boolean | null;
-  heartbeatHolderName: string | null;
-  sessionHasControl: boolean;
-  sessionHolderName: string | null;
-}): string | null {
-  if (input.heartbeatHasControl !== null) {
-    return input.heartbeatHasControl ? null : input.heartbeatHolderName;
-  }
-  return input.sessionHasControl ? null : input.sessionHolderName;
 }
 
 /**

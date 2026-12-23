@@ -292,17 +292,6 @@ export function createVoiceDockStyles(appearance: Appearance) {
       flex: 1,
       minHeight: 46,
     },
-    viewOnlyFooter: {
-      paddingTop: 8,
-      paddingHorizontal: 6,
-      paddingBottom: 2,
-    },
-    viewOnlyNote: {
-      color: fg74,
-      fontSize: 13,
-      lineHeight: 18,
-      marginTop: 8,
-    },
     offWrap: {
       flex: 1,
       justifyContent: 'space-between',

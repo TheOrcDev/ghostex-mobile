@@ -99,7 +99,8 @@ export default function HeldKeysRibbon({
               key={chip.modifier}
               testID={`held-chip-${chip.modifier}`}
               accessibilityRole="button"
-              accessibilityLabel={`Release ${chip.label} ${chip.tag}`}
+              accessibilityLabel={RemoteScreenKeyboardCopy.releaseKey(chip.label)}
+              hitSlop={8}
               onPress={() => onReleaseModifier(chip.modifier)}
               style={({ pressed }) => [styles.chip, { backgroundColor: bg }, pressed && styles.pressed]}
             >
@@ -118,6 +119,7 @@ export default function HeldKeysRibbon({
         testID="held-keys-release-all"
         accessibilityRole="button"
         accessibilityLabel={RemoteScreenKeyboardCopy.releaseAll}
+        hitSlop={6}
         onPress={onReleaseAll}
         style={({ pressed }) => [styles.releaseBtn, pressed && styles.releaseBtnPressed]}
       >
@@ -133,12 +135,7 @@ export default function HeldKeysRibbon({
   );
 }
 
-const createStyles = (appearance: {
-  card: string;
-  border: string;
-  neutralFill: string;
-  neutralFillPressed: string;
-}) =>
+const createStyles = (appearance: { card: string; border: string; neutralFill: string; neutralFillPressed: string }) =>
   StyleSheet.create({
     bar: {
       flexDirection: 'row',

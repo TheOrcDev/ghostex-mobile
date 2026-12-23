@@ -27,11 +27,7 @@ import {
   MODIFIER_LOCK_HOLD_MS,
   type AutoReleaseReason,
 } from './KeyChordController';
-import {
-  buildVoxlHostCommandScript,
-  parseVoxlKeyboardMessage,
-  type KeyChordTransport,
-} from './keyBridge';
+import { buildVoxlHostCommandScript, parseVoxlKeyboardMessage, type KeyChordTransport } from './keyBridge';
 import { applyShiftToKeysym, charKeysym, modifierAccessibilityName, modifiersForOs, XK } from './keysyms';
 import {
   clearTouchPressGuard,
@@ -57,8 +53,7 @@ function createFakeTransport() {
     sendKeyUp: (ks) => events.push({ op: 'up', ks }),
     sendReleaseAll: () => events.push({ op: 'releaseAll' }),
     sendTypeText: (text) => events.push({ op: 'typeText', text }),
-    setArmedModifiers: (keysyms, oneShot) =>
-      events.push({ op: 'armed', keysyms: [...keysyms], oneShot: [...oneShot] }),
+    setArmedModifiers: (keysyms, oneShot) => events.push({ op: 'armed', keysyms: [...keysyms], oneShot: [...oneShot] }),
   };
   return { events, transport };
 }
@@ -87,9 +82,7 @@ describe('KeyChordController', () => {
     // Still nothing sent to the remote host (bare Win/Alt must never fire alone).
     expect(keyEvents(events)).toEqual([]);
     expect(ctrl.getSnapshot().modifiers.meta).toBe('oneShot');
-    expect(ctrl.getSnapshot().stillHeld).toEqual([
-      { modifier: 'meta', state: 'oneShot', label: '⌘', tag: '1×' },
-    ]);
+    expect(ctrl.getSnapshot().stillHeld).toEqual([{ modifier: 'meta', state: 'oneShot', label: '⌘', tag: '1×' }]);
 
     // Next key ('c' from software keyboard) sends ⌘ down, c down/up, ⌘ up and clears 1×.
     ctrl.handleSoftKey(charKeysym('c'), 'c');
@@ -123,7 +116,12 @@ describe('KeyChordController', () => {
     const ctrl = new KeyChordController({
       transport,
       os: 'macos',
-      haptics: { click: () => undefined, lock: () => { lockHaptics++; } },
+      haptics: {
+        click: () => undefined,
+        lock: () => {
+          lockHaptics++;
+        },
+      },
     });
 
     ctrl.modifierPressIn('shift');
@@ -376,7 +374,7 @@ describe('KeyChordController', () => {
     ]);
   });
 
-  test('auto release on rotate/background/disconnect/display/viewOnly notifies only when keys were held', () => {
+  test('auto release on rotate/background/disconnect/display/cannotControl notifies only when keys were held', () => {
     const { events, transport } = createFakeTransport();
     const reasons: AutoReleaseReason[] = [];
     const ctrl = new KeyChordController({
@@ -508,10 +506,7 @@ describe('KeyChordController', () => {
     ctrl.modifierPressIn('fn');
     expect(ctrl.releaseAll('rotate')).toBe(true);
     expect(ctrl.getSnapshot().modifiers.fn).toBe('neutral');
-    expect(keyEvents(events)).toEqual([
-      { op: 'down', ks: XK.Fn },
-      { op: 'releaseAll' },
-    ]);
+    expect(keyEvents(events)).toEqual([{ op: 'down', ks: XK.Fn }, { op: 'releaseAll' }]);
   });
 
   test('fn is ignored on Windows/Linux and released if OS switches away from macOS', () => {

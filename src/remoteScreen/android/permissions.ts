@@ -10,10 +10,14 @@
  * temporary denial from "Don't ask again" (`blocked`) and send the user to Android App Settings.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { microphoneDeniedMessage } from '../../voice/microphone';
+
+/** iOS allowed the microphone the last time a press asked. */
+const IOS_MIC_ALLOWED_KEY = '@ghostex/remoteScreen/micAllowed/v1';
 
 export type RemoteScreenPermissionStatus = 'granted' | 'denied' | 'blocked';
 
@@ -25,10 +29,15 @@ export type RemoteScreenPermissionResult = {
 };
 
 /**
- * Checks whether Android currently allows microphone capture without showing a system dialog.
- * Returns `null` on iOS (checking on iOS would prompt, so callers only use this on Android).
+ * Checks whether the phone allows microphone capture without showing a system dialog.
+ * On iOS checking would show the question, so it answers from the last time this phone allowed it
+ * (`true`), or `null` when that is not known. A permission taken away since shows as the page's
+ * `not-allowed`, after which the next press asks iOS itself.
  */
 export async function checkRemoteScreenMicPermission(): Promise<boolean | null> {
+  if (Platform.OS === 'ios') {
+    return (await AsyncStorage.getItem(IOS_MIC_ALLOWED_KEY).catch(() => null)) === '1' ? true : null;
+  }
   if (Platform.OS !== 'android') return null;
   try {
     return await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
@@ -46,6 +55,9 @@ export async function requestRemoteScreenMicPermission(
 ): Promise<RemoteScreenPermissionResult> {
   if (Platform.OS === 'ios') {
     const allowed = await GhostexNative.microphonePermission().catch(() => false);
+    void (
+      allowed ? AsyncStorage.setItem(IOS_MIC_ALLOWED_KEY, '1') : AsyncStorage.removeItem(IOS_MIC_ALLOWED_KEY)
+    ).catch(() => undefined);
     if (allowed) return { status: 'granted', canAskAgain: true, message: null };
     return { status: 'blocked', canAskAgain: false, message: microphoneDeniedMessage(purpose, 'ios') };
   }

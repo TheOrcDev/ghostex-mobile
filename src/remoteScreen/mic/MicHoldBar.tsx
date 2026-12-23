@@ -5,15 +5,15 @@
  * - While holding: `#DC2626` red talk button, live 17-bar level waveform, `#FF8B8B` title.
  * - Kept on: elapsed `M:SS` timer, `Tap to mute` / `Muted. Tap to talk` (zero red when muted).
  * - Not ready: setup checklist (platform-aware macOS / Windows / Linux rows).
- * - Shortcuts editor: `MicShortcutsSheet` modal via `Edit` or `Add a shortcut`.
  * - `blocked`: phone microphone permission denied/blocked with `Open Settings`.
  * - `muted-by-host`: session-only mute from the computer's share bar (`Muted on <computer>`).
  * - Older computer without microphone support (`micSupported === false`).
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
+import { RemoteScreenCopy } from '../../copy';
 import { RemoteScreenMicCopy } from '../../copy/remoteScreen';
 import type { Appearance } from '../../theme/useAppearance';
 import {
@@ -28,7 +28,7 @@ import {
   viewerFg55,
   viewerFg74,
 } from '../ui';
-import { MicShortcutsSheet, renderShortcutIcon } from './MicShortcutsSheet';
+import { renderShortcutIcon } from './MicShortcutsSheet';
 import {
   MIC_RED_FILL,
   MIC_RED_KEEP_BORDER,
@@ -39,13 +39,7 @@ import {
 } from './MicWaveform';
 import { computerHearing } from './micHearingModel';
 import { MIC_SUBTITLE_LINE_HEIGHT, MIC_SUBTITLE_LINES, micSubtitleHeight } from './micLayout';
-import {
-  formatMicElapsed,
-  isMacPlatform,
-  type MicComputerPlatform,
-  type MicShortcut,
-} from './micShortcutsModel';
-import { useMicShortcuts } from './useMicShortcuts';
+import { formatMicElapsed, isMacPlatform, type MicComputerPlatform, type MicShortcut } from './micShortcutsModel';
 import { PTT_RETENTION, type RemoteScreenMicDriverInfo } from './types';
 import type { UseRemoteScreenMicResult } from './useRemoteScreenMic';
 
@@ -79,8 +73,6 @@ export type MicHoldBarProps = {
     | 'switchesOnPress'
     | 'elsewhereAfterSwitch'
   > & { controller?: UseRemoteScreenMicResult['controller'] };
-  /** Stable identifier of the connected computer (scopes saved per-computer shortcuts). */
-  computerId: string;
   /** Human-readable computer name (e.g. `"MacBook Pro"`). */
   computerName: string;
   /** Host platform (`"macos"`, `"windows"`, `"linux"`), used for setup checklist & shortcut defaults. */
@@ -93,16 +85,9 @@ export type MicHoldBarProps = {
   micDriver?: RemoteScreenMicDriverInfo | null;
   /** Sends a shortcut's key sequence to the computer. */
   onSendShortcut?: (shortcut: MicShortcut) => void;
-  /**
-   * Optional externally managed shortcuts list + edit trigger so the viewer root can mount
-   * `<MicShortcutsSheet>` in-tree above `<DeckCard>` (which clips with `overflow: 'hidden'`).
-   * When omitted, `MicHoldBar` persists shortcuts via `useMicShortcuts` and presents
-   * `<MicShortcutsSheet>` inside a full-screen transparent `Modal`.
-   */
-  shortcuts?: readonly MicShortcut[];
-  onEditShortcuts?: () => void;
-  /** Optional external key-sequence picker. */
-  onPickShortcutKeys?: (shortcut: MicShortcut, applyKeys: (nextKeys: string[]) => void) => void;
+  /** The buttons to show, or `null` until the computer first answered. */
+  shortcuts: readonly MicShortcut[] | null;
+  onEditShortcuts: () => void;
   testID?: string;
 };
 
@@ -111,22 +96,26 @@ type SetupStepItem = {
   done: boolean;
   title: string;
   detail: string;
-  onPress?: () => void;
-  chevron?: boolean;
 };
+
+/** What apps on the computer call the microphone this phone talks into. */
+function appsDeviceName(platform: string, deviceName: string | null | undefined): string {
+  const name = deviceName?.trim() ?? '';
+  // Windows reports the cable's own name; apps there list its recording side.
+  if (platform === 'windows' && /cable|vb-audio/i.test(name)) return RemoteScreenMicCopy.setupFootWindowsDevice;
+  return name || RemoteScreenMicCopy.setupFootMacDevice;
+}
 
 export function MicHoldBar({
   mic,
-  computerId,
   computerName,
   computerPlatform,
   micSupported = true,
   micEnabled,
   micDriver,
   onSendShortcut,
-  shortcuts: externalShortcuts,
+  shortcuts,
   onEditShortcuts,
-  onPickShortcutKeys,
   testID = 'remote-screen-mic-hold-bar',
 }: MicHoldBarProps) {
   const appearance = useRemoteScreenAppearance();
@@ -137,9 +126,6 @@ export function MicHoldBar({
   const fg74 = viewerFg74(appearance);
 
   const resolvedPlatform = (micDriver?.platform || computerPlatform || 'macos').toLowerCase();
-  const stored = useMicShortcuts(computerId, resolvedPlatform, externalShortcuts === undefined);
-  const shortcuts = externalShortcuts ?? stored.shortcuts;
-  const [shortcutsSheetOpen, setShortcutsSheetOpen] = useState(false);
 
   // Release any active PTT hold if this view unmounts (e.g. weak-link overlay or tab switch)
   // or becomes disabled while a finger is still down, since RN won't fire onPressOut on unmount.
@@ -152,7 +138,8 @@ export function MicHoldBar({
     mic.status === 'host-disabled' ||
     mic.status === 'driver-missing' ||
     mic.status === 'muted-by-host' ||
-    mic.status === 'view-only' ||
+    mic.status === 'computer-locked' ||
+    mic.status === 'cannot-control' ||
     (!mic.canTalk && !mic.isTalking);
 
   useEffect(() => {
@@ -170,37 +157,6 @@ export function MicHoldBar({
       }
     };
   }, []);
-
-  const openShortcutsEditor = () => {
-    if (onEditShortcuts) {
-      onEditShortcuts();
-    } else {
-      setShortcutsSheetOpen(true);
-    }
-  };
-
-  const renderFallbackShortcutsSheet = () => {
-    if (onEditShortcuts || !shortcutsSheetOpen) return null;
-    return (
-      <Modal
-        visible={shortcutsSheetOpen}
-        transparent
-        statusBarTranslucent
-        animationType="none"
-        onRequestClose={() => setShortcutsSheetOpen(false)}
-      >
-        <MicShortcutsSheet
-          visible={shortcutsSheetOpen}
-          computerName={computerName}
-          computerPlatform={resolvedPlatform}
-          shortcuts={shortcuts}
-          onSave={stored.saveShortcuts}
-          onClose={() => setShortcutsSheetOpen(false)}
-          onPickKeys={onPickShortcutKeys}
-        />
-      </Modal>
-    );
-  };
 
   // Live 1-second ticker for `On for 0:42. It stays on in every mode.`.
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -225,9 +181,7 @@ export function MicHoldBar({
         <View style={styles.stateCenter}>
           <RemoteScreenIcon name="microphone-off" size={28} color={fg55} />
           <Text style={styles.stateTitle}>{RemoteScreenMicCopy.unavailableTitle}</Text>
-          <Text style={styles.stateSub}>
-            {RemoteScreenMicCopy.unavailableBody(computerName)}
-          </Text>
+          <Text style={styles.stateSub}>{RemoteScreenMicCopy.unavailableBody(computerName)}</Text>
         </View>
       </View>
     );
@@ -240,9 +194,7 @@ export function MicHoldBar({
         <View style={styles.stateCenter}>
           <RemoteScreenIcon name="microphone-off" size={28} color={fg55} />
           <Text style={styles.stateTitle}>{RemoteScreenMicCopy.blockedTitle}</Text>
-          <Text style={styles.stateSub}>
-            {RemoteScreenMicCopy.blockedBody}
-          </Text>
+          <Text style={styles.stateSub}>{RemoteScreenMicCopy.blockedBody}</Text>
           <DeckButton
             testID="mic-open-settings-btn"
             label={RemoteScreenMicCopy.openSettings}
@@ -276,9 +228,7 @@ export function MicHoldBar({
       steps.push({
         id: 'macos-driver',
         done: driverDone,
-        title: needsReload
-          ? RemoteScreenMicCopy.stepReloadMacTitle
-          : RemoteScreenMicCopy.stepInstallMacTitle,
+        title: needsReload ? RemoteScreenMicCopy.stepReloadMacTitle : RemoteScreenMicCopy.stepInstallMacTitle,
         detail: driverDone
           ? RemoteScreenMicCopy.stepReady
           : needsReload
@@ -291,19 +241,34 @@ export function MicHoldBar({
         id: 'windows-driver',
         done: driverDone,
         title: RemoteScreenMicCopy.stepInstallWinTitle,
-        detail:
-          driverDone
-            ? micDriver?.deviceName || RemoteScreenMicCopy.stepReady
-            : micDriver?.installHint || mic.driverInstallHint || RemoteScreenMicCopy.stepInstallWinFallback,
-        onPress: driverDone
-          ? undefined
-          : () => {
-              void Linking.openURL(setupUrl);
-            },
-        chevron: !driverDone,
+        // It installs on the computer, so the phone names the address instead of opening it here.
+        detail: driverDone
+          ? micDriver?.deviceName || RemoteScreenMicCopy.stepReady
+          : RemoteScreenMicCopy.stepInstallWinDetail(
+              computerName,
+              setupUrl.replace(/^https?:\/\//u, '').replace(/\/$/u, ''),
+            ),
+      });
+    } else if (micDriver?.ready === false) {
+      steps.push({
+        id: 'linux-sound',
+        done: false,
+        title: RemoteScreenMicCopy.stepLinuxSoundTitle,
+        detail: micDriver.installHint || mic.driverInstallHint || RemoteScreenMicCopy.stepLinuxSoundFallback,
       });
     }
-    // Linux: no driver row.
+
+    if (mic.status === 'driver-missing' && steps.every((step) => step.done)) {
+      return (
+        <View testID={testID} style={styles.root}>
+          <View style={styles.stateCenter}>
+            <RemoteScreenIcon name="microphone-off" size={28} color={fg55} />
+            <Text style={styles.stateTitle}>{RemoteScreenMicCopy.reopenTitle}</Text>
+            <Text style={styles.stateSub}>{RemoteScreenMicCopy.reopenBody}</Text>
+          </View>
+        </View>
+      );
+    }
 
     const stepHeading =
       steps.length > 1
@@ -328,26 +293,17 @@ export function MicHoldBar({
               testID={`mic-setup-step-${step.id}`}
               iconNode={
                 step.done ? (
-                  <RemoteScreenIcon
-                    name="circle-check"
-                    size={22}
-                    color={REMOTE_SCREEN_COLORS.good}
-                    strokeWidth={1.8}
-                  />
+                  <RemoteScreenIcon name="circle-check" size={22} color={REMOTE_SCREEN_COLORS.good} strokeWidth={1.8} />
                 ) : (
                   <RemoteScreenIcon name="circle-dashed" size={22} color={fg55} strokeWidth={1.8} />
                 )
               }
               title={step.title}
               detail={step.detail}
-              chevron={step.chevron}
-              onPress={step.onPress}
             />
           ))}
         </SectionList>
-        <Text style={styles.setupFoot}>
-          {RemoteScreenMicCopy.setupFootnote(footDevice)}
-        </Text>
+        <Text style={styles.setupFoot}>{RemoteScreenMicCopy.setupFootnote(footDevice)}</Text>
       </View>
     );
   }
@@ -359,25 +315,27 @@ export function MicHoldBar({
         <View style={styles.stateCenter}>
           <RemoteScreenIcon name="microphone-off" size={28} color={fg74} />
           <Text style={styles.stateTitle}>{RemoteScreenMicCopy.mutedOnHostTitle(computerName)}</Text>
-          <Text style={styles.stateSub}>
-            {RemoteScreenMicCopy.mutedOnHostBody(computerName)}
-          </Text>
+          <Text style={styles.stateSub}>{RemoteScreenMicCopy.mutedOnHostBody(computerName)}</Text>
         </View>
         {renderShortcutsSection()}
-        {renderFallbackShortcutsSheet()}
       </View>
     );
   }
 
-  // 5. Watch-only mode.
-  if (mic.status === 'view-only') {
+  // 5. The computer is locked, or takes no input from this phone.
+  if (mic.status === 'computer-locked' || mic.status === 'cannot-control') {
+    const locked = mic.status === 'computer-locked';
     return (
       <View testID={testID} style={styles.root}>
         <View style={styles.stateCenter}>
-          <RemoteScreenIcon name="eye" size={26} color={fg55} />
-          <Text style={styles.stateTitle}>{RemoteScreenMicCopy.watchOnlyTitle}</Text>
+          <RemoteScreenIcon name={locked ? 'lock' : 'eye'} size={26} color={fg55} />
+          <Text style={styles.stateTitle}>
+            {locked
+              ? RemoteScreenCopy.clipboardLockedTitle(computerName)
+              : RemoteScreenCopy.cannotControl.title(computerName)}
+          </Text>
           <Text style={styles.stateSub}>
-            {RemoteScreenMicCopy.watchOnlyBody(computerName)}
+            {locked ? RemoteScreenMicCopy.computerLockedMessage : RemoteScreenCopy.cannotControl.body(computerName)}
           </Text>
         </View>
       </View>
@@ -385,7 +343,7 @@ export function MicHoldBar({
   }
 
   // 6. Ready / Hold to talk / Talking / Kept on / Muted.
-  const deviceLabel = mic.driverDeviceName?.trim() || RemoteScreenMicCopy.setupFootMacDevice;
+  const deviceLabel = appsDeviceName(resolvedPlatform, mic.driverDeviceName);
   const talking = mic.isTalking;
   const keptRed = mic.keptOn && talking;
   const talkDisabled = !mic.canTalk && !talking;
@@ -397,7 +355,7 @@ export function MicHoldBar({
   // What the computer itself reports wins over the usual line: a voice that does not arrive, an
   // app listening to another microphone, who hears you.
   // A problem it reports always shows; who hears you gives way to Keep on's own line.
-  const hearing = computerHearing(mic, computerName);
+  const hearing = computerHearing(mic, computerName, deviceLabel);
   const subtitleText =
     (mic.status === 'interrupted' || mic.status === 'error') && mic.message
       ? mic.message
@@ -428,6 +386,7 @@ export function MicHoldBar({
   const keepInk = keptRed ? MIC_RED_KEEP_TEXT : appearance.foreground;
 
   function renderShortcutsSection() {
+    if (shortcuts === null) return null;
     return (
       <View style={styles.shortcutsBlock}>
         <View style={styles.shortcutsHeader}>
@@ -440,7 +399,7 @@ export function MicHoldBar({
               accessibilityRole="button"
               accessibilityLabel={RemoteScreenMicCopy.editShortcutsLabel}
               hitSlop={8}
-              onPress={openShortcutsEditor}
+              onPress={onEditShortcuts}
             >
               <Text style={styles.shortcutsEdit}>{RemoteScreenMicCopy.edit}</Text>
             </Pressable>
@@ -453,7 +412,7 @@ export function MicHoldBar({
             label={RemoteScreenMicCopy.addShortcut}
             iconNode={<RemoteScreenIcon name="plus" size={18} color={appearance.foreground} strokeWidth={2} />}
             radius={14}
-            onPress={openShortcutsEditor}
+            onPress={onEditShortcuts}
           />
         ) : (
           <View style={[styles.shortcutsRow, shortcuts.length > 2 && styles.shortcutsGrid]}>
@@ -480,11 +439,7 @@ export function MicHoldBar({
                 </Text>
                 <View style={styles.shortcutBadges}>
                   {shortcut.keys.map((key, idx) => (
-                    <KeyBadge
-                      key={`${key}-${idx}`}
-                      label={key}
-                      style={styles.shortcutKeyBadge}
-                    />
+                    <KeyBadge key={`${key}-${idx}`} label={key} style={styles.shortcutKeyBadge} />
                   ))}
                 </View>
               </Pressable>
@@ -498,11 +453,7 @@ export function MicHoldBar({
   return (
     <View testID={testID} style={styles.root}>
       <View style={styles.head}>
-        <Text
-          testID="mic-title"
-          style={[styles.title, talking && styles.titleRed]}
-          numberOfLines={1}
-        >
+        <Text testID="mic-title" style={[styles.title, talking && styles.titleRed]} numberOfLines={1}>
           {titleText}
         </Text>
         <Text
@@ -604,7 +555,6 @@ export function MicHoldBar({
       </View>
 
       {renderShortcutsSection()}
-      {renderFallbackShortcutsSheet()}
     </View>
   );
 }

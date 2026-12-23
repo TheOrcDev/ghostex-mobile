@@ -53,7 +53,7 @@ import {
 } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { availabilityFromEntryStatus } from '../../remoteScreen/entryModel';
-import { SetupStatusCard } from '../../remoteScreen/SetupStatusCard';
+import { buildSetupChecklistRows, SetupStatusCard, setupStepsLeft } from '../../remoteScreen/SetupStatusCard';
 import { useRemoteScreenEntry } from '../../remoteScreen/useRemoteScreenHealthAndEntry';
 import { useRemovalAsksComputer } from '../../notifications/pushStore';
 import {
@@ -303,6 +303,12 @@ function ComputerPageBody({
         ].filter((row) => row.action?.operation === 'update').length;
   const showsApprovals = easyConnect || machine.deviceId !== undefined || plainApprovals;
 
+  // The card names what is missing, so the Open screen row below it doesn't say it again.
+  const showsScreenSetup =
+    reachable &&
+    screenEntry.model.status?.enabled === true &&
+    setupStepsLeft(buildSetupChecklistRows(name, screenEntry.model)) > 0;
+
   const moreRows: { key: string; label: string; detail: string; onPress: () => void }[] = [
     ...(remoteScreen
       ? [
@@ -310,7 +316,7 @@ function ComputerPageBody({
             key: 'screen',
             label: copy.rows.screen,
             detail:
-              screenAvailability.missing === null
+              screenAvailability.missing === null || showsScreenSetup
                 ? screenEntry.model.status?.locked === true
                   ? `${RemoteScreenCopy.snapshot.lockedTitle}. ${RemoteScreenCopy.snapshot.lockedBody}`
                   : copy.rows.screenDetail
@@ -383,7 +389,7 @@ function ComputerPageBody({
           </View>
         </View>
 
-        {reachable && screenEntry.model.status !== null && (screenEntry.model.status.enabled || !screenEntry.model.status.helperInstalled) ? (
+        {showsScreenSetup ? (
           <SetupStatusCard computerName={name} model={screenEntry.model} />
         ) : null}
 

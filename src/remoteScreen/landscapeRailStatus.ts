@@ -12,8 +12,8 @@ export type ViewerStatusLineInput = {
   disconnected: boolean;
   isStale: boolean;
   staleAgeSecs: number | null;
-  controlHolderName: string | null;
-  viewOnly: boolean;
+  /** The computer shows its screen but takes no clicks or keys now. */
+  cannotControl: boolean;
   /** A weak link costs the person frames and sharpness now (`connectionHealth.ts` `linkSimplifiesPicture`). */
   pictureSimplified: boolean;
   isZoomed?: boolean;
@@ -25,8 +25,7 @@ export type ViewerStatusLineInput = {
     reconnecting: string;
     pictureOld: (secs: number) => string;
     staleAgeShort: (secs: number) => string;
-    otherHasControl: (holder: string) => string;
-    viewOnlyShort: string;
+    cannotControlShort: string;
     /** The cause and the loss, for the pill: "Slow link · picture simplified". */
     pictureSimplified: string;
     /** The loss alone, for the narrow landscape rail. */
@@ -72,16 +71,8 @@ export function resolveViewerStatusLine(input: ViewerStatusLineInput): ViewerSta
     };
   }
   if (input.layout === 'landscape') {
-    if (input.controlHolderName !== null) {
-      return {
-        kind: 'text',
-        text: input.labels.otherHasControl(input.controlHolderName),
-        showDot: true,
-        tone: 'normal',
-      };
-    }
-    if (input.viewOnly) {
-      return { kind: 'text', text: input.labels.viewOnlyShort, showDot: true, tone: 'normal' };
+    if (input.cannotControl) {
+      return { kind: 'text', text: input.labels.cannotControlShort, showDot: true, tone: 'normal' };
     }
     if (input.pictureSimplified) {
       return { kind: 'text', text: input.labels.pictureSimplifiedShort, showDot: true, tone: 'warn' };
@@ -95,8 +86,8 @@ export function resolveViewerStatusLine(input: ViewerStatusLineInput): ViewerSta
   }
   const parts: string[] = [];
   if (input.delayText !== null) parts.push(input.delayText);
-  if (input.viewOnly) {
-    parts.push(input.labels.viewOnlyShort);
+  if (input.cannotControl) {
+    parts.push(input.labels.cannotControlShort);
   } else if (input.isZoomed) {
     parts.push(input.labels.percent(input.zoomPercent ?? 100));
   } else if (input.sourceLabel && input.sourceLabel.length > 0) {
@@ -110,20 +101,15 @@ export function resolveViewerStatusLine(input: ViewerStatusLineInput): ViewerSta
   };
 }
 
-export type LandscapeRailBottomMode = 'mic' | 'none' | 'control' | 'ask' | 'trackpad';
+export type LandscapeRailBottomMode = 'mic' | 'none' | 'trackpad';
 
 export function resolveLandscapeRailBottomMode(input: {
   hasMicRail: boolean;
   isStale: boolean;
-  viewOnly: boolean;
-  controlHolderName: string | null;
-  hostReadOnly: boolean;
+  cannotControl: boolean;
   mode: 'trackpad' | 'touch';
 }): LandscapeRailBottomMode {
   if (input.hasMicRail) return 'mic';
-  if (input.isStale) return 'none';
-  if (input.viewOnly || input.controlHolderName !== null) {
-    return input.hostReadOnly ? 'ask' : 'control';
-  }
+  if (input.isStale || input.cannotControl) return 'none';
   return input.mode === 'trackpad' ? 'trackpad' : 'none';
 }

@@ -3,7 +3,6 @@ import {
   chatHostsBlockReason,
   flushAllStrictly,
   noteAutoReloadEdit,
-  remoteScreenBlockReason,
   runAutoApplyUpdate,
   saveWithStrictTimeout,
   terminalDraftsBlockReason,
@@ -300,33 +299,4 @@ test('noteAutoReloadEdit monotonically increments autoReloadEditVersion', () => 
   const before = autoReloadEditVersion();
   noteAutoReloadEdit();
   expect(autoReloadEditVersion()).toBe(before + 1);
-});
-
-test('never auto-reloads while Remote screen is open, phone holds control, or snapshot/mic/dictation is active', async () => {
-  const idle = {
-    open: false,
-    hasControl: false,
-    snapshotOpen: false,
-    micActive: false,
-    freefallDictating: false,
-  };
-  expect(remoteScreenBlockReason(idle)).toBe(null);
-  expect(remoteScreenBlockReason({ ...idle, open: true })).toBe('remote-screen-open');
-  expect(remoteScreenBlockReason({ ...idle, open: true, hasControl: true })).toBe('remote-screen-control');
-  expect(remoteScreenBlockReason({ ...idle, snapshotOpen: true })).toBe('remote-screen-snapshot');
-  expect(remoteScreenBlockReason({ ...idle, open: true, micActive: true })).toBe('remote-screen-mic');
-  expect(remoteScreenBlockReason({ ...idle, open: true, freefallDictating: true })).toBe('remote-screen-dictation');
-
-  for (const state of [
-    { ...idle, open: true },
-    { ...idle, open: true, hasControl: true },
-    { ...idle, snapshotOpen: true },
-  ]) {
-    const { deps, calls } = makeDeps({
-      blockReason: () => remoteScreenBlockReason(state),
-    });
-    const outcome = await runAutoApplyUpdate('upd-remote-screen', deps);
-    expect(outcome.applied).toBe(false);
-    expect(calls).toEqual([]);
-  }
 });

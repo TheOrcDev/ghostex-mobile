@@ -110,11 +110,10 @@ import {
   useAttentionFeedStore,
 } from './feedStore';
 import { feedKindGlyph, PanelGlyph, type PanelGlyphName } from './icons';
-import { resolveNotificationScreenTargetUrl } from './screenTarget';
+import { resolveNotificationScreenTargetUrl, shouldRouteTapToRemoteScreen } from './screenTarget';
 import { useFeedPanel } from './useFeedPanel';
 import { activateComputerLoad } from '../machines/computerLoadFix';
 import { SnapshotCopy } from '../remoteScreen/snapshotCopy';
-import { RemoteScreenIcon } from '../remoteScreen/ui/icons';
 
 /** What opening a row's session asks for. */
 export type OpenSessionTarget = { machineId: string; sessionId: string; question: boolean };
@@ -231,7 +230,6 @@ function RowContent({
   ink,
   appearance,
   expanded,
-  leadingAction,
   trailing,
 }: {
   row: PanelRow;
@@ -240,8 +238,6 @@ function RowContent({
   appearance: Appearance;
   /** Every field in full: the copy lifted above the card's menu. */
   expanded: boolean;
-  /** Optional left-aligned action pill in the footer (e.g. See window for waiting-window rows). */
-  leadingAction?: ReactNode;
   /** The card's ⋯ and check, at the end of the footer's line. */
   trailing?: ReactNode;
 }) {
@@ -309,10 +305,9 @@ function RowContent({
             {shownBody}
           </Text>
         ) : null}
-        {leadingAction || trailing ? (
+        {trailing ? (
           <View style={styles.footerLine}>
-            {leadingAction}
-            {!leadingAction && subtitle !== null ? (
+            {subtitle !== null ? (
               <Text
                 testID="attention-card-footer"
                 style={[styles.footer, { color: footerColor }]}
@@ -324,7 +319,7 @@ function RowContent({
             {trailing}
           </View>
         ) : null}
-        {!leadingAction && !trailing && subtitle !== null ? (
+        {!trailing && subtitle !== null ? (
           <Text style={[styles.body, { color: ink.muted }]} numberOfLines={expanded ? undefined : 1}>
             {shownSubtitle}
           </Text>
@@ -415,13 +410,6 @@ const Row = memo(function Row({
     [row],
   );
   const maskText = useWasmMaskedTexts(labelInputs, { chat: true });
-  const seeWindowUrl = resolveNotificationScreenTargetUrl({
-    machineId: row.machineId,
-    sessionId: row.openSessionId ?? row.sessionId,
-    projectId: row.projectId,
-    notificationId: row.id,
-    screenTarget: row.screenTarget,
-  });
   return (
     <Pressable
       ref={ref}
@@ -434,7 +422,9 @@ const Row = memo(function Row({
             ? NotificationsCopy.fixComputer
             : feedRowOpensAccounts(row)
             ? NotificationsCopy.openAccounts
-            : NotificationsCopy.openSession
+            : shouldRouteTapToRemoteScreen(row.screenTarget)
+              ? SnapshotCopy.seeWindow
+              : NotificationsCopy.openSession
       }
       testID={`attention-row-${row.id}`}
       onPress={() => onOpen(row)}
@@ -456,26 +446,6 @@ const Row = memo(function Row({
         ink={ink}
         appearance={appearance}
         expanded={false}
-        leadingAction={
-          seeWindowUrl !== null ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={SnapshotCopy.seeWindow}
-              testID={`attention-row-see-window-${row.id}`}
-              hitSlop={6}
-              onPress={() => openDeepLink(seeWindowUrl)}
-              style={({ pressed }) => [
-                styles.seeWindowButton,
-                { backgroundColor: colorWithOpacity(appearance.foreground, pressed ? 20 : 10) },
-              ]}
-            >
-              <RemoteScreenIcon name="app-window" size={15} color={appearance.foreground} />
-              <Text style={[styles.seeWindowLabel, { color: appearance.foreground }]}>
-                {SnapshotCopy.seeWindow}
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
         trailing={
           <View style={styles.cardButtons}>
             {row.removeDevice !== undefined ? (
@@ -762,7 +732,7 @@ export default function AttentionList({
 
   /** A tap: opens its session (or Accounts for a pool row) without marking the card read. */
   const open = useCallback(
-    (row: PanelRow, questionSessions: Set<string> = questions) => {
+    (row: PanelRow, questionSessions: Set<string> = questions, inChat = false) => {
       setMenu(null);
       if (feedRowOpensAccounts(row)) {
         openDeepLink(accountsDeepLink(row.machineId));
@@ -787,7 +757,7 @@ export default function AttentionList({
         notificationId: row.id,
         screenTarget: row.screenTarget,
       });
-      if (seeWindowUrl !== null) {
+      if (seeWindowUrl !== null && !inChat) {
         openDeepLink(seeWindowUrl);
         return;
       }
@@ -912,19 +882,17 @@ export default function AttentionList({
       },
     });
     const items: ContextMenuItem[] = [];
-    const seeWindowUrl = resolveNotificationScreenTargetUrl({
-      machineId: row.machineId,
-      sessionId: row.openSessionId ?? row.sessionId,
-      projectId: row.projectId,
-      notificationId: row.id,
-      screenTarget: row.screenTarget,
-    });
-    if (seeWindowUrl !== null) {
-      items.push(item('seeWindow', SnapshotCopy.seeWindow, () => openDeepLink(seeWindowUrl)));
-    }
     if (feedRowStartsFix(row)) items.push(item('open', NotificationsCopy.fixComputer, () => open(row)));
     else if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
-    else if (!feedRowOpensNothing(row)) items.push(item('open', NotificationsCopy.openSession, () => open(row)));
+    else if (shouldRouteTapToRemoteScreen(row.screenTarget)) {
+      // The tap goes to the window, so the menu is the way to the chat.
+      items.push(
+        item('seeWindow', SnapshotCopy.seeWindow, () => open(row)),
+        item('open', SnapshotCopy.openChat, () => open(row, undefined, true)),
+      );
+    } else if (!feedRowOpensNothing(row)) {
+      items.push(item('open', NotificationsCopy.openSession, () => open(row)));
+    }
     if (feedRowCanBeDone(row)) {
       items.push(
         row.read
@@ -1188,16 +1156,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardTextButtonLabel: { flexShrink: 1, fontSize: 13, fontWeight: '600' },
-  seeWindowButton: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  seeWindowLabel: { fontSize: 13, fontWeight: '600' },
   cardButton: {
     width: CARD_BUTTON_SIZE,
     height: CARD_BUTTON_SIZE,

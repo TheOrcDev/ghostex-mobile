@@ -154,15 +154,15 @@ export function AgentsTab({
           accessibilityRole="button"
           accessibilityLabel={RemoteScreenVoiceCopy.voiceAgentOptionsLabel}
           onPress={onOpenMenu}
-          style={({ pressed }) => [
-            styles.smallPill,
-            styles.dotsPill,
-            pressed && styles.smallPillPressed,
-          ]}
+          style={({ pressed }) => [styles.smallPill, styles.dotsPill, pressed && styles.smallPillPressed]}
         >
           <DotsGlyph size={16} color={appearance.foreground} />
         </Pressable>
       </View>
+
+      {!va.activeOnThisMachine && va.activeMachineName.trim().length > 0 ? (
+        <Text style={styles.hintLine}>{RemoteScreenVoiceCopy.onCallWith(va.activeMachineName)}</Text>
+      ) : null}
 
       <ScrollView
         ref={scrollRef}
@@ -279,10 +279,7 @@ export function AgentsTab({
             va.setTalking(true);
           }}
           onPressOut={() => va.setTalking(false)}
-          style={({ pressed }) => [
-            styles.agentHoldBtn,
-            (pressed || va.talking) && styles.agentHoldBtnActive,
-          ]}
+          style={({ pressed }) => [styles.agentHoldBtn, (pressed || va.talking) && styles.agentHoldBtnActive]}
         >
           <WaveformIcon size={20} color={appearance.foreground} />
           <Text

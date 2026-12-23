@@ -44,6 +44,7 @@ function defaultIconForKind(kind: DangerousShortcutKind): RemoteScreenIconName {
       return 'alert-triangle';
     case 'lock':
       return 'lock';
+    case 'logOut':
     case 'lockAndEnd':
       return 'logout';
   }
@@ -82,8 +83,7 @@ export default function ShortcutConfirmModal({
 
   const icon = iconNode === undefined && activeSpec !== null ? defaultIconForKind(activeSpec.kind) : undefined;
   const shortcutKeys = activeSpec?.keyCaps ?? [];
-  const subtitle =
-    shortcutKeys.length > 0 ? RemoteScreenKeyboardCopy.onComputer(computerName) : undefined;
+  const subtitle = shortcutKeys.length > 0 ? RemoteScreenKeyboardCopy.onComputer(computerName) : undefined;
 
   return (
     <ViewerDialog

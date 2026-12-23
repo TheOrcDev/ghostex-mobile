@@ -1,30 +1,28 @@
 /**
  * Viewer interactive control handlers: pointer/button actions, keyboard open/dismiss, tab
- * selection, View-only / Take-control / Ask-for-control handoff, computer lock, quality changes,
- * microphone shortcut dispatch, and destructive action confirmations.
+ * selection, computer lock, quality changes, microphone shortcut dispatch, and destructive action confirmations.
  */
 
 import * as Haptics from 'expo-haptics';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { Keyboard, Platform } from 'react-native';
 
 import { RemoteScreenCopy } from '../../copy';
 import { fallbackLockKeysyms } from '../ActionsSheet';
-import { controlRemoteScreen, lockRemoteScreen } from '../api';
+import { lockRemoteScreen } from '../api';
 import { nextLockWatch } from '../awayModel';
 import type { RemoteScreenQuality, ScrollStripRect } from '../hostBridge';
 import { XK, charKeysym, type DangerousShortcutKind } from '../keyboard';
 import type { MicShortcut } from '../mic';
 import type { ViewerBarTab } from '../ViewerChrome';
-import { resolveTakeControlAction } from '../viewerSessionLogic';
-import { OPENING_TIMEOUT_MS, resolveMicShortcutKeysyms } from './types';
+import { resolveMicShortcutKeysyms } from './types';
 import type { ViewerCore } from './useViewerCore';
 import type { ViewerSession } from './useViewerSession';
 import type { ViewerSourceSwitch } from './useSourceSwitch';
 import { setRemoteScreenQuality, type ViewerWebViewBridge } from './useViewerWebViewBridge';
 
 export type ViewerControlDerived = {
-  isViewOnly: boolean;
+  cannotControl: boolean;
   isStaleLive: boolean;
   isLandscape: boolean;
 };
@@ -48,8 +46,7 @@ export function useViewerControl(
   derivedRef.current = derived;
 
   const { state, keyboardOpen } = core;
-  const { isViewOnly, isStaleLive, isLandscape } = derived;
-  const [takingControl, setTakingControl] = useState(false);
+  const { cannotControl, isStaleLive, isLandscape } = derived;
   const micShortcutTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   useEffect(() => {
@@ -94,12 +91,12 @@ export function useViewerControl(
     bridgeRef.current.notifyKeyboardHidden();
   }, []);
 
-  // Close any open keyboard / special keys deck immediately if control is lost or stream goes stale.
+  // Close any open keyboard / special keys deck as soon as the computer takes no input or the picture goes stale.
   useEffect(() => {
-    if ((isViewOnly || isStaleLive) && keyboardOpen) {
+    if ((cannotControl || isStaleLive) && keyboardOpen) {
       dismissWebViewKeyboard();
     }
-  }, [isViewOnly, isStaleLive, keyboardOpen, dismissWebViewKeyboard]);
+  }, [cannotControl, isStaleLive, keyboardOpen, dismissWebViewKeyboard]);
 
   useEffect(() => {
     if (state.kind !== 'ready') return;
@@ -113,7 +110,7 @@ export function useViewerControl(
   }, [state.kind]);
 
   const handleRightClick = useCallback(() => {
-    if (derivedRef.current.isViewOnly || derivedRef.current.isStaleLive) return;
+    if (derivedRef.current.cannotControl || derivedRef.current.isStaleLive) return;
     bridgeRef.current.sendCommand({ t: 'button', button: 3, down: true });
     bridgeRef.current.sendCommand({ t: 'button', button: 3, down: false });
     if (Platform.OS === 'ios') {
@@ -124,7 +121,7 @@ export function useViewerControl(
   }, []);
 
   const handleToggleDrag = useCallback(() => {
-    if (derivedRef.current.isViewOnly || derivedRef.current.isStaleLive) return;
+    if (derivedRef.current.cannotControl || derivedRef.current.isStaleLive) return;
     const cur = coreRef.current;
     const next = !cur.dragHeldRef.current;
     cur.setDragHeld(next);
@@ -153,156 +150,10 @@ export function useViewerControl(
     cur.setSoundOn(!cur.soundOn);
   }, []);
 
-  const handleToggleViewOnly = useCallback(
-    (nextViewOnly: boolean) => {
-      const cur = coreRef.current;
-      const ses = sessionRef.current;
-      if (cur.hostReadOnly) return;
-      if (nextViewOnly) {
-        releaseAllInputs(true);
-        if (cur.keyboardOpen) dismissWebViewKeyboard();
-        cur.setVoiceOpen(false);
-        cur.setLocalViewOnly(true);
-        if (cur.machine !== null && cur.leaseIdRef.current !== null) {
-          void controlRemoteScreen(cur.machine, {
-            action: 'release',
-            leaseId: cur.leaseIdRef.current,
-            sharingEpoch: ses.readySessionRef.current?.sharingEpoch ?? null,
-          }).then(() => {
-            void sessionRef.current.heartbeat.sendHeartbeatNow();
-          });
-        }
-      } else {
-        if (cur.machine === null || cur.leaseIdRef.current === null) {
-          ses.downgradedOnReconnectRef.current = false;
-          cur.setLocalViewOnly(false);
-          ses.setDowngradedOnReconnect(false);
-          return;
-        }
-        setTakingControl(true);
-        void controlRemoteScreen(cur.machine, {
-          action: 'acquire',
-          leaseId: cur.leaseIdRef.current,
-          takeControl: true,
-          sharingEpoch: ses.readySessionRef.current?.sharingEpoch ?? null,
-        })
-          .then((res) => {
-            const latest = coreRef.current;
-            const latestSes = sessionRef.current;
-            if (res.kind === 'ok') {
-              latest.setHostReadOnly(res.grantedAccessLevel === 'view');
-              if (res.hasControl) {
-                latestSes.downgradedOnReconnectRef.current = false;
-                latestSes.setDowngradedOnReconnect(false);
-                latest.setLocalViewOnly(false);
-                latest.setControlRequestState('idle');
-                void latestSes.heartbeat.sendHeartbeatNow();
-              } else {
-                latest.setLocalViewOnly(true);
-                latest.toastState.show("Couldn't take control. Try again.");
-              }
-            } else if (res.kind === 'heldByOther') {
-              latest.setLocalViewOnly(true);
-              latest.toastState.show(RemoteScreenCopy.viewOnlyDeck.controlHeldByOther(res.holderName ?? ''));
-            } else if (res.kind === 'viewOnly') {
-              latest.setHostReadOnly(true);
-              latest.setLocalViewOnly(true);
-              latest.toastState.show(res.message || 'This phone can only watch.');
-            } else if (res.kind === 'ended') {
-              latestSes.setStoppedReason('hostStopped');
-            } else {
-              latest.setLocalViewOnly(true);
-              latest.toastState.show(res.message || "Couldn't take control. Try again.");
-            }
-          })
-          .catch(() => {
-            coreRef.current.setLocalViewOnly(true);
-            coreRef.current.toastState.show("Couldn't take control. Try again.");
-          })
-          .finally(() => setTakingControl(false));
-      }
-    },
-    [releaseAllInputs, dismissWebViewKeyboard],
-  );
-
-  const handleTakeOrAskControl = useCallback(() => {
-    if (takingControl) return;
-    const cur = coreRef.current;
-    const ses = sessionRef.current;
-    const action = resolveTakeControlAction({
-      hasMachine: cur.machine !== null,
-      hostReadOnly: cur.hostReadOnly,
-      hasLease: cur.leaseIdRef.current !== null,
-    });
-    if (action === 'noop') return;
-    if (action === 'local') {
-      ses.downgradedOnReconnectRef.current = false;
-      cur.setLocalViewOnly(false);
-      ses.setDowngradedOnReconnect(false);
-      return;
-    }
-    if (action === 'acquire') {
-      handleToggleViewOnly(false);
-      return;
-    }
-    if (cur.machine === null) return;
-    const prevUri = ses.readySessionRef.current?.uri ?? null;
-    ses.beginPlannedRestart();
-    setTakingControl(true);
-    cur.setControlRequestState('waiting');
-    cur.setControlAskStatus('waiting');
-    void ses
-      .openStream(cur.machine, cur.activeTargetRef.current, {
-        saveData: cur.saveData,
-        accessLevel: 'control',
-        takeControl: true,
-        applyReady: (answer) => {
-          const latest = coreRef.current;
-          const latestSes = sessionRef.current;
-          const stillViewOnly = answer.grantedAccessLevel === 'view';
-          if (answer.hasControl) {
-            latestSes.downgradedOnReconnectRef.current = false;
-            latestSes.setDowngradedOnReconnect(false);
-            latest.setControlRequestState('idle');
-            latest.setControlAskStatus('idle');
-          } else {
-            latest.setControlRequestState('declined');
-            latest.setControlAskStatus(stillViewOnly ? 'declined' : 'idle');
-          }
-          if (prevUri !== null && prevUri === answer.uri) {
-            latestSes.endPlannedRestart();
-          } else {
-            latestSes.armPlannedRestartTimeout(OPENING_TIMEOUT_MS, () => {
-              coreRef.current.setPageDisconnected(true);
-            });
-          }
-        },
-      })
-      .then((answer) => {
-        if (answer.kind === 'ready') return;
-        const latest = coreRef.current;
-        sessionRef.current.endPlannedRestart();
-        if (answer.code === 'remoteScreenDeclined') {
-          latest.setControlRequestState('declined');
-          latest.setControlAskStatus('declined');
-        } else if (answer.code === 'remoteScreenApprovalTimeout') {
-          latest.setControlRequestState('timeout');
-          latest.setControlAskStatus('timeout');
-        } else {
-          latest.setControlRequestState('timeout');
-          latest.setControlAskStatus('failed');
-        }
-      })
-      .catch(() => {
-        sessionRef.current.endPlannedRestart();
-        coreRef.current.setControlRequestState('timeout');
-        coreRef.current.setControlAskStatus('failed');
-      })
-      .finally(() => setTakingControl(false));
-  }, [takingControl, handleToggleViewOnly]);
-
   const handleSendKeys = useCallback((keys: readonly number[]) => {
-    if (derivedRef.current.isViewOnly || derivedRef.current.isStaleLive || keys.length === 0) return;
+    if (derivedRef.current.cannotControl || derivedRef.current.isStaleLive || keys.length === 0) return;
+    // The page lets go of every modifier it pressed for these, so one the phone holds would only look held.
+    coreRef.current.keyControllerRef.current?.releaseAll('user');
     bridgeRef.current.sendCommand({ t: 'keys', keys });
   }, []);
 
@@ -371,19 +222,19 @@ export function useViewerControl(
   }, []);
 
   const sendMicShortcut = useCallback((shortcut: MicShortcut) => {
-    if (derivedRef.current.isViewOnly || derivedRef.current.isStaleLive || shortcut.keys.length === 0) return;
+    if (derivedRef.current.cannotControl || derivedRef.current.isStaleLive || shortcut.keys.length === 0) return;
     const syms = resolveMicShortcutKeysyms(shortcut.keys);
     if (syms === null) return;
-    const schedule = (ms: number, fn: () => void, allowWhenViewOnly = false) => {
+    coreRef.current.keyControllerRef.current?.releaseAll('user');
+    const schedule = (ms: number, fn: () => void, allowWhenPaused = false) => {
       const id = setTimeout(() => {
         micShortcutTimersRef.current.delete(id);
-        if (!allowWhenViewOnly && (derivedRef.current.isViewOnly || derivedRef.current.isStaleLive)) return;
+        if (!allowWhenPaused && (derivedRef.current.cannotControl || derivedRef.current.isStaleLive)) return;
         fn();
       }, ms);
       micShortcutTimersRef.current.add(id);
     };
-    const isRepeatedTap =
-      shortcut.keys.length >= 2 && shortcut.keys.every((k) => k === shortcut.keys[0]);
+    const isRepeatedTap = shortcut.keys.length >= 2 && shortcut.keys.every((k) => k === shortcut.keys[0]);
     if (isRepeatedTap) {
       const sym = syms[0];
       const useSeparateDownUp = coreRef.current.bridgeMode === 'v2';
@@ -451,7 +302,7 @@ export function useViewerControl(
   const handleSelectTab = useCallback(
     (tab: ViewerBarTab) => {
       const cur = coreRef.current;
-      if ((derivedRef.current.isViewOnly || derivedRef.current.isStaleLive) && tab !== 'controls') return;
+      if ((derivedRef.current.cannotControl || derivedRef.current.isStaleLive) && tab !== 'controls') return;
       if (tab === 'controls') {
         if (cur.keyboardOpen) dismissWebViewKeyboard();
         cur.setVoiceOpen(false);
@@ -491,7 +342,6 @@ export function useViewerControl(
   );
 
   return {
-    takingControl,
     releaseAllInputs,
     openSystemKeyboard,
     dismissWebViewKeyboard,
@@ -500,8 +350,6 @@ export function useViewerControl(
     handleScrollStripRect,
     handleFit,
     handleToggleSound,
-    handleToggleViewOnly,
-    handleTakeOrAskControl,
     handleSendKeys,
     handleLockComputer,
     handleLockAndEndSession,

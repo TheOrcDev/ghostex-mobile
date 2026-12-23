@@ -9,6 +9,7 @@ import { REMOTE_SCREEN_COLORS } from '../ui';
 
 export const viewerStyles = StyleSheet.create({
   page: { flex: 1, backgroundColor: REMOTE_SCREEN_COLORS.page },
+  behindSheets: { flex: 1 },
   webview: { flex: 1, backgroundColor: REMOTE_SCREEN_COLORS.page },
   webviewStale: { opacity: STALE_PICTURE_OPACITY },
   openingPictureLayer: {

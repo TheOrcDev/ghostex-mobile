@@ -37,10 +37,7 @@ export {
   type RemoteScreenIconProps,
 } from './icons';
 
-export {
-  default as ViewerSheet,
-  type ViewerSheetProps,
-} from './ViewerSheet';
+export { default as ViewerSheet, type ViewerSheetProps } from './ViewerSheet';
 
 export {
   DeckCard,
@@ -63,13 +60,7 @@ export {
   type RailButtonProps,
 } from './DeckButton';
 
-export {
-  KeyBadge,
-  KeyBadgeRow,
-  KeyCap,
-  type KeyCapProps,
-  type KeyCapState,
-} from './KeyCap';
+export { KeyBadge, KeyBadgeRow, KeyCap, minimumScaleFor, type KeyCapProps, type KeyCapState } from './KeyCap';
 
 export {
   default as ViewerDialog,

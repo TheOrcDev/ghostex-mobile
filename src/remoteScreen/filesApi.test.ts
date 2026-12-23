@@ -94,11 +94,11 @@ describe('remoteScreen filesApi helpers', () => {
   });
 
   test('parseFilesError handles JSON, plain text, and status fallbacks', () => {
-    expect(parseFilesError('{"error":"uploads are disabled"}', 403)).toBe('uploads are disabled');
+    expect(parseFilesError('{"error":"uploads are disabled"}', 403)).toBe('Not allowed on this computer.');
     expect(parseFilesError('File transfers are off on this computer.', 403)).toBe(
       'File transfers are off on this computer.',
     );
-    expect(parseFilesError('<html>502</html>', 502)).toBe('Failed (HTTP 502).');
+    expect(parseFilesError('<html>502</html>', 502)).toBe("That didn't work. Try again.");
   });
 
   test('listRemoteFiles parses and sorts entries', async () => {
@@ -241,7 +241,7 @@ describe('remoteScreen filesApi transfer store', () => {
     const first = list.find((t) => t.id === id1)!;
     const second = list.find((t) => t.id === id2)!;
     expect(first.status).toBe('failed');
-    expect(first.error).toBe('uploads are disabled');
+    expect(first.error).toBe('Not allowed on this computer.');
     expect(second.status).toBe('done');
     expect(startedUrls).toHaveLength(2);
 

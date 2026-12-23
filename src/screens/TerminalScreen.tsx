@@ -1200,8 +1200,14 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // and only while that computer has Remote screen turned on (chat keeps its own screen pill).
   const terminalScreenEntry = useTerminalScreenEntry(activeMachine, {
     enabled: !chatModeActive && activeMachine !== null && !isDemoMachineId(activeMachine.id),
+    live: isFocused && !chatModeActive,
   });
   const activeComputerLabel = activeTab !== null ? machineNameById(activeTab.machineId) : '';
+  const terminalScreenEntryLabel =
+    terminalScreenEntry.buttonMode === 'setup'
+      ? RemoteScreenCopy.setUpScreen
+      : RemoteScreenCopy.controlScreen(activeComputerLabel);
+  const offersTerminalScreen = !chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null;
   const openTerminalRemoteScreen = useCallback((): void => {
     if (activeMachine === null) return;
     if (terminalScreenEntry.buttonMode === 'setup') {
@@ -1215,11 +1221,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // `railButtons` below.
   const headerButtons = (buttonStyle: StyleProp<ViewStyle>) => (
     <>
-      {!chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null ? (
+      {offersTerminalScreen && bandOverflow.shows('screen') ? (
         <Pressable
           testID="terminal-header-open-screen"
           accessibilityRole="button"
-          accessibilityLabel={RemoteScreenCopy.controlScreen(activeComputerLabel)}
+          accessibilityLabel={terminalScreenEntryLabel}
           hitSlop={8}
           style={buttonStyle}
           onPress={openTerminalRemoteScreen}
@@ -1313,6 +1319,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
     panesLabel,
     panesUpright,
     pressPanes,
+    screenLabel: offersTerminalScreen ? terminalScreenEntryLabel : null,
+    openScreen: openTerminalRemoteScreen,
   });
   useRailButtons(railButtons, surfaceBackground, inRail && isFocused);
   const railOverflow = useRailOverflow(railButtons, inRail && isFocused);
@@ -1376,12 +1384,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
       onMore={() => openMenu()}
       onChatView={toggleChatView}
       onUpload={promptAttachmentSource}
-      onOpenScreen={
-        !chatModeActive && terminalScreenEntry.showEntryButton && activeMachine !== null
-          ? openTerminalRemoteScreen
-          : undefined
-      }
-      openScreenLabel={RemoteScreenCopy.controlScreen(activeComputerLabel)}
+      onOpenScreen={offersTerminalScreen ? openTerminalRemoteScreen : undefined}
+      openScreenLabel={terminalScreenEntryLabel}
       panes={
         panesAvailable
           ? { label: panesLabel, across: !panesUpright, selected: showsTwoPanes, onPress: pressPanes }

@@ -156,33 +156,6 @@ export function chatHostsBlockReason(hosts: Iterable<ChatHostGuardSnapshot>): st
   return null;
 }
 
-export type RemoteScreenAutoReloadGuardState = {
-  /** Remote screen viewer is mounted / visible. */
-  open: boolean;
-  /** This phone currently holds control of the computer's screen. */
-  hasControl: boolean;
-  /** Notification snapshot viewer is mounted / visible (even over chat). */
-  snapshotOpen: boolean;
-  /** Phone-to-computer microphone is arming or streaming live audio. */
-  micActive: boolean;
-  /** Remote screen Freefall voice dictation is recording or transcribing. */
-  freefallDictating: boolean;
-};
-
-/**
- * Pure check for whether Remote screen state must block automatic OTA reload after a background
- * break (never interrupts an open Remote screen, active control lease, snapshot viewer, mic, or
- * Freefall dictation).
- */
-export function remoteScreenBlockReason(state: RemoteScreenAutoReloadGuardState): string | null {
-  if (state.hasControl) return 'remote-screen-control';
-  if (state.micActive) return 'remote-screen-mic';
-  if (state.freefallDictating) return 'remote-screen-dictation';
-  if (state.snapshotOpen) return 'remote-screen-snapshot';
-  if (state.open) return 'remote-screen-open';
-  return null;
-}
-
 /** Pure check for whether any terminal session holds an unsent text-editor draft. */
 export function terminalDraftsBlockReason(draftsBySessionKey: Readonly<Record<string, string>>): string | null {
   for (const draft of Object.values(draftsBySessionKey)) {

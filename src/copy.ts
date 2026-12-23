@@ -15,11 +15,8 @@ import { plural } from './plural';
 import {
   RemoteScreenFilesErrorCopy,
   RemoteScreenKeyboardCopy,
-  RemoteScreenMicCopy,
-  RemoteScreenMiscCopy,
   RemoteScreenSecurityCopy,
   RemoteScreenSnapshotCopy,
-  RemoteScreenVoiceCopy,
 } from './copy/remoteScreen';
 
 /** The first screen, shown while no computer is saved: the app's name over the connect steps. */
@@ -2823,7 +2820,6 @@ export const RemoteScreenCopy = localized({
   notConnected: 'Not connected',
   delayMs: (ms: number) => `${ms} ms`,
   percent: (value: number) => `${value}%`,
-  viewOnlyShort: 'View only',
   releasedMouseButton: 'Let go of the mouse button',
   releasedHeldKeys: 'Let go of the held keys',
   bar: {
@@ -2848,14 +2844,12 @@ export const RemoteScreenCopy = localized({
     hintTop: 'Tap to click · Hold for right-click',
     hintBottom: 'Pinch to zoom',
   },
-  viewOnlyDeck: {
-    title: 'You are only watching',
+  /** The computer shows its screen but takes no clicks or keys (`hello.readOnly`): a Mac without the permission. */
+  cannotControl: {
+    short: "Can't control",
+    title: (computer: string) => `Can't control ${computer === '' ? 'this computer' : computer}`,
     body: (computer: string) =>
-      `Taps, keys, files and your voice don't reach ${computer === '' ? 'the computer' : computer}. Pinch the picture to look closer.`,
-    takeControl: 'Take control',
-    askForControl: 'Ask for control',
-    controlHeldByOther: (holder: string) =>
-      holder === '' ? 'Someone else has control right now.' : `${holder} has control right now.`,
+      `You can see its screen, but not click or type. On ${computer === '' ? 'the computer' : computer}, open Settings › Devices › Remote screen and finish the setup.`,
   },
   guide: {
     title: 'How to move around',
@@ -2887,12 +2881,11 @@ export const RemoteScreenCopy = localized({
     missionControl: 'Mission Control',
     showDesktop: 'Show desktop',
     screenshot: 'Screenshot',
-    viewOnly: 'View only',
     files: 'Files',
     clipboard: 'Clipboard',
     closeQuitOrLock: 'Close, quit or lock',
     quitOrLockShort: 'Quit or lock',
-    sessionSettings: 'Session settings',
+    sessionSettings: 'Screen settings',
     settingsShort: 'Settings',
     gestures: 'Gestures',
   },
@@ -2903,33 +2896,8 @@ export const RemoteScreenCopy = localized({
     forceQuitRow: 'Force quit…',
     taskManagerRow: 'Task Manager',
     lockComputerRow: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}…`,
-    lockAndEndRow: 'Lock and end the session…',
-    footerNote: 'Each one asks first and names what it closes.',
-    onComputer: (computer: string) => `on ${computer === '' ? 'the computer' : computer}`,
-    confirmCloseTitle: 'Close this window?',
-    confirmCloseBody: (windowTitle: string, appName: string, computer: string) => {
-      if (windowTitle !== '' && appName !== '') return `${windowTitle} in ${appName} closes.`;
-      if (appName !== '') return `The front window in ${appName} closes.`;
-      return `The front window on ${computer === '' ? 'the computer' : computer} closes.`;
-    },
-    confirmCloseButton: 'Close window',
-    confirmQuitTitle: (app: string) => (app === '' ? 'Quit the app?' : `Quit ${app}?`),
-    confirmQuitBody: (app: string) =>
-      app === ''
-        ? 'Every window of the app in front closes.'
-        : `Every ${app} window closes. Unsaved work is lost.`,
-    confirmQuitButton: (app: string) => (app === '' ? 'Quit the app' : `Quit ${app}`),
-    confirmForceQuitTitle: 'Open Force Quit?',
-    confirmForceQuitBody: (computer: string) =>
-      `The Force Quit window opens on ${computer === '' ? 'the computer' : computer}. Pick the app there.`,
-    confirmForceQuitButton: 'Open it',
-    confirmLockTitle: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}?`,
-    confirmLockBody: "The picture stops here until someone unlocks it there. This phone can't type its password.",
-    confirmLockButton: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}`,
-    confirmLockAndEndTitle: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer} and end?`,
-    confirmLockAndEndBody: (computer: string) =>
-      `The session ends here and ${computer === '' ? 'the computer' : computer} locks.`,
-    confirmLockAndEndButton: 'Lock and end',
+    lockAndEndRow: 'Lock and end…',
+    footerNote: 'Close, quit and lock ask first.',
   },
   screenshot: {
     title: 'Screenshot',
@@ -2943,7 +2911,7 @@ export const RemoteScreenCopy = localized({
     copyFailed: "Couldn't copy the screenshot.",
   },
   settings: {
-    title: 'Session settings',
+    title: 'Screen settings',
     qualityHeading: 'Picture while things move',
     sharp: 'Sharp',
     balanced: 'Balanced',
@@ -2970,11 +2938,10 @@ export const RemoteScreenCopy = localized({
     pointerHeading: 'Pointer',
     speedLabel: 'Speed',
     followPointerLabel: 'Follow the pointer when zoomed',
-    whenEndHeading: 'When I end the session',
+    whenEndHeading: 'When I close the screen',
     lockComputerLabel: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}`,
     lockSetOnComputer: (computer: string) => `Set on ${computer === '' ? 'the computer' : computer}`,
     allowedHeading: (computer: string) => `Allowed on ${computer === '' ? 'this computer' : computer}`,
-    allowedControl: 'Control',
     allowedClipboard: 'Clipboard',
     allowedMic: 'Phone microphone',
     statusOn: 'On',
@@ -3037,6 +3004,12 @@ export const RemoteScreenCopy = localized({
     'Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.',
   clipboardEmptyTitle: 'Nothing to send',
   clipboardEmptyBody: 'Copy some text on this phone first.',
+  /** iOS asks before an app reads what was copied elsewhere, so the text shows only after a tap. */
+  clipboardUnreadTitle: 'Text on this phone',
+  clipboardUnreadBody: 'Your phone may ask before Ghostex can read it.',
+  clipboardShowText: 'Show it',
+  clipboardDeniedTitle: "Couldn't read the text",
+  clipboardDeniedBody: 'Your phone did not let Ghostex paste. Try again and allow it.',
   clipboardNonTextTitle: 'Only text can be sent',
   clipboardNonTextBody: 'Use Files for pictures and files.',
   clipboardSendFailedTitle: "Couldn't send it",
@@ -3048,9 +3021,6 @@ export const RemoteScreenCopy = localized({
     `Not connected to ${computer === '' ? 'the computer' : computer}. Try again once the picture is back.`,
   clipboardLockedTitle: (computer: string) => `${computer === '' ? 'The computer' : computer} is locked`,
   clipboardLockedBody: 'Unlock it there to use the clipboard.',
-  clipboardViewOnlyTitle: 'You are only watching',
-  clipboardViewOnlyBody: (computer: string) =>
-    `Take control to send clipboard text to ${computer === '' ? 'the computer' : computer}.`,
   clipboardRemoteEmptyTitle: 'Nothing to copy',
   clipboardRemoteEmptyBody: (computer: string) =>
     `Copy some text on ${computer === '' ? 'the computer' : computer} first.`,
@@ -3110,11 +3080,10 @@ export const RemoteScreenCopy = localized({
     computer === ''
       ? 'Someone at the computer has to press Allow once or Always allow on its screen. Always allow lets this phone open it from anywhere later.'
       : `Someone at ${computer} has to press Allow once or Always allow on its screen. Always allow lets this phone open ${computer} from anywhere later.`,
-  askCardTitle: (phoneName: string) => `Let ${phoneName} see this screen?`,
-  askCardSubtitle: 'You can stop sharing at any time.',
-  askCardViewAndControl: 'View and control',
-  askCardViewOnly: 'View only',
-  askCardControlHint: 'It can move the pointer, type and use files.',
+  /** The computer's own words (apps/desktop remote_screen_state.rs in the main repo). */
+  askCardTitle: 'Allow screen control?',
+  askCardBody: (phoneName: string) =>
+    `${phoneName} wants to view and control this computer's screen. You can stop sharing at any time.`,
   askCardDecline: 'Decline',
   askCardAllowOnce: 'Allow once',
   askCardAlwaysAllow: 'Always allow',
@@ -3122,10 +3091,6 @@ export const RemoteScreenCopy = localized({
   /** Stale picture and weak-link deck/header states. */
   pictureOld: (seconds: number) => `Picture is ${Math.max(1, Math.round(seconds))} s old`,
   staleAgeShort: (seconds: number) => `${Math.max(1, Math.round(seconds))} s old`,
-  railControl: 'Control',
-  railAsk: 'Ask',
-  otherHasControl: (holder: string) =>
-    holder.trim() === '' ? 'Another device has control' : `${holder.trim()} has control`,
   /** Only while a weak link costs the person frames and sharpness (`linkSimplifiesPicture`). */
   pictureSimplified: 'Slow link · picture simplified',
   pictureSimplifiedShort: 'Picture simplified',
@@ -3133,18 +3098,9 @@ export const RemoteScreenCopy = localized({
   staleWaitingTitle: 'Waiting for a fresh picture',
   staleWaitingBody: 'Taps and keys are paused, so nothing lands in the wrong place.',
   useSmallerPicture: 'Use a smaller picture',
-  nowStats: (fps: number, latencyMs: number) => `Now: ${Math.round(fps)} frames, ${Math.round(latencyMs)} ms.`,
-  barTrackpad: 'Trackpad',
-  barTouch: 'Touch',
-  barKeyboard: 'Keyboard',
-  barVoice: 'Voice',
-  barControls: 'Controls',
   /** Screens 5, 8–10, 11, 12, 13–14, 16 & 18 localized copy (defined in `src/copy/remoteScreen.ts`). */
   keyboard: RemoteScreenKeyboardCopy,
   security: RemoteScreenSecurityCopy,
   snapshot: RemoteScreenSnapshotCopy,
-  mic: RemoteScreenMicCopy,
-  voice: RemoteScreenVoiceCopy,
   filesErrors: RemoteScreenFilesErrorCopy,
-  misc: RemoteScreenMiscCopy,
 } as const);

@@ -4,8 +4,16 @@
  * explicit text tag (`1×`, `LOCK`, `HELD`) so colour is never the only signal.
  */
 
-import { useMemo, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type GestureResponderEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import type { Appearance } from '../../theme/useAppearance';
 import { REMOTE_SCREEN_COLORS, REMOTE_SCREEN_LAYOUT, useRemoteScreenAppearance } from './theme';
@@ -37,7 +45,19 @@ export type KeyCapProps = {
   testID?: string;
 };
 
-/** Interactive keyboard / shortcut key cap (`radius 12`, `height 40` or `46`). */
+/** The smallest scale a shrinking label may take, so it never draws under 11 (the app's smallest text). */
+export function minimumScaleFor(fontSize: number): number {
+  return Math.min(1, 11 / fontSize);
+}
+
+/**
+ * Interactive keyboard / shortcut key cap (`radius 12`, `height 40` or `46`).
+ *
+ * CDXC:RemoteScreen 2026-12-23 WHY: keys with `onPressIn`/`onPressOut` follow the raw touches, not
+ * the Pressable's own press. React Native gives touches to one responder at a time, so while a
+ * finger holds ⌘ a second finger on Tab never becomes Tab's press; every key does get its own
+ * touch start and end. `onPress` stays for screen readers, which send no touches.
+ */
 export function KeyCap({
   label,
   children,
@@ -61,6 +81,23 @@ export function KeyCap({
   const appearance = useRemoteScreenAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
 
+  const followsTouches = onPressIn !== undefined || onPressOut !== undefined;
+  const touchRef = useRef<string | null>(null);
+  const [touchDown, setTouchDown] = useState(false);
+
+  const handleTouchStart = (event: GestureResponderEvent) => {
+    if (disabled || touchRef.current !== null) return;
+    touchRef.current = String(event.nativeEvent.identifier);
+    setTouchDown(true);
+    onPressIn?.();
+  };
+  const handleTouchEnd = (event: GestureResponderEvent) => {
+    if (touchRef.current !== String(event.nativeEvent.identifier)) return;
+    touchRef.current = null;
+    setTouchDown(false);
+    onPressOut?.();
+  };
+
   const ink =
     state === 'held'
       ? REMOTE_SCREEN_COLORS.modifierHeldText
@@ -79,13 +116,13 @@ export function KeyCap({
       accessibilityState={{
         disabled,
         selected:
-          accessibilitySelected ??
-          (state === 'oneShot' || state === 'locked' || state === 'held' ? true : undefined),
+          accessibilitySelected ?? (state === 'oneShot' || state === 'locked' || state === 'held' ? true : undefined),
       }}
       disabled={disabled}
       onPress={onPress}
-      onPressIn={onPressIn}
-      onPressOut={onPressOut}
+      onTouchStart={followsTouches ? handleTouchStart : undefined}
+      onTouchEnd={followsTouches ? handleTouchEnd : undefined}
+      onTouchCancel={followsTouches ? handleTouchEnd : undefined}
       onLongPress={onLongPress}
       delayLongPress={delayLongPress}
       style={({ pressed }) => [
@@ -97,7 +134,9 @@ export function KeyCap({
         state === 'locked' && styles.keyLocked,
         state === 'held' && styles.keyHeld,
         state === 'pressed' && styles.keyPressed,
-        pressed && state === 'idle' && (variant === 'primary' ? styles.keyPrimaryPressed : styles.keyPressed),
+        (followsTouches ? touchDown : pressed) &&
+          state === 'idle' &&
+          (variant === 'primary' ? styles.keyPrimaryPressed : styles.keyPressed),
         disabled && styles.disabled,
         style,
       ]}
@@ -112,11 +151,7 @@ export function KeyCap({
         </Text>
       )}
       {tag !== undefined ? (
-        <Text
-          style={[styles.keyTag, { color: ink }]}
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-        >
+        <Text style={[styles.keyTag, { color: ink }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
           {tag}
         </Text>
       ) : null}

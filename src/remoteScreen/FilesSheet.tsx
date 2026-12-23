@@ -33,6 +33,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ZoomSurface } from '../chat/native/cards/ImageViewer';
 
 import { WIDE_MAX_WIDTH } from '../components/common/dialog/DialogSheet';
+import SheetBackdrop from '../components/common/SheetBackdrop';
 import { RemoteScreenCopy } from '../copy';
 import { FileKindIcon } from '../files/FileRows';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../files/handToPhone';
@@ -89,8 +90,6 @@ export type FilesSheetProps = {
   computerName: string;
   /** Capabilities advertised by the computer (`hello.files`). */
   capabilities?: Partial<RemoteFilesCapabilities> | null;
-  /** True while the viewer is in view-only mode (hides Send files). */
-  viewOnly?: boolean;
   /** Optional custom picture viewer hook; defaults to the built-in dark picture viewer. */
   onOpenPicture?: (picture: DownloadedPicture) => void;
   /** Fires whenever an inner dialog/viewer opens or closes so outer Android Back layers coordinate. */
@@ -104,7 +103,6 @@ export default function FilesSheet({
   viewerUri,
   computerName,
   capabilities,
-  viewOnly = false,
   onOpenPicture,
   onSubLayerChange,
   testID,
@@ -117,7 +115,7 @@ export default function FilesSheet({
 
   const defaultDir = capabilities?.dir ?? 'Downloads';
   const canDownload = capabilities?.download !== false;
-  const canUpload = !viewOnly && capabilities?.upload !== false;
+  const canUpload = capabilities?.upload !== false;
 
   const folder = useRemoteScreenFolder(viewerUri, defaultDir);
   const transfers = useRemoteScreenTransfers(viewerUri);
@@ -141,6 +139,7 @@ export default function FilesSheet({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const loadSeqRef = useRef(0);
+  const loadingRef = useRef(false);
   const folderRef = useRef(folder);
   folderRef.current = folder;
 
@@ -177,7 +176,11 @@ export default function FilesSheet({
   const loadFolder = useCallback(
     async (targetPath: string, quiet: boolean) => {
       if (viewerUri.length === 0) return;
+      // On a slow link a listing takes longer than the refresh interval: a refresh waits its turn instead of
+      // throwing away the answer that is on its way.
+      if (quiet && loadingRef.current) return;
       const seq = ++loadSeqRef.current;
+      loadingRef.current = true;
       if (!quiet) {
         setEntries(null);
         setLoadError(null);
@@ -194,10 +197,10 @@ export default function FilesSheet({
         if (seq !== loadSeqRef.current) return;
         if (!quiet) {
           setEntries(null);
-          setLoadError(
-            error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openFolderFailed,
-          );
+          setLoadError(error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openFolderFailed);
         }
+      } finally {
+        if (seq === loadSeqRef.current) loadingRef.current = false;
       }
     },
     [viewerUri, setFolder],
@@ -262,6 +265,27 @@ export default function FilesSheet({
     setFolder(viewerUri, parentSharedPath(folder));
   }, [folder, viewerUri, setFolder]);
 
+  // Opens by itself only when nothing else is on its way: two would open over each other. The rest wait with Open.
+  const openIfAlone = useCallback(
+    (completed: RemoteTransfer) => {
+      if (!visibleRef.current || viewerKey.length === 0) return;
+      const all = useRemoteScreenFilesStore.getState().transfersByViewer[viewerKey] ?? [];
+      const othersRunning = all.some((t) => t.id !== completed.id && t.status === 'running');
+      if (!othersRunning) openCompletedTransfer(completed);
+    },
+    [viewerKey, openCompletedTransfer],
+  );
+
+  const download = useCallback(
+    (entry: RemoteSharedEntry) => {
+      const remotePath = joinSharedPath(folder, entry.name);
+      const all = useRemoteScreenFilesStore.getState().transfersByViewer[viewerKey] ?? [];
+      if (all.some((t) => t.direction === 'download' && t.status === 'running' && t.remotePath === remotePath)) return;
+      startDownload(viewerUri, entry, folder, { onCompleted: openIfAlone });
+    },
+    [folder, viewerKey, viewerUri, startDownload, openIfAlone],
+  );
+
   const handleTapEntry = useCallback(
     (entry: RemoteSharedEntry) => {
       if (entry.dir) {
@@ -269,15 +293,9 @@ export default function FilesSheet({
         return;
       }
       if (!canDownload) return;
-      startDownload(viewerUri, entry, folder, {
-        onCompleted: (completed) => {
-          if (visibleRef.current) {
-            openCompletedTransfer(completed);
-          }
-        },
-      });
+      download(entry);
     },
-    [folder, canDownload, viewerUri, handleOpenFolder, startDownload, openCompletedTransfer],
+    [folder, canDownload, handleOpenFolder, download],
   );
 
   const handleLongPressFolder = useCallback(
@@ -297,14 +315,8 @@ export default function FilesSheet({
     if (zipTarget === null) return;
     const target = zipTarget;
     setZipTarget(null);
-    startDownload(viewerUri, target, folder, {
-      onCompleted: (completed) => {
-        if (visibleRef.current) {
-          openCompletedTransfer(completed);
-        }
-      },
-    });
-  }, [zipTarget, viewerUri, folder, startDownload, openCompletedTransfer]);
+    download(target);
+  }, [zipTarget, download]);
 
   const enqueuePickedUploads = useCallback(
     (picked: readonly RemotePickedUpload[]) => {
@@ -333,8 +345,7 @@ export default function FilesSheet({
     } catch (error) {
       setNotice({
         title: RemoteScreenCopy.filesSendFiles,
-        message:
-          error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openPhotosFailed,
+        message: error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openPhotosFailed,
       });
     }
   }, [enqueuePickedUploads]);
@@ -365,8 +376,7 @@ export default function FilesSheet({
     } catch (error) {
       setNotice({
         title: RemoteScreenCopy.filesSendFiles,
-        message:
-          error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openCameraFailed,
+        message: error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openCameraFailed,
       });
     }
   }, [enqueuePickedUploads]);
@@ -389,8 +399,7 @@ export default function FilesSheet({
     } catch (error) {
       setNotice({
         title: RemoteScreenCopy.filesSendFiles,
-        message:
-          error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openFilesFailed,
+        message: error instanceof Error ? error.message : RemoteScreenCopy.filesErrors.openFilesFailed,
       });
     }
   }, [enqueuePickedUploads]);
@@ -407,10 +416,7 @@ export default function FilesSheet({
           styles.transfersTray,
           layout.isLandscape
             ? styles.transfersTrayLandscape
-            : [
-                styles.transfersTrayPortrait,
-                { marginBottom: -portraitBottomPad, paddingBottom: portraitBottomPad },
-              ],
+            : [styles.transfersTrayPortrait, { marginBottom: -portraitBottomPad, paddingBottom: portraitBottomPad }],
         ]}
       >
         <ScrollView
@@ -427,15 +433,7 @@ export default function FilesSheet({
                 fg74={fg74}
                 onStop={() => cancelTransfer(viewerUri, transfer.id)}
                 onOpen={() => openCompletedTransfer(transfer)}
-                onRetry={() =>
-                  retryTransfer(viewerUri, transfer.id, {
-                    onCompleted: (completed) => {
-                      if (visibleRef.current) {
-                        openCompletedTransfer(completed);
-                      }
-                    },
-                  })
-                }
+                onRetry={() => retryTransfer(viewerUri, transfer.id, { onCompleted: openIfAlone })}
               />
             ))}
           </SectionList>
@@ -447,6 +445,7 @@ export default function FilesSheet({
     <>
       <ViewerSheet
         visible={visible}
+        covered={hasSubLayer}
         onClose={onClose}
         scrollable={false}
         portraitHeight={portraitHeight}
@@ -543,11 +542,7 @@ export default function FilesSheet({
                     <Pressable
                       testID={`remote-file-row-${entry.name}`}
                       accessibilityRole="button"
-                      accessibilityLabel={
-                        entry.dir
-                          ? entry.name
-                          : `${entry.name}, ${formatSharedFileSize(entry.size)}`
-                      }
+                      accessibilityLabel={entry.dir ? entry.name : `${entry.name}, ${formatSharedFileSize(entry.size)}`}
                       accessibilityActions={
                         entry.dir && canDownload
                           ? [{ name: DOWNLOAD_ZIP_ACTION, label: RemoteScreenCopy.filesDownloadAsZip }]
@@ -569,12 +564,7 @@ export default function FilesSheet({
                       ]}
                     >
                       {entry.dir ? (
-                        <RemoteScreenIcon
-                          name="folder"
-                          size={21}
-                          color={appearance.foreground}
-                          strokeWidth={1.7}
-                        />
+                        <RemoteScreenIcon name="folder" size={21} color={appearance.foreground} strokeWidth={1.7} />
                       ) : (
                         <FileKindIcon name={entry.name} size={21} color={fg74} />
                       )}
@@ -687,11 +677,7 @@ function TransferRow({
 
   const content = (
     <>
-      <RemoteScreenIcon
-        name={transfer.direction === 'upload' ? 'upload' : 'download'}
-        size={19}
-        color={fg74}
-      />
+      <RemoteScreenIcon name={transfer.direction === 'upload' ? 'upload' : 'download'} size={19} color={fg74} />
       <View style={styles.transferMain}>
         <View style={styles.transferTopLine}>
           <Text style={styles.transferName} numberOfLines={1} ellipsizeMode="tail">
@@ -699,10 +685,7 @@ function TransferRow({
           </Text>
           {statusLabel.length > 0 ? (
             <Text
-              style={[
-                styles.transferStatus,
-                isDone ? { color: REMOTE_SCREEN_COLORS.good } : { color: fg74 },
-              ]}
+              style={[styles.transferStatus, isDone ? { color: REMOTE_SCREEN_COLORS.good } : { color: fg74 }]}
               numberOfLines={1}
             >
               {statusLabel}
@@ -712,10 +695,7 @@ function TransferRow({
         {isRunning ? (
           <View style={styles.progressTrack}>
             <View
-              style={[
-                styles.progressFill,
-                { width: `${fillWidthPercent}%`, backgroundColor: appearance.accent },
-              ]}
+              style={[styles.progressFill, { width: `${fillWidthPercent}%`, backgroundColor: appearance.accent }]}
             />
           </View>
         ) : null}
@@ -805,12 +785,8 @@ function SendSourceSheet({
       accessibilityViewIsModal
       accessibilityLabel={RemoteScreenCopy.filesSendTo(folderTitle)}
     >
-      <Pressable
-        style={styles.sendBackdrop}
-        onPress={onDismiss}
-        accessibilityRole="button"
-        accessibilityLabel={RemoteScreenCopy.filesCancel}
-      />
+      <View style={styles.sendBackdrop} pointerEvents="none" />
+      <SheetBackdrop onPress={onDismiss} hasCloseButton={false} />
       <View
         style={[
           styles.sendLayer,
@@ -1028,12 +1004,7 @@ function DownloadedPictureModal({
           </View>
         </View>
         <View style={styles.pictureStage}>
-          <ZoomSurface
-            zoom={{ scale, offsetX, offsetY }}
-            fitted={fitted}
-            label={picture.name}
-            onClose={onClose}
-          >
+          <ZoomSurface zoom={{ scale, offsetX, offsetY }} fitted={fitted} label={picture.name} onClose={onClose}>
             <Image
               source={{ uri: picture.uri }}
               style={{ width: fitted.width, height: fitted.height }}

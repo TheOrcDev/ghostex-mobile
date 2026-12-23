@@ -15,6 +15,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   KeyCap,
+  minimumScaleFor,
   REMOTE_SCREEN_COLORS,
   REMOTE_SCREEN_LAYOUT,
   RemoteScreenIcon,
@@ -35,11 +36,7 @@ import {
   scheduleTouchPressOutReset,
   type TouchPressGuardMap,
 } from './touchPressGuard';
-import {
-  KEYBOARD_KEY_GAP,
-  computeKeysPageMetrics,
-  defaultKeyboardDockHeight,
-} from './layout';
+import { KEYBOARD_KEY_GAP, computeKeysPageMetrics, defaultKeyboardDockHeight } from './layout';
 
 const KEY_GAP = KEYBOARD_KEY_GAP;
 
@@ -163,7 +160,7 @@ export default function SpecialKeysDeck({
             style={[styles.keyLabel, isLandscape && styles.compactLabel, { color: appearance.foreground }]}
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.7}
+            minimumFontScale={minimumScaleFor(isLandscape ? 13.5 : 15)}
             maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
           >
             {opts?.label ?? id}
@@ -195,18 +192,12 @@ export default function SpecialKeysDeck({
         style={[styles.askShortcut, { color: REMOTE_SCREEN_COLORS.danger }]}
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.7}
+        minimumFontScale={minimumScaleFor(13)}
         maxFontSizeMultiplier={1.25}
       >
         {shortcutText}
       </Text>
-      <Text
-        style={[styles.askMeaning, { color: fg74 }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.7}
-        maxFontSizeMultiplier={1.2}
-      >
+      <Text style={[styles.askMeaning, { color: fg74 }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
         {meaning}
       </Text>
     </KeyCap>
@@ -215,11 +206,7 @@ export default function SpecialKeysDeck({
   const renderSectionTitle = (title: string) => (
     <Text
       accessibilityRole="header"
-      style={[
-        styles.sectionTitle,
-        metrics.compactPortrait && styles.sectionTitleCompact,
-        { color: fg55 },
-      ]}
+      style={[styles.sectionTitle, metrics.compactPortrait && styles.sectionTitleCompact, { color: fg55 }]}
       numberOfLines={1}
       maxFontSizeMultiplier={1.2}
     >
@@ -304,7 +291,7 @@ export default function SpecialKeysDeck({
             style={[styles.hintText, { color: fg74 }]}
             numberOfLines={1}
             adjustsFontSizeToFit
-            minimumFontScale={0.82}
+            minimumFontScale={minimumScaleFor(12.5)}
             maxFontSizeMultiplier={1.25}
           >
             {snapshot.hint}
@@ -446,7 +433,7 @@ const createStyles = (appearance: { card: string; border: string }) =>
     sectionTitleCompact: {
       height: 14,
       paddingBottom: 1,
-      fontSize: 10.5,
+      fontSize: 11,
       lineHeight: 13,
     },
     row: {

@@ -52,7 +52,6 @@ export type UseRemoteScreenMicResult = RemoteScreenMicSnapshot & {
   pttUp: () => void;
   startLive: () => Promise<boolean>;
   stop: (reason?: RemoteScreenMicInterruptionReason) => void;
-  toggleLive: () => Promise<boolean>;
   toggleKeepOn: () => Promise<boolean>;
   toggleKeepOnMute: () => Promise<boolean>;
   setMode: (mode: RemoteScreenMicMode) => void;
@@ -62,9 +61,8 @@ export type UseRemoteScreenMicResult = RemoteScreenMicSnapshot & {
   whenRouted: () => Promise<void>;
   /** Call with `true` while Freefall dictation or a Ghostex call records on this phone. */
   setOtherVoiceSource: (active: boolean) => void;
-  /** Call when the person leaves the microphone panel: Keep on that a link drop ended stays off. */
-  cancelKeepOnResume: () => void;
-  clearInterruption: () => void;
+  /** Whether the person has the microphone panel picked, also while a stale picture hides it. */
+  setPanelChosen: (chosen: boolean) => void;
   openPermissionSettings: () => Promise<boolean>;
   /** Pass to `<WebView onMessage>` (returns `true` if the event was a `voxl-mic` payload). */
   handleWebViewMessage: (eventOrRaw: WebViewMessageEvent | string) => boolean;
@@ -143,7 +141,7 @@ export function useRemoteScreenMic(options: UseRemoteScreenMicOptions): UseRemot
   }, [
     controller,
     hostContext.connected,
-    hostContext.viewOnly,
+    hostContext.cannotControl,
     hostContext.micEnabled,
     hostContext.micSupported,
     hostContext.micMuted,
@@ -178,22 +176,14 @@ export function useRemoteScreenMic(options: UseRemoteScreenMicOptions): UseRemot
   const pttDown = useCallback(() => controller.pttDown(), [controller]);
   const pttUp = useCallback(() => controller.pttUp(), [controller]);
   const startLive = useCallback(() => controller.startLive(), [controller]);
-  const stop = useCallback(
-    (reason?: RemoteScreenMicInterruptionReason) => controller.stop(reason),
-    [controller],
-  );
-  const toggleLive = useCallback(() => controller.toggleLive(), [controller]);
+  const stop = useCallback((reason?: RemoteScreenMicInterruptionReason) => controller.stop(reason), [controller]);
   const toggleKeepOn = useCallback(() => controller.toggleKeepOn(), [controller]);
   const toggleKeepOnMute = useCallback(() => controller.toggleKeepOnMute(), [controller]);
   const setMode = useCallback((nextMode: RemoteScreenMicMode) => controller.setMode(nextMode), [controller]);
   const setPanelOpen = useCallback((open: boolean) => controller.setPanelOpen(open), [controller]);
   const whenRouted = useCallback(() => controller.whenRouted(), [controller]);
-  const setOtherVoiceSource = useCallback(
-    (active: boolean) => controller.setOtherVoiceSource(active),
-    [controller],
-  );
-  const cancelKeepOnResume = useCallback(() => controller.cancelKeepOnResume(), [controller]);
-  const clearInterruption = useCallback(() => controller.clearInterruption(), [controller]);
+  const setOtherVoiceSource = useCallback((active: boolean) => controller.setOtherVoiceSource(active), [controller]);
+  const setPanelChosen = useCallback((chosen: boolean) => controller.setPanelChosen(chosen), [controller]);
   const openPermissionSettings = useCallback(() => controller.openPermissionSettings(), [controller]);
   const handleAppStateChange = useCallback(
     (nextState: string) => controller.handleAppStateChange(nextState),
@@ -220,15 +210,13 @@ export function useRemoteScreenMic(options: UseRemoteScreenMicOptions): UseRemot
       pttUp,
       startLive,
       stop,
-      toggleLive,
       toggleKeepOn,
       toggleKeepOnMute,
       setMode,
       setPanelOpen,
       whenRouted,
       setOtherVoiceSource,
-      cancelKeepOnResume,
-      clearInterruption,
+      setPanelChosen,
       openPermissionSettings,
       handleAppStateChange,
       handleWebViewMessage,
@@ -242,15 +230,13 @@ export function useRemoteScreenMic(options: UseRemoteScreenMicOptions): UseRemot
       pttUp,
       startLive,
       stop,
-      toggleLive,
       toggleKeepOn,
       toggleKeepOnMute,
       setMode,
       setPanelOpen,
       whenRouted,
       setOtherVoiceSource,
-      cancelKeepOnResume,
-      clearInterruption,
+      setPanelChosen,
       openPermissionSettings,
       handleAppStateChange,
       handleWebViewMessage,
@@ -265,14 +251,9 @@ export function useRemoteScreenMic(options: UseRemoteScreenMicOptions): UseRemot
  * Isolated high-frequency (~20 Hz) audio level subscription for waveform meters (`MicWaveform`)
  * so talking only re-renders the tiny waveform component, never the parent viewer screen.
  */
-export function useMicLevel(
-  controller?: MicController | null,
-  fallbackLevel = 0,
-): RemoteScreenMicLevel {
+export function useMicLevel(controller?: MicController | null, fallbackLevel = 0): RemoteScreenMicLevel {
   const [meter, setMeter] = useState<RemoteScreenMicLevel>(() =>
-    controller
-      ? controller.getLevel()
-      : { level: fallbackLevel, peakLevel: fallbackLevel, computerLevel: null },
+    controller ? controller.getLevel() : { level: fallbackLevel, peakLevel: fallbackLevel, computerLevel: null },
   );
 
   useEffect(() => {

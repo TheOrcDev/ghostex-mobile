@@ -12,14 +12,11 @@ export {
 } from './ReconnectOverlay';
 export {
   RemoteScreenSecurityCopy,
-  resolveAskControlCopy,
   resolveLockReceiptCopy,
   resolveStoppedStateCopy,
-  type AskControlCopy,
   type LockReceiptCopy,
   type StoppedScreenCopy,
 } from './securityCopy';
-export type { ControlAskStatus } from './sessionState';
 export { default as SessionGuard, type SessionGuardProps } from './SessionGuard';
 export {
   useRemoteScreenHeartbeat,

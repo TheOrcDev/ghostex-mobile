@@ -238,10 +238,7 @@ export function parseApprovalDisplay(value: unknown): ApprovalDisplay | null {
   const short = parseApprovalSpans(r.short);
   const compact = parseApprovalSpans(r.compact);
   const fullText = typeof r.fullText === 'string' ? r.fullText : full.map((s) => s.text).join('');
-  const previewText =
-    typeof r.previewText === 'string'
-      ? r.previewText
-      : (short ?? full).map((s) => s.text).join('');
+  const previewText = typeof r.previewText === 'string' ? r.previewText : (short ?? full).map((s) => s.text).join('');
   return {
     ...(short !== undefined ? { short } : {}),
     ...(compact !== undefined ? { compact } : {}),
@@ -281,13 +278,9 @@ export function parseTypedApproval(value: unknown): TypedApprovalTarget | null {
 
 /** Stable identity key for one approval prompt, used to enforce single-execution double-tap protection. */
 export function typedApprovalKey(approval: TypedApprovalTarget): string {
-  return [
-    approval.projectId,
-    approval.sessionId,
-    approval.toolUseId ?? '',
-    approval.tool,
-    approval.summary ?? '',
-  ].join('\0');
+  return [approval.projectId, approval.sessionId, approval.toolUseId ?? '', approval.tool, approval.summary ?? ''].join(
+    '\0',
+  );
 }
 
 /** True once a captured snapshot has aged past its `staleAfterMs` freshness window. */
@@ -306,7 +299,8 @@ export function snapshotFreshness(
   staleAfterMs = DEFAULT_STALE_AFTER_MS,
   nowMs = Date.now(),
 ): SnapshotFreshness {
-  const ageMs = Number.isFinite(capturedAtMs) && capturedAtMs > 0 ? Math.max(0, nowMs - capturedAtMs) : Number.MAX_SAFE_INTEGER;
+  const ageMs =
+    Number.isFinite(capturedAtMs) && capturedAtMs > 0 ? Math.max(0, nowMs - capturedAtMs) : Number.MAX_SAFE_INTEGER;
   const ageSeconds = Math.floor(ageMs / 1_000);
   return {
     ageMs,
@@ -450,23 +444,20 @@ export function buildTypedApprovalAnswerParams(
 
 /** Maps an `/api/answerSessionChatPrompt` error into a user-visible approval receipt state. */
 export function classifyApprovalError(code: string | undefined, message: string): TypedApprovalReceipt {
-  const normalized = (code ?? '').toLowerCase();
-  const lowerMsg = message.toLowerCase();
-  if (
-    normalized === 'promptchanged' ||
-    normalized === 'notfound' ||
-    normalized === 'alreadyanswered' ||
-    lowerMsg.includes('already') ||
-    lowerMsg.includes('changed') ||
-    lowerMsg.includes('no longer')
-  ) {
-    return { status: 'alreadyAnswered', message: message || SnapshotCopy.approvalAlreadyAnswered };
-  }
-  if (normalized === 'expired' || normalized === 'timeout' || lowerMsg.includes('expired')) {
-    return { status: 'expired', message: message || SnapshotCopy.approvalTimedOut };
-  }
-  if (normalized === 'forbidden' || normalized === 'unauthorized' || lowerMsg.includes('forbidden')) {
-    return { status: 'permissionDenied', message: message || SnapshotCopy.approvalPermissionDenied };
+  // Codes only: a word in the message ("already", "changed") would make an unrelated error final.
+  switch (code) {
+    // gxserver refuses an answer whose prompt is gone or replaced with `invalidState`.
+    case 'invalidState':
+    case 'notFound':
+    case 'promptChanged':
+    case 'alreadyAnswered':
+      return { status: 'alreadyAnswered', message: message || SnapshotCopy.approvalAlreadyAnswered };
+    case 'expired':
+    case 'timeout':
+      return { status: 'expired', message: message || SnapshotCopy.approvalTimedOut };
+    case 'forbidden':
+    case 'unauthorized':
+      return { status: 'permissionDenied', message: message || SnapshotCopy.approvalPermissionDenied };
   }
   return { status: 'failed', message: message || SnapshotCopy.approvalSendFailed };
 }
@@ -477,7 +468,9 @@ export function classifyApprovalError(code: string | undefined, message: string)
  */
 export class ApprovalSubmitGuard {
   private readonly inFlight = new Set<string>();
-  private readonly settled = new Map<string, TypedApprovalReceipt>();
+  private readonly settled = new Map<string, { receipt: TypedApprovalReceipt; tick: number }>();
+  /** Orders receipts against snapshots without a clock. */
+  private tick = 0;
 
   async run(
     approval: TypedApprovalTarget,
@@ -486,7 +479,7 @@ export class ApprovalSubmitGuard {
     const key = typedApprovalKey(approval);
     const existing = this.settled.get(key);
     if (existing !== undefined) {
-      return { duplicate: true, receipt: existing };
+      return { duplicate: true, receipt: existing.receipt };
     }
     if (this.inFlight.has(key)) {
       return { duplicate: true, receipt: null };
@@ -496,7 +489,7 @@ export class ApprovalSubmitGuard {
       const receipt = await submit();
       // Only permanent terminal outcomes lock out retry; transient network errors may be retried.
       if (receipt.status !== 'failed') {
-        this.settled.set(key, receipt);
+        this.settled.set(key, { receipt, tick: ++this.tick });
       }
       return { duplicate: false, receipt };
     } finally {
@@ -505,11 +498,31 @@ export class ApprovalSubmitGuard {
   }
 
   settledReceipt(approval: TypedApprovalTarget): TypedApprovalReceipt | null {
-    return this.settled.get(typedApprovalKey(approval)) ?? null;
+    return this.settled.get(typedApprovalKey(approval))?.receipt ?? null;
   }
 
   isInFlight(approval: TypedApprovalTarget): boolean {
     return this.inFlight.has(typedApprovalKey(approval));
+  }
+
+  /** Taken when a snapshot is asked for, and handed back to `noteSnapshot` with its answer. */
+  snapshotStarted(): number {
+    return ++this.tick;
+  }
+
+  /**
+   * Forgets the receipts a snapshot asked for after them has overtaken. Claude's permission requests carry no id, so
+   * the same command asked again has the key of the answered one and would otherwise show the old receipt while the
+   * agent waits. A request the snapshot no longer shows is over; one that was refused as no longer waiting and is
+   * still shown can be answered again.
+   */
+  noteSnapshot(startedTick: number, shown: TypedApprovalTarget | null): void {
+    const shownKey = shown === null ? null : typedApprovalKey(shown);
+    for (const [key, { receipt, tick }] of this.settled) {
+      if (tick > startedTick) continue;
+      const refused = receipt.status === 'alreadyAnswered' || receipt.status === 'expired';
+      if (key !== shownKey || refused) this.settled.delete(key);
+    }
   }
 }
 
@@ -538,7 +551,10 @@ export function buildLiveScreenLaunchParams(
 }
 
 /** Whether picking a display while currently scoped to one window requires explicit user confirmation. */
-export function requiresScopeUpgradeConfirm(currentScope: 'window' | 'display', targetKind: 'window' | 'display'): boolean {
+export function requiresScopeUpgradeConfirm(
+  currentScope: 'window' | 'display',
+  targetKind: 'window' | 'display',
+): boolean {
   return currentScope === 'window' && targetKind === 'display';
 }
 

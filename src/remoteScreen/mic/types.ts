@@ -22,7 +22,8 @@ export type RemoteScreenMicMode = 'ptt' | 'live';
  * - `muted-by-host`: temporarily muted for this session from the computer's share bar (only the computer can unmute).
  * - `driver-missing`: computer has no virtual microphone driver/sink ready (e.g. Ghostex Microphone not installed).
  * - `host-disabled`: computer's `remoteScreenMic` setting is turned off.
- * - `view-only`: viewer is in watch-only mode and cannot transmit microphone audio.
+ * - `computer-locked`: the computer's lock screen is up; its microphone takes nothing until it is unlocked.
+ * - `cannot-control`: the computer takes no input from this phone now, its microphone included.
  * - `interrupted`: stopped by a phone call, headset/audio route change, app backgrounding, or host revocation.
  * - `error`: capture or transport error (no microphone hardware, insecure context, or unexpected failure).
  */
@@ -35,7 +36,8 @@ export type RemoteScreenMicStatus =
   | 'muted-by-host'
   | 'driver-missing'
   | 'host-disabled'
-  | 'view-only'
+  | 'computer-locked'
+  | 'cannot-control'
   | 'interrupted'
   | 'error';
 
@@ -65,8 +67,8 @@ export type RemoteScreenMicDriverInfo = {
 export type RemoteScreenMicHostContext = {
   /** True once the viewer WebView is connected to the remote screen stream. */
   connected: boolean;
-  /** True when the viewer does not hold control (watch-only). */
-  viewOnly: boolean;
+  /** The computer takes no input from this phone now (`hello.readOnly`). */
+  cannotControl: boolean;
   /** Computer's `remoteScreenMic` toggle; `null`/`undefined` means unknown (older server or rely on viewer page `hello.mic`). */
   micEnabled?: boolean | null;
   /** Explicitly `false` when connected to an older computer without microphone support. */

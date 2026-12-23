@@ -2,15 +2,14 @@
  * Controls bottom sheet / right side panel
  * .
  * Tiles match the computer's OS (`screen_keys.rs`): Switch app/window, Spotlight/Start/Super,
- * Mission Control/Show desktop (omitted on Linux), and Screenshot. Rows list View only, Files
- * (omitted when the computer does not share files), Clipboard, Close/quit/lock, Session settings,
+ * Mission Control/Show desktop (omitted on Linux), and Screenshot. Rows list Files
+ * (omitted when the computer does not share files), Clipboard, Close/quit/lock, Screen settings,
  * and Gestures. Sound, Fit, Displays, and End stay in the header / rails and are never repeated here.
  */
 
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { SwitchRow } from '../components/common/SwitchRow';
 import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
 import type { RemoteHostOs } from './hostBridge';
@@ -22,6 +21,7 @@ import {
   RemoteScreenIcon,
   SectionList,
   ViewerSheet,
+  minimumScaleFor,
   useRemoteScreenAppearance,
   useRemoteScreenLayout,
   viewerActiveFill,
@@ -35,24 +35,60 @@ type TileItem =
 function tilesForOs(os: RemoteHostOs): TileItem[] {
   if (os === 'windows') {
     return [
-      { id: 'switch', icon: 'carousel-horizontal', label: RemoteScreenCopy.controls.switchWindow, keys: [XK.AltL, XK.Tab], kind: 'keys' },
+      {
+        id: 'switch',
+        icon: 'carousel-horizontal',
+        label: RemoteScreenCopy.controls.switchWindow,
+        keys: [XK.AltL, XK.Tab],
+        kind: 'keys',
+      },
       { id: 'start', icon: 'search', label: RemoteScreenCopy.controls.startMenu, keys: [XK.SuperL], kind: 'keys' },
-      { id: 'desktop', icon: 'layout-grid', label: RemoteScreenCopy.controls.showDesktop, keys: [XK.SuperL, charKeysym('d')], kind: 'keys' },
+      {
+        id: 'desktop',
+        icon: 'layout-grid',
+        label: RemoteScreenCopy.controls.showDesktop,
+        keys: [XK.SuperL, charKeysym('d')],
+        kind: 'keys',
+      },
       { id: 'screenshot', icon: 'camera', label: RemoteScreenCopy.controls.screenshot, kind: 'screenshot' },
     ];
   }
   if (os === 'linux') {
     return [
-      { id: 'switch', icon: 'carousel-horizontal', label: RemoteScreenCopy.controls.switchWindow, keys: [XK.AltL, XK.Tab], kind: 'keys' },
+      {
+        id: 'switch',
+        icon: 'carousel-horizontal',
+        label: RemoteScreenCopy.controls.switchWindow,
+        keys: [XK.AltL, XK.Tab],
+        kind: 'keys',
+      },
       { id: 'super', icon: 'search', label: RemoteScreenCopy.controls.superKey, keys: [XK.SuperL], kind: 'keys' },
       { id: 'screenshot', icon: 'camera', label: RemoteScreenCopy.controls.screenshot, kind: 'screenshot' },
     ];
   }
   // macOS (and default when unknown)
   return [
-    { id: 'switch', icon: 'carousel-horizontal', label: RemoteScreenCopy.controls.switchApp, keys: [XK.SuperL, XK.Tab], kind: 'keys' },
-    { id: 'spotlight', icon: 'search', label: RemoteScreenCopy.controls.spotlight, keys: [XK.SuperL, XK.Space], kind: 'keys' },
-    { id: 'mission', icon: 'layout-grid', label: RemoteScreenCopy.controls.missionControl, keys: [XK.ControlL, XK.Up], kind: 'keys' },
+    {
+      id: 'switch',
+      icon: 'carousel-horizontal',
+      label: RemoteScreenCopy.controls.switchApp,
+      keys: [XK.SuperL, XK.Tab],
+      kind: 'keys',
+    },
+    {
+      id: 'spotlight',
+      icon: 'search',
+      label: RemoteScreenCopy.controls.spotlight,
+      keys: [XK.SuperL, XK.Space],
+      kind: 'keys',
+    },
+    {
+      id: 'mission',
+      icon: 'layout-grid',
+      label: RemoteScreenCopy.controls.missionControl,
+      keys: [XK.ControlL, XK.Up],
+      kind: 'keys',
+    },
     { id: 'screenshot', icon: 'camera', label: RemoteScreenCopy.controls.screenshot, kind: 'screenshot' },
   ];
 }
@@ -60,14 +96,13 @@ function tilesForOs(os: RemoteHostOs): TileItem[] {
 export type ControlsDrawerProps = {
   visible: boolean;
   hostOs: RemoteHostOs;
-  viewOnly: boolean;
-  hostReadOnly: boolean;
+  /** The computer takes no clicks or keys now: what sends them is off. */
+  cannotControl: boolean;
   filesOffered: boolean;
   transfersActive?: boolean;
   onClose: () => void;
   onSendKeys: (keys: readonly number[]) => void;
   onOpenScreenshot: () => void;
-  onToggleViewOnly: (on: boolean) => void;
   onOpenFiles?: () => void;
   onOpenClipboard?: () => void;
   onOpenActions: () => void;
@@ -78,14 +113,12 @@ export type ControlsDrawerProps = {
 export default function ControlsDrawer({
   visible,
   hostOs,
-  viewOnly,
-  hostReadOnly,
+  cannotControl,
   filesOffered,
   transfersActive = false,
   onClose,
   onSendKeys,
   onOpenScreenshot,
-  onToggleViewOnly,
   onOpenFiles,
   onOpenClipboard,
   onOpenActions,
@@ -102,7 +135,7 @@ export default function ControlsDrawer({
       onOpenScreenshot();
       return;
     }
-    if (viewOnly) return;
+    if (cannotControl) return;
     onSendKeys(tile.keys);
     onClose();
   };
@@ -110,7 +143,7 @@ export default function ControlsDrawer({
   const tilesRow = (
     <View style={styles.tilesRow}>
       {tiles.map((tile) => {
-        const disabled = tile.kind === 'keys' && viewOnly;
+        const disabled = tile.kind === 'keys' && cannotControl;
         return (
           <Pressable
             key={tile.id}
@@ -127,16 +160,12 @@ export default function ControlsDrawer({
               disabled && styles.disabled,
             ]}
           >
-            <RemoteScreenIcon
-              name={tile.icon}
-              size={tile.id === 'switch' ? 22 : 21}
-              color={appearance.foreground}
-            />
+            <RemoteScreenIcon name={tile.icon} size={tile.id === 'switch' ? 22 : 21} color={appearance.foreground} />
             <Text
               style={[styles.tileLabel, layout.isLandscape && styles.tileLabelLandscape]}
               numberOfLines={tile.label.includes(' ') ? 2 : 1}
               adjustsFontSizeToFit
-              minimumFontScale={0.85}
+              minimumFontScale={minimumScaleFor(layout.isLandscape ? 11.5 : 12)}
               maxFontSizeMultiplier={1.2}
             >
               {tile.label}
@@ -152,20 +181,11 @@ export default function ControlsDrawer({
       key: string;
       icon: RemoteScreenIconName;
       label: string;
-      active?: boolean;
       disabled?: boolean;
       badge?: boolean;
       onPress: () => void;
     };
     const actions: GridAction[] = [
-      {
-        key: 'viewOnly',
-        icon: 'eye',
-        label: RemoteScreenCopy.controls.viewOnly,
-        active: viewOnly,
-        disabled: hostReadOnly,
-        onPress: () => onToggleViewOnly(!viewOnly),
-      },
       ...(filesOffered
         ? [
             {
@@ -187,7 +207,7 @@ export default function ControlsDrawer({
         key: 'actions',
         icon: 'power',
         label: RemoteScreenCopy.controls.quitOrLockShort,
-        disabled: viewOnly,
+        disabled: cannotControl,
         onPress: onOpenActions,
       },
       {
@@ -205,48 +225,33 @@ export default function ControlsDrawer({
     ];
 
     return (
-      <ViewerSheet
-        visible={visible}
-        onClose={onClose}
-        title={RemoteScreenCopy.controls.title}
-        testID="controls-sheet"
-      >
+      <ViewerSheet visible={visible} onClose={onClose} title={RemoteScreenCopy.controls.title} testID="controls-sheet">
         {tilesRow}
         <View style={styles.landGrid}>
           {actions.map((item) => (
             <Pressable
               key={item.key}
               testID={`controls-row-${item.key}`}
-              accessibilityRole={item.key === 'viewOnly' ? 'switch' : 'button'}
+              accessibilityRole="button"
               accessibilityLabel={item.label}
-              accessibilityState={{
-                disabled: item.disabled === true,
-                checked: item.key === 'viewOnly' ? item.active : undefined,
-              }}
+              accessibilityState={{ disabled: item.disabled === true }}
               disabled={item.disabled === true}
               onPress={item.onPress}
               style={({ pressed }) => [
                 styles.landButton,
-                item.active === true && styles.landButtonActive,
                 pressed && styles.tilePressed,
                 item.disabled === true && styles.disabled,
               ]}
             >
-              <RemoteScreenIcon
-                name={item.icon}
-                size={19}
-                color={item.active === true ? REMOTE_SCREEN_COLORS.white : appearance.foreground}
-              />
+              <RemoteScreenIcon name={item.icon} size={19} color={appearance.foreground} />
               <Text
-                style={[styles.landButtonLabel, item.active === true && { color: REMOTE_SCREEN_COLORS.white }]}
+                style={styles.landButtonLabel}
                 numberOfLines={1}
                 maxFontSizeMultiplier={REMOTE_SCREEN_LAYOUT.labelMaxScale}
               >
                 {item.label}
               </Text>
-              {item.badge === true ? (
-                <View style={[styles.badgeDot, { backgroundColor: appearance.accent }]} />
-              ) : null}
+              {item.badge === true ? <View style={[styles.badgeDot, { backgroundColor: appearance.accent }]} /> : null}
             </Pressable>
           ))}
         </View>
@@ -255,32 +260,9 @@ export default function ControlsDrawer({
   }
 
   return (
-    <ViewerSheet
-      visible={visible}
-      onClose={onClose}
-      title={RemoteScreenCopy.controls.title}
-      testID="controls-sheet"
-    >
+    <ViewerSheet visible={visible} onClose={onClose} title={RemoteScreenCopy.controls.title} testID="controls-sheet">
       {tilesRow}
       <SectionList style={styles.portraitList}>
-        <SwitchRow
-          value={viewOnly}
-          onValueChange={onToggleViewOnly}
-          disabled={hostReadOnly}
-          label={RemoteScreenCopy.controls.viewOnly}
-          style={styles.switchRow}
-        >
-          <RemoteScreenIcon name="eye" size={20} color={appearance.foreground} />
-          <Text style={styles.switchLabel}>{RemoteScreenCopy.controls.viewOnly}</Text>
-          <Switch
-            value={viewOnly}
-            disabled={hostReadOnly}
-            onValueChange={onToggleViewOnly}
-            trackColor={{ false: appearance.control, true: appearance.accent }}
-            thumbColor={REMOTE_SCREEN_COLORS.white}
-          />
-        </SwitchRow>
-
         {filesOffered ? (
           <ListRow
             testID="controls-row-files"
@@ -306,7 +288,7 @@ export default function ControlsDrawer({
           testID="controls-row-actions"
           icon="power"
           title={RemoteScreenCopy.controls.closeQuitOrLock}
-          disabled={viewOnly}
+          disabled={cannotControl}
           chevron
           onPress={onOpenActions}
         />

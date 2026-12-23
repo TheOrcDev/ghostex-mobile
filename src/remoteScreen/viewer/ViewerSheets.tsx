@@ -29,7 +29,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
     bridge,
     control,
     showV2Chrome,
-    isViewOnly,
+    cannotControl,
     transfersActive,
     effectiveLiveFps,
     frontWindow,
@@ -52,7 +52,6 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
     mode,
     activeSheet,
     setActiveSheet,
-    hostReadOnly,
     locked,
     filesOffered,
     filesCapabilities,
@@ -95,14 +94,12 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
           <ControlsDrawer
             visible={activeSheet === 'controls'}
             hostOs={hostOs}
-            viewOnly={isViewOnly}
-            hostReadOnly={hostReadOnly}
+            cannotControl={cannotControl}
             filesOffered={filesOffered}
             transfersActive={transfersActive}
             onClose={() => setActiveSheet('none')}
             onSendKeys={control.handleSendKeys}
             onOpenScreenshot={() => setActiveSheet('screenshot')}
-            onToggleViewOnly={control.handleToggleViewOnly}
             onOpenFiles={() => setActiveSheet('files')}
             onOpenClipboard={() => setActiveSheet('clipboard')}
             onOpenActions={() => {
@@ -118,6 +115,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
 
           <ActionsSheet
             visible={activeSheet === 'actions'}
+            covered={keySnapshot.pendingConfirm !== null}
             computerName={name}
             hostOs={hostOs}
             frontAppName={frontWindow.appName}
@@ -140,7 +138,6 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
             viewerUri={state.kind === 'ready' ? state.uri : ''}
             computerName={name}
             capabilities={filesCapabilities}
-            viewOnly={isViewOnly}
             onSubLayerChange={core.setFilesSubLayerOpen}
           />
 
@@ -152,7 +149,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
             remoteOs={hostOs}
             clipboardEnabled={hostDetails?.clipboardEnabled === true}
             locked={locked}
-            viewOnly={isViewOnly}
+            cannotControl={cannotControl}
             computerClipboard={remoteClipboard}
             bridge={clipboardBridge}
             onOpenFiles={filesOffered ? () => setActiveSheet('files') : undefined}
@@ -171,7 +168,6 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
             followPointerWhenZoomed={followPointerWhenZoomed}
             lockOnEnd={lockOnEnd}
             hostLockOnEnd={hostLockOnEnd}
-            hostReadOnly={hostReadOnly}
             hostDetails={hostDetails}
             onChangeQuality={control.handleChangeQuality}
             onChangeSaveData={core.setSaveData}
@@ -203,6 +199,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
         loading={src.pickerLoading}
         windowsError={src.pickerWindowsError}
         onRetryWindows={src.openDisplaysAndWindowsPicker}
+        displaysOnly={core.bridgeMode === 'legacy'}
         currentScope={currentScope}
         activeWindowId={activeWindowId}
         activeDisplayId={displays.selected}
@@ -226,6 +223,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
       <ReconnectOverlay
         mode={securityOverlayMode}
         computerName={name}
+        layout={ctx.layout}
         releaseSeconds={releaseSecondsFrom(core.hostInputReleaseAfterMs)}
         suggestKeepScreenUnlocked={suggestsKeepScreenUnlocked({
           keepsScreenUnlocked: core.hostKeepsScreenUnlocked,
@@ -233,7 +231,6 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
         })}
         idleTimeoutSecs={session.readySession?.idleTimeoutSecs ?? null}
         asksAgainNextTime={ctx.asksAgainNextTime}
-        onTakeControl={control.handleTakeOrAskControl}
         onRetry={() => {
           session.resetForRetry();
           core.setAttempt((n) => n + 1);
@@ -244,6 +241,7 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
       <SessionGuard
         enabled={state.kind === 'ready' && session.stoppedReason === null}
         computerName={name}
+        onCover={() => control.releaseAllInputs(false)}
         onBackground={onBackground}
         onForeground={onForeground}
       />

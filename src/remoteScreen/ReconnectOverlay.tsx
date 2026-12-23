@@ -1,42 +1,29 @@
 /**
- * Reconnect, view-only downgrade, multi-viewer control handoff, and host-stopped overlays for
- * Remote screen.
- * Built exclusively on `src/remoteScreen/ui/` primitives (`DeckCard`, `DeckButton`,
- * `GlassCircleButton`, `RemoteScreenIcon`, `useRemoteScreenAppearance`, `useRemoteScreenLayout`).
+ * Reconnect, locked-computer and host-stopped overlays for Remote screen.
+ * Built exclusively on `src/remoteScreen/ui/` primitives.
  * Rules:
  * - Lost (`reconnecting`): blanks the picture box immediately (`#0B0D10`) so no stale pixels stay
- *   visible; after 60 s switches to "Couldn't reach <computer>" with Try again and Close.
- * - Back (`downgraded`): keeps the live picture completely uncovered on top; shows "You are back,
- *   only watching" in the lower deck in portrait until Take control is tapped. In landscape,
- *   the left rail shows the state line and Control/Ask button with no panel covering the picture.
- * - Another device has control (`controlHeld`): keeps the live picture uncovered; shows "<holder>
- *   has control" and "If you take it, <holder> can only watch." in portrait, and delegates to the
- *   left rail in landscape so no panel blocks the picture.
+ *   visible; after 60 s switches to "Couldn't reach <computer>" with Try again; the header's X closes.
  * - Stopped on computer (`stopped`): full-screen `#000` state keyed by `lastStopReason` with
- *   top-left Close and bottom 50 pt stacked buttons.
+ *   bottom 50 pt stacked buttons.
  */
 
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import type { Appearance } from '../theme/useAppearance';
-import {
-  RemoteScreenSecurityCopy,
-  resolveAskControlCopy,
-  resolveStoppedStateCopy,
-} from './securityCopy';
+import { RemoteScreenSecurityCopy, resolveStoppedStateCopy } from './securityCopy';
 import type { SecurityOverlayMode } from './sessionState';
 import {
   DeckButton,
   DeckCard,
-  GlassCircleButton,
   REMOTE_SCREEN_COLORS,
   REMOTE_SCREEN_LAYOUT,
   RemoteScreenIcon,
   useRemoteScreenAppearance,
-  useRemoteScreenLayout,
   viewerFg55,
   viewerFg74,
+  type RemoteScreenLayoutMetrics,
 } from './ui';
 
 /** After 60 s of reconnecting without an answer, switch to "Couldn't reach <computer>". */
@@ -47,6 +34,8 @@ export type ReconnectOverlayMode = SecurityOverlayMode;
 export type ReconnectOverlayProps = {
   mode: ReconnectOverlayMode | null;
   computerName: string;
+  /** The screen's own layout: it knows the shape of the computer's picture, which decides where the cards go. */
+  layout: RemoteScreenLayoutMetrics;
   /** Seconds within which the computer lets go of held input (`releaseSecondsFrom`); null: it doesn't say. */
   releaseSeconds?: number | null;
   /** The computer's idle timeout, for the idle-timeout end card. */
@@ -57,11 +46,9 @@ export type ReconnectOverlayProps = {
   suggestKeepScreenUnlocked?: boolean;
   /** Override timeout duration (ms) for tests; defaults to 60 000 ms. */
   reconnectTimeoutMs?: number;
-  /** Called on Take control / Ask for control. */
-  onTakeControl?: () => void;
   /** Called on Try again / Ask again / Open again (reconnect timeout or stopped state). */
   onRetry?: () => void;
-  /** Called on Close / Done. */
+  /** Called on Done. */
   onClose: () => void;
   testID?: string;
 };
@@ -69,18 +56,17 @@ export type ReconnectOverlayProps = {
 export default function ReconnectOverlay({
   mode,
   computerName,
+  layout,
   releaseSeconds = null,
   idleTimeoutSecs = null,
   asksAgainNextTime = false,
   suggestKeepScreenUnlocked = false,
   reconnectTimeoutMs = RECONNECT_TIMEOUT_MS,
-  onTakeControl,
   onRetry,
   onClose,
   testID,
 }: ReconnectOverlayProps) {
   const appearance = useRemoteScreenAppearance();
-  const layout = useRemoteScreenLayout();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const [autoTimedOut, setAutoTimedOut] = useState(false);
 
@@ -119,16 +105,6 @@ export default function ReconnectOverlay({
         ]}
         accessibilityViewIsModal
       >
-        <View style={styles.stoppedHeader}>
-          <GlassCircleButton
-            accessibilityLabel={RemoteScreenSecurityCopy.close}
-            onPress={onClose}
-            testID="remote-screen-stopped-close"
-          >
-            <RemoteScreenIcon name="x" size={20} color={appearance.foreground} />
-          </GlassCircleButton>
-        </View>
-
         <View style={styles.stoppedCenter}>
           <RemoteScreenIcon name="screen-share-off" size={42} color={fg74} strokeWidth={1.5} />
           <Text style={styles.stoppedTitle} accessibilityRole="header">
@@ -185,11 +161,7 @@ export default function ReconnectOverlay({
         ];
 
     return (
-      <View
-        testID={testID ?? 'remote-screen-reconnecting-overlay'}
-        style={styles.layer}
-        pointerEvents="box-none"
-      >
+      <View testID={testID ?? 'remote-screen-reconnecting-overlay'} style={styles.layer} pointerEvents="box-none">
         {/* Blank dark picture stage: hides stale video pixels immediately on link loss. */}
         <View
           testID="remote-screen-blank-stage"
@@ -222,23 +194,14 @@ export default function ReconnectOverlay({
               ? RemoteScreenSecurityCopy.reconnectTimeoutBody
               : RemoteScreenSecurityCopy.reconnectingBody(computerName, releaseSeconds ?? null)}
           </Text>
-          {timedOut ? (
+          {timedOut && onRetry !== undefined ? (
             <View style={styles.timeoutButtons}>
-              {onRetry !== undefined ? (
-                <DeckButton
-                  label={RemoteScreenSecurityCopy.tryAgain}
-                  variant="primary"
-                  onPress={onRetry}
-                  style={styles.actionButton}
-                  testID="remote-screen-reconnect-retry"
-                />
-              ) : null}
               <DeckButton
-                label={RemoteScreenSecurityCopy.close}
-                variant="neutral"
-                onPress={onClose}
+                label={RemoteScreenSecurityCopy.tryAgain}
+                variant="primary"
+                onPress={onRetry}
                 style={styles.actionButton}
-                testID="remote-screen-reconnect-close"
+                testID="remote-screen-reconnect-retry"
               />
             </View>
           ) : null}
@@ -249,106 +212,35 @@ export default function ReconnectOverlay({
 
   // Computer lock screen: replace the lower deck (or side panel in landscape) with the locked card
   // while leaving the live lock-screen picture visible above.
-  if (mode.kind === 'locked') {
-    const cardPositionStyle = layout.isLandscape
-      ? [
-          styles.landscapePanel,
-          {
-            right: layout.panelRight,
-            top: REMOTE_SCREEN_LAYOUT.panelVerticalMargin + layout.topInset,
-            bottom: REMOTE_SCREEN_LAYOUT.panelVerticalMargin + layout.bottomInset,
-          },
-        ]
-      : [
-          styles.portraitDeck,
-          {
-            top: layout.deckTop,
-            bottom: layout.deckBottom,
-            left: layout.leftInset + REMOTE_SCREEN_LAYOUT.deckGap,
-            right: layout.rightInset + REMOTE_SCREEN_LAYOUT.deckGap,
-          },
-        ];
-
-    return (
-      <View
-        testID={testID ?? 'remote-screen-computer-locked-overlay'}
-        style={styles.layer}
-        pointerEvents="box-none"
-      >
-        <DeckCard style={[styles.infoCard, cardPositionStyle]} pointerEvents="auto">
-          <RemoteScreenIcon name="lock" size={38} color={fg74} strokeWidth={1.5} />
-          <Text style={[styles.cardTitle, styles.cardTitleWithIcon]} accessibilityRole="header">
-            {RemoteScreenSecurityCopy.computerLockedTitle}
-          </Text>
-          <Text style={styles.cardBody}>
-            {RemoteScreenSecurityCopy.computerLockedBody(computerName, suggestKeepScreenUnlocked)}
-          </Text>
-        </DeckCard>
-      </View>
-    );
-  }
-
-  // Downgraded to watch-only after reconnect or another device holding control:
-  // In landscape, the left rail shows the state and Control/Ask button
-  // with no panel over the picture.
-  if (layout.isLandscape) return null;
-
-  const cardPositionStyle = [
-    styles.portraitDeck,
-    {
-      top: layout.deckTop,
-      bottom: layout.deckBottom,
-      left: layout.leftInset + REMOTE_SCREEN_LAYOUT.deckGap,
-      right: layout.rightInset + REMOTE_SCREEN_LAYOUT.deckGap,
-    },
-  ];
-
-  const isOther = mode.kind === 'controlHeld';
-  const isHostAsk = !isOther && mode.hostReadOnly === true;
-  const askCopy = isHostAsk
-    ? resolveAskControlCopy(
-        mode.controlAskStatus ?? (mode.takingControl ? 'waiting' : 'idle'),
-        computerName,
-        RemoteScreenSecurityCopy.backBody,
-      )
-    : null;
-  const busy = isHostAsk ? askCopy!.disabled : mode.takingControl === true;
-  const title = isOther
-    ? RemoteScreenSecurityCopy.otherControlTitle(mode.holderName)
-    : RemoteScreenSecurityCopy.backTitle;
-  const body = isOther
-    ? RemoteScreenSecurityCopy.otherControlBody(mode.holderName)
-    : askCopy !== null
-      ? askCopy.body
-      : RemoteScreenSecurityCopy.backBody;
-  const buttonLabel = isHostAsk
-    ? askCopy!.buttonLabel
-    : busy
-      ? RemoteScreenSecurityCopy.takingControl
-      : RemoteScreenSecurityCopy.takeControl;
+  const cardPositionStyle = layout.isLandscape
+    ? [
+        styles.landscapePanel,
+        {
+          right: layout.panelRight,
+          top: REMOTE_SCREEN_LAYOUT.panelVerticalMargin + layout.topInset,
+          bottom: REMOTE_SCREEN_LAYOUT.panelVerticalMargin + layout.bottomInset,
+        },
+      ]
+    : [
+        styles.portraitDeck,
+        {
+          top: layout.deckTop,
+          bottom: layout.deckBottom,
+          left: layout.leftInset + REMOTE_SCREEN_LAYOUT.deckGap,
+          right: layout.rightInset + REMOTE_SCREEN_LAYOUT.deckGap,
+        },
+      ];
 
   return (
-    <View
-      testID={testID ?? (isOther ? 'remote-screen-control-held-overlay' : 'remote-screen-downgraded-overlay')}
-      style={styles.layer}
-      pointerEvents="box-none"
-    >
+    <View testID={testID ?? 'remote-screen-computer-locked-overlay'} style={styles.layer} pointerEvents="box-none">
       <DeckCard style={[styles.infoCard, cardPositionStyle]} pointerEvents="auto">
-        <RemoteScreenIcon name={isOther ? 'devices' : 'eye'} size={38} color={fg74} strokeWidth={1.5} />
+        <RemoteScreenIcon name="lock" size={38} color={fg74} strokeWidth={1.5} />
         <Text style={[styles.cardTitle, styles.cardTitleWithIcon]} accessibilityRole="header">
-          {title}
+          {RemoteScreenSecurityCopy.computerLockedTitle}
         </Text>
-        <Text style={styles.cardBody}>{body}</Text>
-        {onTakeControl !== undefined ? (
-          <DeckButton
-            label={buttonLabel}
-            variant="primary"
-            disabled={busy}
-            onPress={onTakeControl}
-            style={styles.ctaButton}
-            testID="remote-screen-take-control"
-          />
-        ) : null}
+        <Text style={styles.cardBody}>
+          {RemoteScreenSecurityCopy.computerLockedBody(computerName, suggestKeepScreenUnlocked)}
+        </Text>
       </DeckCard>
     </View>
   );
@@ -398,11 +290,6 @@ const createStyles = (appearance: Appearance) =>
       textAlign: 'center',
       maxWidth: 280,
     },
-    ctaButton: {
-      marginTop: 16,
-      paddingHorizontal: 24,
-      minWidth: 160,
-    },
     timeoutButtons: {
       marginTop: 18,
       width: '100%',
@@ -419,10 +306,6 @@ const createStyles = (appearance: Appearance) =>
       elevation: 30,
       backgroundColor: REMOTE_SCREEN_COLORS.page,
       justifyContent: 'space-between',
-    },
-    stoppedHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
     },
     stoppedCenter: {
       flex: 1,

@@ -25,7 +25,6 @@ import type { RemoteHostOs, RemoteScreenHostDetails, VoxlHostCommand } from '../
 import type { KeyChordController } from '../keyboard';
 import type { ComputerVoiceShortcut } from '../mic/micShortcutsModel';
 import { hydrateRemoteScreenPreferences, useRemoteScreenPrefs } from '../preferences';
-import type { ControlAskStatus } from '../sessionState';
 import { useRemoteScreenConnectionHealth } from '../useRemoteScreenHealthAndEntry';
 import { useTimedNotice } from '../useTimedNotice';
 import type { ViewerStreamTarget } from '../viewerSessionLogic';
@@ -35,7 +34,6 @@ import {
   RELEASE_NOTICE_MS,
   type ActiveSheet,
   type BridgeMode,
-  type ControlRequestState,
   type ViewerState,
 } from './types';
 
@@ -101,8 +99,6 @@ export function useViewerCore({
   const [openingTimedOut, setOpeningTimedOut] = useState(false);
   const [webViewReloadKey, setWebViewReloadKey] = useState(0);
   const [hostSupportsSlowPointer, setHostSupportsSlowPointer] = useState(false);
-  const [controlRequestState, setControlRequestState] = useState<ControlRequestState>('idle');
-  const [controlAskStatus, setControlAskStatus] = useState<ControlAskStatus>('idle');
 
   // The display this person last looked at on this computer opens again (awayModel.ts
   // `initialDisplayFor`), on a computer that opens displays by id (`opensDisplaysById`); a route's
@@ -151,8 +147,8 @@ export function useViewerCore({
   const [bridgeMode, setBridgeMode] = useState<BridgeMode>('pending');
   const [deskSize, setDeskSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [hostOs, setHostOs] = useState<RemoteHostOs>('');
-  const [hostReadOnly, setHostReadOnly] = useState(false);
-  const [localViewOnly, setLocalViewOnly] = useState(false);
+  /** The page's `hello.readOnly`: this computer shows its screen but takes no clicks or keys now. */
+  const [cannotControl, setCannotControl] = useState(false);
   const [soundOffered, setSoundOffered] = useState(true);
   const [filesOffered, setFilesOffered] = useState(false);
   const [filesCapabilities, setFilesCapabilities] = useState<Partial<RemoteFilesCapabilities> | null>(null);
@@ -162,7 +158,6 @@ export function useViewerCore({
   const [dragHeld, setDragHeld] = useState(false);
   const [keyboardSurface, setKeyboardSurface] = useState<'closed' | 'system' | 'keys'>('closed');
   const [pageDisconnected, setPageDisconnected] = useState(false);
-  const [delaySilent, setDelaySilent] = useState(false);
   const [hostDetails, setHostDetails] = useState<RemoteScreenHostDetails | null>(null);
   const [hostLockOnEnd, setHostLockOnEnd] = useState(false);
   const [saveDataReopening, setSaveDataReopening] = useState(false);
@@ -197,9 +192,6 @@ export function useViewerCore({
   const saveDataTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dragHeldRef = useRef(false);
   dragHeldRef.current = dragHeld;
-  const isViewOnlyRef = useRef(false);
-  const hostReadOnlyRef = useRef(false);
-  hostReadOnlyRef.current = hostReadOnly;
 
   // Late-bound cross-hook bridges populated during render in `RemoteScreenScreen`.
   const releaseAllInputsRef = useRef<(reasonNotice?: boolean) => void>(() => undefined);
@@ -236,8 +228,7 @@ export function useViewerCore({
     setActiveSheet('none');
   }, [activeSheet, markGestureGuideSeen]);
 
-  const hostSupportsFnKey =
-    machine !== null && supportsRemoteScreenFnKey(chatMachineLink(machine).capabilities());
+  const hostSupportsFnKey = machine !== null && supportsRemoteScreenFnKey(chatMachineLink(machine).capabilities());
 
   return {
     machineId,
@@ -292,10 +283,6 @@ export function useViewerCore({
     setWebViewReloadKey,
     hostSupportsSlowPointer,
     setHostSupportsSlowPointer,
-    controlRequestState,
-    setControlRequestState,
-    controlAskStatus,
-    setControlAskStatus,
     activeTarget,
     setActiveTarget,
     activeTargetRef,
@@ -307,10 +294,8 @@ export function useViewerCore({
     setDeskSize,
     hostOs,
     setHostOs,
-    hostReadOnly,
-    setHostReadOnly,
-    localViewOnly,
-    setLocalViewOnly,
+    cannotControl,
+    setCannotControl,
     soundOffered,
     setSoundOffered,
     filesOffered,
@@ -330,8 +315,6 @@ export function useViewerCore({
     keyboardOpen: keyboardSurface !== 'closed',
     pageDisconnected,
     setPageDisconnected,
-    delaySilent,
-    setDelaySilent,
     hostDetails,
     setHostDetails,
     hostLockOnEnd,
@@ -372,8 +355,6 @@ export function useViewerCore({
     webViewRecoveryCountRef,
     saveDataTimeoutRef,
     dragHeldRef,
-    isViewOnlyRef,
-    hostReadOnlyRef,
     releaseAllInputsRef,
     dismissKeyboardRef,
     resetDelayRef,

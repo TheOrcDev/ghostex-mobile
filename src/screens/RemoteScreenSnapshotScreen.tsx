@@ -44,8 +44,19 @@ export default function RemoteScreenSnapshotScreen({ navigation, route }: Props)
             sessionDeepLink({
               machineId: link.machineId,
               sessionId: link.sessionId!,
+              ...(link.reason === 'needsInput' ? { view: 'question' as const } : {}),
             }),
           );
+        }
+      : undefined;
+
+  const handleScreenRefused =
+    handleOpenChat !== undefined
+      ? () => {
+          if (!navigation.isFocused()) return;
+          // Off the stack first, so Back from the chat does not return to a page with nothing to show.
+          if (navigation.canGoBack()) navigation.goBack();
+          handleOpenChat();
         }
       : undefined;
 
@@ -57,6 +68,7 @@ export default function RemoteScreenSnapshotScreen({ navigation, route }: Props)
       onClose={handleClose}
       onOpenLive={handleOpenLive}
       onOpenChat={handleOpenChat}
+      onScreenRefused={handleScreenRefused}
     />
   );
 }

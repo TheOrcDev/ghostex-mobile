@@ -2,7 +2,7 @@
  * Remote screen phone-to-computer microphone controller, headless hook, and UI.
  * - Headless brain: `MicController`, `useRemoteScreenMic`, `createWebViewMicTransport`.
  * - Microphone UI (built on `src/remoteScreen/ui/`): `MicHoldBar`, `MicLandscapeRail`,
- *   `MicShortcutsSheet`, `MicHeaderStatus`, `MicVoiceTabDot`, `MicWaveform`.
+ *   `MicShortcutsSheet`, `MicHeaderStatus`, `MicWaveform`.
  */
 
 export {
@@ -54,10 +54,8 @@ export {
 } from './MicWaveform';
 export {
   MAX_MIC_SHORTCUTS,
-  MIC_SHORTCUT_KEY_PRESETS,
   createEmptyMicShortcut,
   createFnMicShortcut,
-  defaultMicShortcuts,
   formatMicElapsed,
   isMacPlatform,
   micShortcutKeyPresetsForPlatform,

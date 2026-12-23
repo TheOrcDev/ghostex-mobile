@@ -59,14 +59,7 @@ export type RemoteScreenEntryModel = {
   deviceApproval: RemoteScreenDeviceApproval;
 };
 
-export type TerminalScreenEntryButtonMode =
-  | 'hidden'
-  | 'open'
-  | 'return'
-  | 'watch_only'
-  | 'pending'
-  | 'locked'
-  | 'setup';
+export type TerminalScreenEntryButtonMode = 'hidden' | 'open' | 'watch_only' | 'pending' | 'locked' | 'setup';
 
 const DEFAULT_APPROVAL: RemoteScreenDeviceApproval = {
   state: 'notRequired',
@@ -136,8 +129,7 @@ function parseDeviceApproval(value: unknown): RemoteScreenDeviceApproval {
 export function parseRemoteScreenEntryStatus(raw: unknown): RemoteScreenEntryStatus | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const obj = raw as Record<string, unknown>;
-  const target =
-    typeof obj.entry === 'object' && obj.entry !== null ? (obj.entry as Record<string, unknown>) : obj;
+  const target = typeof obj.entry === 'object' && obj.entry !== null ? (obj.entry as Record<string, unknown>) : obj;
 
   if (typeof target.enabled !== 'boolean' && !Array.isArray(target.setupSteps)) {
     return null;
@@ -169,10 +161,7 @@ export function parseRemoteScreenEntryStatus(raw: unknown): RemoteScreenEntrySta
  * Synthesizes a `RemoteScreenEntryStatus` from a legacy `/api/remoteScreenStatus` response when
  * connected to an older gxserver that predates `remoteScreenSwitch { action: 'entry' }`.
  */
-export function synthesizeEntryFromLegacyStatus(
-  computerName: string,
-  rawStatus: unknown,
-): RemoteScreenEntryStatus {
+export function synthesizeEntryFromLegacyStatus(computerName: string, rawStatus: unknown): RemoteScreenEntryStatus {
   const rec = (typeof rawStatus === 'object' && rawStatus !== null ? rawStatus : {}) as Record<string, unknown>;
   const enabled = rec.enabled === true;
   const helperInstalled = rec.helperInstalled !== false;
@@ -277,8 +266,8 @@ export function computeApprovalRemainingMs(
 
 export function classifyEntryKind(status: RemoteScreenEntryStatus | null): RemoteScreenEntryKind {
   if (status === null) return 'unavailable';
-  if (!status.helperInstalled) return 'needs_setup';
   if (!status.enabled) return 'disabled';
+  if (!status.helperInstalled) return 'needs_setup';
   if (!status.canSee) return 'needs_setup';
   if (status.deviceApproval.state === 'pending') return 'pending_approval';
   if (status.locked) return 'locked';
@@ -287,13 +276,7 @@ export function classifyEntryKind(status: RemoteScreenEntryStatus | null): Remot
   return 'ready';
 }
 
-export function buildRemoteScreenEntryModel(
-  status: RemoteScreenEntryStatus | null,
-  _source: RemoteScreenEntrySource = 'none',
-  _nowMs = 0,
-  _fetchedAtMs: number | null = null,
-  _fallbackComputer = '',
-): RemoteScreenEntryModel {
+export function buildRemoteScreenEntryModel(status: RemoteScreenEntryStatus | null): RemoteScreenEntryModel {
   if (status === null) {
     return {
       kind: 'unavailable',
@@ -342,9 +325,10 @@ export function entryNeedsLivePoll(model: RemoteScreenEntryModel | undefined): b
   const status = model?.status;
   if (status === undefined || status === null) return false;
   if (!status.enabled) return false;
-  if (!status.helperInstalled || !status.canSee || !status.canControl || status.locked) return true;
+  if (!status.helperInstalled || !status.canSee || !status.canControl) return true;
   if (status.deviceApproval.state === 'pending') return true;
-  return status.setupSteps.some((step) => step.status !== 'ready' && step.id !== 'phoneAllowed');
+  // `optional` is not missing: a Wayland computer nobody opened yet says so about its portal.
+  return status.setupSteps.some((step) => step.status === 'missing' && step.id !== 'phoneAllowed');
 }
 
 /**
@@ -368,8 +352,11 @@ export function entryLivePollIntervalMs(
   if (model === undefined || model.status === null) {
     return failedInitialRead ? REMOTE_SCREEN_MISSING_POLL_MS : null;
   }
+  // Off, and no stream to say otherwise: coming back to the page reads it again.
+  if (!model.status.enabled && !streamOpen) return null;
   if (entryNeedsLivePoll(model)) return REMOTE_SCREEN_MISSING_POLL_MS;
-  if (!streamOpen) return REMOTE_SCREEN_UNSTREAMED_POLL_MS;
+  // A lock comes and goes on the state stream; the slow check covers a missed one.
+  if (!streamOpen || model.status.locked) return REMOTE_SCREEN_UNSTREAMED_POLL_MS;
   return null;
 }
 
@@ -385,9 +372,7 @@ export function availabilityFromEntryStatus(status: RemoteScreenEntryStatus): {
 } {
   const stepById = new Map(status.setupSteps.map((step) => [step.id, step]));
   const isMac =
-    status.platform.toLowerCase() === 'macos' ||
-    stepById.has('screenRecording') ||
-    stepById.has('accessibility');
+    status.platform.toLowerCase() === 'macos' || stepById.has('screenRecording') || stepById.has('accessibility');
   if (!isMac) {
     return { enabled: status.enabled, missing: null, canSee: status.canSee };
   }
@@ -418,15 +403,8 @@ export function parseRemoteScreenStateEvent(raw: unknown): RemoteScreenStateEven
   return null;
 }
 
-/**
- * Derives the Terminal screen header/drawer entry action mode from the computer's
- * entry status and whether this phone already has a running screen session.
- */
-export function resolveTerminalEntryButtonMode(
-  model: RemoteScreenEntryModel,
-  hasActiveLocalSession = false,
-): TerminalScreenEntryButtonMode {
-  if (hasActiveLocalSession && model.canOpenScreen) return 'return';
+/** Derives the Terminal screen header/drawer entry action mode from the computer's entry status. */
+export function resolveTerminalEntryButtonMode(model: RemoteScreenEntryModel): TerminalScreenEntryButtonMode {
   switch (model.kind) {
     case 'unavailable':
     case 'disabled':

@@ -89,7 +89,7 @@ export function viewerFg55(appearance: Appearance): string {
   return colorWithOpacity(appearance.foreground, 55);
 }
 
-/** Accent tint (24%) used for active states such as Release and View only. */
+/** Accent tint (24%) used for active states such as Release. */
 export function viewerActiveFill(appearance: Appearance): string {
   return colorWithOpacity(appearance.accent, 24);
 }
@@ -245,6 +245,16 @@ export function useRemoteScreenLayout(desktopAspect: number = DEFAULT_DESKTOP_AS
         rightInset: Math.max(insets.right, verticalBar.right),
         desktopAspect,
       }),
-    [width, height, insets.top, insets.bottom, insets.left, insets.right, verticalBar.left, verticalBar.right, desktopAspect],
+    [
+      width,
+      height,
+      insets.top,
+      insets.bottom,
+      insets.left,
+      insets.right,
+      verticalBar.left,
+      verticalBar.right,
+      desktopAspect,
+    ],
   );
 }
