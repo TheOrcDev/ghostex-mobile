@@ -49,6 +49,7 @@ import {
   useHeaderPlacement,
   useLiveMenuAnchor,
   useRailButtons,
+  useReportedWidth,
   useScrollToBarEdges,
   useVerticalBarSpace,
   type RailButtons,
@@ -1746,6 +1747,16 @@ export default function SessionsScreen({ navigation }: Props) {
   useLayoutEffect(() => {
     overflowKeysRef.current = bandOverflow.menu.map((entry) => entry.key);
   }, [bandOverflow]);
+  // With less room than its first letter and "…" take, the title's word goes, so no sliver of a letter stands there.
+  // Its space stays: the buttons keep their place and its long press works. Not measured yet, the word waits too.
+  const headerTitle = gbotsShown ? 'GBots' : 'Ghostex';
+  const shortTitleRef = useRef<ViewInstance | null>(null);
+  const [shortTitleWidth, setShortTitleWidth] = useState(0);
+  const onShortTitleLayout = useReportedWidth(shortTitleRef, inBand, 0, setShortTitleWidth);
+  const buttonsInRow = bandButtons.entries.length - bandOverflow.menu.length;
+  const bandTitleRoom =
+    buttonsRoom + HEADER_GAP - BAND_ROW_PADDING - buttonsInRow * (HEADER_BAND_BUTTONS.size + HEADER_BAND_BUTTONS.gap);
+  const titleWordShown = !inBand || (shortTitleWidth > 0 && bandTitleRoom >= shortTitleWidth);
   const appMenuOverflow = inBand ? bandButtons.entries.filter((entry) => appMenuKeys.includes(entry.key)) : [];
   const hasScreenArt = useHasScreenArtBackdrop(sidebarAppearance.light);
 
@@ -1772,6 +1783,20 @@ export default function SessionsScreen({ navigation }: Props) {
         ]}
       >
         {hasScreenArt ? null : <HeaderBackdrop baseColor={sidebarAppearance.background} />}
+        {inBand ? (
+          <View
+            ref={shortTitleRef}
+            onLayout={onShortTitleLayout}
+            style={styles.shortTitle}
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Text style={styles.title} numberOfLines={1}>
+              {`${headerTitle.slice(0, 1)}…`}
+            </Text>
+          </View>
+        ) : null}
         {/*
           Manual refresh is pull-to-refresh on the list below, so the title has
           the header row's leading space to itself. Long-pressing it opens the
@@ -1780,6 +1805,7 @@ export default function SessionsScreen({ navigation }: Props) {
         {titleShown ? (
           <Pressable
             accessibilityRole="header"
+            accessibilityLabel={headerTitle}
             accessibilityHint="Touch and hold for the machine menu"
             onLongPress={() => {
               if (machine === null) return;
@@ -1789,12 +1815,14 @@ export default function SessionsScreen({ navigation }: Props) {
             style={styles.titlePressable}
           >
             {/* Beside Live Activities the status band has little room for the title: cut off there, never wrapped. */}
-            <Text
-              style={[styles.title, { color: sidebarAppearance.foreground }]}
-              numberOfLines={headerPlacement.kind === 'band' ? 1 : undefined}
-            >
-              {gbotsShown ? 'GBots' : 'Ghostex'}
-            </Text>
+            {titleWordShown ? (
+              <Text
+                style={[styles.title, { color: sidebarAppearance.foreground }]}
+                numberOfLines={headerPlacement.kind === 'band' ? 1 : undefined}
+              >
+                {headerTitle}
+              </Text>
+            ) : null}
           </Pressable>
         ) : null}
         {gbotsShown && !inRail ? (

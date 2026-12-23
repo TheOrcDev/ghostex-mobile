@@ -54,6 +54,11 @@ export const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
   },
+  /** Never seen, only measured: the shortest the title can be cut to, at the text size and weight in use. */
+  shortTitle: {
+    position: 'absolute',
+    opacity: 0,
+  },
   /* Option E keeps only the menu up top, a ghost button with no fill (top-bar-buttons.html `.tb-ghost`). */
   headerButton: {
     width: HEADER_BUTTON_WIDTH,
