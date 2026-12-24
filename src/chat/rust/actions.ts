@@ -44,6 +44,10 @@ export type ActionFields = {
   pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
   pageSubmitSettled: { pageId: string; seenOnly?: boolean };
   pageSubmitFailed: { pageId: string; error?: string };
+  /** The same for a change asked for on the open page ("Ask for changes"). */
+  pageChangePending: { pageId: string; title: string; note: string; atMs?: number };
+  pageChangeSettled: { pageId: string };
+  pageChangeFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
