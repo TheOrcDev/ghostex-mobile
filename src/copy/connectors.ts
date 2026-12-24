@@ -94,5 +94,5 @@ export const ConnectorsCopy = localized({
   mainThere: (computer: string) => `Sign-ins live on ${computer}, the main computer for connectors.`,
   readFailed: "Couldn't read connectors",
   tryAgain: 'Try again',
-  noComputers: 'Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.',
+  noComputers: 'Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.',
 });

@@ -3,7 +3,7 @@
  * rebuilt on every inventory poll, so the screens keep only its id.
  */
 
-import { useCallback } from 'react';
+import { useMemo } from 'react';
 
 import { sessionChatRpc } from '../chat/rust/transport';
 import { DocsCopy } from '../copy';
@@ -19,8 +19,10 @@ export function currentMachine(machineId: string): MachineRecord {
 
 /** `runProjectDocsAction` on this computer, stable for as long as the id stays (for Effect and memo deps). */
 export function useProjectDocsRpc(machineId: string): DocsRpc {
-  return useCallback<DocsRpc>(
-    async (method, params, timeoutMs) => sessionChatRpc(currentMachine(machineId), method, params, timeoutMs),
-    [machineId],
-  );
+  return useMemo(() => projectDocsRpc(machineId), [machineId]);
+}
+
+/** The same request outside a component. */
+export function projectDocsRpc(machineId: string): DocsRpc {
+  return async (method, params, timeoutMs) => sessionChatRpc(currentMachine(machineId), method, params, timeoutMs);
 }

@@ -74,6 +74,7 @@ export function AttachmentPreviews({
     label: tile.label,
     copyPath: tile.path,
     fileName: tile.path.replace(/^.*[\\/]/u, ''),
+    draftReference: draft.slice(tile.start, tile.end),
   }));
   /** How many tiles for each path came before, so a tile's key survives typing before its reference. */
   const seen = new Map<string, number>();

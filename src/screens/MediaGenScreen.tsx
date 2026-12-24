@@ -4,7 +4,7 @@
  * main computer's sealed keys / subscription workers — no keys are ever stored on the phone.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   TextInput,
@@ -20,11 +21,18 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 import * as Clipboard from 'expo-clipboard';
+import * as ImagePicker from 'expo-image-picker';
 
+import { ImageViewerModal, type ImageViewerList } from '../chat/native/cards/ImageViewer';
+import { Glyph } from '../chat/native/cards/icons';
+import { showAlert } from '../components/common/dialog/alert';
+import { uploadFailureNotice } from '../components/terminal/uploads';
+import { MediaGenCopy } from '../copy/mediaGen';
 import type { RootStackParamList } from '../navigation/types';
 import {
   isMachineEnabled,
   machineDisplayLabel,
+  machineName,
   useMachinesStore,
   type MachineRecord,
 } from '../machines/store';
@@ -38,10 +46,12 @@ import {
   readMediaFileDataUri,
   readMediaGen,
   setMediaGenConfig,
+  uploadMediaPicture,
   type MediaCatalogModel,
   type MediaGenerationItem,
   type MediaGenSnapshot,
   type MediaKind,
+  type MediaPicture,
 } from '../mediaGen/api';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'MediaGen'>;
@@ -81,12 +91,18 @@ export default function MediaGenScreen({ navigation, route }: Props) {
   const [customModel, setCustomModel] = useState('');
   const [videoDuration, setVideoDuration] = useState<number>(5);
   const [videoResolution, setVideoResolution] = useState<string>('720p');
+  /** The picture Edit changes or Video starts from; kept while switching between the two. */
+  const [picture, setPicture] = useState<MediaPicture | null>(null);
   const [generating, setGenerating] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   // Gallery filter & detail modal
   const [filter, setFilter] = useState<FilterKind>('all');
   const [selectedItem, setSelectedItem] = useState<MediaGenerationItem | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const [viewer, setViewer] = useState<ImageViewerList | null>(null);
+  /** A gallery picture is on its way at its full size, for the viewer or for Edit. */
+  const [readingFull, setReadingFull] = useState(false);
 
   const loadAll = useCallback(async () => {
     if (!machine) return;
@@ -147,6 +163,10 @@ export default function MediaGenScreen({ navigation, route }: Props) {
 
   const handleGenerate = async (saveAsDefault: boolean) => {
     if (!machine || generating) return;
+    if (kind === 'edit' && picture === null) {
+      setStatusNote(MediaGenCopy.editNeedsPicture);
+      return;
+    }
     if (!prompt.trim()) {
       setStatusNote('Type a prompt first.');
       return;
@@ -160,6 +180,18 @@ export default function MediaGenScreen({ navigation, route }: Props) {
       return;
     }
     setGenerating(true);
+    let inputImages: string[] | undefined;
+    if (kind !== 'image' && picture !== null) {
+      setStatusNote(MediaGenCopy.uploadingPicture);
+      try {
+        inputImages = [await uploadMediaPicture(machine, picture)];
+      } catch (failure) {
+        const notice = uploadFailureNotice(failure, machineName(machine));
+        setStatusNote(`${notice.title}. ${notice.message}`);
+        setGenerating(false);
+        return;
+      }
+    }
     setStatusNote(`Generating ${kind} with ${effectiveModelSpec}...`);
     if (saveAsDefault) {
       await setMediaGenConfig(machine, { kind, primary: effectiveModelSpec });
@@ -170,6 +202,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
       model: effectiveModelSpec,
       durationSecs: kind === 'video' ? videoDuration : undefined,
       resolution: kind === 'video' ? videoResolution : undefined,
+      inputImages,
       spendApproved: true,
     });
     setGenerating(false);
@@ -184,6 +217,51 @@ export default function MediaGenScreen({ navigation, route }: Props) {
     );
     setPrompt('');
     loadAll();
+  };
+
+  const pickPicture = async () => {
+    try {
+      // Below 1 so iOS hands HEIC photos over as JPEG, which every model reads.
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+      const asset = result.canceled ? undefined : result.assets[0];
+      if (asset === undefined) return;
+      setPicture({ uri: asset.uri, name: asset.uri.split('/').pop() ?? 'picture.jpg' });
+      setStatusNote(null);
+    } catch {
+      showAlert(MediaGenCopy.photosFailedTitle, MediaGenCopy.photosFailed);
+    }
+  };
+
+  /** The gallery picture at its full size, or null after saying it couldn't be read. */
+  const readFull = async (item: MediaGenerationItem): Promise<MediaPicture | null> => {
+    if (!machine || readingFull) return null;
+    setReadingFull(true);
+    const uri = await readMediaFileDataUri(machine, item.id, false);
+    setReadingFull(false);
+    if (uri === null) {
+      showAlert(MediaGenCopy.openFailedTitle, MediaGenCopy.openFailed);
+      return null;
+    }
+    return { uri, name: item.fileName ?? 'picture' };
+  };
+
+  const openFullSize = async (item: MediaGenerationItem) => {
+    const full = await readFull(item);
+    if (full === null) return;
+    setViewer({ images: [{ transport: 'data', url: full.uri, fileName: full.name, alt: item.prompt }], index: 0 });
+  };
+
+  const editItem = async (item: MediaGenerationItem) => {
+    const full = await readFull(item);
+    if (full === null) return;
+    setPicture(full);
+    if (kind !== 'edit') {
+      setKind('edit');
+      setSelectedModel('');
+    }
+    setStatusNote(null);
+    setSelectedItem(null);
+    scrollRef.current?.scrollTo({ y: 0 });
   };
 
   const handleDelete = (item: MediaGenerationItem) => {
@@ -216,7 +294,7 @@ export default function MediaGenScreen({ navigation, route }: Props) {
 
   return (
     <View style={s.root}>
-      <ScrollView contentContainerStyle={s.content}>
+      <ScrollView ref={scrollRef} contentContainerStyle={s.content}>
         {/* Header pills & settings shortcut */}
         <View style={s.headerRow}>
           <View style={s.pillsRow}>
@@ -307,6 +385,46 @@ export default function MediaGenScreen({ navigation, route }: Props) {
               ))}
             </View>
           )}
+
+          {kind !== 'image' &&
+            (picture === null ? (
+              <Pressable
+                accessibilityRole="button"
+                style={[s.smallBtn, s.addPicture]}
+                disabled={generating}
+                onPress={() => void pickPicture()}
+              >
+                <Glyph name="photo" size={14} color={palette.text} />
+                <Text style={s.smallBtnText}>{MediaGenCopy.addPicture}</Text>
+              </Pressable>
+            ) : (
+              <View style={s.pictureRow}>
+                <Image source={{ uri: picture.uri }} style={s.pictureThumb} resizeMode="cover" />
+                <View style={s.pictureMain}>
+                  <Text style={s.note}>
+                    {kind === 'edit' ? MediaGenCopy.editPictureHint : MediaGenCopy.videoPictureHint}
+                  </Text>
+                  <View style={s.pillsRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={s.smallBtn}
+                      disabled={generating}
+                      onPress={() => void pickPicture()}
+                    >
+                      <Text style={s.smallBtnText}>{MediaGenCopy.changePicture}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      style={s.smallBtn}
+                      disabled={generating}
+                      onPress={() => setPicture(null)}
+                    >
+                      <Text style={s.smallBtnText}>{MediaGenCopy.removePicture}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            ))}
 
           <TextInput
             style={s.input}
@@ -466,11 +584,20 @@ export default function MediaGenScreen({ navigation, route }: Props) {
                   </Pressable>
                 </View>
                 {thumbs[selectedItem.id] && (
-                  <Image
-                    source={{ uri: thumbs[selectedItem.id] }}
-                    style={s.modalImg}
-                    resizeMode="contain"
-                  />
+                  <Pressable
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel={MediaGenCopy.openFullSize}
+                    onPress={() => void openFullSize(selectedItem)}
+                  >
+                    <Image source={{ uri: thumbs[selectedItem.id] }} style={s.modalImg} resizeMode="contain" />
+                    <View style={s.fullSize} pointerEvents="none">
+                      {readingFull ? (
+                        <ActivityIndicator size="small" color={palette.text} />
+                      ) : (
+                        <Text style={s.smallBtnText}>{MediaGenCopy.openFullSize}</Text>
+                      )}
+                    </View>
+                  </Pressable>
                 )}
                 <Text style={s.modalPrompt}>{selectedItem.prompt}</Text>
                 <Text style={s.tileMeta}>
@@ -486,6 +613,15 @@ export default function MediaGenScreen({ navigation, route }: Props) {
                   </Text>
                 )}
                 <View style={s.actionRow}>
+                  {thumbs[selectedItem.id] && (
+                    <Pressable
+                      style={[s.smallBtn, readingFull && s.disabledBtn]}
+                      disabled={readingFull || generating}
+                      onPress={() => void editItem(selectedItem)}
+                    >
+                      <Text style={s.smallBtnText}>{MediaGenCopy.editThisPicture}</Text>
+                    </Pressable>
+                  )}
                   {selectedItem.filePath && (
                     <Pressable
                       style={s.smallBtn}
@@ -517,6 +653,8 @@ export default function MediaGenScreen({ navigation, route }: Props) {
             )}
           </ScrollView>
         </View>
+        {/* Inside the details' own Modal: iOS shows a second one only from the first. Save and Share are its buttons. */}
+        <ImageViewerModal chat={null} viewer={viewer} onChange={setViewer} />
       </Modal>
     </View>
   );
@@ -555,6 +693,21 @@ function makeStyles(palette: {
       backgroundColor: palette.surface,
     },
     smallBtnText: { fontSize: 12.5, color: palette.text, fontWeight: '500' },
+    addPicture: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6 },
+    pictureRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    pictureThumb: { width: 72, height: 72, borderRadius: 8, backgroundColor: palette.surfaceElevated },
+    pictureMain: { flex: 1, gap: 6 },
+    fullSize: {
+      position: 'absolute',
+      right: 8,
+      bottom: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.surfaceElevated,
+    },
     card: {
       padding: 12,
       borderRadius: 12,

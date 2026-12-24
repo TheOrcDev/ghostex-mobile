@@ -20,6 +20,7 @@ import { useScrollToBarEdges } from '../../components/common/verticalBar/Vertica
 import { ChevronRightGlyph } from '../../components/onboarding/SetupIcons';
 import { SetupButton, StatusDot } from '../../components/onboarding/SetupPrimitives';
 import { ApprovalsCopy, RemoteScreenCopy, SshPairingCopy } from '../../copy';
+import { ComputerPageRowsCopy } from '../../copy/computerPage';
 import { ComputerPageCopy, EditMachineCopy } from '../../copy/machines';
 import DemoMachineForm from '../../demo/DemoMachineForm';
 import { isDemoMachine } from '../../demo/identity';
@@ -31,6 +32,8 @@ import {
   refreshAppUpdate,
   useAppUpdateStore,
 } from '../../machines/appUpdate';
+import { openComputerResourcesSheet, useHasComputerResources } from '../../machines/computerResources';
+import { useComputerUse } from '../../machines/computerUse';
 import { easyConnectRouteName, useEasyConnectPath } from '../../machines/easyConnectPath';
 import { checkEasyConnectOn } from '../../machines/easyConnectDial';
 import {
@@ -44,6 +47,13 @@ import { refreshMachineTools, useMachineToolsStore } from '../../machines/machin
 import { agentCliRow, toolRow } from '../../machines/machineToolsView';
 import { removeComputerFromPhone } from '../../machines/removeComputer';
 import { signsInOverSsh, startSshPairing, useSshPairings } from '../../machines/sshPairing';
+import {
+  refreshComputerUpdates,
+  updateAll,
+  updateAllView,
+  useComputerUpdatesStore,
+  type UpdateAllView,
+} from '../../machines/updateAll';
 import {
   isMachineEnabled,
   isTailscaleSshMachine,
@@ -154,6 +164,10 @@ function ComputerPageBody({
   const path = useEasyConnectPath(machine.id, connectedNow && viaEasyConnect);
   const update = useAppUpdateStore((state) => state.byMachineId[machine.id]);
   const tools = useMachineToolsStore((state) => state.byMachineId[machine.id]);
+  const together = updateAllView(useComputerUpdatesStore((state) => state.byMachineId[machine.id]));
+  const uses = useComputerUse(reachable ? [machine.id] : [], isFocused);
+  const use = reachable ? uses[machine.id] : undefined;
+  const hasResources = useHasComputerResources(machine.id, reachable);
   const sshPairing = useSshPairings((state) => state.pairings[machine.id]);
   const plainApprovals = usePlainApprovals((state) => state.plain[machine.id] === true);
   const removalAsksComputer = useRemovalAsksComputer();
@@ -184,6 +198,7 @@ function ComputerPageBody({
     if (!reachable) return;
     refreshAppUpdate(machine, { ifOlderThanMs: APP_UPDATE_FRESH_MS });
     void refreshMachineTools(machine, { ifOlderThanMs: APP_UPDATE_FRESH_MS });
+    void refreshComputerUpdates(machine);
     let live = true;
     listApprovals(machine)
       .then((requests) => {
@@ -291,7 +306,9 @@ function ComputerPageBody({
   const updateLine = (() => {
     if (update === undefined) return reachable ? copy.rows.updatesReading : copy.rows.updatesUnknown;
     const view = appUpdateView(update, name);
-    const line = appUpdateCardLine(view) ?? copy.rows.updatesReading;
+    // Updates ready names Ghostex while it can be updated there, so this row says only what runs now.
+    const line =
+      (together?.app === true ? view.versionText : null) ?? appUpdateCardLine(view) ?? copy.rows.updatesReading;
     return view.autoUpdate === true ? `${line} · ${copy.rows.updatesByItself}` : line;
   })();
   const toolUpdates =
@@ -340,9 +357,19 @@ function ComputerPageBody({
     {
       key: 'tools',
       label: copy.rows.tools,
-      detail: toolUpdates > 0 ? copy.rows.toolsUpdates(toolUpdates) : copy.rows.toolsNone,
+      detail: together === null && toolUpdates > 0 ? copy.rows.toolsUpdates(toolUpdates) : copy.rows.toolsNone,
       onPress: () => navigation.navigate('MachineSection', { machineId: machine.id, section: 'tools' }),
     },
+    ...(hasResources && reachable
+      ? [
+          {
+            key: 'resources',
+            label: ComputerPageRowsCopy.resources,
+            detail: ComputerPageRowsCopy.resourcesDetail,
+            onPress: () => openComputerResourcesSheet(machine.id, name),
+          },
+        ]
+      : []),
     {
       key: 'advanced',
       label: copy.rows.advanced,
@@ -385,8 +412,27 @@ function ComputerPageBody({
                 <Text style={formStyles.rowLabel}>{copy.status[status]}</Text>
               </View>
               <Text style={formStyles.rowDetail}>{how}</Text>
+              {use !== undefined ? (
+                <Text style={formStyles.rowDetail}>
+                  <Masked text={use.line} />
+                </Text>
+              ) : null}
             </View>
           </View>
+          {use !== undefined && use.facts.length > 0 ? (
+            <View style={formStyles.row}>
+              <View style={styles.readings}>
+                {use.facts.map((fact) => (
+                  <View key={fact.label} style={styles.reading}>
+                    <Text style={formStyles.rowDetail}>{fact.label}</Text>
+                    <Text style={[formStyles.rowDetail, styles.readingValue, { color: appearance.foreground }]}>
+                      <Masked text={fact.value} />
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
         </View>
 
         {showsScreenSetup ? (
@@ -548,10 +594,17 @@ function ComputerPageBody({
 
         <Text style={formStyles.sectionLabel}>{copy.moreLabel}</Text>
         <View style={formStyles.rowsCard}>
+          {together !== null ? (
+            <UpdateAllRow
+              view={together}
+              disabled={removing || !reachable}
+              onUpdate={(ids) => void updateAll(machine, ids)}
+            />
+          ) : null}
           {moreRows.map((row, index) => (
             <PageRow
               key={row.key}
-              first={index === 0}
+              first={index === 0 && together === null}
               label={row.label}
               detail={row.detail}
               onPress={removing ? () => undefined : row.onPress}
@@ -598,6 +651,55 @@ function ComputerPageBody({
   );
 }
 
+/** What can be updated on the computer, by name, with the one button for all of it; then how that went. */
+function UpdateAllRow({
+  view,
+  disabled,
+  onUpdate,
+}: {
+  view: UpdateAllView;
+  disabled: boolean;
+  onUpdate: (ids: string[]) => void;
+}) {
+  const formStyles = useFormStyles();
+  const copy = ComputerPageRowsCopy;
+  const lines: { label: string; names: string[] }[] =
+    view.kind === 'ended'
+      ? [
+          { label: copy.notUpdated, names: view.notUpdated },
+          { label: copy.updated, names: view.updated },
+        ].filter((line) => line.names.length > 0)
+      : [{ label: view.kind === 'running' ? copy.updating : copy.updatesReady, names: view.names }];
+  return (
+    <View style={[formStyles.row, formStyles.rowFirst]}>
+      <View style={formStyles.rowMain}>
+        {lines.map((line) => (
+          <View key={line.label} style={styles.names}>
+            <Text style={formStyles.rowLabel}>{line.label}</Text>
+            <Text style={formStyles.rowDetail}>
+              <Masked text={line.names.join(', ')} />
+            </Text>
+          </View>
+        ))}
+        {view.kind === 'ready' && view.notStarted ? (
+          <Text style={[formStyles.rowDetail, formStyles.danger]}>{copy.notStarted}</Text>
+        ) : null}
+      </View>
+      {view.kind === 'running' || view.ids.length > 0 ? (
+        <SetupButton
+          small
+          label={copy.updateAll}
+          busy={view.kind === 'running'}
+          disabled={disabled}
+          onPress={() => {
+            if (view.kind !== 'running') onUpdate(view.ids);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /** A row that opens a page: label, one line of state, and a chevron. */
 function PageRow({
   label,
@@ -637,6 +739,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  names: {
+    gap: 3,
+  },
+  readings: {
+    flex: 1,
+    gap: 4,
+  },
+  reading: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
+  readingValue: {
+    flexShrink: 1,
+    textAlign: 'right',
   },
   removeButton: {
     paddingVertical: 12,

@@ -7,7 +7,9 @@
  * closed), and a dot: lit while awake, dim while asleep, a ring when closed.
  * Tapping an open row (or the keyboard's search key, which opens the first
  * row, as Enter does on the desktop) opens it the way tapping it in the list
- * does; tapping a closed row brings it back on its computer first. The
+ * does; tapping a closed row brings it back on its computer first. Under the
+ * sessions a Files group lists the files of every project whose names match
+ * (src/sessions/projectFileSearch.ts); tapping one opens it as Files does. The
  * matching rules live in src/sessions/sessionSearch.ts. Half folded like a laptop
  * the panel stays in the upper half, off the fold: above the keyboard's cover
  * while it is up (`KeyboardAvoidingContainer`), and above the fold with the
@@ -42,7 +44,9 @@ import { SessionSearchCopy } from '../../copy';
 import { NoticeCard } from '../common/NoticeCard';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
+import { FileKindIcon } from '../../files/FileRows';
 import { searchClosedSessions } from '../../sessions/closedSessions';
+import { rankFileHits, searchFilesOfProjects, type ProjectFileHit } from '../../sessions/projectFileSearch';
 import {
   chatFindQuery,
   searchSessions,
@@ -78,8 +82,12 @@ export type SessionSearchSheetProps = {
     session: ClosedSession,
     chatSearchQuery?: string | null,
   ) => Promise<void>;
+  /** Open a file of the Files group. */
+  onOpenFile: (file: ProjectFileHit) => void;
   onClose: () => void;
 };
+
+type SheetRow = SessionSearchRow | ProjectFileHit;
 
 /** Desktop Quick Access dark palette (apps/desktop/src/app/window/quick_access/palette.rs). */
 const ROW_SELECTED = 'rgba(255,255,255,0.075)';
@@ -115,6 +123,13 @@ function Highlighted({
   if (at < text.length) parts.push(text.slice(at));
   return <>{parts}</>;
 }
+/** Where a file is: its project and its folder in it, after its computer when `computers` names it. */
+function filePlace(file: ProjectFileHit, computers: ReadonlyMap<string, string>): string {
+  const computer = computers.get(file.machineId);
+  const place = file.folder.length > 0 ? `${file.projectName}/${file.folder}` : file.projectName;
+  return computer === undefined ? place : `${computer} · ${place}`;
+}
+
 /** Each keystroke would be an SSH round trip per computer; wait for a pause in typing. */
 const CLOSED_QUERY_DEBOUNCE_MS = 300;
 
@@ -124,6 +139,7 @@ export default function SessionSearchSheet({
   projectHistory = null,
   onOpen,
   onRestore,
+  onOpenFile,
   onClose,
 }: SessionSearchSheetProps) {
   const appearance = useAppearance();
@@ -148,6 +164,9 @@ export default function SessionSearchSheet({
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const closedGeneration = useRef(0);
+  /** The Files group: the last answer, kept while the next word's is on its way so typing never blanks it. */
+  const [files, setFiles] = useState<readonly ProjectFileHit[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
   const historyMachineId = projectHistory?.machineId ?? null;
   const historyProjectId = projectHistory?.projectId ?? null;
 
@@ -218,6 +237,35 @@ export default function SessionSearchSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, query, reportingIds, historyProjectId, closedAttempt]);
 
+  const fileQuery = visible && projectHistory === null ? query.trim() : '';
+  useEffect(() => {
+    if (fileQuery.length === 0) {
+      setFiles([]);
+      setFilesLoading(false);
+      return undefined;
+    }
+    let ignore = false;
+    setFilesLoading(true);
+    const timer = setTimeout(() => {
+      const inventories = useInventoryStore.getState().inventoriesByMachineId;
+      void Promise.all(
+        reporting.map((machine) =>
+          searchFilesOfProjects(machine, inventories[machine.id]?.summary?.projects ?? [], fileQuery).catch(() => []),
+        ),
+      ).then((answers) => {
+        if (ignore) return;
+        setFiles(rankFileHits(answers.flat(), fileQuery));
+        setFilesLoading(false);
+      });
+    }, CLOSED_QUERY_DEBOUNCE_MS);
+    return () => {
+      ignore = true;
+      clearTimeout(timer);
+    };
+    // As above: asked again only when the computers or the words change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileQuery, reportingIds]);
+
   const sources = useMemo((): SessionSearchSource[] => {
     // The phone lists one computer at a time, so a result names its computer once there are several.
     const nameMachines = reporting.length > 1;
@@ -254,7 +302,15 @@ export default function SessionSearchSheet({
       ),
     [sources, query, historyProjectId],
   );
-  const sections = useMemo(() => groups.map((group) => ({ title: group.heading, data: group.rows })), [groups]);
+  const sections = useMemo((): { title: string; data: SheetRow[] }[] => {
+    const sessions = groups.map((group) => ({ title: group.heading, data: group.rows }));
+    return files.length === 0 ? sessions : [...sessions, { title: SessionSearchCopy.filesHeading, data: [...files] }];
+  }, [files, groups]);
+  // With several computers a file names its own, as a session does.
+  const computerLabels = useMemo(
+    () => new Map(reporting.length > 1 ? reporting.map((machine) => [machine.id, machineDisplayLabel(machine)]) : []),
+    [reporting],
+  );
   const broadcastMode = useBroadcastMode();
   const maskInputs = useMemo(() => {
     if (!visible) return [] as string[];
@@ -268,12 +324,13 @@ export default function SessionSearchSheet({
         if (row.chatLine !== null && row.chatLine.text.length > 0) values.push(row.chatLine.text);
       }
     }
+    for (const file of files) values.push(file.name, filePlace(file, computerLabels));
     return values;
-  }, [groups, projectHistory, restoreError, visible]);
+  }, [computerLabels, files, groups, projectHistory, restoreError, visible]);
   const maskText = useWasmMaskedTexts(maskInputs);
   const shownHistoryTitle = projectHistory !== null ? maskText(projectHistory.title) : '';
   const shownRestoreError = restoreError !== null ? maskText(restoreError) : null;
-  const firstKey = groups[0]?.rows[0]?.key;
+  const firstKey = sections[0]?.data[0]?.key;
 
   const close = (): void => {
     if (restoringKey !== null) return;
@@ -315,7 +372,43 @@ export default function SessionSearchSheet({
     );
   };
 
-  const renderRow = ({ item }: { item: SessionSearchRow }) => {
+  const openRow = (row: SheetRow): void => {
+    if (row.kind !== 'file') {
+      open(row);
+      return;
+    }
+    if (restoringKey !== null) return;
+    setQuery('');
+    setRestoreError(null);
+    onOpenFile(row);
+  };
+
+  const renderFile = (file: ProjectFileHit) => {
+    const place = maskText(filePlace(file, computerLabels));
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${maskText(file.name)}, ${place}`}
+        style={({ pressed }) => [styles.row, pressed || file.key === firstKey ? styles.rowSelected : null]}
+        onPress={() => openRow(file)}
+      >
+        <View style={styles.glyphTile}>
+          <FileKindIcon name={file.name} size={14} />
+        </View>
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle} numberOfLines={1} ellipsizeMode="middle">
+            {maskText(file.name)}
+          </Text>
+          <Text style={styles.rowChat} numberOfLines={1} ellipsizeMode="head">
+            {place}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  };
+
+  const renderRow = ({ item }: { item: SheetRow }) => {
+    if (item.kind === 'file') return renderFile(item);
     const tag = resolveSessionTag(item, item.customSessionTags);
     const iconId = resolveAgentArtId(item.agentIcon, item.agentName);
     const AgentIcon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
@@ -480,8 +573,8 @@ export default function SessionSearchSheet({
                 returnKeyType="search"
                 submitBehavior="blurAndSubmit"
                 onSubmitEditing={() => {
-                  const first = groups[0]?.rows[0];
-                  if (first !== undefined) open(first);
+                  const first = sections[0]?.data[0];
+                  if (first !== undefined) openRow(first);
                 }}
               />
               {query.length > 0 && restoringKey === null ? (
@@ -522,7 +615,7 @@ export default function SessionSearchSheet({
             style={styles.list}
             contentContainerStyle={styles.listContent}
             ListEmptyComponent={
-              closedLoading ? undefined : query.trim().length > 0 ? (
+              closedLoading || filesLoading ? undefined : query.trim().length > 0 ? (
                 <NoticeCard
                   icon="search"
                   style={styles.notice}

@@ -282,6 +282,8 @@ const GLYPHS = {
     'M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5',
     'M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3',
   ],
+  /** A diagram's Source button (desktop `titlebar/code.svg`). */
+  code: ['M7 8l-4 4l4 4', 'M17 8l4 4l-4 4', 'M14 4l-4 16'],
   'text-wrap': ['M4 6l16 0', 'M4 18l5 0', 'M4 12h13a3 3 0 0 1 0 6h-4l2 -2m0 4l-2 -2'],
   'arrows-diagonal': ['M16 4l4 0l0 4', 'M14 10l6 -6', 'M8 20l-4 0l0 -4', 'M4 20l6 -6'],
   /** A quote pill's Go to message (core `composer/quote_pills.rs`). */
