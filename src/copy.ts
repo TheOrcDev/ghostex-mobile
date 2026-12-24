@@ -258,7 +258,11 @@ export const SessionCopy = localized({
    * What a coordinator's older-threads row reads: `finished` of its `count` older threads are finished (merged or
    * cleaned up), and when they all are it names them so (desktop threads.rs `render_older_threads_row`).
    */
-  olderThreadsRow: (count: number, finished: number, shown: boolean): string => {
+  olderThreadsRow: (count: number, finished: number, shown: boolean, helpers = false): string => {
+    if (helpers) {
+      if (shown) return 'Hide finished helpers';
+      return count === 1 ? '1 finished helper' : `${count} finished helpers`;
+    }
     const allFinished = finished === count;
     if (shown) return allFinished ? 'Hide finished threads' : 'Hide older threads';
     if (allFinished) return count === 1 ? '1 finished thread' : `${count} finished threads`;

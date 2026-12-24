@@ -220,6 +220,8 @@ export function parseSession(value: unknown): GhostexSession | null {
   const quotaWaitState = quotaWaitStateOf(value);
   const quotaResetsAt = quotaResetsAtOf(value);
 
+  // A helper under a coordinator's worker is a worker of that opener (`GhostexSession.isHelper`).
+  const workerHelper = value.isHelper === true && value.startedByCoordinator === true;
   return {
     alias,
     sessionId,
@@ -296,12 +298,13 @@ export function parseSession(value: unknown): GhostexSession | null {
     ...(value.switchingHostMode === true ? { switchingHostMode: true } : {}),
     ...(value.nonCliMode === true ? { nonCliMode: true as const } : {}),
     gbotsChat: parseGbotsChat(value.gbotsChat),
-    coordinatorProjectId: trimmedValue(value, 'coordinatorProjectId'),
-    coordinatorSessionId: trimmedValue(value, 'coordinatorSessionId'),
+    coordinatorProjectId: trimmedValue(value, workerHelper ? 'leadProjectId' : 'coordinatorProjectId'),
+    coordinatorSessionId: trimmedValue(value, workerHelper ? 'leadSessionId' : 'coordinatorSessionId'),
     coordinatorThreadState: trimmedValue(value, 'coordinatorThreadState'),
     coordinatorRemoteThreads: parseRemoteThreads(value.coordinatorRemoteThreads),
-    leadProjectId: trimmedValue(value, 'leadProjectId'),
-    leadSessionId: trimmedValue(value, 'leadSessionId'),
+    leadProjectId: workerHelper ? '' : trimmedValue(value, 'leadProjectId'),
+    leadSessionId: workerHelper ? '' : trimmedValue(value, 'leadSessionId'),
+    ...(value.isHelper === true ? { isHelper: true as const } : {}),
     isLead: value.isLead === true,
     leadLinkCount:
       typeof value.leadLinkCount === 'number' && Number.isFinite(value.leadLinkCount)

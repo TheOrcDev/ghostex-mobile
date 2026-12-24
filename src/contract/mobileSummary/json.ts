@@ -14,17 +14,30 @@ export function isObject(value: unknown): value is JsonObject {
 }
 
 /** Treat JSON nulls as missing; stringify scalars like the Android parser does. */
+/** A thread, or a helper (`isHelper`), on another computer; `startedByCoordinator` on a helper under a coordinator. */
+export type RemoteThreadRef = {
+  globalRef: string;
+  threadState: string;
+  isHelper?: true;
+  startedByCoordinator?: true;
+};
+
 /** A coordinator's `coordinatorRemoteThreads`, each by the `globalRef` its own computer lists it under. */
-export function parseRemoteThreads(value: unknown): Array<{ globalRef: string; threadState: string }> {
+export function parseRemoteThreads(value: unknown): RemoteThreadRef[] {
   if (!Array.isArray(value)) return [];
-  const threads: Array<{ globalRef: string; threadState: string }> = [];
+  const threads: RemoteThreadRef[] = [];
   for (const entry of value) {
     if (!isObject(entry)) continue;
     const serverId = trimmedValue(entry, 'serverId');
     const projectId = trimmedValue(entry, 'projectId');
     const sessionId = trimmedValue(entry, 'sessionId');
     if (serverId === '' || projectId === '' || sessionId === '') continue;
-    threads.push({ globalRef: `${serverId}:${projectId}:${sessionId}`, threadState: trimmedValue(entry, 'threadState') });
+    threads.push({
+      globalRef: `${serverId}:${projectId}:${sessionId}`,
+      threadState: trimmedValue(entry, 'threadState'),
+      ...(entry.isHelper === true ? { isHelper: true as const } : {}),
+      ...(entry.startedByCoordinator === true ? { startedByCoordinator: true as const } : {}),
+    });
   }
   return threads;
 }
