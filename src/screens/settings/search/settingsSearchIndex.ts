@@ -23,6 +23,7 @@ import {
   SessionGroupsCopy,
 } from '../../../copy';
 import { CrashReportsSettingsCopy } from '../../../copy/crashReports';
+import { MacPermissionsCopy } from '../../../copy/macPermissions';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../../feedback/crashReports';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
@@ -1285,7 +1286,81 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: 'Your own rules, which coordinators follow over the playbook.',
     keywords: ['playbook', 'overrides', 'instructions'],
   },
-  // Permissions
+  // macOS Permissions
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.screen,
+    title: MacPermissionsCopy.rows.screenshots.title,
+    description: MacPermissionsCopy.rows.screenshots.detail,
+    catalog: 'macPermissionScreenshots',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.screen,
+    title: MacPermissionsCopy.rows.remoteScreen.title,
+    description: MacPermissionsCopy.rows.remoteScreen.detail,
+    catalog: 'macPermissionRemoteScreen',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.screen,
+    title: MacPermissionsCopy.rows.computerUse.title,
+    description: MacPermissionsCopy.rows.computerUse.detail,
+    catalog: 'macPermissionComputerUse',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.screen,
+    title: MacPermissionsCopy.rows.spaceo.title,
+    description: MacPermissionsCopy.rows.spaceo.detail,
+    catalog: 'macPermissionSpaceo',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.screen,
+    title: MacPermissionsCopy.rows.freefall.title,
+    description: MacPermissionsCopy.rows.freefall.detail,
+    catalog: 'macPermissionFreefall',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.voice,
+    title: MacPermissionsCopy.rows.microphone.title,
+    description: MacPermissionsCopy.rows.microphone.detail,
+    catalog: 'macPermissionMicrophone',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.voice,
+    title: MacPermissionsCopy.rows.notifications.title,
+    description: MacPermissionsCopy.rows.notifications.detail,
+    catalog: 'macPermissionNotifications',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.files,
+    title: MacPermissionsCopy.rows.folders.title,
+    description: MacPermissionsCopy.rows.folders.detail,
+    catalog: 'macPermissionFolders',
+  },
+  {
+    page: 'macPermissions',
+    section: 'settings:macPermissions:list',
+    group: MacPermissionsCopy.groups.files,
+    title: MacPermissionsCopy.rows.startWithMac.title,
+    description: MacPermissionsCopy.rows.startWithMac.detail,
+    catalog: 'macPermissionStartWithMac',
+  },
+
+  // Agent Permissions
   {
     page: 'permissions',
     section: 'settings:permissions:computer',
