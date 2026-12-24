@@ -91,6 +91,27 @@ const plainObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The task a thread rule is about, which no two rules share; null for any other list item. */
+function ruleCase(item: unknown): string | null {
+  if (!plainObject(item) || !('model' in item) || typeof item.when !== 'string') return null;
+  return item.when.trim().toLowerCase() || null;
+}
+
+const sameCase = (list: unknown[], item: unknown) => {
+  const wanted = ruleCase(item);
+  return wanted === null ? undefined : list.find((other) => ruleCase(other) === wanted);
+};
+
+/** Where the rule open at `edit` is once `before` became `now` (one past the last is Everything else); null when it is gone. */
+function movedEdit(edit: number | null, before: unknown[], now: unknown[]): number | null {
+  if (edit === null) return null;
+  if (edit >= before.length) return now.length;
+  const rule = before[edit];
+  const wanted = ruleCase(rule);
+  const index = now.findIndex((other) => same(other, rule) || (wanted !== null && ruleCase(other) === wanted));
+  return index < 0 ? null : index;
+}
+
 /** `draft` with what changed from `old` to `latest` taken over wherever the user had not edited it. */
 function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
   if (plainObject(draft) && plainObject(latest)) {
@@ -108,8 +129,21 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
   if (Array.isArray(old) && Array.isArray(draft) && Array.isArray(latest)) {
     const has = (list: unknown[], item: unknown) => list.some((other) => same(other, item));
     return [
-      ...draft.filter((item) => has(latest, item) || !has(old, item)),
-      ...latest.filter((item) => !has(old, item) && !has(draft, item)),
+      ...draft
+        .filter((item) => has(latest, item) || !has(old, item) || sameCase(latest, item) !== undefined)
+        .map((item) => {
+          const was = sameCase(old, item);
+          const now = sameCase(latest, item);
+          return was !== undefined && now !== undefined ? rebase(was, item, now) : item;
+        }),
+      // A rule the user removed or renamed stays that way.
+      ...latest.filter(
+        (item) =>
+          !has(old, item) &&
+          !has(draft, item) &&
+          sameCase(old, item) === undefined &&
+          sameCase(draft, item) === undefined,
+      ),
     ];
   }
   return draft;
@@ -120,7 +154,11 @@ const who = (by: string) => (by === 'you' ? 'you' : 'this coordinator');
 const clock = (at: string) =>
   new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const changeDetail = (c: Change) =>
-  'By ' + who(c.by) + ' · ' + clock(c.at) + (c.undoneAt ? ' · Undone by ' + who(c.undoneBy) + ' · ' + clock(c.undoneAt) : '');
+  'By ' +
+  who(c.by) +
+  ' · ' +
+  clock(c.at) +
+  (c.undoneAt ? ' · Undone by ' + who(c.undoneBy) + ' · ' + clock(c.undoneAt) : '');
 
 /** How often an open panel asks whether something changed. */
 const WATCH_EVERY_MS = 3000;
@@ -131,7 +169,7 @@ function diff(a: unknown, b: unknown, key = ''): string[] {
     const left = (a ?? {}) as Record<string, unknown>,
       right = (b ?? {}) as Record<string, unknown>;
     return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap((k) =>
-      diff(left[k], right[k], key + ' ' + k)
+      diff(left[k], right[k], key + ' ' + k),
     );
   }
   const keyName = key.trim();
@@ -149,7 +187,10 @@ function ControlPanelPage({ children }: React.PropsWithChildren) {
   const { bottom } = useModalSafeArea();
   const keyboardTop = useKeyboardTop();
   return (
-    <KeyboardAvoidingContainer safeAreaTop style={[styles.container, { paddingBottom: keyboardTop === null ? bottom : 0 }]}>
+    <KeyboardAvoidingContainer
+      safeAreaTop
+      style={[styles.container, { paddingBottom: keyboardTop === null ? bottom : 0 }]}
+    >
       {children}
     </KeyboardAvoidingContainer>
   );
@@ -212,12 +253,14 @@ export function CoordinatorControl({
       setProposal(false);
       setReview(false);
       // What the user edited on top of it stays.
-      setDraft(rebase(now.page.pending.draft, now.draft, latest.draft) as CoordinatorDraft);
+      const next = rebase(now.page.pending.draft, now.draft, latest.draft) as CoordinatorDraft;
+      setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
+      setDraft(next);
     } else if (now.proposal && latest.pending.draft && same(now.draft, now.page.pending.draft)) {
       setDraft(latest.pending.draft);
     } else {
       const next = rebase(now.page.draft, now.draft, latest.draft) as CoordinatorDraft;
-      if (now.edit !== null && now.edit > next.config.rules.length) setEdit(null);
+      setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
       setDraft(next);
     }
     setPage(latest);
@@ -312,7 +355,13 @@ export function CoordinatorControl({
     }
   };
   const label = (s: string, muted = false) =>
-    muted ? <Caption>{s}</Caption> : <Text selectable style={styles.cardLabel}>{s}</Text>;
+    muted ? (
+      <Caption>{s}</Caption>
+    ) : (
+      <Text selectable style={styles.cardLabel}>
+        {s}
+      </Text>
+    );
   const button = (s: string, press: () => void, active = false, key = s) => (
     <Pressable
       key={key}
@@ -336,7 +385,10 @@ export function CoordinatorControl({
       disabled={busy}
       onPress={onPress}
       style={({ pressed }) => ({
-        minHeight: 44, justifyContent: 'center', paddingHorizontal: 4, opacity: busy || pressed ? 0.5 : 1,
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: 4,
+        opacity: busy || pressed ? 0.5 : 1,
       })}
     >
       <Text style={{ color: P.accent, fontSize: 15, fontWeight: '500' }}>{title}</Text>
@@ -375,7 +427,7 @@ export function CoordinatorControl({
     const recent =
       tab !== 6 && !review && edit === null
         ? data.changes?.find(
-            (v) => v.by === 'coordinator' && v.canUndo && Date.now() - Date.parse(v.at) < 24 * 60 * 60 * 1000
+            (v) => v.by === 'coordinator' && v.canUndo && Date.now() - Date.parse(v.at) < 24 * 60 * 60 * 1000,
           )
         : undefined;
     const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
@@ -460,7 +512,9 @@ export function CoordinatorControl({
                 style={({ pressed }) => [styles.row, styles.framed, pressed && styles.rowPressed]}
               >
                 <Text style={styles.rowLabel}>Profiles</Text>
-                <Text style={[styles.value, { flexShrink: 1 }]} numberOfLines={1}>{c.profile || 'Save or switch'}</Text>
+                <Text style={[styles.value, { flexShrink: 1 }]} numberOfLines={1}>
+                  {c.profile || 'Save or switch'}
+                </Text>
                 <Text style={styles.chevron}>{picker === 'profiles' ? '⌃' : '›'}</Text>
               </Pressable>
             </SettingsRowGroup>
@@ -472,7 +526,7 @@ export function CoordinatorControl({
                     config(v);
                     back();
                     setTab(0);
-                  })
+                  }),
                 )}
                 {field(profile, setProfile, 'New profile name')}
                 {button('Save profile', () => void call('saveProfile'))}
@@ -482,9 +536,11 @@ export function CoordinatorControl({
         ) : null}
         {pending ? (
           <View style={[styles.card, { gap: 0, paddingBottom: 0 }]}>
-            {label(data.pending.revision === data.revision
-              ? 'Your coordinator suggested changes.'
-              : 'Settings changed since this suggestion. It can no longer be applied.')}
+            {label(
+              data.pending.revision === data.revision
+                ? 'Your coordinator suggested changes.'
+                : 'Settings changed since this suggestion. It can no longer be applied.',
+            )}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
               {!changes.length && data.pending.revision === data.revision
                 ? action('Review suggestion', () => {
@@ -529,27 +585,27 @@ export function CoordinatorControl({
                       ...data.agents.map((a) => ({ value: a.agentId, label: a.name })),
                     ],
                     rule.agent,
-                    (v) => change({ agent: v, model: '', effort: '' })
+                    (v) => change({ agent: v, model: '', effort: '' }),
                   )}
                   {agent
                     ? menu('Model', [{ value: '', label: 'Agent default' }, ...agent.models], rule.model, (v) =>
-                        change({ model: v, effort: '' })
+                        change({ model: v, effort: '' }),
                       )
                     : null}
                   {model?.efforts.length
                     ? menu('Effort', [{ value: '', label: 'Model default' }, ...model.efforts], rule.effort, (v) =>
-                        change({ effort: v })
+                        change({ effort: v }),
                       )
                     : null}
                   {menu(
                     'Computer',
                     edit < c.rules.length ? [{ value: '', label: 'Use Everything else' }, ...machines] : machines,
                     rule.computer || (edit === c.rules.length ? 'default' : ''),
-                    (computer) => change({ computer })
+                    (computer) => change({ computer }),
                   )}
                   {label(
                     'Default follows this coordinator. Main follows Ghostex. A pinned computer stays fixed.',
-                    true
+                    true,
                   )}
                   {edit < c.rules.length ? (
                     <>
@@ -565,7 +621,14 @@ export function CoordinatorControl({
                 </>
               ) : (
                 <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                    }}
+                  >
                     <Text accessibilityRole="header" style={[styles.cardLabel, { fontWeight: '600', paddingLeft: 4 }]}>
                       Thread rules
                     </Text>
@@ -604,11 +667,14 @@ export function CoordinatorControl({
                   ))}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16 }}>
                     {action(tryCase === null ? 'Try a thread' : 'End preview', () =>
-                      setTry(tryCase === null ? c.rules.length : null)
+                      setTry(tryCase === null ? c.rules.length : null),
                     )}
                     {sessionId && !changes.length && !pending ? action('Ask agent', () => setPicker('ask')) : null}
                   </View>
-                  {label('The first matching rule wins. Follow-ups stay in the same thread. Unavailable picks wait.', true)}
+                  {label(
+                    'The first matching rule wins. Follow-ups stay in the same thread. Unavailable picks wait.',
+                    true,
+                  )}
                 </>
               )
             ) : null}
@@ -642,7 +708,7 @@ export function CoordinatorControl({
                     { value: 'custom', label: 'Custom coordinator' },
                   ],
                   c.mode,
-                  (mode) => config({ mode })
+                  (mode) => config({ mode }),
                 )}
                 {(c.mode || def.mode) === 'custom' ? (
                   prompt('customPrompt')
@@ -654,10 +720,10 @@ export function CoordinatorControl({
                           'Section',
                           def.sections.map((s) => ({ value: s.id, label: s.label })),
                           part.id,
-                          setSection
+                          setSection,
                         )}
                         {field(c.sections[part.id] ?? part.body, (v) =>
-                          config({ sections: { ...c.sections, [part.id]: v } })
+                          config({ sections: { ...c.sections, [part.id]: v } }),
                         )}
                         {button('Restore section', () => {
                           const sections = { ...c.sections };
@@ -680,7 +746,7 @@ export function CoordinatorControl({
                   : field(
                       d.firstRequest,
                       (firstRequest) => setDraft({ ...d, firstRequest }),
-                      'First request · before the text in chat'
+                      'First request · before the text in chat',
                     )}
               </>
             ) : null}
@@ -697,7 +763,7 @@ export function CoordinatorControl({
                         { value: 'false', label: 'Off' },
                       ],
                       String(c[k] ?? 'inherit'),
-                      (v) => config({ [k]: v === 'inherit' ? null : v === 'true' })
+                      (v) => config({ [k]: v === 'inherit' ? null : v === 'true' }),
                     )}
                   </View>
                 ))}
@@ -716,15 +782,15 @@ export function CoordinatorControl({
                         config({
                           freshChatRollover: next === def.freshChatRollover ? null : next,
                         });
-                      }
+                      },
                     )}
                     {label(
                       "When this coordinator's chat gets long, it starts a fresh one instead of compacting. The fresh chat gets your last 15 or so messages, the open work items and its rules. Your earlier chat stays above a thin line, so you can still scroll up to it.",
-                      true
+                      true,
                     )}
                     {label(
                       "Why: compacting makes the agent read the whole chat again and write a summary of it. A fresh chat skips that, so it's faster, uses less of your plan and starts out small. If it can't start one, it compacts as usual. Off by default.",
-                      true
+                      true,
                     )}
                   </>
                 ) : null}
@@ -745,7 +811,7 @@ export function CoordinatorControl({
             {tab === 7 ? (
               <>
                 {button(picker === 'worker' ? 'Show coordinator' : 'Show worker', () =>
-                  setPicker(picker === 'worker' ? '' : 'worker')
+                  setPicker(picker === 'worker' ? '' : 'worker'),
                 )}
                 {label(picker === 'worker' ? worker : [d.goal, d.instructions, guide].join('\n'))}
               </>
@@ -760,9 +826,9 @@ export function CoordinatorControl({
   return (
     <>
       <Pressable
-        accessibilityRole='button'
+        accessibilityRole="button"
         accessibilityLabel={triggerLabel}
-        accessibilityHint='Edit thread rules, profiles, memory and instructions'
+        accessibilityHint="Edit thread rules, profiles, memory and instructions"
         hitSlop={4}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -790,7 +856,7 @@ export function CoordinatorControl({
           </Text>
         ) : null}
       </Pressable>
-      <Modal animationType='slide' presentationStyle='pageSheet' visible={open} onRequestClose={() => setOpen(false)}>
+      <Modal animationType="slide" presentationStyle="pageSheet" visible={open} onRequestClose={() => setOpen(false)}>
         <SafeAreaProvider>
           <ControlPanelPage>
             <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
@@ -825,7 +891,9 @@ export function CoordinatorControl({
               {page && draft ? content(draft, page) : null}
             </ScrollView>
             {page && draft && (review || edited) ? (
-              <View style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}>
+              <View
+                style={[READABLE_COLUMN, { flexDirection: 'row', justifyContent: 'flex-end', padding: 12, gap: 8 }]}
+              >
                 {review ? (
                   <>
                     {button('Back', () => {
@@ -835,7 +903,11 @@ export function CoordinatorControl({
                       setPicker('');
                       setError('');
                     })}
-                    {button(sessionId ? 'Apply changes' : 'Use for launch', () => void call(sessionId ? 'save' : 'validate'), true)}
+                    {button(
+                      sessionId ? 'Apply changes' : 'Use for launch',
+                      () => void call(sessionId ? 'save' : 'validate'),
+                      true,
+                    )}
                   </>
                 ) : (
                   <>

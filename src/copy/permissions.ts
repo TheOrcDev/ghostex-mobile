@@ -48,7 +48,7 @@ export const PermissionsCopy = localized({
     checked:
       'Delete commands go to the supervisor model first. Removing your home, system, or project folder is always blocked.',
     asksLabel: 'Still asks you',
-    asks: 'Pairing a phone or computer, Easy Connect, Collab shares, and private secret cards.',
+    asks: 'Pairing a phone or computer, Easy Connect, Collab shares, private secret cards, and an agent changing which model threads use, turning on a feature or waking a computer.',
     presence: (ios: boolean) => `Turning this on asks for ${ios ? 'Face ID' : 'your fingerprint'} first.`,
     cancel: 'Cancel',
     confirm: 'Use Skip permissions',
