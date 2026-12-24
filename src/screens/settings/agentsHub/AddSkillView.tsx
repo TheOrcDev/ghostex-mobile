@@ -227,7 +227,7 @@ export function PreviewView({ source }: { source: HubSkillSource }) {
       <SettingsSection name="settings:agentsHub:preview:inside">
         <SectionHeader title={AgentsHubCopy.whatsInside} />
         <Caption>{AgentsHubCopy.fileCount(chosen.fileCount)}</Caption>
-        <TextBox label="SKILL.md" text={skillBody(chosen.content)} maxHeight={360} />
+        <TextBox label="SKILL.md" text={skillBody(chosen.content)} maxHeight={360} markdown />
       </SettingsSection>
       <WhereChoice where={where} onChange={setWhere} />
       {addError !== null ? <NoticeCard tone="error" title={AgentsHubCopy.addFailed} detail={addError} /> : null}

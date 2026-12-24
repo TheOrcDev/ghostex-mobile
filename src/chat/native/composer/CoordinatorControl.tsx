@@ -9,8 +9,9 @@ import {
   SettingsRowGroup,
   useSettingsStyles,
 } from '../../../screens/settings/SettingsControls';
-import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import MarkdownBox from '../../../components/common/MarkdownBox';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
@@ -301,6 +302,8 @@ export function CoordinatorControl({
       setBusy(false);
     }
   };
+  // Long text scrolls in its own box, so the page's title and buttons keep their place.
+  const readingHeight = useWindowDimensions().height * 0.5;
   const label = (s: string, muted = false) =>
     muted ? <Caption>{s}</Caption> : <Text selectable style={styles.cardLabel}>{s}</Text>;
   const button = (s: string, press: () => void, active = false, key = s) => (
@@ -368,6 +371,10 @@ export function CoordinatorControl({
             (v) => v.by === 'coordinator' && v.canUndo && Date.now() - Date.parse(v.at) < 24 * 60 * 60 * 1000
           )
         : undefined;
+    const previewText = (picker === 'worker' ? [worker] : [d.goal, d.instructions, guide])
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+      .join('\n\n');
     const config = (patch: Partial<Config>) => setDraft({ ...d, config: { ...c, ...patch } });
     const back = () => {
       setEdit(null);
@@ -666,7 +673,16 @@ export function CoordinatorControl({
               <>
                 {label(def.firstLine, true)}
                 {sessionId
-                  ? label('Already sent. ' + d.firstRequest)
+                  ? (
+                    <>
+                      {label('Already sent.', true)}
+                      {d.firstRequest ? (
+                        <View style={styles.card}>
+                          <MarkdownBox text={d.firstRequest} breaks onChat maxHeight={readingHeight} />
+                        </View>
+                      ) : null}
+                    </>
+                  )
                   : field(
                       d.firstRequest,
                       (firstRequest) => setDraft({ ...d, firstRequest }),
@@ -737,7 +753,11 @@ export function CoordinatorControl({
                 {button(picker === 'worker' ? 'Show coordinator' : 'Show worker', () =>
                   setPicker(picker === 'worker' ? '' : 'worker')
                 )}
-                {label(picker === 'worker' ? worker : [d.goal, d.instructions, guide].join('\n'))}
+                {previewText ? (
+                  <View style={styles.card}>
+                    <MarkdownBox key={picker} text={previewText} breaks={picker !== 'worker'} onChat maxHeight={readingHeight} />
+                  </View>
+                ) : null}
               </>
             ) : null}
           </>
