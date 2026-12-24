@@ -53,6 +53,7 @@ export type VoxlHostCommand =
   | { t: 'scrollStrip'; rect: ScrollStripRect | null }
   | { t: 'fit' }
   | { t: 'pointer'; speed: number; follow: boolean }
+  | { t: 'scrolling'; reverseMouse: boolean; reverseTrackpad: boolean }
   | { t: 'keyboard'; open: boolean }
   | { t: 'keyDown'; keysym: number }
   | { t: 'keyUp'; keysym: number }

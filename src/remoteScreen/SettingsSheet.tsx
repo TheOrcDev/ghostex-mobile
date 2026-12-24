@@ -5,6 +5,7 @@
  *   with live `Now: <fps> frames, <delay> ms.` readout.
  * - Save data: phone preference (720p cap for mobile internet, off at first).
  * - Pointer speed (0.5 to 2.0, starts at 1.0) & Follow the pointer when zoomed (on at first): phone prefs.
+ * - Reverse mouse / trackpad scrolling (off at first): phone prefs, for a mouse or trackpad connected to the phone.
  * - When I end the session -> Lock <computer>: phone preference, stored per computer.
  * - Allowed on <computer>: read-only summary of Control, Clipboard, Phone microphone (omitted when
  *   an older computer does not report them).
@@ -45,6 +46,8 @@ export type SettingsSheetProps = {
   /** Minimum selectable pointer speed (`1.0` on older hosts without native `pointer { speed }`). */
   minPointerSpeed?: number;
   followPointerWhenZoomed: boolean;
+  reverseMouseScroll: boolean;
+  reverseTrackpadScroll: boolean;
   lockOnEnd: boolean;
   /** True when the computer's own `lockOnEndEnabled` setting is on (forces the Lock row on and read-only). */
   hostLockOnEnd?: boolean;
@@ -53,6 +56,8 @@ export type SettingsSheetProps = {
   onChangeSaveData: (on: boolean) => void;
   onChangePointerSpeed: (speed: number) => void;
   onChangeFollowPointer: (on: boolean) => void;
+  onChangeReverseMouse: (on: boolean) => void;
+  onChangeReverseTrackpad: (on: boolean) => void;
   onChangeLockOnEnd: (on: boolean) => void;
   onBack: () => void;
   onClose: () => void;
@@ -69,6 +74,8 @@ export default function SettingsSheet({
   pointerSpeed,
   minPointerSpeed = POINTER_SPEED_MIN,
   followPointerWhenZoomed,
+  reverseMouseScroll,
+  reverseTrackpadScroll,
   lockOnEnd,
   hostLockOnEnd = false,
   hostDetails,
@@ -76,6 +83,8 @@ export default function SettingsSheet({
   onChangeSaveData,
   onChangePointerSpeed,
   onChangeFollowPointer,
+  onChangeReverseMouse,
+  onChangeReverseTrackpad,
   onChangeLockOnEnd,
   onBack,
   onClose,
@@ -237,6 +246,42 @@ export default function SettingsSheet({
           <Switch
             value={followPointerWhenZoomed}
             onValueChange={onChangeFollowPointer}
+            trackColor={{ false: appearance.control, true: appearance.accent }}
+            thumbColor={REMOTE_SCREEN_COLORS.white}
+          />
+        </SwitchRow>
+
+        <SwitchRow
+          value={reverseMouseScroll}
+          onValueChange={onChangeReverseMouse}
+          label={RemoteScreenCopy.settings.reverseMouseTitle}
+          style={styles.switchRow}
+        >
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>{RemoteScreenCopy.settings.reverseMouseTitle}</Text>
+            <Text style={styles.rowDetail}>{RemoteScreenCopy.settings.reverseMouseDetail}</Text>
+          </View>
+          <Switch
+            value={reverseMouseScroll}
+            onValueChange={onChangeReverseMouse}
+            trackColor={{ false: appearance.control, true: appearance.accent }}
+            thumbColor={REMOTE_SCREEN_COLORS.white}
+          />
+        </SwitchRow>
+
+        <SwitchRow
+          value={reverseTrackpadScroll}
+          onValueChange={onChangeReverseTrackpad}
+          label={RemoteScreenCopy.settings.reverseTrackpadTitle}
+          style={styles.switchRow}
+        >
+          <View style={styles.rowText}>
+            <Text style={styles.rowTitle}>{RemoteScreenCopy.settings.reverseTrackpadTitle}</Text>
+            <Text style={styles.rowDetail}>{RemoteScreenCopy.settings.reverseTrackpadDetail}</Text>
+          </View>
+          <Switch
+            value={reverseTrackpadScroll}
+            onValueChange={onChangeReverseTrackpad}
             trackColor={{ false: appearance.control, true: appearance.accent }}
             thumbColor={REMOTE_SCREEN_COLORS.white}
           />
