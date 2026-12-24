@@ -7,8 +7,9 @@
  * which the computer starts through the account's login shell: any text a login file prints (`.bashrc`, `.zshenv`,
  * fish's config) lands before SFTP's first packet and the upload fails, for every file (measured with sshj 0.40 and
  * OpenSSH, 2026-12-24). This route reads only what follows its marker, checks the length after each piece, and needs
- * no native code, so it ships over the air. macOS keeps the native upload, and so does the iPhone, whose `cat >`
- * fallback reads nothing the login prints.
+ * no native code, so it ships over the air. macOS keeps the native upload, which checks the length too
+ * but still fails when that computer's login prints text; so does the iPhone's, whose `cat >` fallback reads nothing the
+ * login prints.
  */
 
 import { shellQuote } from '../commands/ghostexCli';

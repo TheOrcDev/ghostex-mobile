@@ -6,7 +6,7 @@ import {
   type RemoteScript,
 } from '../../remote/commands';
 import { windowsAttachmentPath } from '../../remote/files';
-import { afterMarker, REMOTE_PATH_MARKER } from '../../remote/loginText';
+import { afterMarker, FULL_PATH, REMOTE_PATH_MARKER } from '../../remote/loginText';
 /**
  * File attach & send flow (terminal-screen.md §5):
  * document picker (Files) or image picker (photo library) → remote temp path
@@ -181,7 +181,7 @@ async function inStep<T>(step: UploadStep, run: () => Promise<T>): Promise<T> {
 /** Runs the path script on the computer and answers the path it printed; any failure is the path step's. */
 export async function makeRemoteUploadPath(machineId: string, script: RemoteScript): Promise<string> {
   const exec = await inStep('path', () => execRemoteScript(machineId, script, REMOTE_PATH_EXEC_TIMEOUT_MS));
-  const remotePath = afterMarker(exec.stdout, REMOTE_PATH_MARKER)?.trim() ?? '';
+  const remotePath = afterMarker(exec.stdout, REMOTE_PATH_MARKER, FULL_PATH) ?? '';
   if (exec.exitCode !== 0 || remotePath.length === 0) {
     const stderr = exec.stderr.trim();
     throw new UploadStepError('path', new Error(stderr.length > 0 ? stderr : 'Remote path creation failed.'), {

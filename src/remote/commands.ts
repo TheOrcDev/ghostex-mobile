@@ -27,7 +27,7 @@ import { logAppEvent } from '../app/appLog';
 import { readStartupKey } from '../app/startupStorage';
 import { File, FileMode } from 'expo-file-system';
 import { Platform } from 'react-native';
-import { afterMarker } from './loginText';
+import { afterMarker, JSON_ANSWER } from './loginText';
 import { linuxUploadCleanupCommand, linuxUploadPieceCommand } from './linuxUpload';
 import { UPLOAD_PIECE_BYTES, base64Bytes, pieceTimeoutMs, uploadedLength } from './pieceUpload';
 import { windowsUploadCleanupCommand, windowsUploadPieceCommand } from './windowsUpload';
@@ -262,7 +262,7 @@ async function isLinux(machineId: string): Promise<boolean> {
   if (known !== undefined) return known;
   const marker = '__GHOSTEX_OS__';
   const answer = await exec(machineId, `printf ${marker}; uname -s`, PROBE_TIMEOUT);
-  const linux = afterMarker(answer.stdout, marker)?.trim() === 'Linux';
+  const linux = afterMarker(answer.stdout, marker, /^\w+$/u) === 'Linux';
   if (answer.exitCode === 0) linuxMachines.set(machineId, linux);
   return linux;
 }
@@ -427,7 +427,7 @@ async function probeEnvironment(machineId: string): Promise<RemoteEnvironment> {
   const unix = await exec(machineId, "printf '__GHOSTEX_POSIX__'; uname -s", PROBE_TIMEOUT);
   if (unix.exitCode === 0 && /__GHOSTEX_POSIX__(Linux|Darwin)/u.test(unix.stdout)) return { kind: 'posix' };
   const windows = readableResult(await exec(machineId, powershellCommand(windowsEnvironmentProbe), PROBE_TIMEOUT));
-  const line = afterMarker(windows.stdout, '__GHOSTEX_REMOTE_WINDOWS__');
+  const line = afterMarker(windows.stdout, '__GHOSTEX_REMOTE_WINDOWS__', JSON_ANSWER);
   if (windows.exitCode !== 0 || line === null) {
     throw new Error(windows.stderr.trim() || unix.stderr.trim() || 'Could not identify the remote SSH shell.');
   }
@@ -452,7 +452,7 @@ async function probeEnvironment(machineId: string): Promise<RemoteEnvironment> {
     ),
   );
   const wsl = parseRawProcessResult(raw, WSL_PROBE_MARKER);
-  const distribution = afterMarker(wsl.stdout, '__GHOSTEX_WSL__')?.trim();
+  const distribution = afterMarker(wsl.stdout, '__GHOSTEX_WSL__', /^[^%"$]+$/u);
   if (wsl.exitCode !== 0 || !distribution) {
     const detail = wslProbeFailureDetail(wsl.stderr, wsl.stdout);
     const message = detail.length > 0 ? `${FailureCopy.wslUnavailable}\n${detail}` : FailureCopy.wslUnavailable;

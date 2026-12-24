@@ -10,15 +10,28 @@
  * is plain text prints a marker right before it, and the phone reads from the marker, wherever in the line it stands.
  */
 
-/** What follows the last `marker` in `stdout`, up to the end of its line, or null when it is not there. */
-export function afterMarker(stdout: string, marker: string): string | null {
-  const at = stdout.lastIndexOf(marker);
-  if (at < 0) return null;
-  return stdout.slice(at + marker.length).split(/\r?\n/u, 1)[0] ?? '';
+/**
+ * The answer a script printed after `marker`: the first text between a `marker` and the end of its line that looks
+ * like one (`answer`), or null. The shape decides, not the marker's place alone: login text can repeat the command
+ * itself (a window title, `env`), so a marker may come before the answer's, and an answer can hold the marker too (a
+ * picked file's name ends its path), where a later one would cut the path down to a name in the home folder.
+ */
+export function afterMarker(stdout: string, marker: string, answer: RegExp): string | null {
+  for (let at = stdout.indexOf(marker); at >= 0; at = stdout.indexOf(marker, at + marker.length)) {
+    const text = (stdout.slice(at + marker.length).split(/\r?\n/u, 1)[0] ?? '').trim();
+    if (answer.test(text)) return text;
+  }
+  return null;
 }
 
 /** Printed right before a path a script made on the computer. */
 export const REMOTE_PATH_MARKER = '__GHOSTEX_PATH__';
+
+/** The full path of a file on the computer: `/home/…`, `C:\\…` or `C:/…`. */
+export const FULL_PATH = /^(?:\/|[a-z]:[\\/]|\\\\)./iu;
+
+/** A JSON object on one line. */
+export const JSON_ANSWER = /^\{.*\}$/u;
 
 /** How many `{` of one line are tried as the start of its JSON answer: login text rarely holds even one. */
 const MAX_JSON_STARTS = 8;

@@ -355,7 +355,7 @@ export async function projectBranch(machine: MachineConnectionTarget, path: stri
       },
       BRANCH_READ_TIMEOUT_MS,
     );
-    const branch = afterMarker(answer.stdout, BRANCH_MARKER)?.trim() ?? '';
+    const branch = afterMarker(answer.stdout, BRANCH_MARKER, /^[^\s'"]+$/u) ?? '';
     return answer.exitCode === 0 && branch.length > 0 && branch !== 'HEAD' ? branch : null;
   } catch {
     return null;

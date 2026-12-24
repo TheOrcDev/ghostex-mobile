@@ -14,8 +14,8 @@ export const UPLOADED_MARKER = '__GHOSTEX_UPLOADED__';
 
 /** The file length a piece's command reported, or null when its output has none. */
 export function uploadedLength(stdout: string): number | null {
-  const length = afterMarker(stdout, UPLOADED_MARKER)?.trim() ?? '';
-  return /^\d+$/u.test(length) ? Number(length) : null;
+  const length = afterMarker(stdout, UPLOADED_MARKER, /^\d+$/u);
+  return length === null ? null : Number(length);
 }
 
 /** `bytes` as base64, in slices so no call gets millions of arguments. */
