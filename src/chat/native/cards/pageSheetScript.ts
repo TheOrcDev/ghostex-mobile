@@ -77,6 +77,8 @@ export const PAGE_SCRIPT = `(() => {
       }
     },
   });
+  // A page that was set up before this ran hears that the app has a box (visual_pages/kit/setup.js).
+  window.dispatchEvent(new Event('ghostexHostChangeBox'));
   // The page's theme for the sheet's ⋯ menu (Dark, Light), which holds the page's switch
   // (\`window.__ghostexTheme\`, server/src/visual_pages/kit.rs): sent once the kit is up and again
   // whenever the page's theme changes. A page from an older gxserver has no such call and sends nothing.
