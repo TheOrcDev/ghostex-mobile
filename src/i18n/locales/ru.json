@@ -630,7 +630,7 @@
  "Every 20 minutes": "Каждые 20 минут",
  "Every 30 minutes": "Каждые 30 минут",
  "Every agent": "Каждый агент",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "Каждый агент сам сжимает чат, когда тот слишком заполняется. «Автоматически» спрашивает близко к этому размеру.",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "Каждый агент сам сжимает чат при рекомендованном для него размере сжатия. «Автоматически» спрашивает близко к этому размеру.",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "Каждый чат, которым сейчас делятся, сколько человек его смотрят и когда истекает его ссылка, с кнопками «Прекратить доступ» для каждого и «Остановить все».",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "Каждый компьютер с его текущим маршрутом (Tailscale, Private Relay, Global Relay, Direct) и статусом.",
  "Every computer's sessions of one repository under one header.": "Сессии одного репозитория со всех компьютеров под одним заголовком.",

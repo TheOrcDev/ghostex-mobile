@@ -61,6 +61,7 @@ export function unavailableTitle(code: string): string {
     case 'hexNotRunning':
       return "Hex isn't running";
     case 'hexNoModels':
+      return 'Hex has no speech model yet';
     case 'hexModelNotReady':
       return 'Hex has no model ready';
     case 'hexUnsupported':
@@ -117,6 +118,7 @@ export function DictationBar({
   onCancel,
   onRetry,
   onFix,
+  onSetUpHex,
   retrying = false,
   onShare,
 }: {
@@ -139,6 +141,8 @@ export function DictationBar({
   onCancel: () => void;
   onRetry: () => void;
   onFix: () => void;
+  /** Finish setup: Hex is there without its speech model. */
+  onSetUpHex: () => void;
   /** The computer never answered: the recording goes again on its own. */
   retrying?: boolean;
   /** Shares the recording's audio; absent when this phone can't. */
@@ -182,7 +186,13 @@ export function DictationBar({
         text={`${problem?.message ?? 'Dictation on this computer needs setting up first.'} Nothing was recorded.`}
         onDismiss={onCancel}
         dismissLabel="Dismiss"
-        end={[<ToneButton key="settings" label="Open settings" kind="primary" onPress={onFix} />]}
+        end={[
+          problem?.code === 'hexNoModels' ? (
+            <ToneButton key="setup" label="Finish setup" kind="primary" onPress={onSetUpHex} />
+          ) : (
+            <ToneButton key="settings" label="Open settings" kind="primary" onPress={onFix} />
+          ),
+        ]}
       />
     );
   }

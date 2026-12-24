@@ -28,6 +28,8 @@ export type DictateEngine = {
   label: string;
   ready: boolean;
   problem: { code: DictateProblemCode | string; message: string } | null;
+  /** How far Ghostex is with setting Hex up there, 0 to 99; null or missing while it isn't. */
+  setupPercent?: number | null;
 };
 
 /**
@@ -50,7 +52,14 @@ export type HexView = {
   ready: boolean;
   problem: { code: string; message: string } | null;
   downloadUrl: string;
+  /** How far Ghostex is with setting Hex up there, 0 to 99; missing on a computer whose Ghostex can't. */
+  setupPercent?: number | null;
 };
+
+/** Whether that computer's Ghostex sets Hex up by itself (`voice/hexSetup.ts`). */
+export function setsUpHex(hex: HexView | undefined): boolean {
+  return hex?.setupPercent !== undefined;
+}
 
 /**
  * Superwhisper on a computer (`superwhisper` in `/api/readDictateSettings`, from gxserver's
@@ -125,13 +134,17 @@ export function hexCaption(hex: HexView | undefined, computer: string): string {
     case 'notInstalled':
       return hex.olderVersion
         ? `${computer} has Hex ${hex.olderVersion}, which can't transcribe for Ghostex. Install Hex 3 there.`
-        : `Hex 3 isn't installed on ${computer}. Install Hex, then open it on ${computer}, allow the microphone and download a model in Hex's settings.`;
+        : setsUpHex(hex)
+          ? `Hex 3 isn't installed on ${computer}. Ghostex can set it up for you.`
+          : `Hex 3 isn't installed on ${computer}. Install Hex, then open it on ${computer}, allow the microphone and download a model in Hex's settings.`;
     case 'notRunning':
       return `Hex isn't running on ${computer}. Open Hex there, then check again. Turning on Open at login in Hex keeps dictation working after a restart.`;
     case 'ready': {
       if (hex.problem !== null)
         return hex.problem.code === 'hexNoModels'
-          ? `Hex on ${computer} has no model ready. Download one in Hex there, then check again.`
+          ? setsUpHex(hex)
+            ? `Hex on ${computer} has no speech model yet. Ghostex can download one for you.`
+            : `Hex on ${computer} has no model ready. Download one in Hex there, then check again.`
           : `The Hex model Dictate uses isn't ready on ${computer}. Download it in Hex there, or pick another model below.`;
       const model = hex.models.find((entry) => entry.id === hex.model);
       const hexName = hex.version ? `Hex ${hex.version}` : 'Hex';
@@ -168,6 +181,7 @@ export function engineStatusLine(engine: DictateEngine, computer: string): strin
     case 'hexNotRunning':
       return `Hex isn't running on ${computer}. Open Hex there.`;
     case 'hexNoModels':
+      return `Hex on ${computer} needs its speech model before Dictate can use it.`;
     case 'hexModelNotReady':
       return `Hex on ${computer} has no ready model for Dictate. Download one in Hex there, or pick another in Voice settings.`;
     case 'superwhisperNotInstalled':
@@ -229,7 +243,7 @@ export function engineProblem(
       case 'ready':
         if (hex.problem === null) return null;
         return hex.problem.code === 'hexNoModels'
-          ? { code: 'hexNoModels', title: 'Hex has no model ready' }
+          ? { code: 'hexNoModels', title: 'Hex has no speech model yet' }
           : { code: 'hexModelNotReady', title: "The Hex model isn't ready" };
       default:
         return hex.problem !== null && hex.problem.message.length > 0

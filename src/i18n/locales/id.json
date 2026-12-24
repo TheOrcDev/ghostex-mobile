@@ -613,7 +613,7 @@
  "Every 20 minutes": "Setiap 20 menit",
  "Every 30 minutes": "Setiap 30 menit",
  "Every agent": "Setiap agen",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "Setiap agen meringkas chat sendiri saat terlalu penuh. Otomatis bertanya di dekat ukuran itu.",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "Setiap agen meringkas chat sendiri pada target peringkasan yang disarankan. Otomatis bertanya di dekat ukuran itu.",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "Setiap chat yang sedang dibagikan, berapa orang yang menontonnya dan kapan tautannya berakhir, dengan Berhenti berbagi untuk masing-masing dan Hentikan semua.",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "Setiap komputer dengan rute langsungnya (Tailscale, Relay Pribadi, Relay Global, Langsung) dan statusnya.",
  "Every computer's sessions of one repository under one header.": "Sesi setiap komputer dari satu repositori di bawah satu header.",
