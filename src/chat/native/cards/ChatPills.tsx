@@ -177,7 +177,7 @@ const FOLDED_BY_DEFAULT: ReadonlySet<string> = new Set();
 /**
  * The ? pill's list (Chat Resources): every question form, page and chart in the chat, under the
  * filter the header's dropdown picks, in the core's sections, each folding under its chevron, rows
- * newest first (Unanswered: oldest first, the order they were asked). A row scrolls the transcript to it and flashes it. Desktop: `questions_list.rs`.
+ * newest first. A row scrolls the transcript to it and flashes it. Desktop: `questions_list.rs`.
  */
 export function QuestionsMenu({
   chat,
@@ -406,7 +406,7 @@ function QuestionsSection({
                   {row.title}
                 </Text>
                 {row.thread !== undefined && row.thread.length > 0 ? (
-                  // A page a thread posted names the thread (a coordinator's Thread pages group).
+                  // A page a thread posted names the thread.
                   <Text numberOfLines={1} style={styles.questionsMeta}>
                     {row.thread}
                   </Text>
