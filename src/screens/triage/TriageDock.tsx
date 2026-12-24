@@ -1,8 +1,16 @@
 /**
- * "Waiting for you": the sessions that wait for the user, one card at a time, floating right above the Sessions screen's
- * bottom bar (`TriageCard.tsx` draws a card, `model.ts` holds the rules). A swipe sideways brings the next or the one
- * before, a swipe down tucks the card into one line that a tap or a swipe up opens again. The list runs behind it and
- * scrolls clear of it. Nothing shows while nothing waits.
+ * The Inbox on a card right above the Sessions screen's bottom bar, one item at a time: everything the Inbox of every
+ * project shows, in Catch up's order (`inbox/list.ts` `inboxInOrder`, `InboxItemCard.tsx`), then the sessions that wait
+ * without anything in it (`model.ts`, `TriageCard.tsx`). A swipe sideways brings the next or the one before, a swipe
+ * down tucks the card into one line that a tap or a swipe up opens again, and See all opens the Inbox. The list runs
+ * behind it and scrolls clear of it. Nothing shows while nothing waits.
+ *
+ * CDXC:Inbox 2026-12-24 DECISION: User, of the Inbox row at the top of the Sessions list above the "Waiting for you"
+ * card: "they need to be at the bottom of the screen ... so I can swipe and do all of this from the bottom of the
+ * screen", "the order of the cards at the bottom needs to be the same as the order that we have for Catch Up", "At the
+ * bottom, it's for quick actions, or you can click to go to the actual full thing". Both are the Inbox now: the card
+ * takes finished work too, over only what needs the user, and the row at the top is gone (the Inbox is also in the ☰
+ * menu, for when no card shows). It supersedes the phone's half of "Sidebar row" (2026-12-23); the desktop keeps its row.
  *
  * CDXC:Sessions 2026-12-23 DECISION: User, of the row of cards that stood above the Sessions list: "i really don't like
  * the waiting on you ui"; then, of one tidy card in its place: "allow swiping between them and let's show them at the
@@ -26,19 +34,19 @@ import Animated, {
 import type { FoldDivision } from '../../../modules/ghostex-native/src/GhostexNative.types';
 import type * as DeepLinksModule from '../../app/deepLinks';
 import { sessionDeepLink } from '../../app/deepLinkHandler';
-import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import {
   SWIPE_ACTIVATE_SLOP,
   SWIPE_FLICK_MIN_DISTANCE,
   SWIPE_FLICK_VELOCITY,
 } from '../../components/common/HorizontalSwipe';
+import { Glyph } from '../../chat/native/cards/icons';
 import type { Notice } from '../../components/common/NoticeToast';
-import { ChevronDownGlyph } from '../../components/sessions/icons';
-import { STATUS_DOT_SIZE } from '../../components/sessions/rows';
+import { ChevronDownGlyph, ChevronRightGlyph } from '../../components/sessions/icons';
 import { elapsedLabel } from '../../components/sessions/sessionStatus';
-import { OverlappedDots } from '../../components/sessions/StatusDotStack';
-import { agentIconTint, hasQuestion, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
-import { TriageCopy } from '../../copy';
+import { hasQuestion, type GhostexSession } from '../../contract/mobileSummary';
+import { InboxCopy, TriageCopy } from '../../copy';
+import { inboxInOrder, inboxItemKey, type InboxItem, type InboxProject } from '../../inbox/list';
+import { useInbox, useInboxStore } from '../../inbox/store';
 import { machineDisplayLabel, useMachinesStore, type MachineRecord } from '../../machines/store';
 import { attachSessionKey } from '../../terminal/sessions';
 import { colorOver } from '../../theme/palette';
@@ -46,11 +54,11 @@ import type { SidebarAppearance } from '../../theme/sidebarAppearance';
 import { FloatingGlass, RADIUS, SIDE_GAP, useAboveBottomBar, useFloatingFrame } from '../sessions-screen/BottomBar';
 import { sessionTitle } from '../sessions-screen/session-actions';
 import { sessionHasChatView } from '../terminal-screen/session-lookups';
-import { statusBadge } from '../wall/badge';
 import { cardPlace, foldInSection, frontAfterChange } from './layout';
-import { triageEntry, waitSignature, type TriageWait } from './model';
+import { triageEntry, waitSignature, withoutInbox, type TriageEntry, type TriageWait } from './model';
+import InboxItemCard from './InboxItemCard';
 import TriageCard from './TriageCard';
-import { useTriageChats, type TriageTarget } from './useTriageData';
+import { useTriageChats, type TriageChat } from './useTriageData';
 import { useWaitingCard } from './waitingCard';
 import type * as WaitingPageModule from './WaitingPage';
 
@@ -67,8 +75,6 @@ const TUCK_DISTANCE = 60;
 const STEP_SHARE = 0.3;
 const SLIDE_MS = 180;
 const SETTLE = { damping: 24, stiffness: 280, mass: 0.8 };
-/** How many agents the tucked line shows. */
-const LINE_ICONS = 4;
 
 export type TriageDockProps = {
   /**
@@ -84,11 +90,35 @@ export type TriageDockProps = {
   onOpen: (machine: MachineRecord, session: GhostexSession) => void;
   /** The message at the bottom of the screen after a send. */
   onNotice: (notice: Omit<Notice, 'id'>) => void;
+  /** Opens the whole Inbox. */
+  onSeeAll: () => void;
   /** The room the dock takes above the bar, which the list and the message leave free; 0 once nothing shows. */
   onHeight: (height: number) => void;
 };
 
-export default function TriageDock({ waiting, appearance, divisions, onOpen, onNotice, onHeight }: TriageDockProps) {
+type DockCard =
+  { kind: 'item'; key: string; project: InboxProject; item: InboxItem } | { kind: 'wait'; key: string; wait: WaitCard };
+type WaitCard = TriageWait<MachineRecord> & {
+  key: string;
+  signature: string;
+  chat: TriageChat | undefined;
+  entry: TriageEntry;
+  request: string;
+};
+
+export default function TriageDock({
+  waiting: listed,
+  appearance,
+  divisions,
+  onOpen,
+  onNotice,
+  onSeeAll,
+  onHeight,
+}: TriageDockProps) {
+  const inbox = useInbox();
+  const items = useMemo(() => inboxInOrder(inbox), [inbox]);
+  // What the Inbox holds, put off or leaves out has its card there or none.
+  const waiting = useMemo(() => withoutInbox(listed, inbox), [listed, inbox]);
   const [nowMs, setNowMs] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
@@ -144,17 +174,30 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
 
   // The card in front stays there while its session waits, whatever comes or goes around it; then the next one follows.
   const { front, tucked } = useWaitingCard();
-  const order = shown.map(({ key }) => key);
+  const cardsShown: DockCard[] = [
+    ...items.map(({ project, item }): DockCard => {
+      return { kind: 'item', key: inboxItemKey(project.machineId, item), project, item };
+    }),
+    ...shown.map((wait): DockCard => ({ kind: 'wait', key: wait.key, wait })),
+  ];
+  const order = cardsShown.map(({ key }) => key);
   const keys = order.join('\n');
   const before = useRef<readonly string[]>(order);
-  const frontKey = (front !== null ? frontAfterChange(front, before.current, order) : null) ?? order[0] ?? null;
+  // What stood here before the Inbox was first read gives way to the Inbox's first card.
+  const read = useRef(inbox.loaded);
+  const stays = front !== null && read.current === inbox.loaded;
+  // An answer taken back brings its card to the front again.
+  const back = useInboxStore((state) => state.returned);
+  const returned = back !== null && order.includes(back) && !before.current.includes(back) ? back : null;
+  const frontKey = returned ?? (stays ? frontAfterChange(front, before.current, order) : null) ?? order[0] ?? null;
   const index = frontKey === null ? 0 : order.indexOf(frontKey);
   useLayoutEffect(() => {
     // No visible jump: it only keeps what this frame already shows.
+    read.current = inbox.loaded;
     before.current = keys.length === 0 ? [] : keys.split('\n');
     // Once nothing waits the next wait starts with its whole card again.
     useWaitingCard.setState(frontKey === null ? { front: null, tucked: false } : { front: frontKey });
-  }, [frontKey, keys]);
+  }, [frontKey, keys, inbox.loaded]);
 
   const sentTo = useCallback(
     (key: string, signature: string, session: GhostexSession, title: string): void => {
@@ -170,7 +213,7 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
     openDeepLink(sessionDeepLink({ machineId: machine.id, sessionId: session.sessionId, view: 'question' }));
   }, []);
   /** The Live page open over the screen; it stays while its card goes, as a page only waiting to be seen does at once. */
-  const [openPage, setOpenPage] = useState<{ target: TriageTarget; page: string } | null>(null);
+  const [openPage, setOpenPage] = useState<Pick<WaitingPageModule.WaitingPageProps, 'target' | 'page'> | null>(null);
   const pageSheet = openPage === null ? null : <OpenPage {...openPage} onClose={() => setOpenPage(null)} />;
 
   const bottom = useAboveBottomBar();
@@ -179,7 +222,7 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
   const [left, setLeft] = useState(SIDE_GAP);
   const [width, setWidth] = useState(windowSize.width - 2 * SIDE_GAP);
   const place = cardPlace(width, foldInSection(divisions, left, width));
-  const count = shown.length;
+  const count = order.length;
   const behind = tucked ? 0 : Math.min(count - 1, STACK_SHOWN);
 
   const reduceMotion = useReducedMotion();
@@ -314,6 +357,46 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
     { name: 'tuck', label: TriageCopy.tuck },
   ];
   const act = (name: string): void => (name === 'tuck' ? tuck(true) : step(name === 'next' ? 1 : -1));
+  const inFront = cardsShown[index];
+  const summary = [
+    InboxCopy.summary(inbox.pings, inbox.finished),
+    shown.length > 0 ? TriageCopy.more(shown.length, items.length > 0) : '',
+  ]
+    .filter((part) => part.length > 0)
+    .join(', ');
+  const heading = (
+    <View style={styles.heading}>
+      <Glyph name="inbox" size={15} color={appearance.foreground} />
+      <Text accessibilityRole="header" style={[styles.headingText, { color: appearance.foreground }]}>
+        {inbox.loaded ? InboxCopy.title : TriageCopy.section}
+      </Text>
+      {count > 1 ? (
+        <Text style={[styles.place, { color: appearance.muted }]}>{TriageCopy.place(index + 1, count)}</Text>
+      ) : null}
+      {inbox.loaded ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={InboxCopy.seeAllLabel}
+          testID="inbox-card-see-all"
+          hitSlop={{ left: 12, right: 12 }}
+          onPress={onSeeAll}
+          style={({ pressed }) => [styles.seeAll, pressed ? { opacity: 0.6 } : null]}
+        >
+          <Text style={[styles.seeAllText, { color: appearance.foreground }]}>{InboxCopy.seeAll}</Text>
+          <ChevronRightGlyph size={14} color={appearance.foreground} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+  const shell = {
+    appearance,
+    heading,
+    actions,
+    onAction: act,
+    maxHeight: windowSize.height * MAX_HEIGHT_SHARE,
+    onScrolls,
+    onHeadHeight,
+  };
   const surface = { backgroundColor: appearance.card, borderColor: colorOver(appearance.border, appearance.card) };
 
   const card = (): ReactNode => (
@@ -358,38 +441,38 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
             {tucked ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={TriageCopy.tucked(count)}
+                accessibilityLabel={`${inbox.loaded ? InboxCopy.title : TriageCopy.section}, ${summary}`}
                 accessibilityState={{ expanded: false }}
                 onPress={() => tuck(false)}
                 style={({ pressed }) => [styles.line, pressed ? { backgroundColor: appearance.cardActive } : null]}
               >
-                {shown.slice(0, LINE_ICONS).map(({ key, session }) => {
-                  const iconId = resolveAgentIconId(
-                    session.agentIcon,
-                    session.agentName.length > 0 ? session.agentName : session.agent,
-                  );
-                  const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
-                  return <Icon key={key} size={18} color={agentIconTint(iconId)} />;
-                })}
+                <Glyph name="inbox" size={18} color={appearance.foreground} />
                 <Text numberOfLines={1} style={[styles.lineText, { color: appearance.foreground }]}>
-                  {TriageCopy.tucked(count)}
+                  {inbox.loaded ? InboxCopy.title : TriageCopy.section}
                 </Text>
-                <OverlappedDots
-                  colors={statusBadge(shown[index].session, shown[index].capabilities)?.dots ?? []}
-                  size={STATUS_DOT_SIZE}
-                  ringColor={appearance.card}
-                />
+                <Text numberOfLines={1} style={[styles.lineCount, { color: appearance.muted }]}>
+                  {summary}
+                </Text>
                 <ChevronDownGlyph size={16} color={appearance.mutedGlyph} rotated />
               </Pressable>
             ) : null}
-            {/* Every card stays mounted, so an answer on its way from one is followed while another is in front. */}
-            {shown.map(({ key, machine, session, capabilities, signature, chat, entry, request }, at) => {
-              const inFront = !tucked && at === index;
+            {!tucked && inFront?.kind === 'item' ? (
+              <InboxItemCard
+                key={inFront.key}
+                project={inFront.project}
+                item={inFront.item}
+                nowMs={nowMs}
+                onOpenPage={(target, page) => setOpenPage({ target, page })}
+                {...shell}
+              />
+            ) : null}
+            {/* A session's card stays mounted, so an answer on its way from one is followed while another is in front. */}
+            {shown.map(({ key, machine, session, capabilities, signature, chat, entry, request }) => {
+              const front = !tucked && key === frontKey;
               return (
-                <View key={key} style={inFront ? null : styles.hidden}>
+                <View key={key} style={front ? null : styles.hidden}>
                   <TriageCard
-                    front={inFront}
-                    place={count > 1 ? TriageCopy.place(at + 1, count) : ''}
+                    front={front}
                     computer={severalComputers ? machineDisplayLabel(machine) : ''}
                     session={session}
                     capabilities={capabilities}
@@ -397,7 +480,6 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
                     entry={entry}
                     chat={chat}
                     waited={elapsedLabel(session.attentionEnteredAt, nowMs)}
-                    appearance={appearance}
                     onOpen={() => onOpen(machine, session)}
                     onAnswered={(title) => sentTo(key, signature, session, title)}
                     onOpenQuestion={() => openQuestion(machine, session)}
@@ -405,13 +487,9 @@ export default function TriageDock({ waiting, appearance, divisions, onOpen, onN
                       // Once its answers are out the card goes, before the computer's list follows.
                       setAnswered((current) => ({ ...current, [key]: signature }));
                       const { projectId, sessionId } = session;
-                      setOpenPage({ target: { key, machine, projectId, sessionId }, page });
+                      setOpenPage({ target: { key, machine, projectId, sessionId }, page: { id: page } });
                     }}
-                    actions={actions}
-                    onAction={act}
-                    maxHeight={windowSize.height * MAX_HEIGHT_SHARE}
-                    onScrolls={onScrolls}
-                    onHeadHeight={onHeadHeight}
+                    {...shell}
                   />
                 </View>
               );
@@ -451,5 +529,11 @@ const styles = StyleSheet.create({
   clip: { borderRadius: RADIUS - 1, overflow: 'hidden' },
   hidden: { display: 'none' },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, paddingHorizontal: 14 },
-  lineText: { flex: 1, minWidth: 0, marginLeft: 4, fontSize: 15, fontWeight: '500' },
+  lineText: { marginLeft: 4, fontSize: 15, fontWeight: '500' },
+  lineCount: { flex: 1, minWidth: 0, fontSize: 13, textAlign: 'right' },
+  heading: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 40, paddingHorizontal: 14 },
+  headingText: { fontSize: 13, fontWeight: '600' },
+  place: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  seeAll: { marginLeft: 'auto', minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 2 },
+  seeAllText: { fontSize: 13, fontWeight: '500' },
 });

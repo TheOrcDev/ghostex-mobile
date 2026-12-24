@@ -22,6 +22,7 @@
  */
 
 import * as Haptics from 'expo-haptics';
+import { AppState, Platform } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { displayStatus } from '../contract/mobileSummary';
@@ -59,6 +60,22 @@ function handleBell(): void {
   void GhostexNative.playAlertSound('bell').catch(() => undefined);
 }
 
+/** When the app last came back to the front (ms). */
+let frontSince = 0;
+
+/*
+CDXC:Notifications 2026-12-24 WHY: on Android this list keeps refreshing while the app is in the background (the
+ongoing notification's service), so its sound played there. Now a computer that took this phone's push registration
+sends a notification with its own sound for the same event, and both would play. So for such a computer an event that
+came while the app was not in front is left to its push, also when the list only shows it after the return.
+*/
+function leftToPush(machineId: string, enteredAt: string): boolean {
+  if (Platform.OS !== 'android') return false;
+  const { askedAt, enabled } = useSettingsStore.getState().settings.notifications;
+  if (askedAt === undefined || !enabled || !announcedEvents.acceptsPush(machineId)) return false;
+  return AppState.currentState !== 'active' || Date.parse(enteredAt) < frontSince;
+}
+
 function scanInventoryTransitions(): void {
   const inventories = useInventoryStore.getState().inventoriesByMachineId;
   const entered: EventIdentity[] = [];
@@ -85,7 +102,8 @@ function scanInventoryTransitions(): void {
         previous !== status &&
         ALERT_STATUSES.has(status) &&
         !ALERT_STATUSES.has(previous) &&
-        attentionAlerts(useSettingsStore.getState().settings.attentionAlertsFor, session)
+        attentionAlerts(useSettingsStore.getState().settings.attentionAlertsFor, session) &&
+        !leftToPush(machineId, session.attentionEnteredAt)
       ) {
         // The list names no event kind; its attention is the feed row the computer names for it, else an event of
         // its own (`eventIdentity.ts`, rule 2). A row id from a computer that does not announce it is not used.
@@ -143,4 +161,8 @@ export function initAlerts(): void {
   installed = true;
   GhostexNative.addListener('onTerminalBell', handleBell);
   useInventoryStore.subscribe(scanInventoryTransitions);
+  frontSince = Date.now();
+  AppState.addEventListener('change', (next) => {
+    if (next === 'active') frontSince = Date.now();
+  });
 }

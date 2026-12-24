@@ -1,6 +1,5 @@
 /**
- * Catch up through every project: ▶ on the Inbox row and Catch up on the Inbox screen open the first chat with
- * something waiting and start its Catch up. When that run is through, its card names what comes next and Go on opens
+ * Catch up through every project: Catch up on the Inbox screen opens the first chat with something waiting and starts its Catch up. When that run is through, its card names what comes next and Go on opens
  * it here. Once nothing is left the Inbox shows again. Closing Catch up ends it where the reader is.
  *
  * CDXC:Inbox 2026-12-23 SEE-ALSO: the user's decision ("Project by project") is in the main repo's
@@ -12,7 +11,7 @@ import { sessionDeepLink } from '../app/deepLinkHandler';
 import { navigationRef, openDeepLink } from '../app/deepLinks';
 import { showToast } from '../components/common/appToast';
 import { InboxCopy } from '../copy';
-import type { InboxList } from './list';
+import { inboxInOrder, type InboxList } from './list';
 import { aimAskDetails } from '../notifications/pendingAskDetails';
 import { attachSessionKey } from '../terminal/sessions';
 import { currentInbox, useInboxStore } from './store';
@@ -37,26 +36,24 @@ export type TourNext = { name: string; waits: string; sameProject: boolean } | n
 
 /** The chats a Catch up goes through: project by project as shown, those with pings before those only finished. */
 export function inboxStops(inbox: InboxList): InboxStop[] {
-  return inbox.shown.flatMap((project) => {
-    const stops = new Map<string, InboxStop>();
-    for (const item of [...project.pings, ...project.finished]) {
-      if (item.sessionId.length === 0) continue;
-      const stop = stops.get(item.sessionId) ?? {
-        key: attachSessionKey(project.machineId, item.sessionId),
-        machineId: project.machineId,
-        projectId: project.projectId,
-        sessionId: item.sessionId,
-        project: project.name,
-        chat: item.chat,
-        pings: 0,
-        finished: 0,
-      };
-      if (item.finished) stop.finished += 1;
-      else stop.pings += 1;
-      stops.set(item.sessionId, stop);
-    }
-    return [...stops.values()];
-  });
+  const stops = new Map<string, InboxStop>();
+  for (const { project, item } of inboxInOrder(inbox)) {
+    const key = attachSessionKey(project.machineId, item.sessionId);
+    const stop = stops.get(key) ?? {
+      key,
+      machineId: project.machineId,
+      projectId: project.projectId,
+      sessionId: item.sessionId,
+      project: project.name,
+      chat: item.chat,
+      pings: 0,
+      finished: 0,
+    };
+    if (item.finished) stop.finished += 1;
+    else stop.pings += 1;
+    stops.set(key, stop);
+  }
+  return [...stops.values()];
 }
 
 let tour: { done: Set<string>; on: InboxStop; since: number; started: boolean } | null = null;
