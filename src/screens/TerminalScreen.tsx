@@ -262,6 +262,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const [playbook, setPlaybook] = useState<{ machine: MachineConnectionTarget; projectId: string } | null>(null);
   const [agentProgress, setAgentProgress] = useState<string | null>(null);
   const [exportedTranscript, setExportedTranscript] = useState<ExportedTranscript | null>(null);
+  const [startingTranscriptConversation, setStartingTranscriptConversation] = useState(false);
+  const [exportedTranscriptError, setExportedTranscriptError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [keyboardOcclusionCorrection, setKeyboardOcclusionCorrection] = useState(0);
   const bottomEdgeFrameRef = useRef<ViewInstance>(null);
@@ -613,10 +615,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   const showSessions = useCallback((): void => {
     dismissKeyboard();
-    navigation.popTo('Sessions');
+    // A chat opened from the Inbox goes back to it, as the stack's own swipe does, so its items can be gone through.
+    const { routes } = navigation.getState();
+    navigation.popTo(routes.at(-2)?.name === 'Inbox' ? 'Inbox' : 'Sessions');
   }, [dismissKeyboard, navigation]);
 
-  // Android Back always switches to Sessions and is never allowed to fall
+  // Android Back always switches to Sessions (or the Inbox the chat was opened from) and is never allowed to fall
   // through to the system app-exit behavior.
   useFocusEffect(
     useCallback(() => {
@@ -1065,6 +1069,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     runDelayedSend,
     cancelDelayedSend,
     toggleCloseAfterDone,
+    startTranscriptConversation,
     promptAttachmentSource,
     handleRefresh,
     handleMenuAction,
@@ -1082,7 +1087,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
     setUploading,
     setAgentOverlay,
     setAgentProgress,
+    exportedTranscript,
     setExportedTranscript,
+    startingTranscriptConversation,
+    setStartingTranscriptConversation,
+    setExportedTranscriptError,
     setMenuVisible,
     setChatSearchRequestId,
     navigation,
@@ -2056,6 +2065,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
           visible
           sessionTitle={exportedTranscript.sessionTitle}
           path={exportedTranscript.path}
+          agentLabel={exportedTranscript.agentLabel}
+          starting={startingTranscriptConversation}
+          error={exportedTranscriptError}
+          onStartNewConversation={() => void startTranscriptConversation()}
           onClose={() => setExportedTranscript(null)}
         />
       ) : null}

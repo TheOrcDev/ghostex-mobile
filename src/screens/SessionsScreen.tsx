@@ -2,8 +2,8 @@
  * Sessions drawer as the app's home page (docs/specs/sessions-drawer.md §§1-6):
  * header + status line + flat drawer list built from
  * buildDrawerItems, with session/project context menus, creation flows,
- * recovery sheet, and focus-scoped 5s inventory polling. The list starts with
- * the sessions that wait for the user (`triage/`).
+ * recovery sheet, and focus-scoped 5s inventory polling. The sessions that wait
+ * for the user stand on a card above the bottom bar (`triage/`).
  */
 
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -235,7 +235,8 @@ import { wallTargets } from './wall/previews';
 import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
 import { mergedTriageWaits, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
-import TriageSection from './triage/TriageSection';
+import TriageDock from './triage/TriageDock';
+import InboxRow from '../inbox/InboxRow';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Sessions'>;
@@ -963,12 +964,11 @@ export default function SessionsScreen({ navigation }: Props) {
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
-   * The triage: on every phone and in every pose of the iPhone Duo the list starts with the sessions that wait for
-   * the user, from the list's own scope: the shown workspace and Space as the Project list's tag filter leaves them (the
+   * The triage: on every phone and in every pose of the iPhone Duo a card above the bottom bar holds the sessions
+   * that wait for the user, from the list's own scope: the shown workspace and Space as the Project list's tag filter leaves them (the
    * Autopilot list has no tag filter), of every computer while it is one list and of the selected one with a tab each,
    * or every computer of the Unified list as its filter and search leave them (`triage/model.ts`). Half folded as a
-   * laptop it stands at the top of the list, above the fold, where the list ends (`components/common/foldGap.tsx`); as a
-   * book its row splits at the fold (`triage/layout.ts`). Only while the screen is in front: it holds the waiting
+   * book the card keeps off the fold (`triage/layout.ts`). Only while the screen is in front: it holds the waiting
    * sessions' chats open (`triage/useTriageData.ts`).
    */
   const triageWaits = useMemo((): TriageWait<MachineRecord>[] | null => {
@@ -1568,17 +1568,22 @@ export default function SessionsScreen({ navigation }: Props) {
       </Text>
     </>
   );
-  // Above the classic and the Unified list alike; a card's head opens its session through the row's own `attach`.
-  const triageHeader =
-    triageWaits !== null && isFocused ? (
-      <TriageSection
+  const inboxRow = <InboxRow onOpen={() => navigation.navigate('Inbox')} />;
+  // The waiting card above the bar: the last row scrolls clear of it, and the toast stands above it.
+  const [triageHeight, setTriageHeight] = useState(0);
+  // Over the classic and the Unified list alike, not over the GBots list or an extension's own mode; a card's head opens
+  // its session through the row's own `attach`.
+  const triageDock =
+    triageWaits !== null && isFocused && !gbotsShown && !extensionPanels.active ? (
+      <TriageDock
         waiting={triageWaits}
         appearance={sidebarAppearance}
         divisions={foldDivisions}
         onOpen={(target, session) => withMachine(target.id, (saved) => void attach(saved, session))}
         onNotice={showNotice}
+        onHeight={setTriageHeight}
       />
-    ) : undefined;
+    ) : null;
 
   const renderBlock = ({ item: block }: { item: DrawerBlock }) => (
     <DrawerBlockView
@@ -1611,7 +1616,7 @@ export default function SessionsScreen({ navigation }: Props) {
   // below it; its last row and the toast stay above the bar.
   const listEnd = useSessionsListEnd();
   const listAreaBottom = useMemo(() => ({ marginBottom: listEnd - 12 }), [listEnd]);
-  const listBottom = useMemo(() => ({ paddingBottom: BOTTOM_BAR_OVER_LIST + 24 }), []);
+  const listBottom = useMemo(() => ({ paddingBottom: BOTTOM_BAR_OVER_LIST + 24 + triageHeight }), [triageHeight]);
   // The app menu stays at its More options button while it is open, wherever that moves.
   const appMenuAnchor = useLiveMenuAnchor(
     overlay.kind === 'appMenu' || overlay.kind === 'appMenuMore' ? { key: 'more', pressed: overlay.anchor } : null,
@@ -2174,7 +2179,7 @@ export default function SessionsScreen({ navigation }: Props) {
                     style: [styles.list, listEdges.scroll],
                     contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
                     refreshControl: listRefreshControl,
-                    ListHeaderComponent: triageHeader,
+                    ListHeaderComponent: inboxRow,
                     ListFooterComponent: listFooter,
                   }
                 : null
@@ -2188,7 +2193,7 @@ export default function SessionsScreen({ navigation }: Props) {
               refreshControl: listRefreshControl,
               ListHeaderComponent: (
                 <>
-                  {triageHeader}
+                  {inboxRow}
                   {extensionPanels.sections('projectsTop')}
                 </>
               ),
@@ -2218,8 +2223,9 @@ export default function SessionsScreen({ navigation }: Props) {
             }}
           />
         )}
-        <NoticeToast notice={notice} bottom={BOTTOM_BAR_OVER_LIST + 8} />
+        <NoticeToast notice={notice} bottom={BOTTOM_BAR_OVER_LIST + 8 + triageHeight} />
       </SpaceSwipe>
+      {triageDock}
       {/*
         CDXC:Sessions 2026-10-27 DECISION:
         User picked option E for the Sessions screen's top bar buttons (Q362, docs/2026-10-21/phone-sessions-screen/top-bar-buttons.html): "Voice, Search, Web and Machines move to a labelled bar at the bottom; the top keeps only the title and the menu." The bottom bar holds the four, labelled, within thumb reach. Search still opens SessionSearchSheet, which searches every visible computer's open and closed sessions with the desktop's Sessions search rules and restores a closed one when tapped (the 2026-10-01 decision); only its place moves from the top right to the bar. Voice shows only where the computer runs the voice agent, and Web only once a computer is chosen.

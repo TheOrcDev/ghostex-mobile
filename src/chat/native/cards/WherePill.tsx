@@ -33,11 +33,6 @@
  * computer (`extras/branch_picker.rs`); the computer does the checks and the checkout, and what has
  * to wait (the agent working, another chat in the folder, uncommitted changes, git refusing) comes
  * back as a card above the chat box (`ComposerCards.tsx`), as on the desktop.
- *
- * CDXC:SessionChat 2026-12-23 DECISION:
- * User: "to actually switch between machines or switch agents it's all done from the machine picker pill". While
- * the chat can move (`pill.movable`), its sheet starts with the project and the computer as two rows that open the
- * new chat bar's own lists, and a pick moves the chat there (`../chatMove.ts`).
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -48,13 +43,9 @@ import type { UserAction } from '../../rust/actions';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
 import { FlowerGlyph } from '../../../components/sessions/icons';
 import { computerIconDrawing, useComputerIconsStore } from '../../../machines/computerIcons';
-import type { UnifiedChoiceMachine } from '../../../contract/unified/choices';
-import { chatMoveComputers, chatMoveProjects } from '../chatMove';
 import { useServerMachineId } from '../transcript/mentionedSession';
 import { Glyph, type GlyphName } from '../composer/icons';
-import { MachinePickerSheet } from '../composer/MachinePickerSheet';
 import { MenuSheet, menuRows } from '../composer/MenuSheet';
-import { ProjectPickerSheet } from '../composer/ProjectPickerSheet';
 import { Sheet } from '../composer/Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 
@@ -292,14 +283,11 @@ export function WhereSheet({
   onClose,
   dispatch,
   onOpenFolder,
-  chat = null,
 }: {
   pill: WherePillState | null | undefined;
   open: boolean;
   onClose: () => void;
   dispatch: (action: UserAction) => void;
-  /** Where the chat is, for the lists that move it. */
-  chat?: { machineId: string; projectId: string } | null;
   /** Opens the project's Files browser; without it Open folder is left out. */
   onOpenFolder?: () => void;
 }) {
@@ -322,73 +310,6 @@ export function WhereSheet({
     dispatch({ type: 'wherePill', do: 'copy', row: id } as unknown as UserAction);
     noteCopied(id);
   };
-  // The lists take the sheet's place and give it back when nothing was picked.
-  const [list, setList] = useState<'project' | 'computer' | null>(null);
-  useEffect(() => {
-    if (!open) setList(null);
-  }, [open]);
-  const movable = pill?.movable === true && chat !== null;
-  const projects = useMemo(
-    () => (movable && list === 'project' ? chatMoveProjects(chat.machineId) : []),
-    [movable, list, chat?.machineId], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const computers = useMemo(
-    () => (movable && open ? chatMoveComputers(chat.machineId, chat.projectId) : null),
-    [movable, open, chat?.machineId, chat?.projectId], // eslint-disable-line react-hooks/exhaustive-deps
-  );
-  const elsewhere = computers !== null && computers.machines.length > 1;
-  const move = (machine: UnifiedChoiceMachine | undefined, projectId: string, project: string) => {
-    onClose();
-    if (chat === null || machine === undefined || !machine.connected || projectId.length === 0) return;
-    if (machine.machineId === chat.machineId && projectId === chat.projectId) return;
-    dispatch({
-      type: 'wherePill',
-      do: 'move',
-      machineId: machine.machineId,
-      projectId,
-      project,
-      computer: machine.label,
-      fromComputer: pill?.machine.name ?? '',
-      sameComputer: machine.machineId === chat.machineId,
-    } as unknown as UserAction);
-  };
-  const placeRow = (which: 'project' | 'computer', value: string) => {
-    const opens = which === 'project' || elsewhere;
-    const line = (
-      <>
-        <Glyph
-          name={which === 'project' ? 'folder' : pill === null || pill === undefined ? 'device-desktop' : machineGlyph(pill)}
-          size={15}
-          color={P.cardMuted}
-        />
-        <Text style={styles.rowLabel} numberOfLines={1}>
-          {which === 'project' ? 'Project' : 'Computer'}
-        </Text>
-        <View style={styles.rowValue}>
-          <Text style={styles.value} numberOfLines={1}>
-            {value}
-          </Text>
-        </View>
-        {opens ? <Glyph name="chevron-down" size={14} color={P.cardMuted} /> : null}
-      </>
-    );
-    return (
-      <View style={styles.row}>
-        {opens ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={which === 'project' ? `Move to another project, now in ${value}` : `Move to another computer, now on ${value}`}
-            onPress={() => setList(which)}
-            style={({ pressed }) => [styles.rowLine, pressed && styles.rowPressed]}
-          >
-            {line}
-          </Pressable>
-        ) : (
-          <View style={styles.rowLine}>{line}</View>
-        )}
-      </View>
-    );
-  };
   const press = (button: WherePillButton) => {
     if (button.id === 'openFolder') {
       onClose();
@@ -402,34 +323,11 @@ export function WhereSheet({
     <Sheet
       visible={open && pill != null}
       onClose={onClose}
-      title={movable ? 'Where this chat is' : (pill?.card.title ?? '')}
-      subtitle={movable ? '' : (pill?.card.subtitle ?? '')}
+      title={pill?.card.title ?? ''}
+      subtitle={pill?.card.subtitle ?? ''}
     >
-      <ProjectPickerSheet
-        visible={open && list === 'project'}
-        title="Move to project"
-        choices={projects}
-        computer={chat?.machineId ?? null}
-        onClose={() => setList(null)}
-        onPick={(choice, machineIndex) =>
-          move(choice.machines[machineIndex], choice.machines[machineIndex]?.projectId ?? '', choice.label)
-        }
-        onPickWorktree={(choice, worktree) =>
-          move(choice.machines[choice.selected], worktree.projectId, worktree.label)
-        }
-      />
-      <MachinePickerSheet
-        visible={open && list === 'computer'}
-        title="Move to computer"
-        machines={computers?.machines ?? []}
-        currentMachineId={chat?.machineId ?? null}
-        onClose={() => setList(null)}
-        onPick={(machine) => move(machine, machine.projectId, computers?.project ?? '')}
-      />
       {pill ? (
         <View style={styles.body}>
-          {movable ? placeRow('project', pill.card.title) : null}
-          {movable ? placeRow('computer', pill.card.subtitle) : null}
           {pill.card.rows.map((row) => {
             const done = copied === row.id;
             // Open folder is the phone's Files browser, where it has one.
