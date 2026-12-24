@@ -334,6 +334,15 @@ export const EditMachineCopy = localized({
     older: 'That computer runs an older Ghostex. Update Ghostex there, then try again.',
     failed: 'Ghostex couldn’t reach that computer. Try again when it’s connected.',
   },
+  /** The letters on the computer's icon (machines/computerLook.ts), kept by the computer itself like its icon. */
+  letters: {
+    label: 'Letters on its icon',
+    hint: 'Up to two characters, on every device, such as 14 and 16 for two Macs. Leave it empty for none.',
+    use: (letters: string) => `Use ${letters}`,
+    notSaved: 'Letters not saved',
+    older: 'That computer runs an older Ghostex that can’t keep letters. Update Ghostex there, then try again.',
+    failed: 'Ghostex couldn’t reach that computer. Try again when it’s connected.',
+  },
   connectionLabel: 'Connection',
   connectionTailscaleLabel: 'Connection · Tailscale',
   /** Pairing v2 (GitHub #495): what this computer has paired, with one-tap Remove. */

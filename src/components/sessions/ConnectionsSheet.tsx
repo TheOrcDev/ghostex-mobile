@@ -65,8 +65,8 @@ export function linkStatusColor(status: LinkStatus, appearance: Appearance): str
 
 /** A computer's icon in its link's colour (the cloud while its icon is unknown). */
 export function LinkIcon({ entry, size, color }: { entry: ConnectionEntry; size: number; color: string }) {
-  return entry.iconDrawing !== undefined ? (
-    <ComputerIconGlyph drawing={entry.iconDrawing} size={size} color={color} />
+  return entry.icon !== undefined ? (
+    <ComputerIconGlyph look={entry.icon} size={size} color={color} />
   ) : (
     <CloudGlyph size={size} color={color} />
   );

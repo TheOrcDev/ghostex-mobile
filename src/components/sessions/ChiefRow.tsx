@@ -9,6 +9,7 @@
  * (apps/desktop/src/app/native_sidebar/chief_row_view.rs, CDXC:Chief 2026-11-08 there).
  */
 
+import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
@@ -218,7 +219,7 @@ export function ChiefPlaceholderRow({
       style={({ pressed }) => [styles.other, pressed ? styles.pressed : null]}
     >
       {named ? (
-        <ComputerIconGlyph drawing={computerIcon ?? 'desktop'} size={ds(13)} color={ink.muted} />
+        <ComputerIconGlyph look={computerIcon ?? PLAIN_COMPUTER} size={ds(13)} color={ink.muted} />
       ) : (
         <FlowerGlyph size={ds(14)} color={ink.muted} />
       )}

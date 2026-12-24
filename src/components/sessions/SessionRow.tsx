@@ -24,6 +24,7 @@
  * CDXC:SessionSleep 2026-10-27 DECISION: The user approved the phone Sessions screen drawn like the desktop sidebar (design A, docs/2026-10-21/phone-sessions-screen/sessions-like-sidebar.html), whose note says the phone follows the computer's Advanced > Dim sleeping sessions. With that setting off (the default) the 2026-09-24 rule above holds; with it on, a sleeping row fades to 50% as on the desktop (`dim_sleeping` in apps/desktop/src/app/native_sidebar/sessions.rs). The summary carries the setting (`dimSleepingSessions`).
  */
 
+import { PLAIN_COMPUTER } from '../../machines/computerLook';
 import { plural } from '../../plural';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
@@ -768,7 +769,7 @@ export default function SessionRow({
           >
             {/* The clock is 18dp inside the 15dp slot, overhanging it evenly, as on the desktop. */}
             {machineRow !== null ? (
-              <ComputerIconGlyph drawing={ownComputerIcon ?? computerIcon ?? 'desktop'} size={ds(13)} color={ink.muted} />
+              <ComputerIconGlyph look={ownComputerIcon ?? computerIcon ?? PLAIN_COMPUTER} size={ds(13)} color={ink.muted} />
             ) : timerClockColor !== null ? (
               <ClockGlyph size={ds(18)} color={timerClockColor} />
             ) : TagIcon !== undefined && tagColor !== null ? (
@@ -932,7 +933,7 @@ export default function SessionRow({
               {session.cloudBox !== undefined ? <CloudBoxBadge cloudBox={session.cloudBox} /> : null}
               {/* Its computer's icon last before the status, as the desktop's row (computer_mark.rs); while it shows, the status and the time sit in a slot of one width so the icons line up down the list (CDXC:RemoteMachines 2026-11-12 in the desktop's native_sidebar/status.rs). */}
               {showTrailingComputerIcon && computerIcon !== null ? (
-                <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} />
+                <ComputerIconGlyph look={computerIcon} size={ds(12)} color={ink.muted} />
               ) : null}
               {question ||
               foldedStatus !== undefined ||

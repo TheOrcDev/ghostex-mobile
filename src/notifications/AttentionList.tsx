@@ -36,6 +36,7 @@
  * page colour itself, so in a pane its text stands on the colour its ink is made for.
  */
 
+import { PLAIN_COMPUTER } from '../machines/computerLook';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
@@ -218,11 +219,11 @@ function TileIcon({ row, appearance }: { row: PanelRow; appearance: Appearance }
  * a computer whose icon is not known yet wears the plain computer, as on the desktop. None with one computer.
  */
 function RowComputerIcon({ row, color }: { row: PanelRow; color: string }) {
-  const drawing = useSessionComputerIcon(row.machineId);
+  const look = useSessionComputerIcon(row.machineId);
   if (row.machineLabel === null) return null;
   return (
     <View style={styles.computerIcon}>
-      <ComputerIconGlyph drawing={drawing ?? 'desktop'} size={13} color={color} />
+      <ComputerIconGlyph look={look ?? PLAIN_COMPUTER} size={13} color={color} />
     </View>
   );
 }
