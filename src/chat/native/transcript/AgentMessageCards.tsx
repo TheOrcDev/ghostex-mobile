@@ -86,7 +86,7 @@ function Mark({ card }: { card: JsonRecord }) {
 }
 
 /** The other session's mark: a coordinator's crown, else its agent's logo. */
-function AgentLogo({ card, size }: { card: JsonRecord; size: number }) {
+export function AgentLogo({ card, size }: { card: JsonRecord; size: number }) {
   const { theme } = useTranscriptEnv();
   const icon = str(card, 'agentIcon');
   return card.coordinator === true ? (
