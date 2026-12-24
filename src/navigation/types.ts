@@ -166,7 +166,7 @@ export type RootStackParamList = {
   /** Settings home: the list of Settings pages. */
   Settings: undefined;
   /**
-   * One Settings page, including Notifications, Live Activity, Short replies and Licences.
+   * One Settings page, including Notifications, Live Activity and Licences.
    * `listOffset`: in two columns, where the Settings list stood when a row opened this page, so the
    * list this screen draws starts there. `focus`: opened from a Settings search result, the row it scrolls to and
    * flashes.

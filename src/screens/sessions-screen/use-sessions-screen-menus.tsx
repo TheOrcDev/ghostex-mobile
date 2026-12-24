@@ -17,6 +17,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 
+import { reportMissingAgentError } from '../../agents/missingAgent';
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import type { ActionSheetItem } from '../../components/common/ActionSheet';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
@@ -139,6 +140,13 @@ import { OpenScreenMenuRow } from '../../remoteScreen/OpenScreenMenuRow';
 import { useAppearance } from '../../theme/useAppearance';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
 import { handoffLastTurns } from '../../contract/handoff/handoff';
+import {
+  createAgentWithFirstInputDraft,
+  machineAgents,
+  opensInChatFor,
+  stagedHandoffDraft,
+} from '../../chat/native/sessionShell';
+import type { ExportedTranscript } from '../terminal-screen/session-lookups';
 import {
   cancelDelayedSendSessionAction,
   closeAfterDoneSessionAction,
@@ -565,7 +573,7 @@ export function useSessionsScreenMenus({
     }
   };
 
-  /** Export: the daemon writes the markdown and answers with its absolute path. */
+  /** Handoff / Export: the daemon writes the markdown and answers with its absolute path. */
   const exportTranscript = async (ctx: SessionContext): Promise<void> => {
     const { machine } = ctx;
     const { session } = ctx.item;
@@ -584,9 +592,14 @@ export function useSessionsScreenMenus({
       setOverlay({
         kind: 'exportedTranscript',
         exported: {
+          machine,
+          projectId: session.projectId,
           sessionTitle: sessionTitle(session),
+          agentId: session.agent.trim(),
+          agentLabel: session.agentName.length > 0 ? session.agentName : session.agent,
           path,
         },
+        projectTitle: ctx.item.projectTitle,
       });
     } catch (error) {
       setTransientStatus(error instanceof Error ? error.message : String(error));
@@ -673,6 +686,51 @@ export function useSessionsScreenMenus({
               ? { linearIssues: values }
               : { githubIssues: values };
     void runSessionCommand(ctx.machine, setSessionWorkLinksCommand(session.sessionId, session.projectId, links));
+  };
+
+  /**
+   * The exported transcript's follow-up: the same agent, with the path staged as its first input,
+   * started the way the chat's own Handoff starts it (`createAgentWithFirstInputDraft`): a chat
+   * agent starts deferred and its composer claims the staged link, instead of the link being typed
+   * into the terminal behind the chat.
+   */
+  const startTranscriptConversation = (exported: ExportedTranscript, projectTitle: string): void => {
+    if (exported.agentId.length === 0) return;
+    const { machine } = exported;
+    const agent = machineAgents(machine.id).find((entry) => entry.agentId === exported.agentId) ?? {
+      agentId: exported.agentId,
+      name: exported.agentLabel,
+    };
+    setOverlay(NONE);
+    setProgress(ProgressCopy.startingAgent(exported.agentLabel, projectTitle));
+    void (async () => {
+      try {
+        const draft = await stagedHandoffDraft(machine, {
+          path: exported.path,
+          sessionTitle: exported.sessionTitle,
+          projectTitle,
+        });
+        const sessionId = await createAgentWithFirstInputDraft(machine, {
+          projectId: exported.projectId,
+          agent,
+          draft,
+        });
+        setProgress(null);
+        const agentName = agent.name !== undefined && agent.name.length > 0 ? agent.name : agent.agentId;
+        await attachCreated(
+          machine,
+          sessionId,
+          opensInChatFor(agent)
+            ? { agentId: resolveAgentIconId(agent.icon, agentName), projectId: exported.projectId, title: agentName }
+            : undefined,
+        );
+        void refreshMachine(machine).catch(() => undefined);
+      } catch (error) {
+        setProgress(null);
+        if (reportMissingAgentError(machine.id, error)) return;
+        setTransientStatus(error instanceof Error ? error.message : String(error));
+      }
+    })();
   };
 
   /** Close the menu, put `text` on the phone's clipboard and say so. */
@@ -2405,6 +2463,7 @@ export function useSessionsScreenMenus({
     sessionMenuView,
     projectMenuView,
     projectFolderMenuView,
+    startTranscriptConversation,
     loadWorkLinkCandidates,
     saveWorkLinks,
     collectionMenuRootItems,
