@@ -115,7 +115,7 @@ export function unifiedSessionInput(
     leadProjectId: session.leadProjectId,
     leadSessionId: session.leadSessionId,
     isLead: session.isLead,
-    isHelper: session.isHelper,
+    isSubworker: session.isSubworker,
     threadState: session.coordinatorThreadState,
     attentionNeedsInput: session.attentionKind === 'needsInput',
     isCoordinator: session.isCoordinator,

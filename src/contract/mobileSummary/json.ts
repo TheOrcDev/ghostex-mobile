@@ -14,11 +14,11 @@ export function isObject(value: unknown): value is JsonObject {
 }
 
 /** Treat JSON nulls as missing; stringify scalars like the Android parser does. */
-/** A thread, or a helper (`isHelper`), on another computer; `startedByCoordinator` on a helper under a coordinator. */
+/** A thread, or a subworker (`isSubworker`), on another computer; `startedByCoordinator` on a subworker under a coordinator. */
 export type RemoteThreadRef = {
   globalRef: string;
   threadState: string;
-  isHelper?: true;
+  isSubworker?: true;
   startedByCoordinator?: true;
 };
 
@@ -35,7 +35,7 @@ export function parseRemoteThreads(value: unknown): RemoteThreadRef[] {
     threads.push({
       globalRef: `${serverId}:${projectId}:${sessionId}`,
       threadState: trimmedValue(entry, 'threadState'),
-      ...(entry.isHelper === true ? { isHelper: true as const } : {}),
+      ...(entry.isSubworker === true ? { isSubworker: true as const } : {}),
       ...(entry.startedByCoordinator === true ? { startedByCoordinator: true as const } : {}),
     });
   }

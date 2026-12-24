@@ -131,11 +131,11 @@ function linkRemoteThreads(sessions: GhostexSession[], origins: Map<GhostexSessi
       if (linked === coordinator || linked.coordinatorSessionId.length > 0) continue;
       const origin = origins.get(linked);
       if (origin === undefined || origin.machineId === origins.get(coordinator)?.machineId) continue;
-      // A helper of a session outside a coordinator's tree is no worker (gx-core `lead_linked`).
-      const ordinary = thread.isHelper === true && thread.startedByCoordinator !== true;
+      // A subworker of a session outside a coordinator's tree is no worker (gx-core `lead_linked`).
+      const ordinary = thread.isSubworker === true && thread.startedByCoordinator !== true;
       const nested: GhostexSession = {
         ...linked,
-        ...(thread.isHelper ? { isHelper: true as const } : {}),
+        ...(thread.isSubworker ? { isSubworker: true as const } : {}),
         ...(ordinary
           ? { leadProjectId: coordinator.projectId, leadSessionId: coordinator.sessionId }
           : { coordinatorProjectId: coordinator.projectId, coordinatorSessionId: coordinator.sessionId }),

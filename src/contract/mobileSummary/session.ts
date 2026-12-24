@@ -200,10 +200,10 @@ export type GhostexSession = {
   leadLinkCount: number;
   /**
    * An agent in another session opened it, so it folds under that session and never stands in the list by itself
-   * (server/src/agents/helper_links; gx-core `SessionRow::is_helper`). Under a coordinator's worker its opener is in
+   * (server/src/agents/subworker_links; gx-core `SessionRow::is_subworker`). Under a coordinator's worker its opener is in
    * the coordinator fields above, so it follows every worker rule; else in the lead fields. Absent otherwise.
    */
-  isHelper?: true;
+  isSubworker?: true;
   /** Working with no output for long enough to count as stuck ('' while it moves, or from an older computer). */
   stuckSince: string;
   /**
@@ -529,13 +529,13 @@ export type GhostexMobileSummary = {
 /**
  * The sessions the lists show: every one but side chats, which their main chat's Side chats pill
  * lists instead (gx-protocol `PresentationSession::listed_in_sidebar`, the desktop's same rule).
- * Chief of Staff is a row too, pinned first in Main Hub (contract/grouping.ts). A helper whose opener is on another
+ * Chief of Staff is a row too, pinned first in Main Hub (contract/grouping.ts). A subworker whose opener is on another
  * computer shows only under that opener (mergedComputers.ts links it), so it is left out while that one is not here.
  */
 export function visibleSessions<
   T extends {
     sideChatParentSessionId?: string;
-    isHelper?: true;
+    isSubworker?: true;
     coordinatorSessionId?: string;
     leadSessionId?: string;
   },
@@ -543,7 +543,7 @@ export function visibleSessions<
   return sessions.filter(
     (session) =>
       !session.sideChatParentSessionId &&
-      !(session.isHelper && !session.coordinatorSessionId && !session.leadSessionId),
+      !(session.isSubworker && !session.coordinatorSessionId && !session.leadSessionId),
   );
 }
 
@@ -560,9 +560,9 @@ export function isCoordinatorWorker(session: {
   isCoordinator: boolean;
   coordinatorSessionId: string;
   startedByCoordinator?: true;
-  isHelper?: true;
+  isSubworker?: true;
 }): boolean {
   if (session.isCoordinator) return false;
-  if (session.isHelper) return true;
+  if (session.isSubworker) return true;
   return session.coordinatorSessionId.length > 0 || session.startedByCoordinator === true;
 }

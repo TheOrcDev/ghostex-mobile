@@ -112,8 +112,8 @@ export type RowNesting = {
    * older-threads row reads "N finished threads" (gx-core `RowNesting::finished_threads`).
    */
   finishedThreads: number;
-  /** Every one of its older threads is a helper, so that row says helpers (gx-core `RowNesting::older_are_helpers`). */
-  olderAreHelpers: boolean;
+  /** Every one of its older threads is a subworker, so that row says subworkers (gx-core `RowNesting::older_are_subworkers`). */
+  olderAreSubworkers: boolean;
   /**
    * On a coordinator row: its threads whose merged-PR Clean up / Keep offer its banner answers for all of them at once
    * (`offerInBanner`, gx-core `RowNesting::cleanup_offers`).
@@ -329,8 +329,8 @@ function isBusyThread(session: GhostexSession): boolean {
  * CDXC:WorkMode 2026-11-20 SEE-ALSO: the user's decision in server/src/server/work_cleanup_threads.rs (Q4286, B and C): finished threads fold away behind the coordinator's older-threads row however recently they were active, the row reads "N finished threads" while every thread it holds is finished, and a coordinator's merged-PR offers go in one "N merged worktrees" banner after its threads (`offerInBanner`; drawn by src/components/sessions/CleanupBanner.tsx, the desktop's in apps/desktop/src/app/native_sidebar/cleanup_banner.rs).
  */
 export function isFinishedThread(session: GhostexSession, capabilities: GhostexSummaryCapabilities): boolean {
-  // A helper has no PR to wait for: it is finished once it rests, unseen reply or not (gx-core `is_finished_thread`).
-  if (session.isHelper) {
+  // A subworker has no PR to wait for: it is finished once it rests, unseen reply or not (gx-core `is_finished_thread`).
+  if (session.isSubworker) {
     return (
       !isBusyThread(session) &&
       !needsUserOnly(session) &&
@@ -348,7 +348,7 @@ export function isFinishedThread(session: GhostexSession, capabilities: GhostexS
 
 /** A thread an expanded coordinator lists without its "N older threads" row; a finished one never is. */
 function isRecentThread(session: GhostexSession, nowMs: number, capabilities: GhostexSummaryCapabilities): boolean {
-  if (session.isHelper) return !isFinishedThread(session, capabilities);
+  if (session.isSubworker) return !isFinishedThread(session, capabilities);
   if (isBusyThread(session)) return true;
   if (isFinishedThread(session, capabilities)) return false;
   const activeAt = Date.parse(session.lastActiveAt);
@@ -581,11 +581,11 @@ export function nestCoordinatorThreads<S>(
   const foldedOf = sessions.map(() => false);
   const sectionOfRow = [...baseSections];
   // A lead (lead links) folds like a coordinator but has no "N older threads" row, so all its linked sessions stay
-  // listed while it is open; only its finished helpers wait behind one (gx-core threads.rs).
+  // listed while it is open; only its finished subworkers wait behind one (gx-core threads.rs).
   const leadParent = sessions.map((session) => session.isLead === true && !session.isCoordinator);
   const tucks = (parent: number, child: number): boolean =>
-    isOlder[child] && (!leadParent[parent] || sessions[child].isHelper === true);
-  // The coordinator banner's counts over its direct threads, folded or not (a lead has only finished helpers).
+    isOlder[child] && (!leadParent[parent] || sessions[child].isSubworker === true);
+  // The coordinator banner's counts over its direct threads, folded or not (a lead has only finished subworkers).
   type Banner = {
     offers: number;
     autoCleaned: number;
@@ -655,7 +655,7 @@ export function nestCoordinatorThreads<S>(
         collapsed: isCollapsed[index],
         folded: foldedOf[index],
         olderThreads: list.filter((child) => tucks(index, child)).length,
-        olderAreHelpers: list.every((child) => sessions[child].isHelper === true || !tucks(index, child)),
+        olderAreSubworkers: list.every((child) => sessions[child].isSubworker === true || !tucks(index, child)),
         olderShown: olderShown.has(keys[index]),
         finishedThreads: banners.get(index)?.finished ?? 0,
         cleanupOffers: banners.get(index)?.offers ?? 0,

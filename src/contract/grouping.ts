@@ -1013,7 +1013,7 @@ function withOlderThreadRows(items: DrawerItem[]): DrawerItem[] {
       coordinatorKey: coordinatorRowKey(item.session),
       depth: nesting.depth,
       passingLines: nesting.passingLinesBelow,
-      label: SessionCopy.olderThreadsRow(nesting.olderThreads, nesting.finishedThreads, nesting.olderShown, nesting.olderAreHelpers),
+      label: SessionCopy.olderThreadsRow(nesting.olderThreads, nesting.finishedThreads, nesting.olderShown, nesting.olderAreSubworkers),
       collectionColor: item.collectionColor,
       groupId: item.groupId,
       inSessionGroup: item.inSessionGroup,
@@ -1110,7 +1110,7 @@ function foldCrossProjectThreads(
 ): Set<string> {
   const moved = new Set<string>();
   if (summary.sidebarView === 'unified') return moved;
-  // A helper follows its worker, which its coordinator may have moved first (gx-core thread_fold.rs `MAX_CHAIN`).
+  // A subworker follows its worker, which its coordinator may have moved first (gx-core thread_fold.rs `MAX_CHAIN`).
   for (let step = 0; step < 4 && foldOnce(sessionsByProjectKey, moved); step += 1);
   return moved;
 }
@@ -1127,7 +1127,7 @@ function foldOnce(sessionsByProjectKey: Map<string, GhostexSession[]>, moved: Se
   for (const [bucketKey, bucket] of sessionsByProjectKey) {
     for (const session of bucket) {
       const [parentProjectId, parentSessionId] =
-        session.isHelper && (session.coordinatorSessionId ?? '').length === 0
+        session.isSubworker && (session.coordinatorSessionId ?? '').length === 0
           ? [session.leadProjectId, session.leadSessionId]
           : [session.coordinatorProjectId ?? '', session.coordinatorSessionId ?? ''];
       if (parentProjectId.length === 0 || parentSessionId.length === 0) continue;

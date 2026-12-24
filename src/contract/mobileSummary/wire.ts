@@ -85,7 +85,7 @@ export type MobileSummaryWireSession = {
     projectId?: string;
     sessionId?: string;
     threadState?: string;
-    isHelper?: boolean;
+    isSubworker?: boolean;
     startedByCoordinator?: boolean;
   }>;
   /** On a session linked to a lead (server/src/agents/lead_links): the lead's ids; absent otherwise. */
@@ -94,8 +94,8 @@ export type MobileSummaryWireSession = {
   /** On a lead: true, with how many sessions are linked to it. */
   isLead?: boolean;
   leadLinkCount?: number;
-  /** An agent in another session opened it (server/src/agents/helper_links); absent otherwise. */
-  isHelper?: boolean;
+  /** An agent in another session opened it (server/src/agents/subworker_links); absent otherwise. */
+  isSubworker?: boolean;
   /** Working with no output for long enough to count as stuck (server/src/coordinators/stall.rs); absent while it moves. */
   stuckSince?: string;
   /** The provider resume id the note is keyed by; absent before the agent starts. */

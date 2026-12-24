@@ -883,8 +883,8 @@ function coordinatorPlaceRows(
     ];
     if (sleepInactive !== null) children.push(sleepInactive);
     rows.push(submenu(entryLabel(layout, 'coordinator'), entryIcon(layout, 'coordinator'), children));
-  } else if (session.isHelper) {
-    // CDXC:HelperSessions 2026-12-24 (gx-core `coordinator_rows`): the user keeps it as an ordinary session, which
+  } else if (session.isSubworker) {
+    // CDXC:SubworkerSessions 2026-12-24 (gx-core `coordinator_rows`): the user keeps it as an ordinary session, which
     // nothing closes.
     rows.push(row('Keep as a Normal Session', 'unlink', coordinatorAction(session, 'unlinkLead')));
   } else if ((session.coordinatorSessionId ?? '').length === 0 && (session.leadSessionId ?? '').length > 0) {
@@ -907,7 +907,7 @@ function coordinatorPlaceRows(
 
 /** The `markThreadDone` place (gx-core `thread_rows`): a thread's Mark Thread Done (disabled while it works or waits on an answer), or Reopen Thread once done. */
 function threadRows(session: GhostexSession, layout: SessionMenuLayout): SidebarMenuItem[] {
-  if (session.isHelper || session.isDraft === true || session.isCoordinator || (session.coordinatorSessionId ?? '').length === 0) return [];
+  if (session.isSubworker || session.isDraft === true || session.isCoordinator || (session.coordinatorSessionId ?? '').length === 0) return [];
   const state = session.coordinatorThreadState;
   if (state === 'done') {
     return [layoutRow(layout, 'markThreadDone', coordinatorAction(session, 'reopen'), true)];

@@ -77,8 +77,8 @@ export type UnifiedSessionInput = {
   leadSessionId?: string;
   /** A session leading linked workers. */
   isLead?: boolean;
-  /** An agent in another session opened it (`GhostexSession.isHelper`). */
-  isHelper?: boolean;
+  /** An agent in another session opened it (`GhostexSession.isSubworker`). */
+  isSubworker?: boolean;
   /** On a thread: waiting, working, finished… as its coordinator's computer reports it. */
   threadState?: string;
   /** gxserver's `attention.kind === "needsInput"`: the attention waits on the user rather than being a finished turn. */
@@ -99,7 +99,7 @@ export type UnifiedSessionInput = {
   /** `<serverId>:<projectId>:<sessionId>`, which another computer's coordinator links it by. */
   globalRef?: string;
   /** On a coordinator: its threads on other computers, by their `globalRef`. */
-  remoteThreads?: Array<{ globalRef: string; threadState: string; isHelper?: true; startedByCoordinator?: true }>;
+  remoteThreads?: Array<{ globalRef: string; threadState: string; isSubworker?: true; startedByCoordinator?: true }>;
   createdMs: number | null;
   lastInteractionMs: number | null;
   workingStartedMs: number | null;
@@ -563,13 +563,13 @@ export function buildUnifiedList<S>(
       if (linked === undefined || linked === coordinator) continue;
       linked.parent = coordinator.key;
       // The state its coordinator's computer last saw, as the desktop's borrowed copy carries it.
-      // A helper of a session outside a coordinator's tree nests as an ordinary session (`isLeadLinked`).
+      // A subworker of a session outside a coordinator's tree nests as an ordinary session (`isLeadLinked`).
       const parent = coordinator.row.session;
-      const links = !thread.isHelper
+      const links = !thread.isSubworker
         ? {}
         : thread.startedByCoordinator
-          ? { isHelper: true, coordinatorProjectId: parent.projectId, coordinatorSessionId: parent.sessionId }
-          : { isHelper: true, leadProjectId: parent.projectId, leadSessionId: parent.sessionId };
+          ? { isSubworker: true, coordinatorProjectId: parent.projectId, coordinatorSessionId: parent.sessionId }
+          : { isSubworker: true, leadProjectId: parent.projectId, leadSessionId: parent.sessionId };
       linked.row = {
         ...linked.row,
         session: { ...linked.row.session, ...links, threadState: thread.threadState },
