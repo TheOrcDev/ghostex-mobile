@@ -12,6 +12,7 @@
  * page. "Use this phone" turns on Settings › Voice › Dictate on this phone and starts dictating at once.
  */
 
+import { useRef } from 'react';
 import { Linking, Platform } from 'react-native';
 
 import ActionSheet from '../../../components/common/ActionSheet';
@@ -36,9 +37,10 @@ export function PhoneDictationSheet({
   onClose: () => void;
   /** Use this phone: the switch goes on and dictation starts. */
   onUsePhone: () => void;
-  /** Set up Hex: the computer's Voice settings, where Install Hex and its steps are. */
+  /** Set up Hex: its own sheet, once this one has left. */
   onSetUpHex: () => void;
 }) {
+  const setUpHex = useRef(false);
   const recognizer = phoneRecognizerAvailable();
   return (
     <ActionSheet
@@ -46,6 +48,11 @@ export function PhoneDictationSheet({
       title={`${computer} can't transcribe yet`}
       subtitle="It has no Hex or Superwhisper. Pick how to dictate."
       onClose={onClose}
+      onClosed={() => {
+        if (!setUpHex.current) return;
+        setUpHex.current = false;
+        onSetUpHex();
+      }}
       items={[
         {
           key: 'app',
@@ -74,10 +81,10 @@ export function PhoneDictationSheet({
         {
           key: 'hex',
           label: `Set up Hex on ${computer}`,
-          detail: 'The most accurate. Takes a few minutes on the computer.',
+          detail: 'The most accurate. Ghostex does it for you in a few minutes.',
           onPress: () => {
+            setUpHex.current = true;
             onClose();
-            onSetUpHex();
           },
         },
       ]}
