@@ -81,14 +81,14 @@ export type ImageViewerList = { images: ChatImage[]; index: number };
 
 /**
  * The viewer itself, for a list its opener keeps: the page sheet (`PageSheet.tsx`) opens it over the
- * page with the page's pictures, without touching the transcript's viewer.
+ * page with the page's pictures, without touching the transcript's viewer. Media Gen opens it with no chat.
  */
 export function ImageViewerModal({
   chat,
   viewer,
   onChange,
 }: {
-  chat: RustChat;
+  chat: RustChat | null;
   viewer: ImageViewerList | null;
   onChange: (next: ImageViewerList | null) => void;
 }) {
@@ -228,7 +228,7 @@ export function ImageViewerModal({
                   copied={completed === 'Path copied'}
                   onCopied={() => setCompleted('Path copied')}
                   onTryAgain={
-                    image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
+                    chat !== null && image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
                       ? () => chat.dispatch({ type: 'loadImage', path: image.path as string })
                       : undefined
                   }
