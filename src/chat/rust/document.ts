@@ -1297,9 +1297,6 @@ export type CompactBeforeSendOffer = {
   open: boolean;
   tokens: number;
   tokensLabel: string;
-  /** How full the chat is, e.g. "330K of 1M tokens (33%)". */
-  sizeLabel?: string | null;
-  idleLabel?: string | null;
   title: string;
   detail: string;
   /** What the countdown runs when it ends: the user's last pick (`send` before any). */
