@@ -587,7 +587,7 @@ export function moreActionsRows({
         ];
       }
       case 'export':
-        // The chat's own Export dialog (NativeChatScreen), on the sessions the long-press menu offers it for.
+        // The chat's own Handoff / Export dialog (NativeChatScreen), on the sessions the long-press menu offers it for.
         return (sessionRows === undefined || sessionRows('export').length > 0) && serves('exportTranscript')
           ? [layoutRow(id, { type: 'host', action: 'exportTranscript' })]
           : [];
