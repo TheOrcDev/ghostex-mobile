@@ -318,6 +318,20 @@ export function queuePageAnswers(
   queue({ machine, page, pageId, body, title, queuedAt: Date.now() });
 }
 
+/**
+ * Lets the Inbox and the open chats show the page as being changed from the tap on, while the request still waits
+ * for its files (`PageChangeBox.tsx`), or (`asked` false) take that back.
+ */
+export function notePageChange(machine: MachineConnectionTarget, pageId: string, title: string, asked: boolean): void {
+  noteAskedPage(pageId, asked ? 'onItsWay' : 'notSent');
+  notifyPageSubmit(
+    machine.id,
+    asked
+      ? { type: 'pageChangePending', pageId, title, note: '', atMs: Date.now() }
+      : { type: 'pageChangeFailed', pageId, error: '' },
+  );
+}
+
 /** Takes a page's request for a change from the sheet, the same way. */
 export function queuePageChange(
   machine: MachineConnectionTarget,
