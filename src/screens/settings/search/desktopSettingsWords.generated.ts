@@ -151,6 +151,22 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "broadcastAutoOn": {
+    "title": "Turn on Broadcast mode automatically",
+    "subtitle": "Broadcast mode turns on by itself while Ghostex shares this computer's screen or your phone records its screen, and off again when that stops. Off: only you turn it on. It syncs to your other computers and your phone.",
+    "options": [],
+    "keywords": [
+      "privacy",
+      "broadcast privacy",
+      "screenshot mode",
+      "screen sharing",
+      "screen recording",
+      "live stream",
+      "streamer mode",
+      "streaming",
+      "obs"
+    ]
+  },
   "chatComposerContextRing": {
     "title": "Context ring in the phone's chat box",
     "subtitle": "Show how full the agent's context is as a ring in the phone's chat box. Off, it stays in ••• › More. On the computer the Session Details button at the top of the window shows it.",

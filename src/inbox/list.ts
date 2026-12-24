@@ -12,6 +12,8 @@ export type InboxAnswer = {
   label: string;
   description?: string;
   recommended?: boolean;
+  /** It goes on in the chat (a prepared message waits there), so the chat opens on it. */
+  opensChat?: boolean;
   /** `primary` for the one that goes ahead (Allow). */
   tone?: string;
   command: unknown;
@@ -122,6 +124,7 @@ function itemOf(row: Fields): InboxItem {
           label: text(answer.label),
           description: text(answer.description),
           recommended: answer.recommended === true,
+          opensChat: answer.opensChat === true,
           tone: text(answer.tone),
           command: answer.command,
         }))
@@ -227,16 +230,20 @@ export type MachineInbox = {
 
 /**
  * Joins every computer's list, each in its own project order. An offline computer's rows leave until it is back.
- * `leaving` are the items a tap just answered (`inboxItemKey`).
+ * `leaving` are the items a tap just answered (`inboxItemKey`), `asked` whether a Live page was just asked to be changed.
  */
-export function joinedInbox(machines: readonly MachineInbox[], leaving: ReadonlySet<string>): InboxList {
+export function joinedInbox(
+  machines: readonly MachineInbox[],
+  leaving: ReadonlySet<string>,
+  asked: (machineId: string, pageId: string) => boolean,
+): InboxList {
   const projects: InboxProject[] = [];
   const offline: string[] = [];
   const listing: string[] = [];
   for (const machine of machines) {
     const { order } = machine;
     if (machine.projects === undefined || order === undefined) continue;
-    const listed = machine.projects.map((project) => withoutLeaving(project, leaving));
+    const listed = machine.projects.map((project) => withoutLeaving(project, leaving, asked));
     if (!machine.online) {
       if (listed.some((project) => !project.muted && !project.leftOut && open(project))) offline.push(machine.name);
       continue;
@@ -263,16 +270,27 @@ export function joinedInbox(machines: readonly MachineInbox[], leaving: Readonly
   };
 }
 
-function withoutLeaving(project: InboxProject, leaving: ReadonlySet<string>): InboxProject {
-  if (leaving.size === 0) return project;
+function withoutLeaving(
+  project: InboxProject,
+  leaving: ReadonlySet<string>,
+  asked: (machineId: string, pageId: string) => boolean,
+): InboxProject {
   const stays = (row: { sessionId: string; id: string }): boolean => !leaving.has(inboxItemKey(project.machineId, row));
-  const pings = project.pings.filter(stays);
+  const listed = (row: InboxItem): boolean =>
+    stays(row) && !(row.page !== null && asked(project.machineId, row.page.id));
+  const pings = project.pings.filter(listed);
+  const review = project.review.filter(listed);
+  const finished = project.finished.filter(listed);
+  const kept = pings.length + review.length + finished.length;
+  if (leaving.size === 0 && kept === project.pings.length + project.review.length + project.finished.length) {
+    return project;
+  }
   return {
     ...project,
     unread: Math.max(0, project.unread - (project.pings.length - pings.length)),
     pings,
-    review: project.review.filter(stays),
-    finished: project.finished.filter(stays),
+    review,
+    finished,
     snoozed: project.snoozed.filter(stays),
   };
 }

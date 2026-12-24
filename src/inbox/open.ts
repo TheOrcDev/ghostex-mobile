@@ -13,3 +13,9 @@ export function openInboxItem({ machineId }: InboxProject, { sessionId, id, fini
   if (!finished) aimAskDetails(attachSessionKey(machineId, sessionId), id);
   openDeepLink(sessionDeepLink({ machineId, sessionId, ...(finished ? {} : { view: 'question' as const }) }));
 }
+
+/** The chat on its own, not aimed at one of its questions: a prepared message waits in its box. */
+export function openInboxChat({ machineId }: InboxProject, { sessionId }: InboxItem): void {
+  const { openDeepLink } = require('../app/deepLinks') as typeof DeepLinksModule;
+  openDeepLink(sessionDeepLink({ machineId, sessionId }));
+}

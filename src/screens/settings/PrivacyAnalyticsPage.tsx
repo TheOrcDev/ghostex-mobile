@@ -36,6 +36,7 @@ import {
 import { useSettingsStore } from '../../settings/store';
 import {
   broadcastAutoOriginLabel,
+  setBroadcastAutoOn,
   setBroadcastModeByHand,
   useBroadcastAutoOn,
   useBroadcastMode,
@@ -57,10 +58,10 @@ import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { Masked } from '../../broadcast/Masked';
 
 /** Android tells apps about a screen recording from version 15 on; before that only a mirrored screen is seen. */
-const BROADCAST_AUTO_CAPTION =
+const BROADCAST_AUTO_DETAIL =
   Platform.OS === 'android' && Number(Platform.Version) < 35
-    ? 'Turns on automatically while this phone mirrors its screen. Turn it on yourself before you record: this Android version does not tell apps about a recording.'
-    : 'Turns on automatically while this phone records or mirrors its screen.';
+    ? "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording."
+    : "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.";
 
 type SyncedSettingState = { kind: 'loading' } | ReadAnalyticsSettingResult;
 type PreviewState = { kind: 'idle' } | { kind: 'loading' } | TelemetryPreviewResult;
@@ -241,10 +242,15 @@ export default function PrivacyAnalyticsPage() {
           value={broadcastMode}
           onValueChange={(next) => void setBroadcastModeByHand(next)}
         />
-        {broadcastAutoOn ? <Caption>{BROADCAST_AUTO_CAPTION}</Caption> : null}
         {broadcastMode && broadcastAutoLabel !== null ? <Caption>{broadcastAutoLabel}</Caption> : null}
+        <ToggleRow
+          label="Turn on Broadcast mode automatically"
+          detail={BROADCAST_AUTO_DETAIL}
+          value={broadcastAutoOn}
+          onValueChange={(next) => void setBroadcastAutoOn(next)}
+        />
         {!settingsSyncThroughPhone ? (
-          <Caption>Settings Sync through this phone is off, so this switch applies to this phone only.</Caption>
+          <Caption>Settings Sync through this phone is off, so these switches apply to this phone only.</Caption>
         ) : null}
         <Caption>
           Passwords that look like words, text inside pictures, and other apps can still show. To see a hidden value,

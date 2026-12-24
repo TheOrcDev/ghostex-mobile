@@ -44,18 +44,25 @@ export const PAGE_SCRIPT = `(() => {
   // The page's Send and Archive hand their answers to the app, which keeps and posts them while the
   // sheet closes on the tap (pageAnswers.ts; \`handOff\` in server/src/visual_pages/theme.rs). Answers
   // larger than gxserver takes (1 MiB) stay with the page, which posts them and shows the refusal.
-  Object.defineProperty(window, '__ghostexHostSubmit', {
-    value: (message) => {
-      try {
-        const parsed = JSON.parse(message);
-        if (!parsed || typeof parsed.body !== 'string' || new Blob([parsed.body]).size > 1024 * 1024) return false;
-        send({ type: 'submit', path: String(parsed.path || ''), body: parsed.body, title: String(parsed.title || '') });
-        return true;
-      } catch (_) {
-        return false;
-      }
-    },
-  });
+  // \`__ghostexHostChange\` takes "Ask for changes" the same way (\`requestChanges\` there); its body
+  // may bring pictures the page had not saved yet, so it has room for a few.
+  const offer = (name, limit, take) =>
+    Object.defineProperty(window, name, {
+      value: (message) => {
+        try {
+          const parsed = JSON.parse(message);
+          if (!parsed || typeof parsed.body !== 'string' || new Blob([parsed.body]).size > limit) return false;
+          take({ path: String(parsed.path || ''), body: parsed.body, title: String(parsed.title || '') }, parsed);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      },
+    });
+  offer('__ghostexHostSubmit', 1024 * 1024, (sent) => send({ type: 'submit', ...sent }));
+  offer('__ghostexHostChange', 24 * 1024 * 1024, (sent, parsed) =>
+    send({ type: 'change', ...sent, changeId: String(parsed.changeId || ''), note: String(parsed.note || '') }),
+  );
   // The page's theme for the sheet's ⋯ menu (Dark, Light), which holds the page's switch
   // (\`window.__ghostexTheme\`, server/src/visual_pages/kit.rs): sent once the kit is up and again
   // whenever the page's theme changes. A page from an older gxserver has no such call and sends nothing.
@@ -211,6 +218,8 @@ export type PageMessage =
   | { type: 'close' }
   /** The page handed over its answers (`__ghostexHostSubmit`): `body` is what it would post to `/answers`. */
   | { type: 'submit'; path: string; body: string; title: string }
+  /** The page handed over a request for a change (`__ghostexHostChange`): `body` is what it would post to `/request-changes`. */
+  | { type: 'change'; path: string; body: string; title: string; changeId: string; note: string }
   /** The page started sending its answers (`body` is what it posts to `/answers`). */
   | { type: 'sending'; body: string }
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
@@ -340,6 +349,18 @@ export function readPageMessage(payload: string): PageMessage | null {
       path: message.path,
       body: message.body,
       title: typeof message.title === 'string' ? message.title : '',
+    };
+  }
+  if (message.type === 'change') {
+    if (typeof message.path !== 'string' || typeof message.body !== 'string') return null;
+    if (typeof message.changeId !== 'string' || message.changeId.length === 0) return null;
+    return {
+      type: 'change',
+      path: message.path,
+      body: message.body,
+      title: typeof message.title === 'string' ? message.title : '',
+      changeId: message.changeId,
+      note: typeof message.note === 'string' ? message.note : '',
     };
   }
   if (message.type === 'dictate') {

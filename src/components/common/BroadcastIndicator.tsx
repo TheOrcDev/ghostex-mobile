@@ -16,6 +16,8 @@ import { showAlert } from './dialog/alert';
 import { shownSshPairings, useSshPairings } from '../../machines/sshPairing';
 import {
   setBroadcastModeByHand,
+  turnOffBroadcastModeAndStopAutomatic,
+  useBroadcastAutoOn,
   useBroadcastMode,
   useBroadcastModeAuto,
 } from '../../settingsSync/broadcastMode';
@@ -25,6 +27,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 export default function BroadcastIndicator() {
   const active = useBroadcastMode();
   const autoSource = useBroadcastModeAuto();
+  const autoOn = useBroadcastAutoOn();
   const asked = useBroadcastPillPlace();
   // The pairing card lies over the top of every screen, its Hide button at the right; the usual place is clear of it.
   const pairingCardUp = useSshPairings((state) => shownSshPairings(state).length > 0);
@@ -49,12 +52,24 @@ export default function BroadcastIndicator() {
       [
         { text: 'Keep broadcasting', style: 'cancel' },
         {
-          text: 'Turn off',
+          text: autoOn ? 'Turn off for now' : 'Turn off',
           style: 'destructive',
           onPress: () => {
             void setBroadcastModeByHand(false);
           },
         },
+        // The desktop pill's second menu row (apps/desktop/src/app/titlebar/broadcast_menu.rs).
+        ...(autoOn
+          ? [
+              {
+                text: 'Turn off and stop turning on automatically',
+                style: 'destructive' as const,
+                onPress: () => {
+                  void turnOffBroadcastModeAndStopAutomatic();
+                },
+              },
+            ]
+          : []),
       ],
     );
   };
