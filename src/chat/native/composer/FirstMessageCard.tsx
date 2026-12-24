@@ -15,7 +15,8 @@
  */
 
 import { Masked } from '../../../broadcast/Masked';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import MarkdownBox from '../../../components/common/MarkdownBox';
+import { Pressable, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
@@ -31,6 +32,8 @@ const DEGRADED_COLOR = '#f5a524';
 const BUTTON_HEIGHT = 32;
 const TEXT_SIZE = 15;
 const TEXT_LINE_HEIGHT = 21;
+/** The whole message scrolls inside the card past this. */
+const EXPANDED_HEIGHT = 10 * TEXT_LINE_HEIGHT;
 
 export function FirstMessageCard({
   document,
@@ -72,11 +75,7 @@ export function FirstMessageCard({
         ) : null}
       </View>
       {!hasText ? null : expanded ? (
-        <ScrollView style={styles.scroll} nestedScrollEnabled alwaysBounceVertical={false}>
-          <Text style={styles.text} selectable>
-            {message}
-          </Text>
-        </ScrollView>
+        <MarkdownBox text={message} breaks onChat maxHeight={EXPANDED_HEIGHT} />
       ) : (
         <Text style={styles.text} numberOfLines={collapsedLines} ellipsizeMode="tail">
           {preview}
@@ -187,7 +186,6 @@ const useStyles = themedStyles((P) => ({
   title: { color: P.foreground, fontSize: 12.5, lineHeight: 18, fontWeight: '600', flexShrink: 0 },
   note: { flex: 1, minWidth: 0, color: P.muted, fontSize: 12.5, lineHeight: 18 },
   text: { color: P.primary, fontSize: TEXT_SIZE, lineHeight: TEXT_LINE_HEIGHT },
-  scroll: { maxHeight: 10 * TEXT_LINE_HEIGHT },
   footer: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingVertical: 4, borderRadius: 6 },
   togglePressed: { opacity: 0.6 },

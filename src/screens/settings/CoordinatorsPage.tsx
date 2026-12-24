@@ -607,7 +607,7 @@ function CoordinatorsBody({
                           ? (playbook?.sections ?? []).map((section) => (
                               <LinkRow
                                 key={section.id}
-                                title={`## ${section.heading}`}
+                                title={section.heading}
                                 description={sectionStatusLine(section)}
                                 onPress={() => {
                                   setEditError(null);
@@ -771,7 +771,7 @@ function CoordinatorsBody({
                   ? (playbook?.sections ?? []).map((section) => (
                       <LinkRow
                         key={section.id}
-                        title={`## ${section.heading}`}
+                        title={section.heading}
                         description={sectionStatusLine(section)}
                         onPress={() => {
                           setEditError(null);

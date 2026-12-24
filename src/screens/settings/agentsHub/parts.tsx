@@ -10,6 +10,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { Glyph } from '../../../chat/native/cards/icons';
 import { showToast } from '../../../components/common/appToast';
+import MarkdownBox from '../../../components/common/MarkdownBox';
 import { resolveAgentIconId } from '../../../contract/mobileSummary/agentIcons';
 import { AgentsHubCopy } from '../../../copy/agentsHub';
 import { t } from '../../../i18n';
@@ -321,17 +322,34 @@ export function HubButton({
   );
 }
 
-/** A file's text, read only, in a box that scrolls inside the page. */
-export function TextBox({ label, text, maxHeight = 320 }: { label?: string; text: string; maxHeight?: number }) {
+/**
+ * A file's text, read only, in a box that scrolls inside the page: as it is written (two copies compared), or as the
+ * Markdown it is (`markdown`).
+ */
+export function TextBox({
+  label,
+  text,
+  maxHeight = 320,
+  markdown = false,
+}: {
+  label?: string;
+  text: string;
+  maxHeight?: number;
+  markdown?: boolean;
+}) {
   const appearance = useAppearance();
   return (
     <View style={[local.box, { borderColor: appearance.border, backgroundColor: appearance.input }]}>
       {label ? <Text style={[local.boxLabel, { color: appearance.muted }]}>{label}</Text> : null}
-      <ScrollView style={{ maxHeight }} nestedScrollEnabled>
-        <Text selectable style={[local.mono, { color: appearance.foreground }]}>
-          {text}
-        </Text>
-      </ScrollView>
+      {markdown ? (
+        <MarkdownBox text={text} maxHeight={maxHeight} />
+      ) : (
+        <ScrollView style={{ maxHeight }} nestedScrollEnabled>
+          <Text selectable style={[local.mono, { color: appearance.foreground }]}>
+            {text}
+          </Text>
+        </ScrollView>
+      )}
     </View>
   );
 }
