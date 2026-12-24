@@ -1,7 +1,7 @@
 /** Settings › Permissions › Changes by agents: what agents changed on this computer, each with Undo. */
 
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
@@ -30,12 +30,15 @@ export function AgentChangesSection({ machine }: { machine: MachineConnectionTar
   const [undoing, setUndoing] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Counts the reads, so one that started before an Undo never puts its older list back.
+  const reads = useRef(0);
+
   useFocusEffect(
     useCallback(() => {
-      let live = true;
-      void readAgentChanges(machine).then((next) => live && setChanges(next));
+      const read = ++reads.current;
+      void readAgentChanges(machine).then((next) => read === reads.current && setChanges(next));
       return () => {
-        live = false;
+        reads.current++;
       };
     }, [machine]),
   );
@@ -45,7 +48,9 @@ export function AgentChangesSection({ machine }: { machine: MachineConnectionTar
   const undo = async (id: number) => {
     setUndoing(id);
     setError(await undoAgentChange(machine, id));
-    setChanges((await readAgentChanges(machine)) ?? changes);
+    const read = ++reads.current;
+    const next = await readAgentChanges(machine);
+    if (read === reads.current && next !== null) setChanges(next);
     setUndoing(null);
   };
 

@@ -90,24 +90,30 @@ const plainObject = (v: unknown): v is Record<string, unknown> =>
   Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The task a thread rule is about, which no two rules share; null for any other list item. */
-function ruleCase(item: unknown): string | null {
-  if (!plainObject(item) || !('model' in item) || typeof item.when !== 'string') return null;
-  return item.when.trim().toLowerCase() || null;
+/** What tells one rule of a list from the others: a standing rule's id, or the task a thread rule is about. Null for any other list item. */
+function ruleKey(item: unknown): string | null {
+  if (!plainObject(item)) return null;
+  if (typeof item.id === 'string' && item.id.trim()) return 'id ' + item.id.trim();
+  if (!('model' in item) || typeof item.when !== 'string' || !item.when.trim()) return null;
+  return 'when ' + item.when.trim().toLowerCase();
 }
 
-const sameCase = (list: unknown[], item: unknown) => {
-  const wanted = ruleCase(item);
-  return wanted === null ? undefined : list.find((other) => ruleCase(other) === wanted);
+const sameRule = (list: unknown[], item: unknown) => {
+  const wanted = ruleKey(item);
+  return wanted === null ? undefined : list.find((other) => ruleKey(other) === wanted);
 };
+
+/** Picked together: a model belongs to its agent and an effort to its model. */
+const ONE_PICK = ['agent', 'model', 'effort'];
 
 /** Where the rule open at `edit` is once `before` became `now` (one past the last is Everything else); null when it is gone. */
 function movedEdit(edit: number | null, before: unknown[], now: unknown[]): number | null {
   if (edit === null) return null;
   if (edit >= before.length) return now.length;
   const rule = before[edit];
-  const wanted = ruleCase(rule);
-  const index = now.findIndex((other) => same(other, rule) || (wanted !== null && ruleCase(other) === wanted));
+  const wanted = ruleKey(rule);
+  const exact = now.findIndex((other) => same(other, rule));
+  const index = exact >= 0 ? exact : now.findIndex((other) => wanted !== null && ruleKey(other) === wanted);
   return index < 0 ? null : index;
 }
 
@@ -116,10 +122,11 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
   if (plainObject(draft) && plainObject(latest)) {
     const was = plainObject(old) ? old : {};
     const out: Record<string, unknown> = {};
+    const picked = ONE_PICK.every((k) => k in draft) && ONE_PICK.some((k) => !same(draft[k], was[k]));
     for (const k of new Set([...Object.keys(draft), ...Object.keys(latest)])) {
       if (!(k in draft) && k in was) continue; // Removed by the user.
       if (!(k in latest) && k in draft && same(draft[k], was[k])) continue;
-      out[k] = rebase(was[k], draft[k], latest[k]);
+      out[k] = picked && ONE_PICK.includes(k) ? draft[k] : rebase(was[k], draft[k], latest[k]);
     }
     return out;
   }
@@ -129,10 +136,10 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
     const has = (list: unknown[], item: unknown) => list.some((other) => same(other, item));
     return [
       ...draft
-        .filter((item) => has(latest, item) || !has(old, item) || sameCase(latest, item) !== undefined)
+        .filter((item) => has(latest, item) || !has(old, item) || sameRule(latest, item) !== undefined)
         .map((item) => {
-          const was = sameCase(old, item);
-          const now = sameCase(latest, item);
+          const was = sameRule(old, item);
+          const now = sameRule(latest, item);
           return was !== undefined && now !== undefined ? rebase(was, item, now) : item;
         }),
       // A rule the user removed or renamed stays that way.
@@ -140,8 +147,8 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
         (item) =>
           !has(old, item) &&
           !has(draft, item) &&
-          sameCase(old, item) === undefined &&
-          sameCase(draft, item) === undefined,
+          sameRule(old, item) === undefined &&
+          sameRule(draft, item) === undefined,
       ),
     ];
   }

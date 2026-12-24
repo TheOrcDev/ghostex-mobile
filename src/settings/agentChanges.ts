@@ -12,7 +12,8 @@ import { machineNameById } from '../machines/store';
 const READ_TIMEOUT_MS = 12_000;
 /** Undoing can write settings or files, which takes longer than reading the list. */
 const UNDO_TIMEOUT_MS = 30_000;
-const READ_LIMIT = 100;
+/** Every change the computer keeps. */
+const READ_LIMIT = 500;
 
 export type AgentChange = {
   id: number;
