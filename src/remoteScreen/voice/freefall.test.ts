@@ -87,6 +87,7 @@ function sampleState(overrides: Record<string, unknown> = {}): Record<string, un
     error: null,
     installVersion: null,
     installStep: null,
+    cuaDriver: null,
     ...overrides,
   };
 }

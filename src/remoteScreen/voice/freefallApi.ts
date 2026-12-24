@@ -55,6 +55,16 @@ export type FreefallErrorDetail = {
   lines: string[];
 };
 
+/** The computer's Cua driver is behind, or its update runs or just ended; `null` with nothing to say. */
+export type FreefallCuaDriver = {
+  state: 'available' | 'updating' | 'updated' | 'failed';
+  step: string | null;
+  current: string | null;
+  latest: string | null;
+  betterBrowserControl: boolean;
+  message: string | null;
+};
+
 /** Full remote-visible state returned by `/api/freefallCommand` and `freefallStateChanged`. */
 export type FreefallRemoteState = {
   enabled: boolean;
@@ -80,6 +90,8 @@ export type FreefallRemoteState = {
   error: FreefallErrorDetail | null;
   installVersion: string | null;
   installStep: string | null;
+  /** Always `null` from a computer whose Ghostex doesn't look at the Cua driver yet. */
+  cuaDriver: FreefallCuaDriver | null;
 };
 
 export type FreefallCommandError = {
@@ -103,7 +115,9 @@ export type FreefallCommandParams =
   | { action: 'setTalking'; down: boolean }
   | { action: 'answerConfirm'; id: string; approved: boolean }
   | { action: 'install' }
-  | { action: 'retry' };
+  | { action: 'retry' }
+  | { action: 'updateCuaDriver' }
+  | { action: 'dismissCuaDriver' };
 
 /** Minimal WebSocket shape used by `openFreefallStream`, compatible with RN WebSocket and test doubles. */
 export interface FreefallSocketLike {
@@ -209,6 +223,20 @@ function parseErrorDetail(value: unknown): FreefallErrorDetail | null {
   return { message, lines: stringList(value.lines) };
 }
 
+function parseCuaDriver(value: unknown): FreefallCuaDriver | null {
+  if (!isObject(value)) return null;
+  const state = value.state;
+  if (state !== 'available' && state !== 'updating' && state !== 'updated' && state !== 'failed') return null;
+  return {
+    state,
+    step: trimmedOrNull(value.step),
+    current: trimmedOrNull(value.current),
+    latest: trimmedOrNull(value.latest),
+    betterBrowserControl: value.betterBrowserControl === true,
+    message: trimmedOrNull(value.message),
+  };
+}
+
 /**
  * Parses a `/api/freefallCommand` result or `freefallStateChanged` frame into a typed snapshot.
  * Returns `null` only when `value` is not an object at all.
@@ -259,6 +287,7 @@ export function parseFreefallState(value: unknown): FreefallRemoteState | null {
     error: phase === 'failed' ? parseErrorDetail(value.error) : null,
     installVersion: phase === 'needsInstall' ? trimmedOrNull(value.installVersion) : null,
     installStep: phase === 'installing' ? trimmedOrNull(value.installStep) : null,
+    cuaDriver: parseCuaDriver(value.cuaDriver),
   };
 }
 
@@ -399,6 +428,14 @@ export function installFreefall(transport: FreefallTransport): Promise<FreefallC
 
 export function retryFreefall(transport: FreefallTransport): Promise<FreefallCommandResult> {
   return sendFreefallCommand(transport, { action: 'retry' });
+}
+
+export function updateFreefallCuaDriver(transport: FreefallTransport): Promise<FreefallCommandResult> {
+  return sendFreefallCommand(transport, { action: 'updateCuaDriver' });
+}
+
+export function dismissFreefallCuaDriver(transport: FreefallTransport): Promise<FreefallCommandResult> {
+  return sendFreefallCommand(transport, { action: 'dismissCuaDriver' });
 }
 
 function defaultOpenSocket(url: string, headers: Record<string, string>): FreefallSocketLike {
