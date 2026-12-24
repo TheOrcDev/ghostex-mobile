@@ -20,8 +20,11 @@ import { arr, asJson, isTrue, num, obj, str } from './json';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { PulseDot, Spinner } from './primitives';
 import { remoteWorkerComputer, remoteWorkerNotice } from './remoteWorker';
+import { useComputerLook } from '../../../machines/computerIcons';
+import type { ComputerLook } from '../../../machines/computerLook';
+import { machineNameById, useMachinesStore } from '../../../machines/store';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
-import { useServerComputerDrawing } from '../transcript/mentionedSession';
+import { useServerMachineId } from '../transcript/mentionedSession';
 import { showAlert } from '../../../components/common/dialog/alert';
 
 /** A sheet's first line under its title: the panel's muted detail and an optional ornament. */
@@ -194,6 +197,7 @@ function ThreadRow({ row, chat, onDone }: { row: unknown; chat: RustChat; onDone
   const branch = str(row, 'branch');
   // A worker on another computer: the phone cannot open it, so a tap says where it runs.
   const computer = remoteWorkerComputer(row);
+  const runsOn = useWorkerComputer(row, computer, chat.machine?.id ?? '');
   const status = str(row, 'status');
   const isPaused = status === 'paused' && !isTrue(row, 'working') && !isTrue(row, 'needsApproval');
   const showApprovalTag = !isPaused && isTrue(row, 'needsApproval');
@@ -213,7 +217,9 @@ function ThreadRow({ row, chat, onDone }: { row: unknown; chat: RustChat; onDone
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={computer !== null ? `Worker ${title}, runs on ${computer}` : `Open worker ${title}`}
+      accessibilityLabel={computer !== null
+          ? `Worker ${title}, runs on ${computer}`
+          : `Open worker ${title}${runsOn !== null ? `, runs on ${runsOn.name}` : ''}`}
       accessibilityHint={nowLine.length > 0 ? 'Long press to show where its work item stands' : undefined}
       onPress={openThread}
       onLongPress={nowLine.length > 0 ? () => setNowShown((was) => !was) : undefined}
@@ -234,7 +240,7 @@ function ThreadRow({ row, chat, onDone }: { row: unknown; chat: RustChat; onDone
       </View>
       <View style={styles.threadText}>
         <View style={styles.threadTitleLine}>
-          <WorkerPill row={row} title={title} remote={computer !== null} />
+          <WorkerPill row={row} title={title} look={runsOn?.look ?? null} />
           {showApprovalTag ? (
             <Text style={styles.approvalTag}>{NEEDS_APPROVAL_LABEL}</Text>
           ) : null}
@@ -323,20 +329,38 @@ function ThreadStats({
 }
 
 /**
+ * The computer a Workers row runs on, its icon and its name, on every row while more than one computer is connected;
+ * null with a single one. `remote` is the computer's name when it is not the chat's own (`homeMachineId`).
+ *
+ * CDXC:Coordinators 2026-12-24 SEE-ALSO: the user's decision ("weird we dont show the machine icon for each of these")
+ * on `worker_computer` in the desktop's gx_chat/session_directory.rs.
+ */
+function useWorkerComputer(
+  row: unknown,
+  remote: string | null,
+  homeMachineId: string,
+): { look: ComputerLook; name: string } | null {
+  const serverMachineId = useServerMachineId(remote !== null ? str(row, 'serverId') : '');
+  const machineId = remote !== null ? serverMachineId : homeMachineId;
+  const look = useComputerLook(machineId);
+  const several = useMachinesStore((state) => state.machines.length > 1);
+  if (remote !== null) return { look, name: remote };
+  return several && machineId.length > 0 ? { look, name: machineNameById(machineId) } : null;
+}
+
+/**
  * A worker's name as the session pill a mention draws (`SessionPill`): its agent's logo when the core
- * names it, its title, and the computer's icon for a worker on another computer (the name is in the
- * row's label and the notice a tap gives). The row's own dot left of it is its state, so the pill
+ * names it, its title, and the icon of the computer it runs on (`useWorkerComputer`; the name is in
+ * the row's label). The row's own dot left of it is its state, so the pill
  * has none.
  *
  * CDXC:SessionChat 2026-11-13 DECISION: User, answering the session-mention design page: Q3063 "the same look spreads to message cards and the Workers popover, where they name a session", and Q3060's "for a session on another computer, show only that computer's icon, not its whole name". Supersedes the plain title followed by the computer's name.
  */
-function WorkerPill({ row, title, remote }: { row: unknown; title: string; remote: boolean }) {
+function WorkerPill({ row, title, look }: { row: unknown; title: string; look: ComputerLook | null }) {
   const styles = useStyles();
   const theme = useTranscriptTheme();
   const icon = str(row, 'agentIcon');
   const coordinator = isTrue(row, 'coordinator');
-  // That computer's own icon (CDXC:SessionChat 2026-11-14, `SessionPill`).
-  const computerDrawing = useServerComputerDrawing(remote ? str(row, 'serverId') : '');
   return (
     <View style={styles.workerPill}>
       {coordinator ? (
@@ -347,7 +371,7 @@ function WorkerPill({ row, title, remote }: { row: unknown; title: string; remot
       <Text style={styles.threadTitle} numberOfLines={1}>
         {title}
       </Text>
-      {remote ? <ComputerIconGlyph drawing={computerDrawing} size={11} color={theme.muted} /> : null}
+      {look !== null ? <ComputerIconGlyph look={look} size={11} color={theme.muted} /> : null}
     </View>
   );
 }

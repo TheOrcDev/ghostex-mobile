@@ -367,7 +367,7 @@ export function UnifiedCard({
   const hasScreenArt = useHasScreenArtBackdrop(ink.light);
   // Its computer's icon while more than one computer is connected (the desktop card's, cards.rs).
   const computerBadge =
-    computerIcon !== null ? <ComputerIconGlyph drawing={computerIcon} size={ds(12)} color={ink.muted} /> : null;
+    computerIcon !== null ? <ComputerIconGlyph look={computerIcon} size={ds(12)} color={ink.muted} /> : null;
   const pullRequest =
     prNumber !== null ? (
       <View style={styles.pullRequest}>

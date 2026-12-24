@@ -9,7 +9,7 @@ import type { ContextMenuItem } from '../components/sessions/ContextMenu';
 import { Glyph } from '../chat/native/transcript/icons';
 import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
 import { CloudGlyph } from '../components/sessions/icons';
-import { computerIconDrawing, useComputerIconsStore } from '../machines/computerIcons';
+import { computerLook, useComputerIconsStore } from '../machines/computerIcons';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { SidebarPalette } from '../theme/palette';
 import { loadCloudWhere, setCloudWhere, useCloudWhereStore } from './where';
@@ -76,7 +76,7 @@ export function cloudWhereItems(
       label: computer !== undefined ? machineDisplayLabel(computer) : 'Your computer',
       icon:
         iconFacts !== undefined ? (
-          <ComputerIconGlyph drawing={computerIconDrawing(iconFacts)} size={14} color={SidebarPalette.MUTED} />
+          <ComputerIconGlyph look={computerLook(iconFacts)} size={14} color={SidebarPalette.MUTED} />
         ) : (
           <Glyph name="device-desktop" size={14} color={SidebarPalette.MUTED} />
         ),

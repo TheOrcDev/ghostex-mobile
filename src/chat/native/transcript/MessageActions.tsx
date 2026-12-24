@@ -198,7 +198,16 @@ export function AttachingLine({ message, end = true }: { message: ProjectedMessa
  * the queued prompt now; Unsend, left of it where the agent can give the message back,
  * takes it out of the agent's queue into the composer and spins while it does.
  */
-export function DeliveryIndicator({ message, inline = false }: { message: ProjectedMessage; inline?: boolean }) {
+export function DeliveryIndicator({
+  message,
+  inline = false,
+  start = false,
+}: {
+  message: ProjectedMessage;
+  inline?: boolean;
+  /** Beside a message on the left, so on its right. */
+  start?: boolean;
+}) {
   const { dispatch, main, theme } = useTranscriptEnv();
   const flags = useTranscriptFlags();
   const delivery = message.startupDelivery;
@@ -212,7 +221,7 @@ export function DeliveryIndicator({ message, inline = false }: { message: Projec
   const attaching = flags.attaching.get(message.id)?.status === true;
   const unsending = main ? flags.unsending.get(message.id) : undefined;
   if (unsending !== undefined)
-    return <UnsendControls waiting={unsending} style={inline ? styles.inlineIndicator : styles.indicator} />;
+    return <UnsendControls waiting={unsending} start={start} style={inline ? styles.inlineIndicator : styles.indicator} />;
   if (attaching) {
     return (
       <View style={[styles.indicatorRow, inline ? styles.inlineIndicator : styles.indicator]}>
