@@ -1591,6 +1591,31 @@ export const FeedbackCopy = localized({
 } as const);
 
 /** The one-time notice on a TestFlight install: 11.8.0 is the last TestFlight build (src/updates/testFlightNotice.ts). */
+/** The ☰ menu's More › Ghostex docs, which opens ghostex.dev/docs in the browser. */
+export const GhostexDocsCopy = localized({
+  menuLabel: 'Ghostex docs',
+  failedTitle: "Couldn't open the docs",
+  failed: 'Open ghostex.dev in your browser.',
+} as const);
+
+/** A project's More › Autopilot row (machines/projectAutopilot.ts). */
+export const ProjectAutopilotCopy = localized({
+  on: 'Autopilot is on for this project.',
+  off: 'Autopilot is off for this project.',
+  failedTitle: "Autopilot didn't change",
+  failed: "Your computer didn't save it. Try again.",
+} as const);
+
+/** A coordinator's Details › Notes. */
+export const CoordinatorNotesCopy = localized({
+  passedOn: 'The coordinator passes on the notes a thread needs when it briefs it.',
+} as const);
+
+/** What became of a failed dictation's recording, at the end of its message (voice/dictation.ts `keptSentence`). */
+export const DictationKeptCopy = localized({
+  onComputer: 'Your recording is on your computer, in Settings > Dictation > Past recordings.',
+} as const);
+
 export const TestFlightNoticeCopy = localized({
   title: 'Switch to the App Store version',
   body: 'This is the last TestFlight build. New versions of Ghostex come only on the App Store now, so please switch. Install it from the App Store without deleting this app first, and your computers and sessions stay as they are.',
@@ -2807,7 +2832,7 @@ export const AutomationsCopy = localized({
   runNowFailed: 'Could not run automation.',
   markReadFailed: 'Could not mark run read.',
   archiveFailed: 'Could not archive run.',
-  settingsSearchBreadcrumb: 'Menu › Automations',
+  settingsSearchBreadcrumb: 'Menu › More › Automations',
   settingsSearchDescription: 'See, pause, resume and run each computer’s scheduled automations, runs and triage.',
 } as const);
 

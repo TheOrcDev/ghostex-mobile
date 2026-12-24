@@ -1330,6 +1330,7 @@ export type ProjectOwnAction =
   | 'projectActions'
   | 'files'
   | 'automations'
+  | 'autopilot'
   | 'projectDetails'
   | 'moveProjectUp'
   | 'moveProjectDown'
@@ -1352,6 +1353,8 @@ export type ProjectMenuInput = {
   own: readonly ProjectOwnAction[];
   /** Own rows drawn but greyed (Move Project Up on the first project…). */
   ownDisabled: readonly ProjectOwnAction[];
+  /** Whether Autopilot covers the project; null where it has no row (../../machines/projectAutopilot.ts). */
+  autopilot: boolean | null;
   /** The project's folders for its Folders row; null for a project without one (a bot's, Main Hub, No project). */
   folders: ProjectFoldersInput | null;
 };
@@ -1544,9 +1547,20 @@ export function buildProjectMenu(input: ProjectMenuInput, layout: SessionMenuLay
           },
         ];
       case 'fullReload':
-        return input.sessions.length > 0
-          ? [layoutRow(layout, 'fullReload', command({ type: 'fullReloadProjectZmxSessions', groupId }))]
-          : [];
+        return [
+          ...(input.sessions.length > 0
+            ? [layoutRow(layout, 'fullReload', command({ type: 'fullReloadProjectZmxSessions', groupId }))]
+            : []),
+          // The desktop's More › Autopilot, right after Full Reload as there; the phone's own layout names no place for it.
+          ...(input.autopilot === null
+            ? []
+            : [
+                {
+                  ...layoutRow(layout, 'autopilot', { type: 'projectOwn', action: 'autopilot' }),
+                  checked: input.autopilot,
+                },
+              ]),
+        ];
       case 'closeInactive':
         return [
           {
