@@ -37,7 +37,7 @@ import {
 import { COMMAND_ICONS } from '../../assets/tablerIcons.generated';
 import { MORE_DETAILS_LINE, sessionLinkText, sessionMentionText } from './sessionMention';
 import { claudeCloudPageUrl } from '../../contract/claudeCloud';
-import { sessionAgentName } from '../../contract/mobileSummary/agentIcons';
+import { agentFamilyIcon, sessionAgentName } from '../../contract/mobileSummary/agentIcons';
 import { t } from '../../i18n';
 import { hasBackgroundWork } from '../../components/sessions/sessionStatus';
 import type { SessionWorkLinks, WorkLinkKind } from '../../commands/ghostexCli';
@@ -303,6 +303,8 @@ function transcriptAgent(candidates: readonly string[]): string | null {
       case 'hermes agent':
         return 'hermes';
       case 'opencode':
+      case 'neon-hub':
+      case 'neon hub':
         return 'opencode';
       case 'pi':
       case 'omp':
@@ -347,7 +349,7 @@ function isLocalAcpAgentLabel(label: string): boolean {
 /** gx-core `supports_full_reload`, the rule this computer's own rows use. */
 function supportsFullReload(session: GhostexSession, agentIcon: string): boolean {
   if (agentIcon === 'antigravity-cli') return session.agentSessionId.trim().length > 0;
-  return ['codex', 'claude', 'copilot', 'opencode', 'pi', 'cursor-cli'].includes(agentIcon);
+  return ['codex', 'claude', 'copilot', 'opencode', 'pi', 'cursor-cli'].includes(agentFamilyIcon(agentIcon));
 }
 
 type SessionCapabilities = {
@@ -386,7 +388,7 @@ function sessionCapabilities(session: GhostexSession): SessionCapabilities {
       terminal &&
       !draft &&
       hasProject &&
-      transcriptAgent([session.agentName, session.agentIcon, session.agent]) !== null,
+      transcriptAgent([session.agentName, agentFamilyIcon(agentIcon), session.agent]) !== null,
     canFork: terminal && !draft && canForkAgentSession(agentIcon, session.nonCliMode),
     canFullReload: terminal && !draft && supportsFullReload(session, agentIcon),
     // gx-core `full_menu` shows Make Coordinator on the same sessions gxserver can promote: an
@@ -600,6 +602,7 @@ function formatIdentifier(value: string): string {
     codex: 'Codex',
     copilot: 'Copilot',
     'cursor-cli': 'Cursor CLI',
+    neon: 'Neon Hub',
     opencode: 'OpenCode',
     pi: 'Pi',
     terminal: 'Terminal',

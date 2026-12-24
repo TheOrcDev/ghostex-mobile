@@ -13,17 +13,17 @@ import { optimisticChangeResourceKey, type OptimisticInventoryChange } from '../
 import { useInventoryStore } from '../inventory/store';
 import type { MachineRecord } from '../machines/store';
 import { useTerminalStore } from '../terminal/sessions';
-import type { GhostexSession } from '../contract/mobileSummary';
+import { agentFamilyIcon, type GhostexSession } from '../contract/mobileSummary';
 
 /** Agent icons whose sessions gxserver can fork (desktop sidebar parity, gx-core `supports_fork`). */
 export const FORK_AGENT_ICONS = ['codex', 'claude', 'copilot', 'pi', 'empryo', 'grok-build', 'muse'];
 
 /**
- * Whether gxserver can fork a session of this agent icon: the agents above, and OpenCode while it runs
- * Native (gx-core `supports_fork`; OpenCode forks only through its Native host).
+ * Whether gxserver can fork a session of this agent icon: the agents above, and OpenCode (Neon Hub too) while
+ * it runs Native (gx-core `supports_fork`; OpenCode forks only through its Native host).
  */
 export function canForkAgentSession(agentIcon: string, nonCliMode: boolean | undefined): boolean {
-  return FORK_AGENT_ICONS.includes(agentIcon) || (agentIcon === 'opencode' && nonCliMode === true);
+  return FORK_AGENT_ICONS.includes(agentIcon) || (agentFamilyIcon(agentIcon) === 'opencode' && nonCliMode === true);
 }
 
 /**

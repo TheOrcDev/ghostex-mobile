@@ -53,9 +53,12 @@ if (supportedAgents.length === 0) {
  * CDXC:SessionChat 2026-09-16 DECISION:
  * User: the React Native app must support chat for the same agents as the GPUI app.
  * ZCode and OpenClaude were in the generated support list but resolved to terminal in the native app, hiding the chat toggle.
+ * An entry that is an icon id has to resolve as an icon only: Neon Hub's `neon` is no agent's name.
  */
 const unrecognizedAgents = supportedAgents.filter(
-  (agentId) => resolveAgentIconId(agentId) === 'terminal' || resolveAgentIconId(undefined, agentId) === 'terminal',
+  (agentId) =>
+    resolveAgentIconId(agentId) === 'terminal' ||
+    (resolveAgentIconId(agentId) !== agentId && resolveAgentIconId(undefined, agentId) === 'terminal'),
 );
 if (unrecognizedAgents.length > 0) {
   throw new Error(`Mobile agent resolution hides chat for supported agents: ${unrecognizedAgents.join(', ')}`);

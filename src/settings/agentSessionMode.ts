@@ -66,6 +66,7 @@ export function canonicalNativeModeFamily(raw: string): NativeModeFamily | null 
       return 'antigravity';
     case 'opencode':
     case 'opencode-cli':
+    case 'neon-hub':
       return 'opencode';
     case 'grok':
     case 'grok-build':

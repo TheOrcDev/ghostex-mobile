@@ -2,4 +2,4 @@
 // SESSION_CHAT_SUPPORTED_AGENTS in the Ghostex main repo's packages/shared/session-chat.ts.
 // Regenerate with `bun run generate:chat-agents`.
 
-export const SESSION_CHAT_SUPPORTED_AGENT_IDS: readonly string[] = ["antigravity","antigravity-cli","agy","claude","openclaude","codex","copilot","cursor","empryo","opencode","grok","grok-build","hermes","hermes-agent","muse","muse-code","pi","omp","zcode","freebuff","dsh","dsh-tui","kiro","kiro-cli","fx","acp","command-code","commandcode"];
+export const SESSION_CHAT_SUPPORTED_AGENT_IDS: readonly string[] = ["antigravity","antigravity-cli","agy","claude","openclaude","codex","copilot","cursor","empryo","opencode","neon-hub","neon","grok","grok-build","hermes","hermes-agent","muse","muse-code","pi","omp","zcode","freebuff","dsh","dsh-tui","kiro","kiro-cli","fx","acp","command-code","commandcode"];

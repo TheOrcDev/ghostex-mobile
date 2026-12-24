@@ -46,6 +46,7 @@ export { displayStatus, normalizeStatusToken } from './status';
 export { formatLastActive } from './recency';
 export {
   AGENT_NAME_ALIASES,
+  agentFamilyIcon,
   agentIconTint,
   isCustomAgentId,
   resolveAgentArtId,

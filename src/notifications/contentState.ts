@@ -176,6 +176,14 @@ export function computersNeedingUpdate(sources: readonly ActivitySource[]): stri
     .map((source) => source.machineId);
 }
 
+/**
+ * The marks are images inside the installed iOS extension, which has none for Neon Hub, so its rows draw the logo of
+ * OpenCode, the agent it runs, as the computer's own Live Activity pushes do (server/src/live_activity/content.rs).
+ */
+function liveActivityArt(icon: AgentArtId): AgentArtId {
+  return icon === 'neon' ? 'opencode' : icon;
+}
+
 export function candidateFor(
   machineId: string,
   session: GhostexSession,
@@ -190,9 +198,8 @@ export function candidateFor(
   // An open question card counts only from a computer that announces the field; the counted questions always.
   const question = hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer);
   const waitsOnUser = session.awaitingApproval || question;
-  const agentIcon = resolveAgentArtId(
-    session.agentIcon,
-    session.agentName.length > 0 ? session.agentName : session.agent,
+  const agentIcon = liveActivityArt(
+    resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent),
   );
   const base = {
     target: { machineId, sessionId: session.sessionId },

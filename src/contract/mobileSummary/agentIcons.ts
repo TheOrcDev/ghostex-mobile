@@ -31,6 +31,7 @@ export type AgentIconId =
   | 'hermes-agent'
   | 'kiro'
   | 'muse'
+  | 'neon'
   | 'omp'
   | 'openclaude'
   | 'opencode'
@@ -62,6 +63,7 @@ const AGENT_ICON_TINTS: Record<AgentIconId, string> = {
   'hermes-agent': '#F3C46B',
   kiro: '#A6E3FF',
   muse: '#0082FB',
+  neon: '#37C38F',
   omp: '#C8FF62',
   openclaude: '#f0a68a',
   opencode: '#6D96C0',
@@ -116,6 +118,8 @@ export const AGENT_NAME_ALIASES: Readonly<Record<string, AgentIconId>> = {
   muse: 'muse',
   'muse code': 'muse',
   'muse-code': 'muse',
+  'neon-hub': 'neon',
+  'neon hub': 'neon',
   omp: 'omp',
   'oh my pi': 'omp',
   qoder: 'qoder',
@@ -138,6 +142,19 @@ export const AGENT_NAME_ALIASES: Readonly<Record<string, AgentIconId>> = {
 
 function isKnownAgentIconId(value: string): value is AgentIconId {
   return Object.prototype.hasOwnProperty.call(AGENT_ICON_TINTS, value);
+}
+
+/**
+ * An icon id that is also the word for its agent. `neon` is not: Neon Hub (Neon the Postgres company, neon.com) goes
+ * by its whole name, and "neon" alone is as well Gemini 4 Neon, the model Antigravity runs.
+ */
+function isAgentNameIconId(value: string): value is AgentIconId {
+  return value !== 'neon' && isKnownAgentIconId(value);
+}
+
+/** The icon of the agent this one runs as: Neon Hub is OpenCode under its own name, logo and models. */
+export function agentFamilyIcon(icon: string): string {
+  return icon === 'neon' || icon === 'neon-hub' ? 'opencode' : icon;
 }
 
 /**
@@ -164,7 +181,7 @@ export function resolveAgentIconId(agentIcon?: string, agentName?: string): Agen
   if (name.length > 0) {
     const aliased = AGENT_NAME_ALIASES[name];
     if (aliased !== undefined) return aliased;
-    if (isKnownAgentIconId(name)) return name;
+    if (isAgentNameIconId(name)) return name;
   }
   return 'terminal';
 }
@@ -194,6 +211,7 @@ const AGENT_ICON_NAMES: Partial<Record<AgentIconId, string>> = {
   'hermes-agent': 'Hermes Agent',
   kiro: 'Kiro CLI',
   muse: 'Muse Code',
+  neon: 'Neon Hub',
   omp: 'OMP',
   openclaude: 'OpenClaude',
   opencode: 'OpenCode',
@@ -211,7 +229,7 @@ const AGENT_ICON_NAMES: Partial<Record<AgentIconId, string>> = {
 function builtInAgentName(name: string): string {
   const id = name.toLowerCase();
   if (name !== id || id === 'claude-cloud' || id === 'claude (cloud)') return name;
-  const icon = isKnownAgentIconId(id) ? id : AGENT_NAME_ALIASES[id];
+  const icon = isAgentNameIconId(id) ? id : AGENT_NAME_ALIASES[id];
   return (icon !== undefined && AGENT_ICON_NAMES[icon]) || name;
 }
 

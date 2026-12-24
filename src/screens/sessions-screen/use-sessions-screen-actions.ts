@@ -30,7 +30,7 @@ import { createdSessionId, GhostexCliFailure, runGhostexCli } from '../../compon
 import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { claudeCloudPageUrl } from '../../contract/claudeCloud';
 import { projectKeyForSession, type ProjectHeaderItem } from '../../contract/grouping';
-import { resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
+import { agentFamilyIcon, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
 import { ActionCopy, NewSessionCopy, ProgressCopy, ProjectRenameCopy, RenameCopy, SessionCopy } from '../../copy';
 import { isDemoMachine } from '../../demo/identity';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
@@ -238,7 +238,7 @@ export function useSessionsScreenActions({
                 ? 'hermes'
                 : rawIcon === 'grok-build'
                   ? 'grok'
-                  : rawIcon;
+                  : agentFamilyIcon(rawIcon);
         const presentation: Record<string, unknown> = {
           agent: canonicalAgent,
           sessionAgentId: matched?.agentId ?? chatLaunch.sessionAgentId ?? chatLaunch.agentId,

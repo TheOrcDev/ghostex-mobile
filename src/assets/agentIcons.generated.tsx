@@ -2,7 +2,7 @@
 // retired Android app's ic_ghostex_agent_*.xml drawables; that folder is gone, so the script can no
 // longer run. Add a new agent's icon here by porting its desktop packages/core-ui/assets/<id>.svg
 // (the way codebuddy, kiro, muse, omp, openclaude, qoder, rovo-dev, zcode, freebuff, empryo, dsh,
-// claude-cloud, command-code, fx and acp were added), tinted with the `color` prop unless the icon keeps its own colours.
+// claude-cloud, command-code, fx, acp and neon were added), tinted with the `color` prop unless the icon keeps its own colours.
 import * as React from 'react';
 import Svg, { Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
 
@@ -106,6 +106,14 @@ function IconHermesAgent({ size, color }: AgentIconProps) {
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <Path d="M 4 3 L 8 3 L 8 9.2 L 16 9.2 L 16 3 L 20 3 L 20 21 L 16 21 L 16 12.8 L 8 12.8 L 8 21 L 4 21 L 4 3 Z" fill={color} />
       <Path d="M 9.5 5.2 L 12 2 L 14.5 5.2 L 9.5 5.2 Z" fill={color} />
+    </Svg>
+  );
+}
+
+function IconNeon({ size, color }: AgentIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 64 64">
+      <Path d="M63 0.0177909V63.5526L38.4178 42.2501V63.5526H0V0L63 0.0177909ZM7.72251 55.8389H30.6953V25.3238L55.2779 47.0476V7.72922L7.72251 7.71559V55.8389Z" fill={color} />
     </Svg>
   );
 }
@@ -295,6 +303,7 @@ export const AGENT_ICONS: Record<string, (props: AgentIconProps) => React.JSX.El
   'hermes-agent': IconHermesAgent,
   'kiro': IconKiro,
   'muse': IconMuse,
+  'neon': IconNeon,
   'omp': IconOmp,
   'openclaude': IconOpenclaude,
   'opencode': IconOpencode,
