@@ -1354,7 +1354,6 @@ export const DocsCopy = localized({
   noTextMatchesDetail: 'No file here has this text. Files that Git ignores and copied-in code are not searched.',
   textSearchCapped: (limit: number) =>
     t('Showing the first {limit} matches. Type more to narrow them.').replace('{limit}', String(limit)),
-  textSearchOld: 'Update Ghostex on the computer to search the text in its files from the phone.',
   /** Under "Update Ghostex on <computer>" on the update card. */
   textSearchOldDetail: 'Its Ghostex is too old to search the text in files. Searching names still works.',
   recentSection: 'Recently changed',

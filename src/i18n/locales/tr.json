@@ -3487,6 +3487,5 @@
  "Search the text in files": "Dosyalardaki metni ara",
  "Show {count} more": "{count} tane daha göster",
  "Showing the first {limit} matches. Type more to narrow them.": "İlk {limit} eşleşme gösteriliyor. Daraltmak için daha fazla yazın.",
- "The phone can’t show this kind of picture.": "Telefon bu tür görselleri gösteremez.",
- "Update Ghostex on the computer to search the text in its files from the phone.": "Dosyalarındaki metni telefondan aramak için bilgisayardaki Ghostex'i güncelleyin."
+ "The phone can’t show this kind of picture.": "Telefon bu tür görselleri gösteremez."
 }

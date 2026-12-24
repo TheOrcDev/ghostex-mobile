@@ -8,7 +8,6 @@
  * apps/desktop/src/app/native_docs/project_search.rs (the desktop's Search view).
  */
 
-import { DocsCopy } from '../copy';
 import { isRecord } from '../docs/entries';
 import { baseName } from '../docs/paths';
 import type { BrowserFile } from './list';
@@ -54,13 +53,14 @@ function parseFile(value: unknown): TextMatchFile | null {
   return { file: { path, name: baseName(path), displayPath: path, size: null, modifiedAt: null }, matches };
 }
 
-/** Searches the project's text for `query`, only in files of the picked `types` when there are any. */
+/** Searches the project's text for `query`, only in files of the picked `types` when there are any; `'tooOld'` when the
+ * computer's Ghostex is from before this search. */
 export async function searchProjectText(
   rpc: DocsRpc,
   projectId: string,
   query: string,
-  types: readonly TypeFilter[],
-): Promise<TextSearchAnswer> {
+  types: readonly TypeFilter[]
+): Promise<TextSearchAnswer | 'tooOld'> {
   const extensions = TYPE_FILTERS.filter((filter) => types.includes(filter.id)).flatMap((filter) => filter.extensions);
   let result: Record<string, unknown>;
   try {
@@ -70,10 +70,7 @@ export async function searchProjectText(
       maxMatches: TEXT_MATCH_LIMIT,
     });
   } catch (failure) {
-    // A Ghostex from before the search answers that it has no such action.
-    if (/unsupported files action/iu.test(failure instanceof Error ? failure.message : '')) {
-      throw new Error(DocsCopy.textSearchOld);
-    }
+    if (/unsupported files action/iu.test(failure instanceof Error ? failure.message : '')) return 'tooOld';
     throw failure;
   }
   const files = (Array.isArray(result.files) ? result.files : []).map(parseFile).filter((file) => file !== null);

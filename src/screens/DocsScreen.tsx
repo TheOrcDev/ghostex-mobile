@@ -162,7 +162,7 @@ type RowMenu =
 type SearchState = {
   key: string;
   names: SearchAnswer | null;
-  text: TextSearchAnswer | null;
+  text: TextSearchAnswer | 'tooOld' | null;
   error: string | null;
 };
 
@@ -473,7 +473,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   const rows = useMemo<Row[]>(() => {
     if (searchKey !== null) {
       if (searched === null) return [{ kind: 'status', key: 'searching', text: DocsCopy.searching }];
-      if (searched.error === DocsCopy.textSearchOld) return [{ kind: 'update', key: 'update' }];
+      if (searched.text === 'tooOld') return [{ kind: 'update', key: 'update' }];
       if (searched.text !== null) return textSearchRows(searched.text, projectName, showHidden, allLines);
       if (searched.names === null) {
         return [

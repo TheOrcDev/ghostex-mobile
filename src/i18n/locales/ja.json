@@ -3487,6 +3487,5 @@
  "Search the text in files": "ファイル内のテキストを検索",
  "Show {count} more": "さらに {count} 件を表示",
  "Showing the first {limit} matches. Type more to narrow them.": "最初の {limit} 件を表示しています。絞り込むには、さらに入力してください。",
- "The phone can’t show this kind of picture.": "スマートフォンではこの種類の画像を表示できません。",
- "Update Ghostex on the computer to search the text in its files from the phone.": "スマートフォンからファイル内のテキストを検索するには、コンピューターの Ghostex をアップデートしてください。"
+ "The phone can’t show this kind of picture.": "スマートフォンではこの種類の画像を表示できません。"
 }
