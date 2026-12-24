@@ -39,6 +39,8 @@ export type InboxItem = {
   answers: InboxAnswer[] | null;
   /** The command that marks a finished item read. */
   read: unknown;
+  /** For something the reader should look at (gx-chat-core `inbox_review`); null for the rest. */
+  review: { pill: string; icon: string; what: string; opened: boolean; approve: unknown } | null;
   /** The computer's print of what it offers, sent back with an answer so it never lands on something else. */
   offer: string;
   /** Why the last answer did not go through. */
@@ -66,6 +68,8 @@ export type InboxProject = {
   /** The pings not marked read. */
   unread: number;
   pings: InboxItem[];
+  /** The finished items to look at, between the pings and the rest of what is finished. */
+  review: InboxItem[];
   finished: InboxItem[];
   snoozed: InboxSnoozed[];
 };
@@ -78,6 +82,7 @@ export type InboxList = {
   /** The unread pings of the projects shown: the number on the Inbox row. */
   count: number;
   pings: number;
+  review: number;
   finished: number;
   /** The computers that cannot be reached and had something waiting when last read. */
   offline: string[];
@@ -92,6 +97,7 @@ export const EMPTY_INBOX: InboxList = {
   shown: [],
   count: 0,
   pings: 0,
+  review: 0,
   finished: 0,
   offline: [],
   machines: [],
@@ -107,6 +113,8 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 function itemOf(row: Fields): InboxItem {
   const allows = fields(row.allows);
+  const review = fields(row.review);
+  const approve = fields(review.approve).command;
   const answers =
     // Several answers at once are picked in the chat.
     row.multiple !== true && Array.isArray(row.answers) && row.answers.length > 0
@@ -138,6 +146,16 @@ function itemOf(row: Fields): InboxItem {
     busy: row.busy === true,
     answers,
     read: row.read ?? null,
+    review:
+      typeof row.review === 'object' && row.review !== null
+        ? {
+            pill: text(review.pill),
+            icon: text(review.icon),
+            what: text(review.what),
+            opened: review.opened === true,
+            approve: approve ?? null,
+          }
+        : null,
     offer: text(row.offer),
     refused: text(row.refused),
   };
@@ -145,25 +163,29 @@ function itemOf(row: Fields): InboxItem {
 
 /** One computer's answer to `/api/readInbox`, as the phone keeps it. */
 export function parseInbox(machineId: string, answer: unknown): InboxProject[] {
-  return list(fields(answer).projects).map((project) => ({
-    key: `${machineId}:${text(project.projectId)}`,
-    machineId,
-    projectId: text(project.projectId),
-    name: text(project.name),
-    muted: project.muted === true,
-    leftOut: project.leftOut === true,
-    unread: typeof project.unread === 'number' ? project.unread : 0,
-    pings: list(project.pings).map(itemOf),
-    finished: list(project.finished).map(itemOf),
-    snoozed: list(project.snoozed).map((row) => ({
-      id: text(row.id),
-      sessionId: text(row.sessionId),
-      title: text(row.title),
-      back: text(row.back),
-      unsnooze: row.unsnooze ?? null,
-      offer: text(row.offer),
-    })),
-  }));
+  return list(fields(answer).projects).map((project) => {
+    const finished = list(project.finished).map(itemOf);
+    return {
+      key: `${machineId}:${text(project.projectId)}`,
+      machineId,
+      projectId: text(project.projectId),
+      name: text(project.name),
+      muted: project.muted === true,
+      leftOut: project.leftOut === true,
+      unread: typeof project.unread === 'number' ? project.unread : 0,
+      pings: list(project.pings).map(itemOf),
+      review: finished.filter((item) => item.review !== null),
+      finished: finished.filter((item) => item.review === null),
+      snoozed: list(project.snoozed).map((row) => ({
+        id: text(row.id),
+        sessionId: text(row.sessionId),
+        title: text(row.title),
+        back: text(row.back),
+        unsnooze: row.unsnooze ?? null,
+        offer: text(row.offer),
+      })),
+    };
+  });
 }
 
 /** An item's key over every computer. */
@@ -175,12 +197,12 @@ export type InboxEntry = { project: InboxProject; item: InboxItem };
 
 /**
  * Everything shown, in the order Catch up goes through it: project by project as listed, in each the chats with pings
- * before those that only finished something, and in each chat its pings before its finished work.
+ * before those with something to review and those that only finished something, and each chat's own items the same way.
  */
 export function inboxInOrder(inbox: InboxList): InboxEntry[] {
   return inbox.shown.flatMap((project) => {
     const chats = new Map<string, InboxEntry[]>();
-    for (const item of [...project.pings, ...project.finished]) {
+    for (const item of [...project.pings, ...project.review, ...project.finished]) {
       if (item.sessionId.length === 0) continue;
       const entries = chats.get(item.sessionId);
       if (entries === undefined) chats.set(item.sessionId, [{ project, item }]);
@@ -190,7 +212,8 @@ export function inboxInOrder(inbox: InboxList): InboxEntry[] {
   });
 }
 
-const open = (project: InboxProject): boolean => project.pings.length + project.finished.length > 0;
+const open = (project: InboxProject): boolean =>
+  project.pings.length + project.review.length + project.finished.length > 0;
 
 export type MachineInbox = {
   machineId: string;
@@ -232,6 +255,7 @@ export function joinedInbox(machines: readonly MachineInbox[], leaving: Readonly
     shown,
     count: sum((project) => project.unread),
     pings: sum((project) => project.pings.length),
+    review: sum((project) => project.review.length),
     finished: sum((project) => project.finished.length),
     offline,
     machines: listing,
@@ -247,6 +271,7 @@ function withoutLeaving(project: InboxProject, leaving: ReadonlySet<string>): In
     ...project,
     unread: Math.max(0, project.unread - (project.pings.length - pings.length)),
     pings,
+    review: project.review.filter(stays),
     finished: project.finished.filter(stays),
     snoozed: project.snoozed.filter(stays),
   };
