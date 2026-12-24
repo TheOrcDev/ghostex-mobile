@@ -29,17 +29,18 @@ export type InboxStop = {
   project: string;
   chat: string;
   pings: number;
+  review: number;
   finished: number;
 };
 
 /** What comes after a run, as the chat core takes it (`tour`). */
 export type TourNext = { name: string; waits: string; sameProject: boolean } | null;
 
-/** The chats a Catch up goes through: project by project as shown, those with pings before those only finished. */
+/** The chats a Catch up goes through: project by project as shown, those with pings, then with something to review, then only finished. */
 export function inboxStops(inbox: InboxList): InboxStop[] {
   return inbox.shown.flatMap((project) => {
     const stops = new Map<string, InboxStop>();
-    for (const item of [...project.pings, ...project.finished]) {
+    for (const item of [...project.pings, ...project.review, ...project.finished]) {
       if (item.sessionId.length === 0) continue;
       const stop = stops.get(item.sessionId) ?? {
         key: attachSessionKey(project.machineId, item.sessionId),
@@ -49,9 +50,11 @@ export function inboxStops(inbox: InboxList): InboxStop[] {
         project: project.name,
         chat: item.chat,
         pings: 0,
+        review: 0,
         finished: 0,
       };
-      if (item.finished) stop.finished += 1;
+      if (item.review !== null) stop.review += 1;
+      else if (item.finished) stop.finished += 1;
       else stop.pings += 1;
       stops.set(item.sessionId, stop);
     }
@@ -121,7 +124,7 @@ export function inboxTourNext(key: string): TourNext | undefined {
   const sameProject = next.machineId === now.on.machineId && next.projectId === now.on.projectId;
   return {
     name: sameProject && next.chat.length > 0 ? next.chat : next.project,
-    waits: InboxCopy.waits(next.pings, next.finished),
+    waits: InboxCopy.waits(next.pings, next.finished, next.review),
     sameProject,
   };
 }

@@ -19,7 +19,7 @@ import type { ChatDocument } from '../../rust/document';
 import { FoldChevron } from '../transcript/foldChevron';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { Glyph } from './icons';
+import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
@@ -42,6 +42,8 @@ import { useDropWaitingReply, useQuestionReplyOwner } from '../transcript/Questi
  */
 export function StatusRowMark({ row, inFinished, size }: { row: JsonRecord; inFinished: boolean; size: number }) {
   const P = useTranscriptTheme();
+  const review = obj(row.review);
+  if (review !== null) return <Glyph name={reviewIcon(review)} size={size} color={reviewColor(P.light)} />;
   const note = isTrue(row, 'note');
   const suggestion = note && str(row, 'noteKind') === 'suggestion';
   // Finished's rows take its count's green (user: "color icons under finished with green pls").
@@ -52,6 +54,25 @@ export function StatusRowMark({ row, inFinished, size }: { row: JsonRecord; inFi
       color={inFinished ? '#2fa865' : P.cardMuted}
     />
   );
+}
+
+/** Review's blue: its count, its rows' marks and the closed bar's eye (desktop inbox_statuses.rs `review_blue`). */
+export function reviewColor(light: boolean): string {
+  return light ? '#2563eb' : '#60a5fa';
+}
+
+/** Why an item waits in Review, as its mark (gx-chat-core `inbox_review::mark`). */
+export function reviewIcon(review: { icon?: unknown }): GlyphName {
+  switch (review.icon) {
+    case 'git-pull-request':
+      return 'git-pull-request';
+    case 'photo':
+      return 'photo';
+    case 'file-text':
+      return 'file';
+    default:
+      return 'eye';
+  }
 }
 
 /** Whether a status row sits under Finished (gx-chat-core `inbox_statuses::kind_of`). */
@@ -116,6 +137,7 @@ export function StatusesSection({
   const count = typeof value.count === 'number' ? value.count : 0;
   // Finished's rows take its count's green (user: "color icons under finished with green pls").
   const finished = str(value, 'id') === 'finished';
+  const review = str(value, 'id') === 'review';
   const toggle = obj(value.toggle);
   const markAll = obj(value.markAllRead);
   const markAllCommand = obj(markAll?.command);
@@ -153,13 +175,22 @@ export function StatusesSection({
         <CountBadge
           count={count}
           light={P.light}
-          {...(str(value, 'id') === 'finished' ? { color: '#2fa865', backgroundColor: 'rgba(47,168,101,0.14)' } : {})}
+          {...(finished
+            ? { color: '#2fa865', backgroundColor: 'rgba(47,168,101,0.14)' }
+            : review
+              ? {
+                  color: reviewColor(P.light),
+                  backgroundColor: P.light ? 'rgba(37,99,235,0.12)' : 'rgba(96,165,250,0.16)',
+                }
+              : {})}
         />
       </Pressable>
       {/* Mark all as read is the header's own button, folded or not; no ⋯ is left here
           (CDXC:Coordinators 2026-12-12 in the main repo's gx-chat-core extras/inbox_pings.rs). */}
       <DockHeaderEnd open={open}>
-        {markAllCommand !== null ? <MarkAllReadButton command={markAllCommand} dispatch={dispatch} /> : null}
+        {markAllCommand !== null ? (
+          <MarkAllReadButton command={markAllCommand} dispatch={dispatch} label={str(markAll, 'label') || undefined} />
+        ) : null}
       </DockHeaderEnd>
     </Pressable>
   );
@@ -172,11 +203,31 @@ export function StatusesSection({
   const withdraw = obj(menuRow?.withdraw);
   if (withdraw !== null) menuRows.push({ label: 'Withdraw page', icon: 'file-minus', command: withdraw });
   const seen = obj(menuRow?.seen);
-  if (seen !== null) menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
+  const menuReview = obj(menuRow?.review);
+  if (menuReview !== null) {
+    arr(menuReview.menu).forEach((raw, index) => {
+      const entry = obj(raw);
+      const command = obj(entry?.command);
+      if (command !== null) {
+        menuRows.push({ label: str(entry, 'label'), icon: index === 0 ? 'check' : 'eye-off', command });
+      }
+    });
+  } else if (seen !== null) menuRows.push({ label: str(menuRow, 'seenLabel') || 'Seen', icon: 'check', command: seen });
   const body = (
     <View>
       {open
         ? rows.map((row) => {
+            if (obj(row.review) !== null) {
+              return (
+                <ReviewRow
+                  key={str(row, 'key')}
+                  row={row}
+                  dispatch={dispatch}
+                  onShow={onShow}
+                  onMenu={() => setMenuRow(row)}
+                />
+              );
+            }
             const openCommand = obj(row.open);
             const seenCommand = obj(row.seen);
             const note = isTrue(row, 'note');
@@ -301,6 +352,100 @@ export function StatusesSection({
     <View>
       {header}
       {body}
+    </View>
+  );
+}
+
+/**
+ * One item to review (desktop inbox_statuses.rs `dock_review_row`): its blue mark, its title and when it came, and
+ * under them why it is here and its one button, Open and then Approve once opened. A tap on the row opens it: a page
+ * as a page, the rest as its card in the dock's sheet, which says what to check. A long press has Approve and Nothing
+ * to check. An opened one stays, dimmed, until its button is pressed.
+ *
+ * CDXC:Coordinators 2026-12-24 SEE-ALSO: the user's decisions live in the main repo's
+ * packages/gx-chat-core/src/extras/inbox_review.rs.
+ */
+function ReviewRow({
+  row,
+  dispatch,
+  onShow,
+  onMenu,
+}: {
+  row: JsonRecord;
+  dispatch: (action: never) => void;
+  onShow: (key: string) => void;
+  onMenu: () => void;
+}) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const review = obj(row.review) ?? {};
+  const button = obj(review.button);
+  const title = str(row, 'title');
+  const pill = str(review, 'pill');
+  const sent = str(row, 'age') || str(row, 'sent');
+  const opened = isTrue(review, 'opened');
+  const openWith = (command: JsonRecord | null) => {
+    if (command !== null) dispatch(command as never);
+    else onShow(str(row, 'key'));
+    const onOpen = obj(review.onOpen);
+    if (onOpen !== null) dispatch(onOpen as never);
+  };
+  return (
+    <View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, pill, sent].filter((part) => part.length > 0).join(', ')}
+        {...workActions(onMenu)}
+        style={({ pressed }) => [styles.row, styles.withFooter, pressed && { backgroundColor: P.ink(0.04) }]}
+        onPress={() => openWith(isTrue(row, 'note') ? null : obj(row.open))}
+      >
+        <View style={inboxRow.line}>
+          <InboxRowIcon>
+            <StatusRowMark row={row} inFinished={false} size={13} />
+          </InboxRowIcon>
+          <View style={inboxRow.title}>
+            <Text style={[styles.rowTitle, opened && { color: P.cardMuted }]}>{title}</Text>
+          </View>
+          {sent.length > 0 ? <Text style={styles.rowSent}>{sent}</Text> : null}
+        </View>
+        <View style={[styles.rowMeta, styles.footer, styles.reviewFooter]}>
+          <View style={styles.reviewPill}>
+            <Text style={styles.reviewPillText} numberOfLines={1}>
+              {pill}
+            </Text>
+          </View>
+        </View>
+      </Pressable>
+      {button !== null ? (
+        <View style={styles.reviewButton}>
+          <WorkButton
+            keep
+            label={str(button, 'label')}
+            accessibilityLabel={`${str(button, 'label')}: ${title}`}
+            hitSlop={7}
+            onPress={() => {
+              const command = obj(button.command);
+              if (isTrue(review, 'opens')) openWith(command);
+              else if (command !== null) dispatch(command as never);
+            }}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** What the agent asked to have checked, in an item's card (desktop dock_row_card.rs). */
+export function WhatToCheck({ row, dispatch }: { row: JsonRecord; dispatch: (action: never) => void }) {
+  const P = useTranscriptTheme();
+  const styles = useStyles();
+  const review = obj(row.review);
+  const what = str(review, 'what');
+  if (what.length === 0) return null;
+  return (
+    <View style={styles.whatToCheck}>
+      <Text style={styles.whatLabel}>{str(review, 'whatLabel') || 'What to check'}</Text>
+      <WorkDescription text={what} color={P.cardMuted} title={str(row, 'title')} dispatch={dispatch} />
     </View>
   );
 }
@@ -543,6 +688,18 @@ const useStyles = themedStyles((P) => ({
   withFooter: { paddingBottom: 3 },
   footer: { paddingLeft: inboxRow.icon.width + inboxRow.line.gap },
   withSeen: { minHeight: 44, paddingRight: 44 },
+  reviewFooter: { minHeight: 44, paddingRight: 96 },
+  reviewPill: {
+    flexShrink: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: P.ink(0.07),
+  },
+  reviewPillText: { fontSize: 12, lineHeight: 16, color: P.cardMuted },
+  reviewButton: { position: 'absolute', bottom: 10, right: 8 },
+  whatToCheck: { marginTop: 10, gap: 2 },
+  whatLabel: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, fontWeight: '500', color: P.foreground },
   rowTitle: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE, color: P.foreground },
   rowMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowThread: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: P.cardMuted },

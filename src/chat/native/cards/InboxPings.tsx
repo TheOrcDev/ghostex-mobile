@@ -145,7 +145,16 @@ export function DockHeaderEnd({ open, children }: { open: boolean; children?: Re
  * name in a small bubble above it, as the desktop's tooltip does on hover. The tap never reaches
  * the header, so it does not fold the section.
  */
-export function MarkAllReadButton({ command, dispatch }: { command: JsonRecord; dispatch: (action: never) => void }) {
+export function MarkAllReadButton({
+  command,
+  dispatch,
+  label = MARK_ALL_READ_LABEL,
+}: {
+  command: JsonRecord;
+  dispatch: (action: never) => void;
+  /** What it does in this section (the core's `markAllRead.label`): "Approve all", "Mark seen". */
+  label?: string;
+}) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const [hint, setHint] = useState(false);
@@ -158,7 +167,7 @@ export function MarkAllReadButton({ command, dispatch }: { command: JsonRecord; 
     <View style={styles.markWrap}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={MARK_ALL_READ_LABEL}
+        accessibilityLabel={label}
         hitSlop={{ top: 11, bottom: 11, left: 8, right: 8 }}
         onPress={() => {
           setHint(false);
@@ -172,7 +181,7 @@ export function MarkAllReadButton({ command, dispatch }: { command: JsonRecord; 
       {hint ? (
         <View pointerEvents="none" style={styles.hint}>
           <Text style={styles.hintText} numberOfLines={1}>
-            {MARK_ALL_READ_LABEL}
+            {label}
           </Text>
         </View>
       ) : null}

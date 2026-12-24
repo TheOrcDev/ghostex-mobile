@@ -29,6 +29,7 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../component
 import { ChevronDownGlyph, ChevronRightGlyph, FilterGlyph } from '../components/sessions/icons';
 import { LetterTile, ProjectIcon } from '../components/sessions/rows';
 import { InboxCopy } from '../copy';
+import { reviewColor, reviewIcon } from '../chat/native/cards/InboxStatuses';
 import { inboxItemKey, type InboxItem, type InboxList, type InboxProject, type InboxSnoozed } from '../inbox/list';
 import {
   answerInboxItem,
@@ -81,6 +82,8 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
     entries.push({ type: 'project', key: project.key, project, folded });
     if (folded) continue;
     rows(project, project.pings);
+    // Never folded away with the finished work.
+    rows(project, project.review);
     if (project.finished.length === 0) continue;
     const key = `finished:${project.key}`;
     const open = flipped.has(key);
@@ -114,6 +117,7 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
 
 function markOf(item: InboxItem, light: boolean): { name: GlyphName; color: string } {
   const pink = askColor(light);
+  if (item.review !== null) return { name: reviewIcon(item.review), color: reviewColor(light) };
   if (item.finished) return { name: 'circle-check', color: answeredColor(light) };
   switch (item.kind) {
     case 'approval':
@@ -268,7 +272,7 @@ export default function InboxScreen({ navigation }: Props) {
       () =>
         inbox.projects.flatMap((project) => [
           project.name,
-          ...[...project.pings, ...project.finished].flatMap((item) => [
+          ...[...project.pings, ...project.review, ...project.finished].flatMap((item) => [
             item.title,
             item.from,
             item.detail,
@@ -292,6 +296,7 @@ export default function InboxScreen({ navigation }: Props) {
   );
   const pink = askColor(appearance.light);
   const green = answeredColor(appearance.light);
+  const blue = reviewColor(appearance.light);
   const pressedFill = colorWithOpacity(appearance.foreground, 7);
 
   /** The menu, from the list as it is now: a row that left closes it, a changed one shows what it offers now. */
@@ -339,7 +344,11 @@ export default function InboxScreen({ navigation }: Props) {
     }
     items.push(row('open', InboxCopy.openChat, () => openInChat(project, item)));
     if (item.busy) return items;
-    if (item.finished && item.read !== null) {
+    const { review } = item;
+    if (review !== null && review.approve !== null) {
+      const words = `${InboxCopy.approved}: ${masked(item.title)}`;
+      items.push(row('approve', InboxCopy.approve, () => void answerInboxItem(project, item, review.approve, words)));
+    } else if (item.finished && item.read !== null) {
       const words = `${InboxCopy.read}: ${masked(item.title)}`;
       items.push(row('read', InboxCopy.markRead, () => void answerInboxItem(project, item, item.read, words)));
     }
@@ -378,7 +387,7 @@ export default function InboxScreen({ navigation }: Props) {
         const Chevron = folded ? ChevronRightGlyph : ChevronDownGlyph;
         return (
           <HeldRow
-            label={InboxCopy.projectLabel(name, project.pings.length, project.finished.length)}
+            label={InboxCopy.projectLabel(name, project.pings.length, project.finished.length, project.review.length)}
             expanded={!folded}
             style={styles.project}
             pressedFill={pressedFill}
@@ -403,6 +412,14 @@ export default function InboxScreen({ navigation }: Props) {
                 backgroundColor={tint(pink, 0.14)}
               />
             ) : null}
+            {project.review.length > 0 ? (
+              <CountBadge
+                count={project.review.length}
+                light={appearance.light}
+                color={blue}
+                backgroundColor={tint(blue, 0.14)}
+              />
+            ) : null}
             {project.finished.length > 0 ? (
               <CountBadge
                 count={project.finished.length}
@@ -418,9 +435,11 @@ export default function InboxScreen({ navigation }: Props) {
         const { project, item } = entry;
         const mark = markOf(item, appearance.light);
         const title = masked(item.title);
+        // What is to review reads like a ping until it was opened.
+        const quiet = item.finished && item.review?.opened !== false;
         return (
           <HeldRow
-            label={[title, masked(item.from), age(item.at)].filter((part) => part.length > 0).join('. ')}
+            label={[title, item.review?.pill ?? '', masked(item.from), age(item.at)].filter((part) => part.length > 0).join('. ')}
             hint={InboxCopy.openChat}
             style={styles.item}
             pressedFill={pressedFill}
@@ -429,9 +448,14 @@ export default function InboxScreen({ navigation }: Props) {
           >
             <Glyph name={mark.name} size={18} color={mark.color} />
             <View style={styles.itemText}>
-              <Text numberOfLines={1} style={[styles.itemTitle, { color: item.finished ? muted : appearance.foreground }]}>
+              <Text numberOfLines={1} style={[styles.itemTitle, { color: quiet ? muted : appearance.foreground }]}>
                 {title}
               </Text>
+              {item.review !== null ? (
+                <Text numberOfLines={1} style={[styles.small, { color: muted }]}>
+                  {item.review.pill}
+                </Text>
+              ) : null}
               {item.refused.length > 0 ? (
                 <Text numberOfLines={2} style={[styles.small, { color: danger }]}>
                   {masked(item.refused)}
@@ -483,7 +507,7 @@ export default function InboxScreen({ navigation }: Props) {
       }
       case 'muted': {
         const { project } = entry;
-        const waits = InboxCopy.notCounted(project.pings.length, project.finished.length);
+        const waits = InboxCopy.notCounted(project.pings.length, project.finished.length, project.review.length);
         return (
           <View style={styles.foot}>
             <View style={styles.itemText}>
@@ -513,7 +537,7 @@ export default function InboxScreen({ navigation }: Props) {
     <>
       <View style={styles.top}>
         <Text numberOfLines={1} style={[styles.summary, { color: muted }]}>
-          {InboxCopy.summary(inbox.pings, inbox.finished)}
+          {InboxCopy.summary(inbox.pings, inbox.finished, inbox.review)}
         </Text>
         {inbox.shown.length > 0 ? (
           <SmallButton
