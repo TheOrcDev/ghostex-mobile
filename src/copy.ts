@@ -557,7 +557,7 @@ export const EasyConnectFallbackCopy = localized({
   askTitle: 'Fall back to Easy Connect?',
   /** `via` is how this phone reaches the computer otherwise: "Tailscale", or "SSH" for a plain SSH pairing. */
   askBody: (computer: string, via: string) =>
-    `When ${via} can't reach ${computer}, this phone can connect through Easy Connect instead. You can change this later on ${computer}'s page in Machines.`,
+    `When ${via} can't reach ${computer}, this phone can connect through Easy Connect instead. You can change this later on ${computer}'s page in Devices.`,
   yes: 'Fall back',
   no: "Don't fall back",
   label: 'Fall back to Easy Connect',
@@ -2613,8 +2613,8 @@ export const SshPairingCopy = localized({
     `This phone isn't approved on ${computer} yet, and nobody approved its last request in time. Tap Ask again, then approve it in Ghostex on ${computer}.`,
   lapsedRow: 'Not approved in time',
   meanwhile: 'Until then you can read everything here. Replying, Stop and typing wait for approval on the computer.',
-  hideHint: (computer: string) => `Hide puts this away. To see it again, open Machines and tap ${computer}.`,
-  hideHintMany: 'Hide puts this away. To see it again, open Machines and tap the computer.',
+  hideHint: (computer: string) => `Hide puts this away. To see it again, open Devices and tap ${computer}.`,
+  hideHintMany: 'Hide puts this away. To see it again, open Devices and tap the computer.',
   pairedTitle: (computer: string) => `Paired with ${computer}`,
   pairedRow: 'Paired',
   pairedBody: 'Replying, Stop and typing from this phone go through now.',
@@ -2628,7 +2628,7 @@ export const SshPairingCopy = localized({
   actionDenied: (computer: string) => `You denied this on ${computer}.`,
   actionLapsed: (computer: string) =>
     `This wasn't approved on ${computer} in time. Approve this phone on ${computer} once and it won't have to be.`,
-  /** The computer's page under Machines, while this phone isn't approved there. */
+  /** The computer's page under Devices, while this phone isn't approved there. */
   rowLabel: 'Approve this phone',
   rowDetail: (computer: string) =>
     `Not approved on ${computer} yet. Replying, Stop and typing wait for approval there.`,
