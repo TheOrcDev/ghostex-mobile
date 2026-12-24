@@ -42,7 +42,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -55,6 +55,7 @@ import { CollabShareMenu } from './CollabShareMenu';
 import { answeredColor } from './askCard';
 import { laterAction, removeAction, rowAge, statusLabel } from './questionAge';
 import type { SessionLinksChatPill } from '../sessionLinks';
+import { Glyph as ComposerGlyph } from '../composer/icons';
 import { Glyph as TranscriptGlyph } from '../transcript/icons';
 import { AgentFleetMenu, AgentTasksMenu, CoordinatorThreadsMenu } from './AgentPanels';
 import { BLOCKED_PILL, CoordinatorBoardMenu, type BoardFocus } from './CoordinatorBoard';
@@ -198,6 +199,8 @@ export function QuestionsMenu({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
+  // The core filters the rows on every key (`questionListSearch`); the field keeps its own text.
+  const [query, setQuery] = useState('');
   // The rows' ages are worded from the clock: redraw every 30 s while the list is open.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -215,7 +218,7 @@ export function QuestionsMenu({
   useEffect(() => {
     autoMore.current = false;
     askedAt.current = null;
-  }, [picked]);
+  }, [picked, query]);
   useEffect(
     () => () => {
       chat.dispatch({ type: 'questionListReset' });
@@ -244,8 +247,25 @@ export function QuestionsMenu({
   return (
     <View accessibilityLabel="Chat Resources" style={styles.questionsMenu}>
       <Text style={styles.questionsSummary}>{document.openQuestions?.summary ?? ''}</Text>
+      <View style={styles.questionsSearch}>
+        <ComposerGlyph name="search" size={14} color={P.cardMuted} />
+        <TextInput
+          accessibilityLabel="Search resources"
+          style={styles.questionsSearchInput}
+          value={query}
+          onChangeText={(text) => {
+            setQuery(text);
+            chat.dispatch({ type: 'questionListSearch', text });
+          }}
+          placeholder="Search"
+          placeholderTextColor={P.cardMuted}
+          autoCorrect={false}
+          autoCapitalize="none"
+        />
+      </View>
       <ScrollView
         nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
         scrollEventThrottle={64}
         onScroll={({ nativeEvent }) => {
           const { contentOffset, contentSize, layoutMeasurement } = nativeEvent;
@@ -256,7 +276,9 @@ export function QuestionsMenu({
         }}
       >
         {sections.length === 0 ? (
-          <Text style={styles.questionsSummary}>Nothing of this kind in this chat yet.</Text>
+          <Text style={styles.questionsSummary}>
+            {query.trim().length > 0 ? 'Nothing matches.' : 'Nothing of this kind in this chat yet.'}
+          </Text>
         ) : null}
         {sections.map((section) => (
           <QuestionsSection
@@ -1154,6 +1176,18 @@ const useStyles = themedStyles((P) => ({
    * User, of the phone's Chat Resources sheet: "0 unanswered is touching the edge. There's no padding there", and "From the right side, there is no padding, and things are touching": the sheet's lines get the same inset on both sides as its title.
    */
   questionsMenu: { gap: 4, maxHeight: 520, paddingHorizontal: 12 },
+  /** The list's search field, in History's look (`SentHistorySheet.tsx`). */
+  questionsSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: P.inputBorder,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    backgroundColor: P.cardRow,
+  },
+  questionsSearchInput: { flex: 1, minWidth: 0, color: P.primary, fontSize: 14, paddingVertical: 6 },
   questionsSummary: { color: P.cardMuted, fontSize: 13, paddingHorizontal: 4, paddingBottom: 4 },
   /** A section header in the Links card's look: chevron, title and count (desktop `question_section_header`). */
   questionsSection: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 4 },
