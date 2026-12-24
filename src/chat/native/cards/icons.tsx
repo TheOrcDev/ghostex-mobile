@@ -174,6 +174,16 @@ const GLYPHS = {
   /** The History pill above the chat box (desktop `titlebar/history.svg`). */
   history: { paths: ['M12 8v4l3 2', 'M3.05 11a9 9 0 1 1 2.64 6.36', 'M3 17v-6h6'] },
   /** A History card's Fork from here (desktop `titlebar/git-branch.svg`). */
+  'git-pull-request': {
+    paths: [
+      'M4 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M4 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M16 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
+      'M6 8l0 8',
+      'M11 6h5a2 2 0 0 1 2 2v8',
+      'M14 9l-3 -3l3 -3',
+    ],
+  },
   'git-branch': {
     paths: [
       'M5 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',

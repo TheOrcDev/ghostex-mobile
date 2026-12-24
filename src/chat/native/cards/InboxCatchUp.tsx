@@ -36,7 +36,7 @@ import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../tra
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
+import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold, WhatToCheck } from './InboxStatuses';
 import { openWorkReply, WorkDescription } from './workItemParts';
 import { ApprovalSpansText } from './ApprovalText';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
@@ -450,6 +450,7 @@ function RowContent({ row, dispatch }: { row: JsonRecord; dispatch: Dispatch }) 
           dispatch={dispatch}
         />
       ) : null}
+      <WhatToCheck row={row} dispatch={dispatch} />
       <StatusAvailabilityPill text={str(row, 'availability')} />
       <StatusDetailsFold
         rowKey={str(row, 'key')}
@@ -540,10 +541,13 @@ function StatusCard({ value, dispatch }: { value: JsonRecord; dispatch: Dispatch
   const read = obj(card.read);
   const later = obj(card.later);
   const open = obj(card.open);
-  // The desktop's double check over its list's Finished part, which the phone does not draw.
+  // The desktop's double check over its list's section this card is in, which the phone does not draw.
+  const review = obj(card.review) !== null;
   const readAll =
     arr(obj(value.listView)?.sections)
-      .map((section) => obj(obj(section)?.readAll))
+      .map(obj)
+      .filter((section) => (str(section, 'id') === 'review') === review)
+      .map((section) => obj(section?.readAll))
       .find((found) => obj(found?.command) !== null) ?? null;
   const tx = useRef(new Animated.Value(0)).current;
   const actions = useRef({ read, later });

@@ -65,6 +65,7 @@ export default function InboxItemCard({
         item.title,
         item.detail,
         item.refused,
+        item.review?.what ?? '',
         ...Object.values(item.allows ?? {}),
         ...(item.answers ?? []).map((answer) => answer.label),
       ],
@@ -87,11 +88,18 @@ export default function InboxItemCard({
   const answer = (label: string, command: unknown): void => {
     if (takes()) void answerInboxItem(project, item, command, `${label}: ${title}`);
   };
-  const answers: InboxAnswer[] = item.finished
-    ? item.read === null
-      ? []
-      : [{ label: InboxCopy.read, tone: 'primary', command: item.read }]
-    : (item.answers ?? []);
+  const { review } = item;
+  // What waits in Review leaves with Approve, never with Seen (CDXC:Coordinators 2026-12-24 in InboxStatuses.tsx).
+  const answers: InboxAnswer[] =
+    review !== null
+      ? review.approve === null
+        ? []
+        : [{ label: InboxCopy.approve, tone: 'primary', command: review.approve }]
+      : item.finished
+        ? item.read === null
+          ? []
+          : [{ label: InboxCopy.read, tone: 'primary', command: item.read }]
+        : (item.answers ?? []);
   const openPage = (): void => {
     const machine = useMachinesStore.getState().machines.find((entry) => entry.id === project.machineId);
     if (machine === undefined || item.page === null) return;
@@ -100,8 +108,8 @@ export default function InboxItemCard({
       { key: attachSessionKey(machine.id, sessionId), machine, projectId: project.projectId, sessionId },
       item.page,
     );
-    // Opening finished work reads it, as in its chat.
-    if (item.finished && item.read !== null) void answerInboxItem(project, item, item.read, null);
+    // Opening finished work reads it, as in its chat; what waits in Review stays until Approve.
+    if (review === null && item.finished && item.read !== null) void answerInboxItem(project, item, item.read, null);
   };
   const row =
     answers.length + (item.page !== null ? 1 : 0) <= SIDE_BY_SIDE &&
@@ -149,6 +157,11 @@ export default function InboxItemCard({
           {masked(item.detail)}
         </Text>
       ) : null}
+      {review !== null ? (
+        <Text style={[styles.detail, { color: appearance.foreground }]}>
+          {review.what.length > 0 ? `${InboxCopy.whatToCheck}: ${masked(review.what)}` : review.pill}
+        </Text>
+      ) : null}
       {allows !== null ? (
         <>
           {allows.path.length > 0 ? (
@@ -178,7 +191,7 @@ export default function InboxItemCard({
             label={TriageCopy.openPage}
             appearance={appearance}
             fill={row}
-            primary={answers.length === 0}
+            primary={answers.length === 0 || review?.opened === false}
             onPress={openPage}
           />
         ) : null}
@@ -188,7 +201,10 @@ export default function InboxItemCard({
             label={masked(entry.label)}
             appearance={appearance}
             fill={row}
-            primary={entry.recommended === true || entry.tone === 'primary' || answers.length === 1}
+            primary={
+              (entry.recommended === true || entry.tone === 'primary' || answers.length === 1) &&
+              (review === null || review.opened || item.page === null)
+            }
             disabled={item.busy}
             onPress={() => answer(entry.label, entry.command)}
           />
