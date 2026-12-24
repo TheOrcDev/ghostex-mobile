@@ -1074,6 +1074,16 @@ export class RustChatHost {
   }
 
   /**
+   * Mark up's Save: `file` takes the place of the chat box's picture `reference` (its whole `[label](path)`), and goes
+   * in at the caret when that picture has left the chat box meanwhile. The upload is any attached picture's, so one
+   * that fails stays marked failed and Send tries it again.
+   */
+  replacePicture(reference: string, file: { uri: string; name: string }): Promise<void> {
+    const token = this.composer.replaceWithUpload(reference, file.name);
+    return this.attachFiles([{ ...file, ...(token !== null ? { token } : {}) }]);
+  }
+
+  /**
    * A text paste past the long-paste limit (`longPaste.ts`): the chat box goes back to what it held before the paste,
    * the text is written to a file in the app's cache and goes up as any attached file does (its stand-in where the
    * paste went, then its `[File #N](path)` reference), and the toast offers Keep inline, which puts the text back in

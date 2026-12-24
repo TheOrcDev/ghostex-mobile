@@ -9,7 +9,7 @@
  * User decision: Ghostex-owned user-facing copy in the desktop, web, and mobile apps uses no em dashes; use punctuation that preserves the sentence's natural reading instead.
  */
 
-import { localized } from './i18n';
+import { localized, t } from './i18n';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
 import {
@@ -461,7 +461,8 @@ export const ContextMenuCopy = localized({
 /** Session search (the Sessions header's search button), worded as the desktop's Sessions search. */
 export const SessionSearchCopy = localized({
   buttonLabel: 'Search sessions',
-  placeholder: 'Search sessions and messages...',
+  placeholder: 'Search sessions, messages and files...',
+  filesHeading: 'Files',
   close: 'Close search',
   clear: 'Clear search',
   noMatchesTitle: 'No sessions found',
@@ -561,7 +562,7 @@ export const EasyConnectFallbackCopy = localized({
   askTitle: 'Fall back to Easy Connect?',
   /** `via` is how this phone reaches the computer otherwise: "Tailscale", or "SSH" for a plain SSH pairing. */
   askBody: (computer: string, via: string) =>
-    `When ${via} can't reach ${computer}, this phone can connect through Easy Connect instead. You can change this later on ${computer}'s page in Machines.`,
+    `When ${via} can't reach ${computer}, this phone can connect through Easy Connect instead. You can change this later on ${computer}'s page in Devices.`,
   yes: 'Fall back',
   no: "Don't fall back",
   label: 'Fall back to Easy Connect',
@@ -967,6 +968,16 @@ export const RenameCopy = localized({
   emptyTitleError: 'Enter a session title.',
 } as const);
 
+/** Rename Project's name box, the one a session's Rename uses. */
+export const ProjectRenameCopy = localized({
+  title: 'Rename project',
+  body: 'This changes the name in Ghostex. The folder on the computer keeps its name.',
+  inputHint: 'Project name',
+  emptyNameError: 'Enter a project name.',
+  failed: 'Could not rename the project',
+  tooOld: 'The Ghostex on that computer is too old to rename projects. Update it, then try again.',
+} as const);
+
 /**
  * Session note prompt copy. The body says "conversation", not "session",
  * because that is literally what the note is attached to: it survives closing
@@ -1338,6 +1349,28 @@ export const DocsCopy = localized({
   menuLabel: 'Files',
   listTitle: 'Files',
   searchPlaceholder: 'Search files',
+  // The Names / Text switch under Files' search box (`files/textSearch.ts`).
+  searchTextPlaceholder: 'Search the text in files',
+  searchInLabel: 'Search in',
+  searchNames: 'Names',
+  searchText: 'Text',
+  textSearchSection: (matches: number, files: number) =>
+    (matches === 1
+      ? t('Found 1 match in 1 file')
+      : files === 1
+        ? t('Found {matches} matches in 1 file')
+        : t('Found {matches} matches in {files} files')
+    )
+      .replace('{matches}', String(matches))
+      .replace('{files}', String(files)),
+  moreMatches: (count: number) => t('Show {count} more').replace('{count}', String(count)),
+  openAtLineHint: 'Opens the file at this line',
+  noTextMatches: 'No matching text',
+  noTextMatchesDetail: 'No file here has this text. Files that Git ignores and copied-in code are not searched.',
+  textSearchCapped: (limit: number) =>
+    t('Showing the first {limit} matches. Type more to narrow them.').replace('{limit}', String(limit)),
+  /** Under "Update Ghostex on <computer>" on the update card. */
+  textSearchOldDetail: 'Its Ghostex is too old to search the text in files. Searching names still works.',
   recentSection: 'Recently changed',
   foldersSection: 'Project Docs',
   searchSection: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
@@ -1403,9 +1436,10 @@ export const DocsCopy = localized({
   copyFailed: 'Could not copy the path',
   sourceView: (name: string) => `Source of ${name}`,
   infoWhy: {
-    image: 'Images are not shown on the phone.',
+    image: 'The phone can’t show this kind of picture.',
     binary: 'Binary files are not shown on the phone.',
     large: 'Files over 2 MB are not shown on the phone.',
+    largeImage: 'Pictures over 12 MB are not shown on the phone.',
   },
   infoKind: (extension: string, image: boolean) =>
     extension.length === 0 ? 'File' : `${extension.toUpperCase()} ${image ? 'image' : 'file'}`,
@@ -1591,6 +1625,31 @@ export const FeedbackCopy = localized({
 } as const);
 
 /** The one-time notice on a TestFlight install: 11.8.0 is the last TestFlight build (src/updates/testFlightNotice.ts). */
+/** The ☰ menu's More › Ghostex docs, which opens ghostex.dev/docs in the browser. */
+export const GhostexDocsCopy = localized({
+  menuLabel: 'Ghostex docs',
+  failedTitle: "Couldn't open the docs",
+  failed: 'Open ghostex.dev in your browser.',
+} as const);
+
+/** A project's More › Autopilot row (machines/projectAutopilot.ts). */
+export const ProjectAutopilotCopy = localized({
+  on: 'Autopilot is on for this project.',
+  off: 'Autopilot is off for this project.',
+  failedTitle: "Autopilot didn't change",
+  failed: "Your computer didn't save it. Try again.",
+} as const);
+
+/** A coordinator's Details › Notes. */
+export const CoordinatorNotesCopy = localized({
+  passedOn: 'The coordinator passes on the notes a thread needs when it briefs it.',
+} as const);
+
+/** What became of a failed dictation's recording, at the end of its message (voice/dictation.ts `keptSentence`). */
+export const DictationKeptCopy = localized({
+  onComputer: 'Your recording is on your computer, in Settings > Dictation > Past recordings.',
+} as const);
+
 export const TestFlightNoticeCopy = localized({
   title: 'Switch to the App Store version',
   body: 'This is the last TestFlight build. New versions of Ghostex come only on the App Store now, so please switch. Install it from the App Store without deleting this app first, and your computers and sessions stay as they are.',
@@ -2617,8 +2676,8 @@ export const SshPairingCopy = localized({
     `This phone isn't approved on ${computer} yet, and nobody approved its last request in time. Tap Ask again, then approve it in Ghostex on ${computer}.`,
   lapsedRow: 'Not approved in time',
   meanwhile: 'Until then you can read everything here. Replying, Stop and typing wait for approval on the computer.',
-  hideHint: (computer: string) => `Hide puts this away. To see it again, open Machines and tap ${computer}.`,
-  hideHintMany: 'Hide puts this away. To see it again, open Machines and tap the computer.',
+  hideHint: (computer: string) => `Hide puts this away. To see it again, open Devices and tap ${computer}.`,
+  hideHintMany: 'Hide puts this away. To see it again, open Devices and tap the computer.',
   pairedTitle: (computer: string) => `Paired with ${computer}`,
   pairedRow: 'Paired',
   pairedBody: 'Replying, Stop and typing from this phone go through now.',
@@ -2632,7 +2691,7 @@ export const SshPairingCopy = localized({
   actionDenied: (computer: string) => `You denied this on ${computer}.`,
   actionLapsed: (computer: string) =>
     `This wasn't approved on ${computer} in time. Approve this phone on ${computer} once and it won't have to be.`,
-  /** The computer's page under Machines, while this phone isn't approved there. */
+  /** The computer's page under Devices, while this phone isn't approved there. */
   rowLabel: 'Approve this phone',
   rowDetail: (computer: string) =>
     `Not approved on ${computer} yet. Replying, Stop and typing wait for approval there.`,
@@ -2807,7 +2866,7 @@ export const AutomationsCopy = localized({
   runNowFailed: 'Could not run automation.',
   markReadFailed: 'Could not mark run read.',
   archiveFailed: 'Could not archive run.',
-  settingsSearchBreadcrumb: 'Menu › Automations',
+  settingsSearchBreadcrumb: 'Menu › More › Automations',
   settingsSearchDescription: 'See, pause, resume and run each computer’s scheduled automations, runs and triage.',
 } as const);
 

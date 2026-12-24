@@ -1,6 +1,6 @@
 /**
  * Docs viewer: one file from the computer, read over SSH. Files uses rendered documents, numbered source
- * or name-and-size metadata; chat and terminal links also open pictures and media here.
+ * or name-and-size metadata; pictures, video and audio open here from Files and from chat and terminal links alike.
  *
  * Markdown is rendered into a dark reading page; HTML runs as authored, with Agentation injected so
  * the page can be annotated (the header button turns it off and on). Both load from the phone's
@@ -22,7 +22,7 @@
  * fields, the annotation tool) that the app cannot move off the knick.
  */
 
-import { documentAppearanceScript, documentAppearanceStyles } from '../docs/plainDocument';
+import { documentAppearanceScript, documentAppearanceStyles, SOURCE_LINE_SCRIPT } from '../docs/plainDocument';
 import { useMemo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { useHeldLinkMenu } from '../webPreview/HeldLinkMenu';
@@ -61,7 +61,14 @@ import { buildDocPage, mirrorPathsToRemote, mirrorRequestedAssets, type DocPage 
 import { docNavigationFor, navigationWasTapped, type DocNavigation } from '../docs/pageRules';
 import { viewerProject } from '../docs/mediaStream';
 import { askZipDownload, handComputerFileToPhone, openComputerFile } from '../docs/openComputerFile';
-import { baseName, docKindForPath, extensionOf, MIRROR_FOLDER, normalizeRemotePath } from '../docs/paths';
+import {
+  baseName,
+  docKindForPath,
+  extensionOf,
+  MIRROR_FOLDER,
+  normalizeRemotePath,
+  previewKindForPath,
+} from '../docs/paths';
 import { FileKindIcon } from '../files/FileRows';
 import { useProjectDocsRpc } from '../files/machine';
 import { formatFileSize, statProjectFile } from '../files/preview';
@@ -99,7 +106,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const insets = useSafeAreaInsets();
   const infoEdges = useScrollToBarEdges(styles.infoContent);
-  const { machineId, fragment, projectId, entryPath, size: listedSize, session } = route.params;
+  const { machineId, fragment, projectId, entryPath, size: listedSize, session, line } = route.params;
   const remotePath = normalizeRemotePath(route.params.path);
   const machine = useMachinesStore((state) => state.machines.find((candidate) => candidate.id === machineId));
   const openMachineLink = useOpenMachineLink();
@@ -203,6 +210,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
             () => current !== generation.current,
             viewerProject(target.id, projectId),
             fileSize,
+            line,
           ),
         )
         .then((page) => {
@@ -217,7 +225,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
           setLoad({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
         });
     },
-    [fromFiles, listedSize, projectId, remotePath, rpc, showNotice],
+    [fromFiles, line, listedSize, projectId, remotePath, rpc, showNotice],
   );
   const reload = useCallback(() => readPage(true), [readPage]);
 
@@ -228,7 +236,10 @@ export default function DocViewerScreen({ navigation, route }: Props) {
     };
   }, [readPage]);
 
-  const isHtml = info === null && docKindForPath(remotePath) === 'html';
+  // A file opened at a line shows as source, so an HTML file's page and its annotation tools are not here then.
+  const isHtml = info === null && line === undefined && docKindForPath(remotePath) === 'html';
+  // Only text goes into a chat's box, so a picture, video or audio file has no Reference in Session.
+  const isMedia = ['image', 'video', 'audio'].includes(previewKindForPath(remotePath) ?? '') && line === undefined;
   const toggleAnnotate = useCallback(() => {
     setAnnotate((current) => {
       annotationsEnabled = !current;
@@ -275,7 +286,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       ...previewEntries(
         info !== null
           ? ['reload']
-          : previewActions({ sessionContext: addFileToContext !== null, share: shareFile !== null }),
+          : previewActions({ sessionContext: addFileToContext !== null && !isMedia, share: shareFile !== null }),
         { copyPath, addToSessionContext: addFileToContext, share: shareFile, reload },
         { copyPathLabel: fromFiles !== null ? DocsCopy.copyFullPath : DocsCopy.copyPath, sharing },
       ),
@@ -287,6 +298,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
       fromFiles,
       info,
       isHtml,
+      isMedia,
       reload,
       shareFile,
       sharing,
@@ -529,7 +541,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
             <Text style={styles.infoMeta}>
               {DocsCopy.infoMeta(
                 info.size === null ? DocsCopy.sizeUnknown : formatFileSize(info.size),
-                DocsCopy.infoKind(extensionOf(remotePath), info.reason === 'image'),
+                DocsCopy.infoKind(extensionOf(remotePath), info.reason === 'image' || info.reason === 'largeImage'),
               )}
             </Text>
             <Text style={styles.infoMeta}>{DocsCopy.infoWhy[info.reason]}</Text>
@@ -584,7 +596,8 @@ export default function DocViewerScreen({ navigation, route }: Props) {
           ref={webViewRef}
           source={themedSource ?? undefined}
           accessibilityLabel={isSource ? DocsCopy.sourceView(shownName) : undefined}
-          javaScriptEnabled={!isSource}
+          // The source page's policy runs no script of its own; the app's own line script needs it on.
+          javaScriptEnabled={!isSource || line !== undefined}
           originWhitelist={isSource ? ['about:blank'] : ['*']}
           // Source is inline escaped text, not an authored page with access to sibling assets. A page
           // reads its own folder's mirror (its project's, for Markdown), not other pages' copies.
@@ -599,7 +612,7 @@ export default function DocViewerScreen({ navigation, route }: Props) {
           injectedJavaScriptBeforeContentLoaded={
             isSource || page.kind === 'video' || page.kind === 'audio' ? undefined : ASSET_LOADER_SCRIPT
           }
-          injectedJavaScript={isSource ? undefined : injectedScript}
+          injectedJavaScript={isSource ? (line !== undefined ? SOURCE_LINE_SCRIPT : undefined) : injectedScript}
           onMessage={isSource ? undefined : handleMessage}
           onShouldStartLoadWithRequest={isSource ? undefined : handleShouldStartLoad}
           style={styles.webview}

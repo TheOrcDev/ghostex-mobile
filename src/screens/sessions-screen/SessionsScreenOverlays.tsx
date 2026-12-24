@@ -4,7 +4,7 @@
  * and the Cloud Box start prompt. Moved from src/screens/SessionsScreen.tsx, which keeps the state and the handlers.
  */
 
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -49,9 +49,10 @@ import RecentProjectsSheet from './RecentProjectsSheet';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
-import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
+import { ProgressCopy, ProjectRenameCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
+import { refreshProjectAutopilot } from '../../machines/projectAutopilot';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import { closeAfterDoneOnIn } from '../../sessions/delayedActionsSwitch';
@@ -307,6 +308,7 @@ export function SessionsScreenOverlays({
     runSessionCommand,
     runCreationFlow,
     submitRename,
+    submitProjectRename,
     submitSessionNote,
     restoreRecentProject,
   } = actions;
@@ -341,6 +343,14 @@ export function SessionsScreenOverlays({
     resolvePrimaryAgent,
   } = menus;
   const { tagFilters, tagLabel } = sortFilter;
+  // A project menu's Autopilot row needs its computer's answer, asked for each time one opens.
+  const autopilotMachine = overlay.kind === 'projectMenu' ? overlay.ctx.machine : null;
+  const autopilotMachineId = autopilotMachine?.id;
+  useEffect(() => {
+    if (autopilotMachine !== null) void refreshProjectAutopilot(autopilotMachine).catch(() => undefined);
+    // The record's identity changes with every list refresh; its id names the computer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autopilotMachineId]);
   // The New session sheet's rows, read while it is open: New Chat first, then the projects.
   const newSessionSheet =
     overlay.kind === 'newSessionProject'
@@ -694,6 +704,20 @@ export function SessionsScreenOverlays({
             },
           ]}
           onClose={() => setOverlay(NONE)}
+        />
+      ) : null}
+
+      {overlay.kind === 'projectRename' ? (
+        <PromptDialog
+          visible
+          title={ProjectRenameCopy.title}
+          body={ProjectRenameCopy.body}
+          placeholder={ProjectRenameCopy.inputHint}
+          initialValue={overlay.ctx.header.title}
+          error={overlay.error}
+          confirmLabel="Rename"
+          onSubmit={(value) => void submitProjectRename(overlay.ctx, value)}
+          onCancel={() => setOverlay(NONE)}
         />
       ) : null}
 

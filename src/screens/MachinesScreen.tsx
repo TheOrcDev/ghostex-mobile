@@ -42,7 +42,7 @@ import {
   runAppUpdateOp,
   useAppUpdateStore,
 } from '../machines/appUpdate';
-import { useComputerUseLines } from '../machines/computerUse';
+import { useComputerUse } from '../machines/computerUse';
 import { clearDuplicateNotices, hydrateDuplicateNotices, useDuplicateNoticeStore } from '../machines/duplicateNotice';
 import { useMachinesStore, type MachineRecord } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
@@ -80,7 +80,7 @@ export default function MachinesScreen({ navigation }: Props) {
   const connectedIds = machines
     .filter((machine) => machineCardStatus(machine, inventoriesByMachineId[machine.id]) === 'connected')
     .map((machine) => machine.id);
-  const linesOfUse = useComputerUseLines(connectedIds, useIsFocused());
+  const uses = useComputerUse(connectedIds, useIsFocused());
 
   const appUpdates = useAppUpdateStore((state) => state.byMachineId);
   const removalAsksComputer = useRemovalAsksComputer();
@@ -186,7 +186,7 @@ export default function MachinesScreen({ navigation }: Props) {
                   title={title}
                   detail={machineCardDetail(machine, status, inventory, now, broadcastMode, maskCardError)}
                   status={status}
-                  use={status === 'connected' ? (linesOfUse[machine.id] ?? null) : null}
+                  use={status === 'connected' ? (uses[machine.id]?.line ?? null) : null}
                   update={
                     view !== null && line !== null
                       ? { line, view, onUpdate: () => runAppUpdateOp(machine, 'install') }

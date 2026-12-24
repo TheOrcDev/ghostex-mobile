@@ -1,15 +1,18 @@
 /**
  * Everything the chat draws over itself: the account-switch card (inside the chat, over the
- * transcript and the composer), and the subagent viewer, the image viewer and the table preview
- * (full-screen modals). Mount it last inside the chat's root view so the account-switch card can
- * cover the chat; it takes no space and no touches of its own.
+ * transcript and the composer), and the subagent viewer, the image viewer, the table preview and the
+ * larger diagram (full-screen modals). The hidden page that draws the chat's diagrams is here too.
+ * Mount it last inside the chat's root view so the account-switch card can cover the chat; it takes
+ * no space and no touches of its own.
  */
 
 import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import type { RustChat } from '../../rust/useRustChat';
+import { DiagramDrawer } from '../diagrams/DiagramDrawer';
 import { AccountSwitchCard } from './AccountSwitchCard';
+import { DiagramPreview } from './DiagramPreview';
 import { ImageViewer } from './ImageViewer';
 import { closeChatOverlays } from './overlayStore';
 import { SubagentViewer, type TranscriptItemRenderer } from './SubagentViewer';
@@ -33,6 +36,8 @@ export function NativeChatOverlays({ chat, renderTranscriptItem, subagentMenu }:
       <SubagentViewer chat={chat} renderItem={renderTranscriptItem} menu={subagentMenu} />
       <ImageViewer chat={chat} />
       <TablePreview />
+      <DiagramPreview />
+      <DiagramDrawer />
     </View>
   );
 }

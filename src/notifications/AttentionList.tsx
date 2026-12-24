@@ -24,7 +24,7 @@
  * desktop. The card's ⋯, or a long press, opens its menu: Open Session, Mark as Read or Unread (the desktop's right
  * click) and Clear. A tap opens the session without marking the card read (rows become read when marked read manually
  * or when the list closes); an ended session's card opens the "Session ended" sheet
- * (Restore) instead of a dead terminal. Every change goes to the computer that owns the row, so it is the same on every
+ * (Restore) instead of a dead terminal, and a "Check this was you" card opens that computer's activity log. Every change goes to the computer that owns the row, so it is the same on every
  * device.
  *
  * Half folded like a laptop the list ends above the fold, so no row, section title, notice or empty state is drawn on
@@ -65,6 +65,7 @@ import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
 import { NotificationsCopy } from '../copy';
+import { ActivityLogCopy } from '../copy/activityLog';
 import { useInventoryStore } from '../inventory/store';
 import { useSessionComputerIcon } from '../machines/computerIcons';
 import { UpdateComputerCard } from '../machines/UpdateComputerCard';
@@ -72,6 +73,7 @@ import { enabledMachines, machineDisplayLabel, machineNameById, useMachinesStore
 import type { PaneBarInset } from '../panes/geometry';
 import { reconnectMachine } from '../remote/connection';
 import type { ClosedSession } from '../sessions/sessionSearch';
+import ActivityLogSheet from '../security/ActivityLogSheet';
 import { useSettingsStore } from '../settings/store';
 import {
   ATTENTION_ROW_WASH,
@@ -93,6 +95,7 @@ import {
   feedRowCanBeDone,
   feedRowMeta,
   feedRowOpensAccounts,
+  feedRowOpensActivityLog,
   feedRowOpensNothing,
   feedRowStartsFix,
   feedRowTitle,
@@ -422,6 +425,8 @@ const Row = memo(function Row({
             ? NotificationsCopy.fixComputer
             : feedRowOpensAccounts(row)
             ? NotificationsCopy.openAccounts
+            : feedRowOpensActivityLog(row)
+              ? ActivityLogCopy.open
             : shouldRouteTapToRemoteScreen(row.screenTarget)
               ? SnapshotCopy.seeWindow
               : NotificationsCopy.openSession
@@ -704,6 +709,7 @@ export default function AttentionList({
   const [now, setNow] = useState(() => Date.now());
   const [menu, setMenu] = useState<{ row: PanelRow; frame: MenuAnchor } | null>(null);
   const [endedTarget, setEndedTarget] = useState<EndedTarget | null>(null);
+  const [logMachineId, setLogMachineId] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [pulling, setPulling] = useState(false);
 
@@ -739,6 +745,10 @@ export default function AttentionList({
         return;
       }
       if (feedRowOpensNothing(row)) return;
+      if (feedRowOpensActivityLog(row)) {
+        setLogMachineId(row.machineId);
+        return;
+      }
       if (feedRowStartsFix(row)) {
         void activateComputerLoad(row.machineId);
         return;
@@ -884,6 +894,7 @@ export default function AttentionList({
     const items: ContextMenuItem[] = [];
     if (feedRowStartsFix(row)) items.push(item('open', NotificationsCopy.fixComputer, () => open(row)));
     else if (feedRowOpensAccounts(row)) items.push(item('open', NotificationsCopy.openAccounts, () => open(row)));
+    else if (feedRowOpensActivityLog(row)) items.push(item('open', ActivityLogCopy.open, () => open(row)));
     else if (shouldRouteTapToRemoteScreen(row.screenTarget)) {
       // The tap goes to the window, so the menu is the way to the chat.
       items.push(
@@ -1082,6 +1093,7 @@ export default function AttentionList({
         }
       />
       <EndedSheet target={endedTarget} onClose={() => setEndedTarget(null)} appearance={appearance} />
+      <ActivityLogSheet machineId={logMachineId} onClose={() => setLogMachineId(null)} />
     </View>
   );
 }
