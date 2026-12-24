@@ -1717,6 +1717,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'privacy',
+    section: 'settings:privacy:broadcast',
+    group: 'Broadcast mode',
+    title: 'Turn on Broadcast mode automatically',
+    description:
+      "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.",
+    catalog: 'broadcastAutoOn',
+    keywords: ['broadcast', 'automatic', 'auto', 'record', 'recording', 'mirror', 'remote screen', 'privacy'],
+  },
+  {
+    page: 'privacy',
     section: 'settings:privacy:analytics',
     group: 'Usage analytics',
     title: ANALYTICS_TOGGLE_TITLE,
