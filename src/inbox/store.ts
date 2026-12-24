@@ -36,9 +36,11 @@ type InboxState = {
   projects: Record<string, readonly InboxProject[]>;
   /** The items a tap just answered, gone from the list until their computer has answered. */
   leaving: ReadonlySet<string>;
+  /** The item an Undo just brought back. */
+  returned: string | null;
 };
 
-export const useInboxStore = create<InboxState>()(() => ({ projects: {}, leaving: new Set() }));
+export const useInboxStore = create<InboxState>()(() => ({ projects: {}, leaving: new Set(), returned: null }));
 
 /** Answers come back out of order: only one asked for after the last one kept is kept. */
 let calls = 0;
@@ -108,11 +110,7 @@ async function update(machineId: string, params: unknown, failed: string): Promi
 }
 
 export function muteInboxProject(project: InboxProject, muted: boolean): void {
-  void update(
-    project.machineId,
-    { op: 'mute', projectId: project.projectId, muted },
-    InboxCopy.choiceNotSaved,
-  );
+  void update(project.machineId, { op: 'mute', projectId: project.projectId, muted }, InboxCopy.choiceNotSaved);
 }
 
 /** A project ticked or unticked in the Projects menu. */
@@ -144,6 +142,7 @@ export async function answerInboxItem(
   const key = inboxItemKey(machineId, item);
   if (useInboxStore.getState().leaving.has(key)) return;
   const answerId = randomUuid();
+  useInboxStore.setState({ returned: null });
   setLeaving(key, true);
   let undone = false;
   const toast =
@@ -155,6 +154,7 @@ export async function answerInboxItem(
             label: InboxCopy.undo,
             onPress: () => {
               undone = true;
+              useInboxStore.setState({ returned: key });
               clearToast(toast);
               setLeaving(key, false);
               void update(machineId, { op: 'undo', answerId }, InboxCopy.tooLate);
@@ -194,10 +194,13 @@ function joinedNow(
         name: machineDisplayLabel(machine),
         online: feeds[machine.id]?.status !== 'unreachable',
         projects: projects[machine.id],
-        order: [
-          ...(summary?.workspaceGroups?.projectOrder ?? []),
-          ...(summary?.projects.map((project) => project.projectId) ?? []),
-        ],
+        order:
+          summary === null || summary === undefined
+            ? undefined
+            : [
+                ...(summary.workspaceGroups?.projectOrder ?? []),
+                ...summary.projects.map((project) => project.projectId),
+              ],
       };
     }),
     leaving,

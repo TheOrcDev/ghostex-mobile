@@ -70,6 +70,9 @@ export type PushKinds = { finished: boolean; waiting: boolean; error: boolean };
 /** The notification sound a push of each kind plays: a bundled `gxsound_*.caf` file name, or `default`. */
 export type PushSounds = { finished: string; needsYou: string };
 
+/** An Android phone's notification channels, by id: one for each sound, and one without a sound. */
+export type PushChannels = { finished: string; needsYou: string; silent: string };
+
 /** Bundled `alerts` payload for computers that advertise `pushAlertChoices` without `pushSeparateNeedsYou`. */
 export type LegacyPushAlertChoices = {
   needsYou: AlertChoice;
@@ -113,6 +116,8 @@ export type PushTokenParams =
       alerts?: PushAlertChoices;
       /** The sound file each push plays, sent only to a computer that lists `pushSounds`. */
       sounds?: PushSounds;
+      /** The Android channel each push goes to, sent only by an Android phone to a computer that lists `pushChannels`. */
+      channels?: PushChannels;
     }
   | { action: 'unregister'; machineId: string };
 
@@ -167,6 +172,10 @@ export type PushTokenDeps = {
   offersSounds?(machineId: string): boolean;
   /** The sound files the Agent finished and Agent needs you sounds chose (`default` for Standard). */
   sounds?(): PushSounds;
+  /** Whether the computer's endpoint lists `pushChannels` (it takes `channels`); false while unknown. */
+  offersChannels?(machineId: string): boolean;
+  /** This phone's notification channels; undefined on the iPhone. */
+  channels?(): PushChannels | undefined;
   /**
    * One request to a computer's gxserver over the warm link; `current` tells whether the pass still wants it sent,
    * checked right before it is handed to the link.
@@ -225,7 +234,17 @@ function sameChoices(a: PushAlertChoices | undefined, b: PushAlertChoices | unde
 /** A pairing device id as the computer accepts it (the registration's schema): 1 to 128 visible ASCII characters. */
 const DEVICE_ID = /^[\x21-\x7e]{1,128}$/u;
 
-/** Whether a computer that took `taken` holds what `wanted` asks for: the same token, switches and pairing id. */
+/** Whether two registrations name the same sound files. */
+function sameSounds(a: PushSounds | undefined, b: PushSounds | undefined): boolean {
+  return a?.finished === b?.finished && a?.needsYou === b?.needsYou;
+}
+
+/** Whether two registrations name the same Android channels. */
+function sameChannels(a: PushChannels | undefined, b: PushChannels | undefined): boolean {
+  return a?.finished === b?.finished && a?.needsYou === b?.needsYou && a?.silent === b?.silent;
+}
+
+/** Whether a computer that took `taken` holds what `wanted` asks for: the same token, switches, sounds and pairing id. */
 function holdsAlready(taken: PushTokenParams, wanted: PushTokenParams): boolean {
   if (taken.action === 'unregister' || wanted.action === 'unregister') return taken.action === wanted.action;
   return (
@@ -235,6 +254,8 @@ function holdsAlready(taken: PushTokenParams, wanted: PushTokenParams): boolean 
     taken.hideProjectNames === wanted.hideProjectNames &&
     taken.quietWhileActive === wanted.quietWhileActive &&
     sameChoices(taken.alerts, wanted.alerts) &&
+    sameSounds(taken.sounds, wanted.sounds) &&
+    sameChannels(taken.channels, wanted.channels) &&
     taken.kinds.finished === wanted.kinds.finished &&
     taken.kinds.waiting === wanted.kinds.waiting &&
     taken.kinds.error === wanted.kinds.error
@@ -474,6 +495,8 @@ export class PushTokenRegistration {
     const { finished, waiting, error, choices, workerQuestions } = this.deps.settings();
     const deviceId = machine.deviceId ?? '';
     const wantsSplit = this.deps.offersSeparateNeedsYou(machine.id);
+    // Android only (server/src/push/channels.rs); an older computer refuses the field.
+    const channels = this.deps.offersChannels?.(machine.id) === true ? this.deps.channels?.() : undefined;
     const bundledNeedsYou = legacyNeedsYouChoice(choices);
     const alerts: PushAlertChoices | undefined = wantsSplit
       ? {
@@ -531,6 +554,7 @@ export class PushTokenRegistration {
       ...(this.deps.offersSounds?.(machine.id) === true && this.deps.sounds !== undefined
         ? { sounds: this.deps.sounds() }
         : {}),
+      ...(channels !== undefined ? { channels } : {}),
     };
   }
 

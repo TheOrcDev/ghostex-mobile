@@ -22,6 +22,7 @@ import type { Appearance } from '../../theme/useAppearance';
 import { DeckButton, REMOTE_SCREEN_COLORS, RemoteScreenIcon, viewerFg55 } from '../ui';
 import { STOP_RED, type VoiceDockStyles } from './dockStyles';
 import type { FreefallRemoteState, FreefallRow } from './freefallApi';
+import { FreefallCuaDriverCard } from './freefallCuaDriver';
 import type { VoiceDockController } from './hooks';
 import { FreefallIcon } from './voiceIcons';
 
@@ -366,6 +367,16 @@ export function FreefallTab({
             {RemoteScreenVoiceCopy.allowPermissions(st.missingPermissions.join(', '), host)}
           </Text>
         </View>
+      ) : null}
+
+      {st.cuaDriver !== null && st.confirm === null ? (
+        <FreefallCuaDriverCard
+          notice={st.cuaDriver}
+          appearance={appearance}
+          styles={styles}
+          onUpdate={() => void ff.updateCuaDriver()}
+          onDismiss={() => void ff.dismissCuaDriver()}
+        />
       ) : null}
 
       <ScrollView
