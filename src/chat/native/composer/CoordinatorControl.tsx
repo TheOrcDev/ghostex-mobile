@@ -17,6 +17,7 @@ import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFram
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
+import { useKnowsAnyFreeComputer } from '../../../machines/anyFreeComputer';
 import { useTranscriptTheme } from '../transcript/theme';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
@@ -180,6 +181,7 @@ export function CoordinatorControl({
     [tryCase, setTry] = useState<number | null>(null);
   const live = useRef({ busy, page, draft, proposal, edit });
   live.current = { busy, page, draft, proposal, edit };
+  const knowsAnyFreeComputer = useKnowsAnyFreeComputer(machine, open);
   useHoldAutoReload(open, 'coordinator-control');
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
@@ -385,6 +387,9 @@ export function CoordinatorControl({
     const machines = [
       { value: 'default', label: 'Default computer · ' + machineName(data.computers.host) },
       { value: 'main', label: 'Main machine · ' + machineName(data.computers.main) },
+      ...(knowsAnyFreeComputer || [c.fallback, ...c.rules].some((r) => r.computer === 'auto')
+        ? [{ value: 'auto', label: 'Any free computer' }]
+        : []),
       ...data.computers.rows.map((r) => ({ value: r.id, label: 'Pin to ' + machineName(r.id) })),
     ];
     const describe = (r: Rule) => {

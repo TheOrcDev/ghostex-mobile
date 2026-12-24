@@ -19,6 +19,7 @@ import { ActivityIndicator, Pressable, RefreshControl, Text, TextInput, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PortSections } from './web-preview/PortSections';
+import { SharedNow } from './web-preview/SharedNow';
 import { CountBadge } from '../components/common/CountBadge';
 import { NoticeCard } from '../components/common/NoticeCard';
 import KeyboardAwareScrollView from '../components/common/keyboard/KeyboardAwareScrollView';
@@ -107,7 +108,7 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
   const [detailsError, setDetailsError] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<ShareSheetTarget | null>(null);
   const canShare = useShareLinksSupported(machine);
-  const { ports: sharedPorts } = useMachineShares(machineId);
+  const { ports: sharedPorts, shares } = useMachineShares(machineId);
   const listingRequestRef = useRef(0);
 
   /*
@@ -164,6 +165,14 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
       listingRequestRef.current += 1;
     };
   }, [loadPorts]);
+
+  // What the computer shares, for Shared now and the ports' Shared pills.
+  const loadShares = useCallback(() => {
+    if (machineRef.current !== undefined) void refreshMachineShares(machineRef.current);
+  }, []);
+  useEffect(() => {
+    if (canShare) loadShares();
+  }, [canShare, loadShares]);
 
   // Remembered ports come off disk, so the field starts empty on a cold start
   // and is filled in once the store has read them.
@@ -226,7 +235,10 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => void loadPorts(true)}
+            onRefresh={() => {
+              void loadPorts(true);
+              loadShares();
+            }}
             tintColor={appearance.muted}
             colors={[appearance.accent]}
             progressBackgroundColor={appearance.card}
@@ -279,6 +291,10 @@ export function WebPreviewPortsView({ machineId, inPane, controlInset, onOpen }:
             </Text>
           </View>
         )}
+
+        {canShare && shares.length > 0 ? (
+          <SharedNow machine={machine} shares={shares} onManage={setShareTarget} />
+        ) : null}
 
         <View style={styles.sectionHeaderRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>

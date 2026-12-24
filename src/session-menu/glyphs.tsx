@@ -106,6 +106,10 @@ const ClockCheckGlyph = strokeGlyph(['M20.942 13.021a9 9 0 1 0 -9.407 7.967', 'M
 const PlayerStopGlyph = strokeGlyph([
   'M5 7a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2l0 -10',
 ]);
+// A project's Autopilot (`titlebar/plane.svg`).
+const PlaneGlyph = strokeGlyph([
+  'M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2 -7h-4l-2 2h-3l2 -4l-2 -4h3l2 2h4l-2 -7h3z',
+]);
 const HistoryGlyph = strokeGlyph(['M12 8v4l3 2', 'M3.05 11a9 9 0 1 1 2.64 6.36', 'M3 17v-6h6']);
 const EditGlyph = strokeGlyph([
   'M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1',
@@ -192,6 +196,7 @@ const SESSION_MENU_GLYPHS: Readonly<Record<string, (props: GlyphProps) => ReactE
   'pin-outline': PinOutlineGlyph,
   pinned: PinnedGlyph,
   'pinned-off': PinnedOffGlyph,
+  plane: PlaneGlyph,
   'player-play': PlayGlyph,
   'player-stop': PlayerStopGlyph,
   'plug-x': PlugXGlyph,

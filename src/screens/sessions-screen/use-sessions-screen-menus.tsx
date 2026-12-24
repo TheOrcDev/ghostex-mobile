@@ -12,13 +12,14 @@ import { unifiedNewSessionTarget, type ActiveProject } from '../../contract/unif
 import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
 import { snoozeEnd } from '../../contract/unified/snooze';
 import { useCallback, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 
 import { openTailscaleOrDownload } from '../../app/tailscale';
 import type { ActionSheetItem } from '../../components/common/ActionSheet';
+import { showToast } from '../../components/common/appToast';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
 import { isSessionChatSupportedAgent } from '../../chat/session-chat-helpers';
 import { runGhostexCli } from '../../components/sessions/cli';
@@ -33,6 +34,7 @@ import { useUnifiedListStore } from './unified-list-store';
 import { hidesProjectsWithoutSessions, type DrawerBlock } from '../../components/sessions/drawerModel';
 import {
   ArrowGlyph,
+  BookGlyph,
   ChevronDownGlyph,
   ClockGlyph,
   CrewGlyph,
@@ -116,6 +118,7 @@ import {
   ConnectionsCopy,
   DocsCopy,
   FeedbackCopy,
+  GhostexDocsCopy,
   ImportChatsCopy,
   LinksCopy,
   ProgressCopy,
@@ -127,6 +130,7 @@ import { Glyph } from '../../chat/native/cards/icons';
 import { currentInbox } from '../../inbox/store';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import { useInventoryStore } from '../../inventory/store';
+import { setProjectAutopilot, useProjectAutopilotStore } from '../../machines/projectAutopilot';
 import {
   enabledMachines,
   isMachineEnabled,
@@ -208,6 +212,8 @@ import {
   type SidebarMenuCommand,
   type SidebarMenuMessage,
 } from './sidebar-menus';
+
+const GHOSTEX_DOCS_URL = 'https://ghostex.dev/docs';
 
 type SessionsNavigation = NativeStackScreenProps<RootStackParamList, 'Sessions'>['navigation'];
 
@@ -348,6 +354,7 @@ export function useSessionsScreenMenus({
 }: SessionsScreenMenusDeps) {
   // The one session menu's layout (session-menu/layout.ts): the chat core's, or the bundled copy until it answers.
   const sessionMenuLayout = useSessionMenuLayout();
+  const autopilotByMachineId = useProjectAutopilotStore((state) => state.byMachineId);
 
   // Desktop-parity context menus ---------------------------------------------
 
@@ -1133,6 +1140,14 @@ export function useSessionsScreenMenus({
           projectPath: header.projectPath,
         });
         return;
+      case 'autopilot':
+        setOverlay(NONE);
+        void setProjectAutopilot(
+          ctx.machine,
+          header.projectId,
+          autopilotByMachineId[ctx.machine.id]?.[header.projectId] !== true,
+        );
+        return;
       case 'projectDetails':
         setOverlay({ kind: 'projectDetails', ctx });
         return;
@@ -1223,6 +1238,7 @@ export function useSessionsScreenMenus({
         collections: summary?.projectCollections ?? [],
         own,
         ownDisabled,
+        autopilot: home || bot === true ? null : (autopilotByMachineId[ctx.machine.id]?.[header.projectId] ?? null),
         folders: home || bot === true ? null : projectFoldersOf(header),
       },
       sessionMenuLayout,
@@ -1885,6 +1901,18 @@ export function useSessionsScreenMenus({
       onPress: () => {
         setOverlay(NONE);
         navigation.navigate('Feedback', target === null ? undefined : { machineId: target.id });
+      },
+    });
+    items.push({
+      kind: 'item',
+      key: 'ghostex-docs',
+      label: GhostexDocsCopy.menuLabel,
+      icon: <BookGlyph size={14} color={menuIconColor} />,
+      onPress: () => {
+        setOverlay(NONE);
+        void Linking.openURL(GHOSTEX_DOCS_URL).catch(() =>
+          showToast(GhostexDocsCopy.failed, { error: true, title: GhostexDocsCopy.failedTitle }),
+        );
       },
     });
     // CDXC:RemoteMachines 2026-11-12 DECISION: the user put Logs in the ☰ menu too (Q2737), once the Sessions status line that opened them went. Since Q669 B it is one level down, under More.

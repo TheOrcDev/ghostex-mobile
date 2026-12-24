@@ -4,11 +4,15 @@
  */
 
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
+import { uploadSessionChatLocalFile } from '../chat/session-chat-helpers';
+import { pictureFile } from '../files/handToPhone';
 import type { MachineRecord } from '../machines/store';
 
 const SHORT_TIMEOUT_MS = 18_000;
 const KEY_TIMEOUT_MS = 90_000;
 const GENERATE_TIMEOUT_MS = 14 * 60 * 1000;
+/** A picture at its full size is several megabytes. */
+const FULL_PICTURE_TIMEOUT_MS = 90_000;
 
 export type MediaKind = 'image' | 'edit' | 'video';
 
@@ -217,6 +221,8 @@ export async function generateMedia(
     model: string;
     durationSecs?: number;
     resolution?: string;
+    /** Pictures as files on that computer (`uploadMediaPicture`): Edit changes the first, Video starts from it. */
+    inputImages?: string[];
     spendApproved?: boolean;
   },
 ): Promise<MediaRpcOutcome<{ item: MediaGenerationItem; path?: string }>> {
@@ -239,9 +245,27 @@ export async function readMediaFileDataUri(
     machine,
     'readMediaFile',
     { id, thumb },
-    30_000,
+    thumb ? 30_000 : FULL_PICTURE_TIMEOUT_MS,
   );
   if (!res.ok || !res.data?.dataBase64) return null;
   const mime = res.data.mimeType || 'image/png';
   return `data:${mime};base64,${res.data.dataBase64}`;
+}
+
+/** The picture Edit changes or Video starts from: a file of the phone, or a gallery picture's `data:` address. */
+export type MediaPicture = { uri: string; name: string };
+
+/**
+ * Puts `picture` on the computer and answers its path there, for `generateMedia`'s `inputImages`.
+ *
+ * CDXC:Clipboard 2026-12-24 WHY: `/api/generateMedia` takes at most 1 MB per request and a phone photo is larger, so
+ * the picture can't travel inside it (`inputImagesBase64`). It goes the way a chat's pictures do and is named by path.
+ */
+export async function uploadMediaPicture(machine: MachineRecord, picture: MediaPicture): Promise<string> {
+  const file = await pictureFile(picture.uri, picture.name);
+  try {
+    return await uploadSessionChatLocalFile(machine, file.file.uri, file.file.name, 'image', { origin: 'media gen' });
+  } finally {
+    file.drop();
+  }
 }
