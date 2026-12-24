@@ -114,13 +114,28 @@ function pendingAction({ pageId, body, change, title, queuedAt }: PendingAnswers
     : ({ type: 'pageSubmitPending', pageId, seenOnly: isSeenOnlyBody(body), atMs: queuedAt } as const);
 }
 
-function notifySettled({ machine, pageId, body, change }: PendingAnswers): void {
+/** Another request for the same page is still on its way: the page goes on showing that one. */
+const anotherChangeWaits = ({ machine, pageId, change }: PendingAnswers): boolean =>
+  change !== undefined &&
+  [...pending.values()].some(
+    (other) =>
+      other.change !== undefined &&
+      other.change.id !== change.id &&
+      other.pageId === pageId &&
+      other.machine.id === machine.id,
+  );
+
+function notifySettled(entry: PendingAnswers): void {
+  if (anotherChangeWaits(entry)) return;
+  const { machine, pageId, body, change } = entry;
   if (change) noteAskedPage(pageId, 'taken');
   if (change) notifyPageSubmit(machine.id, { type: 'pageChangeSettled', pageId });
   else notifyPageSubmit(machine.id, { type: 'pageSubmitSettled', pageId, seenOnly: isSeenOnlyBody(body) });
 }
 
-function notifyFailed({ machine, pageId, change }: PendingAnswers): void {
+function notifyFailed(entry: PendingAnswers): void {
+  if (anotherChangeWaits(entry)) return;
+  const { machine, pageId, change } = entry;
   if (change) noteAskedPage(pageId, 'notSent');
   notifyPageSubmit(machine.id, { type: change ? 'pageChangeFailed' : 'pageSubmitFailed', pageId, error: '' });
 }
@@ -328,7 +343,7 @@ function queue(entry: PendingAnswers): void {
   void loaded.then(() => deliver(id));
 }
 
-/** A change request's body without the pictures it brings, which gxserver then names as not sent. */
+/** A change request's body without the pictures it brings; gxserver refuses it then and keeps the words on the page. */
 function withoutPictures(body: string): string {
   const parsed: unknown = JSON.parse(body);
   return JSON.stringify(isRecord(parsed) ? { ...parsed, images: undefined } : parsed);
