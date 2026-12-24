@@ -457,7 +457,8 @@ export const ContextMenuCopy = localized({
 /** Session search (the Sessions header's search button), worded as the desktop's Sessions search. */
 export const SessionSearchCopy = localized({
   buttonLabel: 'Search sessions',
-  placeholder: 'Search sessions and messages...',
+  placeholder: 'Search sessions, messages and files...',
+  filesHeading: 'Files',
   close: 'Close search',
   clear: 'Clear search',
   noMatchesTitle: 'No sessions found',
