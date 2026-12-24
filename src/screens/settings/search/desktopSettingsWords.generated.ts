@@ -21,7 +21,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "agentSessionMode": {
     "title": "Session mode",
-    "subtitle": "Choose Native (best for most people: Ghostex talks to the agent directly, so it's more stable; the default on new Chat-first installs; switching a chat to Terminal-based asks first and interrupts any active turn) or Terminal-based (best if you prefer the terminal: the agent's own CLI, with all its options and instant switching between Chat and Terminal). Applies to sessions started or resumed after you change it.",
+    "subtitle": "Native is best for most people. Ghostex talks to the agent directly, so it's more stable. It's the default.\n\nTerminal-based is best if you prefer the terminal. It runs the agent's own CLI with all its options, and you can switch between Chat and Terminal at any time. Applies to new or resumed sessions.",
     "options": [],
     "keywords": []
   },
@@ -323,7 +323,7 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   },
   "compactBeforeSendingAbove": {
     "title": "Offer to compact before sending",
-    "subtitle": "After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it first. Automatic goes by the size each agent compacts at by itself. For Claude that is 367K in a 1M chat: Claude Code's own number, its 400K automatic size minus the 33K it keeps free. For the other agents it is 80% of theirs. Or pick a size, or Never.",
+    "subtitle": "After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it first. Automatic goes by the size each agent compacts at by itself. For Claude that is 367K in a 1M chat. For the other agents it is 80% of theirs. Or pick a size, or Never.",
     "options": [
       "Automatic",
       "auto",
@@ -339,8 +339,8 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "keywords": []
   },
   "compactWorkersBeforeReturn": {
-    "title": "Compact workers before a coordinator returns to them",
-    "subtitle": "When a coordinator messages one of its workers after the worker sat idle longer than its prompt cache lasts (5 minutes or 1 hour for Claude, 30 minutes for Codex), Ghostex compacts a worker at or above Compact chats above first, then hands it the message, to save tokens. Messages you type are never held.",
+    "title": "Compact workers before giving them more work",
+    "subtitle": "When a worker thread has been idle for a while, Ghostex compacts it before its coordinator sends it something new. This saves usage. Your own messages never wait.\n\nOnly workers as big as Compact chats above, under Defaults, are compacted.",
     "options": [],
     "keywords": []
   },
@@ -719,6 +719,106 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "custom"
     ],
     "keywords": []
+  },
+  "macPermissionComputerUse": {
+    "title": "Computer Use",
+    "subtitle": "Lets agents see, click and type in your apps. macOS lists it as Cua Driver. Shown once Fast Computer Use is installed.",
+    "options": [],
+    "keywords": [
+      "screen recording",
+      "screen & system audio recording",
+      "accessibility",
+      "device control and data access",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionFolders": {
+    "title": "All your folders",
+    "subtitle": "Optional. Lets agents open any folder without macOS asking each time (Full Disk Access). It includes Mail and Messages.",
+    "options": [],
+    "keywords": [
+      "full disk access",
+      "files and folders",
+      "tcc"
+    ]
+  },
+  "macPermissionFreefall": {
+    "title": "Freefall",
+    "subtitle": "Lets Freefall see your screen, click and type when you ask it to. macOS lists it as Ghostex. Shown while Freefall is on in Extensions.",
+    "options": [],
+    "keywords": [
+      "screen recording",
+      "screen & system audio recording",
+      "accessibility",
+      "device control and data access",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionMicrophone": {
+    "title": "Microphone",
+    "subtitle": "Lets Dictation and Voice Agent hear you.",
+    "options": [],
+    "keywords": [
+      "mic",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionNotifications": {
+    "title": "Notifications",
+    "subtitle": "Lets Ghostex tell you when an agent finishes or needs you.",
+    "options": [],
+    "keywords": []
+  },
+  "macPermissionRemoteScreen": {
+    "title": "Remote screen",
+    "subtitle": "Lets you see and use this Mac from your other devices. macOS lists it as GhostexScreen, apart from Ghostex. Shown while Remote screen is on.",
+    "options": [],
+    "keywords": [
+      "screen recording",
+      "screen & system audio recording",
+      "accessibility",
+      "device control and data access",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionScreenshots": {
+    "title": "Screenshots",
+    "subtitle": "Lets Capture, and agents that look at this screen, take pictures of it. macOS lists it as Ghostex under Screen & System Audio Recording. Press Allow and follow the window beside System Settings.",
+    "options": [],
+    "keywords": [
+      "screen recording",
+      "screen & system audio recording",
+      "screen capture",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionSpaceo": {
+    "title": "SpaceO",
+    "subtitle": "Lets agents use apps on a screen of their own. macOS lists it as spaceo. Shown once SpaceO is installed.",
+    "options": [],
+    "keywords": [
+      "screen recording",
+      "screen & system audio recording",
+      "accessibility",
+      "device control and data access",
+      "privacy & security",
+      "tcc"
+    ]
+  },
+  "macPermissionStartWithMac": {
+    "title": "Start with this Mac",
+    "subtitle": "Lets your agents come back by themselves after a restart. macOS lists it under Login Items & Extensions.",
+    "options": [],
+    "keywords": [
+      "login items",
+      "background items",
+      "launch at login"
+    ]
   },
   "markedHandoversEmoji": {
     "title": "Show marker emojis",

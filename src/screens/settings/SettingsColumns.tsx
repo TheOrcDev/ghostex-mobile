@@ -41,6 +41,7 @@ import { useUpdateNotice } from '../../updates/updateNotice';
 import { isDemoMachine } from '../../demo/identity';
 import { useMachinesStore } from '../../machines/store';
 import { useConnectorsListed } from '../../settings/connectors';
+import { useMacPermissionsListed } from '../../settings/macPermissions';
 import { SETTINGS_PAGE_ORDER, SETTINGS_PAGES, type SettingsPageId } from './pages';
 import { LinkRow, SettingsPageEdgesContext, useSettingsStyles } from './SettingsControls';
 import { settingsColumnsFor, type ColumnRoute } from './columnRules';
@@ -80,10 +81,13 @@ export function SettingsPageList({
     selected === undefined ? undefined : page === selected;
   const demoOn = useMachinesStore((state) => state.machines.some((machine) => isDemoMachine(machine)));
   const connectorsOn = useConnectorsListed();
+  const macListed = useMacPermissionsListed();
   const pages = useMemo((): readonly SettingsPageId[] => {
-    const listed = connectorsOn ? SETTINGS_PAGE_ORDER : SETTINGS_PAGE_ORDER.filter((page) => page !== 'connectors');
+    const listed = SETTINGS_PAGE_ORDER.filter(
+      (page) => (page !== 'connectors' || connectorsOn) && (page !== 'macPermissions' || macListed),
+    );
     return demoOn ? [...listed, 'demo'] : listed;
-  }, [demoOn, connectorsOn]);
+  }, [demoOn, connectorsOn, macListed]);
   const searching = useSettingsSearching();
   return (
     <>
