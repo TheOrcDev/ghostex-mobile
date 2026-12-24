@@ -3,8 +3,8 @@
  *
  * CDXC:SessionChat 2026-11-22 DECISION:
  * User (Q4396, "ask on enter", Q4452 "Build on phone"): when sending on a long chat whose prompt
- * cache has expired, hold the first Send and show a card above the chat box explaining that
- * compacting first saves usage, with:
+ * cache has expired, hold the first Send and show a card above the chat box saying that
+ * compacting first saves usage (one line, CDXC:SessionChat 2026-12-24 in the core's file), with:
  * - Primary: "Compact, then send"
  * - Secondary: "Send now" (or tapping Send again)
  * - Two "Don't ask again" options: "This chat" (this chat only) and "Always" (saves
@@ -73,10 +73,6 @@ export function CompactPromptCard({
   }, [autoRun, choice, composer]);
 
   if (!open || offer === null || offer === undefined) return null;
-
-  const size = offer.sizeLabel ?? `${offer.tokensLabel} tokens`;
-  const idle = offer.idleLabel ?? '';
-  const subtitle = idle.length > 0 ? `${size} · idle ${idle}` : size;
 
   const onClose = () => {
     composer.dismissCompactPrompt();
@@ -155,13 +151,8 @@ export function CompactPromptCard({
         tone="info"
         icon="arrows-diagonal-minimize"
         title={offer.title}
-        detail={subtitle}
+        detail={offer.detail}
         trailing={<ToneDismiss onPress={onClose} />}
-        body={[
-          <Text key="body" style={styles.bodyText}>
-            {offer.detail}
-          </Text>,
-        ]}
         footerStart={[dontAskControls]}
         footerEnd={[
           <ToneButton key="send-now" label={labelFor('send', 'Send now')} kind="secondary" onPress={onSendNow} />,
@@ -179,11 +170,6 @@ export function CompactPromptCard({
 }
 
 const useStyles = themedStyles((P) => ({
-  bodyText: {
-    color: P.muted,
-    fontSize: 13.5,
-    lineHeight: 19.5,
-  },
   dontAskRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
