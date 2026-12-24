@@ -1,12 +1,15 @@
 /**
  * The app-shell work the native chat performs for the core's host actions that reach past this
- * chat: opening another session of the same machine (a fork branch)
+ * chat: opening another session of the same machine (a fork branch, a handoff's new conversation)
  * and reading this session's row. Desktop does the same in the app (`session_chat_fork_branches.rs`,
  * `gx_store/git/export_transcript.rs`); the phone's equivalents are the SSH CLI verbs, the inventory
  * and the terminal tabs, the same ones the terminal screen's Fork and Export use.
  */
 
+import { Directory, File, Paths } from 'expo-file-system';
+
 import { createdSessionId, runGhostexCli } from '../../components/sessions/cli';
+import { sanitizeAttachmentFilename } from '../../components/terminal/uploads';
 import {
   countSessionTranscriptTurnsCommand,
   createAgentCommand,
@@ -15,9 +18,15 @@ import {
   shellQuote,
   wakeSessionCommand,
 } from '../../commands/ghostexCli';
-import type { HandoffInclude } from '../../contract/handoff/handoff';
+import {
+  computerStagesLineBreaks,
+  handoffDraft,
+  singleLineHandoffDraft,
+  type HandoffInclude,
+} from '../../contract/handoff/handoff';
 import { resolveAgentIconId, type GhostexAgentLauncher, type GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy } from '../../copy';
+import { decodeBase64Utf8, readRemoteFiles } from '../../docs/remoteFiles';
 import { ensureConnected } from '../../inventory/client';
 import { saveTerminalView } from '../../terminal/terminalHold';
 import { useInventoryStore } from '../../inventory/store';
@@ -29,9 +38,11 @@ import { useSettingsStore } from '../../settings/store';
 import { useTerminalStore } from '../../terminal/sessions';
 import { chatMachineLink } from '../rust/machine-link';
 import { sessionChatRpc } from '../rust/transport';
-import { isSessionChatSupportedAgent } from '../session-chat-helpers';
+import { isSessionChatSupportedAgent, uploadSessionChatLocalFile } from '../session-chat-helpers';
 
 const BRANCH_READ_TIMEOUT_MS = 15_000;
+/** The desktop's own limit for carrying a transcript (`ATTACHMENT_MAX_BYTES`). */
+const TRANSCRIPT_CARRY_MAX_BYTES = 32 * 1024 * 1024;
 
 /** This machine's row for a session, or null before the inventory has it. */
 export function sessionRecord(machineId: string, sessionId: string): GhostexSession | null {
@@ -300,6 +311,34 @@ export async function countTranscriptTurns(
   }
 }
 
+/** The project's name, as a handoff's lead-in says it. */
+export function projectTitle(machineId: string, projectId: string): string {
+  const project = useInventoryStore
+    .getState()
+    .inventoriesByMachineId[machineId]?.summary?.projects.find((entry) => entry.projectId === projectId);
+  return project?.name ?? '';
+}
+
+/**
+ * A handoff's first input for the computer that will stage it (`handoffDraft`). The computer's
+ * version decides its form: one that predates the staged paste gets it on one line, so a phone
+ * updated over the air never presses Return on a computer that has not been updated.
+ */
+export async function stagedHandoffDraft(
+  machine: MachineConnectionTarget,
+  input: { path: string; sessionTitle: string; projectTitle: string },
+): Promise<string> {
+  const draft = handoffDraft(input.path, input.sessionTitle, input.projectTitle);
+  const version = await runGhostexCli(machine, 'ghostex server status --json').then(
+    (status) => {
+      const health = status.json?.health as { version?: unknown } | undefined;
+      return typeof health?.version === 'string' ? health.version : null;
+    },
+    () => null,
+  );
+  return computerStagesLineBreaks(version) ? draft : singleLineHandoffDraft(draft);
+}
+
 /** The branch a project's folder is on, or null when it can't be read. */
 export async function projectBranch(machine: MachineConnectionTarget, path: string): Promise<string | null> {
   try {
@@ -316,6 +355,77 @@ export async function projectBranch(machine: MachineConnectionTarget, path: stri
     return answer.exitCode === 0 && branch.length > 0 && branch !== 'HEAD' ? branch : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * A handoff to another computer: the transcript is on the session's computer, where a path
+ * means nothing to the other one, so the phone reads it and saves a copy there. Answers the copy's
+ * path. Both ends are this app's own routes: `readRemoteFiles` and the chat's attachment upload.
+ *
+ * CDXC:TranscriptExport 2026-10-31 WHY:
+ * The computers never talk to each other (export_handoff_remote.rs). The desktop gets the text with the export (`includeMarkdown`), but the phone exports through `ghostex export-transcript`, which has no such flag on computers already out there, and has no HTTP path to gxserver.
+ *
+ * CDXC:TranscriptExport 2026-11-06 WHY:
+ * The files the transcript links to travel too: gxserver copies them into `<transcript>-files/` next to it (server/src/session_transcript_export/carry_files.rs), so the phone finds those links in the text, carries each file the same way and points the links at the copies before it saves the transcript. A file that can't be carried keeps its link rather than failing the handoff.
+ */
+export async function carryTranscript(
+  from: MachineConnectionTarget,
+  path: string,
+  to: MachineConnectionTarget,
+): Promise<string> {
+  const [read] = await readRemoteFiles(from, [path], TRANSCRIPT_CARRY_MAX_BYTES);
+  if (read?.status === 'tooLarge') throw new Error('This conversation is too long to carry to another computer.');
+  if (read?.status !== 'ok') throw new Error('The transcript could not be read on its computer.');
+  let markdown = decodeBase64Utf8(read.base64);
+  for (const carried of carriedFilePaths(markdown, path)) {
+    try {
+      const [file] = await readRemoteFiles(from, [carried], TRANSCRIPT_CARRY_MAX_BYTES);
+      if (file?.status !== 'ok') continue;
+      const copy = await uploadCarriedFile(to, carried, file.base64, 'base64');
+      markdown = markdown.split(carried).join(copy);
+    } catch {
+      // Its link stays as it was.
+    }
+  }
+  return uploadCarriedFile(to, path, markdown, 'utf8');
+}
+
+/**
+ * The copies gxserver saved next to the transcript at `transcriptPath`, as its links write them,
+ * longest first so one that begins another never rewrites part of it. Their names keep to
+ * `[A-Za-z0-9._-]` (`copy_name` in carry_files.rs), which is what ends one in the text.
+ */
+function carriedFilePaths(markdown: string, transcriptPath: string): string[] {
+  const separator = transcriptPath.includes('/') ? '/' : '\\';
+  const folder = `${transcriptPath.replace(/\.md$/u, '')}-files${separator}`;
+  const found = new Set<string>();
+  for (let index = markdown.indexOf(folder); index >= 0; index = markdown.indexOf(folder, index + folder.length)) {
+    const name = /^[A-Za-z0-9._-]+/u.exec(markdown.slice(index + folder.length, index + folder.length + 256))?.[0];
+    const trimmed = name?.replace(/\.+$/u, '');
+    if (trimmed) found.add(folder + trimmed);
+  }
+  return [...found].sort((a, b) => b.length - a.length);
+}
+
+/** Saves `content` on `to` as a chat attachment named like `sourcePath`, and answers its path there. */
+async function uploadCarriedFile(
+  to: MachineConnectionTarget,
+  sourcePath: string,
+  content: string,
+  encoding: 'base64' | 'utf8',
+): Promise<string> {
+  const name = sourcePath.split(/[/\\]/).pop() ?? 'handoff.md';
+  const folder = new Directory(Paths.cache, 'handoff');
+  folder.create({ idempotent: true, intermediates: true });
+  const file = new File(folder, `${Date.now()}-${sanitizeAttachmentFilename(name)}`);
+  file.create({ overwrite: true });
+  try {
+    if (encoding === 'base64') file.write(content, { encoding: 'base64' });
+    else file.write(content);
+    return await uploadSessionChatLocalFile(to, file.uri, name, 'file');
+  } finally {
+    file.delete();
   }
 }
 
@@ -400,7 +510,7 @@ export function opensInChatFor(agent: Pick<GhostexAgentLauncher, 'agentId' | 'ic
 }
 
 /**
- * Creates an agent session whose first input is `draft` (a moved draft's text), staged and
+ * Creates an agent session whose first input is `draft` (a Handoff's transcript link), staged and
  * never sent, and answers its session id.
  *
  * CDXC:Drafts 2026-10-03 WHY:
@@ -440,4 +550,45 @@ export async function createAgentWithFirstInputDraft(
     if (content.length > 0) launchDrafts.set(launchDraftKey(machine.id, projectId, sessionId), content);
   }
   return sessionId;
+}
+
+/**
+ * Handoff's new conversation: the agent starts with the exported file staged as its first input
+ * (never sent), in the same project or in the picked project on the picked computer, and the old
+ * session keeps running. It takes the picked model when the agent belongs to
+ * the picked model's family and that family's launch line carries a model (Claude and Codex).
+ */
+export async function startHandoffConversation(
+  machine: MachineConnectionTarget,
+  input: {
+    projectId: string;
+    agent: GhostexAgentLauncher;
+    path: string;
+    sessionTitle: string;
+    target: { provider: string; model: string; effort: string } | null;
+    /** Where it goes when that is not this project here. */
+    destination?: { machine: MachineConnectionTarget; projectId: string };
+  },
+): Promise<void> {
+  const { agent, target } = input;
+  const to = input.destination?.machine ?? machine;
+  const toProjectId = input.destination?.projectId ?? input.projectId;
+  const path = to.id === machine.id ? input.path : await carryTranscript(machine, input.path, to);
+  const launchModel =
+    target !== null &&
+    (target.provider === 'claude' || target.provider === 'codex') &&
+    modelPickerProvider(agent.icon) === target.provider
+      ? target
+      : null;
+  const sessionId = await createAgentWithFirstInputDraft(to, {
+    projectId: toProjectId,
+    agent,
+    draft: await stagedHandoffDraft(to, {
+      path,
+      sessionTitle: input.sessionTitle,
+      projectTitle: projectTitle(machine.id, input.projectId),
+    }),
+    model: launchModel,
+  });
+  await openSessionTab(to, sessionId, toProjectId);
 }

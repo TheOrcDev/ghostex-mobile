@@ -112,6 +112,8 @@ type Values = {
   /** When the card before sending asks. Null: the computer's Ghostex has no Automatic, so its switch shows instead. */
   compactBeforeSendingAbove: SendAbove | null;
   claudeOneHourPromptCache: boolean;
+  /** False: Claude is on a subscription there, which has the 1-hour cache, so its row is not shown. */
+  paysByToken: boolean;
   /** Null: the computer's Ghostex predates the switch, so the row is not shown. */
   compactWorkersBeforeReturn: boolean | null;
   /** Null: the computer's Ghostex predates the switch, so the row is not shown. */
@@ -189,6 +191,8 @@ async function readValues(machine: MachineRecord): Promise<Loaded> {
         typeof result.offerCompactBeforeSending === 'boolean' ? result.offerCompactBeforeSending : null,
       compactBeforeSendingAbove: sendAbove(result.compactBeforeSendingAbove),
       claudeOneHourPromptCache: result.oneHourPromptCache === true,
+      // CDXC:Settings 2026-12-24 DECISION in server/src/agents/claude_rows_shown.rs; an older computer doesn't say.
+      paysByToken: result.paysByToken !== false,
       compactWorkersBeforeReturn:
         typeof result.compactWorkersBeforeReturn === 'boolean' ? result.compactWorkersBeforeReturn : null,
       antigravityIdleCompaction:
@@ -205,9 +209,15 @@ async function readValues(machine: MachineRecord): Promise<Loaded> {
   };
 }
 
+/** Use a 1-hour prompt cache shows only where Claude is billed by the token, or while it is on. */
+function showsOneHourCache(values: Values): boolean {
+  return values.paysByToken || values.claudeOneHourPromptCache;
+}
+
 /** The rows on screen for `values`: a failed save's card goes to its row, or to the first row when that one is gone. */
 function shownRows(values: Values): Set<keyof Values> {
-  const shown = new Set<keyof Values>(['claudeIdleCompactAbove', 'claudeIdleCompaction', 'claudeOneHourPromptCache']);
+  const shown = new Set<keyof Values>(['claudeIdleCompactAbove', 'claudeIdleCompaction']);
+  if (showsOneHourCache(values)) shown.add('claudeOneHourPromptCache');
   if (values.claudeCodeIdleCompactAbove !== null && values.claudeIdleCompaction)
     shown.add('claudeCodeIdleCompactAbove');
   for (const key of ['offerCompactBeforeSending', 'compactWorkersBeforeReturn', 'claudePromptSuggestions'] as const) {
@@ -363,8 +373,7 @@ export function ClaudeCompactionRows() {
               <Caption>
                 After a long break the agent reads the whole chat again, so sending to a big chat offers to compact it
                 first. Automatic goes by the size each agent compacts at by itself. For Claude that is 367K in a 1M
-                chat: Claude Code's own number, its 400K automatic size minus the 33K it keeps free. For the other
-                agents it is 80% of theirs. Or pick a size, or Never.
+                chat. For the other agents it is 80% of theirs. Or pick a size, or Never.
               </Caption>
             </>
           ) : null}
@@ -396,18 +405,20 @@ export function ClaudeCompactionRows() {
           {/* CDXC:Coordinators 2026-11-15 DECISION in server/src/carry_on_compaction.rs: on by default. */}
           {loaded.values.compactWorkersBeforeReturn !== null ? (
             <ToggleRow
-              label="Compact workers before a coordinator returns to them"
+              label="Compact workers before giving them more work"
               value={loaded.values.compactWorkersBeforeReturn}
               onValueChange={(next) => change({ compactWorkersBeforeReturn: next })}
               card={cardFor('compactWorkersBeforeReturn')}
             />
           ) : null}
-          <ToggleRow
-            label="Use a 1-hour prompt cache"
-            value={loaded.values.claudeOneHourPromptCache}
-            onValueChange={(next) => change({ claudeOneHourPromptCache: next })}
-            card={cardFor('claudeOneHourPromptCache')}
-          />
+          {showsOneHourCache(loaded.values) ? (
+            <ToggleRow
+              label="Use a 1-hour prompt cache"
+              value={loaded.values.claudeOneHourPromptCache}
+              onValueChange={(next) => change({ claudeOneHourPromptCache: next })}
+              card={cardFor('claudeOneHourPromptCache')}
+            />
+          ) : null}
           <Caption>
             A long Claude chat that has sat idle for almost an hour is compacted automatically, just before it drops
             out of Claude's cache, so your next message costs less. The chat says when this happened, and the three dots

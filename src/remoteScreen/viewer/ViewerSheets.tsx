@@ -231,6 +231,9 @@ export function renderViewerSheets(ctx: ViewerRenderContext) {
         })}
         idleTimeoutSecs={session.readySession?.idleTimeoutSecs ?? null}
         asksAgainNextTime={ctx.asksAgainNextTime}
+        stopProblem={ctx.stopProblem}
+        reportCopied={core.copied}
+        onCopyReport={ctx.copyFixSteps}
         onRetry={() => {
           session.resetForRetry();
           core.setAttempt((n) => n + 1);
