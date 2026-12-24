@@ -36,11 +36,16 @@ type InboxState = {
   projects: Record<string, readonly InboxProject[]>;
   /** The items a tap just answered, gone from the list until their computer has answered. */
   leaving: ReadonlySet<string>;
+  /**
+   * The Live pages whose reader just asked for a change, whose rows leave on the tap: null while the request is on its
+   * way, then the number of the newest call when gxserver took it. A list read after that is right by itself.
+   */
+  asked: Readonly<Record<string, number | null>>;
   /** The item an Undo just brought back. */
   returned: string | null;
 };
 
-export const useInboxStore = create<InboxState>()(() => ({ projects: {}, leaving: new Set(), returned: null }));
+export const useInboxStore = create<InboxState>()(() => ({ projects: {}, leaving: new Set(), asked: {}, returned: null }));
 
 /** Answers come back out of order: only one asked for after the last one kept is kept. */
 let calls = 0;
@@ -131,6 +136,17 @@ function setLeaving(key: string, leaves: boolean): void {
   });
 }
 
+/** A Live page's reader asked for a change (`chat/native/cards/pageAnswers.ts`): on its way, taken, or not sent. */
+export function noteAskedPage(pageId: string, ask: 'onItsWay' | 'taken' | 'notSent'): void {
+  useInboxStore.setState((state) => {
+    const { [pageId]: _, ...others } = state.asked;
+    if (ask === 'notSent') return { asked: others };
+    return { asked: { ...others, [pageId]: ask === 'taken' ? calls : null } };
+  });
+  if (ask === 'onItsWay') return;
+  for (const machineId of Object.keys(useInboxStore.getState().projects)) void refreshInbox(machineId);
+}
+
 /** Runs an item's own command; with `undo` words the answer can be taken back for a moment. */
 export async function answerInboxItem(
   project: InboxProject,
@@ -181,7 +197,7 @@ export async function answerInboxItem(
 
 /** Every computer's Inbox as one list, in the Sessions list's project order. */
 function joinedNow(
-  { projects, leaving }: InboxState,
+  { projects, leaving, asked }: InboxState,
   machines: ReturnType<typeof useMachinesStore.getState>['machines'],
   inventories: ReturnType<typeof useInventoryStore.getState>['inventoriesByMachineId'],
   feeds: ReturnType<typeof useAttentionFeedStore.getState>['feeds'],
@@ -204,6 +220,10 @@ function joinedNow(
       };
     }),
     leaving,
+    (machineId, pageId) => {
+      const taken = asked[pageId];
+      return taken !== undefined && (taken === null || (kept.get(machineId) ?? 0) <= taken);
+    },
   );
 }
 

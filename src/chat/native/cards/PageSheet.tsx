@@ -60,7 +60,7 @@ import { useMachineShares, useShareLinksSupported } from '../../../sharing/api';
 import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
-import { queuePageAnswers } from './pageAnswers';
+import { queuePageAnswers, queuePageChange } from './pageAnswers';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
@@ -515,15 +515,17 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
   }, [keepPendingDraft, onClose, pageId]);
 
   /**
-   * The page's Send or Archive: its answers go to the phone's queue (pageAnswers.ts) and the sheet
-   * closes now. The page counts as answered, so it has no draft left to keep.
+   * The page's Send or Archive, or its request for a change: it goes to the phone's queue
+   * (pageAnswers.ts) and the sheet closes now. What the page was still saving goes with it.
    */
   const handOff = useCallback(
-    (path: string, body: string, pageTitle: string) => {
+    (path: string, body: string, pageTitle: string, change?: { id: string; note: string }) => {
       if (page === null || pageId === null || pageIdOfPath(path) !== pageId) return;
       setPictures(null);
       sendingRef.current = null;
-      queuePageAnswers(machineRef.current, page, pageId, body, title.length > 0 ? title : pageTitle);
+      const shown = title.length > 0 ? title : pageTitle;
+      if (change === undefined) queuePageAnswers(machineRef.current, page, pageId, body, shown);
+      else queuePageChange(machineRef.current, page, pageId, body, shown, change);
       onClose();
     },
     [onClose, page, pageId, title],
@@ -651,6 +653,8 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
       else if (message.type === 'sending') sendingRef.current = message.body;
       else if (message.type === 'sendEnded') sendingRef.current = null;
       else if (message.type === 'submit') handOff(message.path, message.body, message.title);
+      else if (message.type === 'change')
+        handOff(message.path, message.body, message.title, { id: message.changeId, note: message.note });
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);

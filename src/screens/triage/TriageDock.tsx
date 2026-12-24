@@ -359,7 +359,7 @@ export default function TriageDock({
   const act = (name: string): void => (name === 'tuck' ? tuck(true) : step(name === 'next' ? 1 : -1));
   const inFront = cardsShown[index];
   const summary = [
-    InboxCopy.summary(inbox.pings, inbox.finished),
+    InboxCopy.summary(inbox.pings, inbox.finished, inbox.review),
     shown.length > 0 ? TriageCopy.more(shown.length, items.length > 0) : '',
   ]
     .filter((part) => part.length > 0)

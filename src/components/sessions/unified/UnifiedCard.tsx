@@ -156,6 +156,8 @@ function SpinningGlyph({ children }: { children: ReactNode }) {
 /** A card's status: its icon, word and working timer, or its age when it has no status (also the wall's tile badge). */
 export function StatusSlot({ row, nowMs }: { row: UnifiedRow<GhostexSession>; nowMs: number }) {
   const ink = useSidebarInk();
+  // Settings › Experience's Sessions list: without last-active times a card shows no age (src/settings/experience.ts).
+  const showLastActive = useSettingsStore((state) => state.settings.sessionsShowLastActive);
   const styles = unifiedStyles(ink);
   const { status } = row;
   const session = row.session.source;
@@ -168,8 +170,6 @@ export function StatusSlot({ row, nowMs }: { row: UnifiedRow<GhostexSession>; no
       </View>
     );
   }
-  // Settings › Experience's Sessions list: without last-active times a card shows no age (src/settings/experience.ts).
-  const showLastActive = useSettingsStore((state) => state.settings.sessionsShowLastActive);
   if (status === null) {
     const age = showLastActive ? lastInteractionLabel(row.session.source!, nowMs) : null;
     return <Text style={styles.age}>{age ?? ''}</Text>;
