@@ -63,6 +63,22 @@ export const PAGE_SCRIPT = `(() => {
   offer('__ghostexHostChange', 24 * 1024 * 1024, (sent, parsed) =>
     send({ type: 'change', ...sent, changeId: String(parsed.changeId || ''), note: String(parsed.note || '') }),
   );
+  // "Ask for changes" opens the app's own chat box under the page (PageChangeBox.tsx). The page says it
+  // was asked for and brings the reader's answers so far; it hears nothing of the box but its state.
+  Object.defineProperty(window, '__ghostexHostChangeBox', {
+    value: (message) => {
+      try {
+        const parsed = JSON.parse(message);
+        if (!parsed || (parsed.type !== 'askChanges' && parsed.type !== 'askChangesAnswers') || message.length > 24 * 1024 * 1024) return false;
+        send({ type: parsed.type, path: String(parsed.path || ''), title: String(parsed.title || ''), toggle: parsed.toggle === true, answers: parsed.answers });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+  });
+  // A page that was set up before this ran hears that the app has a box (visual_pages/kit/setup.js).
+  window.dispatchEvent(new Event('ghostexHostChangeBox'));
   // The page's theme for the sheet's ⋯ menu (Dark, Light), which holds the page's switch
   // (\`window.__ghostexTheme\`, server/src/visual_pages/kit.rs): sent once the kit is up and again
   // whenever the page's theme changes. A page from an older gxserver has no such call and sends nothing.
@@ -220,6 +236,11 @@ export type PageMessage =
   | { type: 'submit'; path: string; body: string; title: string }
   /** The page handed over a request for a change (`__ghostexHostChange`): `body` is what it would post to `/request-changes`. */
   | { type: 'change'; path: string; body: string; title: string; changeId: string; note: string }
+  /**
+   * "Ask for changes" was pressed (`toggle`: with the page's own button, which also closes the box), or the reader's
+   * answers changed since; `answers` is what goes along with the request.
+   */
+  | { type: 'askChanges' | 'askChangesAnswers'; path: string; title: string; toggle: boolean; answers: unknown }
   /** The page started sending its answers (`body` is what it posts to `/answers`). */
   | { type: 'sending'; body: string }
   /** gxserver refused the answers (anything but stored, already stored, or a 5xx). */
@@ -286,6 +307,14 @@ export function resendScript(body: string): string {
   } catch (_) {}
 })();
 true;`;
+}
+
+/**
+ * What the page hears of the app's "Ask for changes" box: whether it is open, that its request went, or that the
+ * page shows its own (`ChangeBoxState` in apps/desktop/src/app/page_change_box.rs in the Ghostex repo).
+ */
+export function changeBoxScript(state: 'open' | 'cancelled' | 'asked' | 'unavailable'): string {
+  return `window.__ghostexKit&&window.__ghostexKit.changeBox&&window.__ghostexKit.changeBox('${state}');true;`;
 }
 
 /** Sets the page's theme from the sheet's ⋯ menu (`window.__ghostexTheme`, server/src/visual_pages/kit.rs). */
@@ -361,6 +390,16 @@ export function readPageMessage(payload: string): PageMessage | null {
       title: typeof message.title === 'string' ? message.title : '',
       changeId: message.changeId,
       note: typeof message.note === 'string' ? message.note : '',
+    };
+  }
+  if (message.type === 'askChanges' || message.type === 'askChangesAnswers') {
+    if (typeof message.path !== 'string') return null;
+    return {
+      type: message.type,
+      path: message.path,
+      title: typeof message.title === 'string' ? message.title : '',
+      toggle: message.toggle === true,
+      answers: message.answers,
     };
   }
   if (message.type === 'dictate') {

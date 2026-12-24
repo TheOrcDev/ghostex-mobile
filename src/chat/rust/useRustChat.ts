@@ -64,10 +64,11 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
+  const pageBox = target?.pageBox;
   const [host, setHost] = useState<RustChatHost | null>(null);
 
   // The machine object changes identity on every store update; only the chat's identity matters.
-  const latestTarget = useMemo(() => target, [machineId, projectId, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latestTarget = useMemo(() => target, [machineId, projectId, sessionId, pageBox]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (latestTarget === null) {
