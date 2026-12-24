@@ -5,7 +5,7 @@
  *
  * CDXC:SessionChat 2026-10-21 DECISION: User: "On mobile app i should be able to hold and select text in messages so i can copy or add to chat", and picked "Hold selects text": holding a message's words starts the phone's own text selection, whose bar offers Copy and Add to Chat for the selected words and More, which opens the message's menu (`TranscriptMenu.tsx`; since 2026-11-28 More shows the selection rows for the selected words and a hold beside the words the message's own rows, CDXC:SessionChat 2026-11-28 there). For iPhone the user answered "Yes, build it on iPhone" (Q373), so both platforms select the same way (`messageSelection.tsx`). Supersedes the 2026-10-12 hold that opened the menu from anywhere on a message.
  *
- * CDXC:SessionChat 2026-10-22 DECISION: User: "Yes, make both icons tappable". A queued message's play icon (Interrupt and send) and its Back to composer icon (`DeliveryIndicator` below) are buttons on the phone too, the one exception to the 2026-10-12 rule (User: "we dont show buttons on any messages in the transcript without holding on it first (since these are shown on hover on desktop but there's no hover on mobile)"). Everything else stays in the message's menu: Copy, Edit, Back to composer, Delete, Rewind, Save prompt, Save to md and Send now are its rows, built from `useUserActionItems` / `useReplyActionItems` here, in the main transcript and the subagent viewer, and only the time and those two icons stay beside a message. Supersedes the 2026-10-21 decision's "no message shows a button".
+ * CDXC:SessionChat 2026-10-22 DECISION: User: "Yes, make both icons tappable". A queued message's play icon (Interrupt and send) and its Unsend icon (Back to composer until 2026-12-23; `DeliveryIndicator` below) are buttons on the phone too, the one exception to the 2026-10-12 rule (User: "we dont show buttons on any messages in the transcript without holding on it first (since these are shown on hover on desktop but there's no hover on mobile)"). Everything else stays in the message's menu: Copy, Edit, Unsend, Delete, Rewind, Save prompt, Save to md and Send now are its rows, built from `useUserActionItems` / `useReplyActionItems` here, in the main transcript and the subagent viewer, and only the time and those two icons stay beside a message. Supersedes the 2026-10-21 decision's "no message shows a button".
  */
 
 import * as Clipboard from 'expo-clipboard';
@@ -22,6 +22,8 @@ import { WorkButton, type HiddenWork } from './hiddenWorkButton';
 import { compactSpacing, FOOTER_DIM, FOOTER_HEIGHT } from './messageSpacing';
 import { PROSE_COLUMN } from './theme';
 import type { MessageMenuAction } from './transcriptMenuStore';
+import { t } from '../../../i18n';
+import { turnOffUnsend, UnsendControls } from './UnsendControls';
 import { chatTextSheet } from './chatText';
 import { GhostexUiScale } from '../../../theme/palette';
 
@@ -193,7 +195,7 @@ export function AttachingLine({ message, end = true }: { message: ProjectedMessa
  * Desktop's `delivery_indicator` (`startup_delivery.rs`): a spinner while the send waits for the
  * agent's terminal, a play button while the agent holds it queued behind its running turn, drawn
  * left of the bubble level with its last line. A tap on play interrupts the turn so the agent takes
- * the queued prompt now; Back to composer, left of it where the agent can give the message back,
+ * the queued prompt now; Unsend, left of it where the agent can give the message back,
  * takes it out of the agent's queue into the composer and spins while it does.
  */
 export function DeliveryIndicator({ message, inline = false }: { message: ProjectedMessage; inline?: boolean }) {
@@ -205,9 +207,12 @@ export function DeliveryIndicator({ message, inline = false }: { message: Projec
     delivery !== undefined && delivery !== null && delivery.state !== 'failed' && delivery.state !== 'unconfirmed';
   const queued = message.queued === true && (delivery === undefined || delivery === null);
   // CDXC:Clipboard 2026-11-09 DECISION: a message sent while its picture is still uploading gets
-  // the same spinner and Back to composer arrow, once the wait has lasted a moment (core
+  // the same spinner and Unsend arrow, once the wait has lasted a moment (core
   // `composer/attaching.rs`, where the user's words are; desktop `startup_delivery.rs`).
   const attaching = flags.attaching.get(message.id)?.status === true;
+  const unsending = main ? flags.unsending.get(message.id) : undefined;
+  if (unsending !== undefined)
+    return <UnsendControls waiting={unsending} style={inline ? styles.inlineIndicator : styles.indicator} />;
   if (attaching) {
     return (
       <View style={[styles.indicatorRow, inline ? styles.inlineIndicator : styles.indicator]}>
@@ -216,7 +221,7 @@ export function DeliveryIndicator({ message, inline = false }: { message: Projec
             style={styles.button}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 1 }}
             accessibilityRole="button"
-            accessibilityLabel="Back to composer"
+            accessibilityLabel={t('Unsend')}
             onPress={() => dispatch({ type: 'takeBackQueued', messageId: message.id })}
           >
             <Glyph name="arrow-back-up" size={13} color={theme.muted} />
@@ -264,7 +269,7 @@ export function DeliveryIndicator({ message, inline = false }: { message: Projec
           style={styles.button}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 1 }}
           accessibilityRole="button"
-          accessibilityLabel="Back to composer"
+          accessibilityLabel={t('Unsend')}
           onPress={() => dispatch({ type: 'takeBackQueued', messageId: message.id })}
         >
           <Glyph name="arrow-back-up" size={13} color={theme.muted} />
@@ -314,7 +319,7 @@ export const UserActions = memo(function UserActions({
 });
 
 /**
- * A prompt's own actions besides Copy, in the order desktop shows them: Edit, Back to composer,
+ * A prompt's own actions besides Copy, in the order desktop shows them: Edit, Unsend,
  * Delete, Rewind, Save prompt, and Send now for a message waiting behind the agent's running turn.
  */
 function useUserActionItems(message: ProjectedMessage): ActionItem[] {
@@ -333,6 +338,15 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   const delivery = message.startupDelivery;
   const queued = message.queued === true && (delivery === undefined || delivery === null);
   const items: ActionItem[] = [];
+  // Still waiting out its Unsend (UnsendControls.tsx): what stands beside it, first in its menu too.
+  if (main && flags.unsending.has(message.id)) {
+    const messageId = message.id;
+    items.push(
+      { label: t('Unsend'), icon: 'arrow-back-up', run: () => dispatch({ type: 'unsend', messageId }) },
+      { label: t('Send now'), icon: 'arrow-up', run: () => dispatch({ type: 'sendWaitingNow', messageId }) },
+      turnOffUnsend(),
+    );
+  }
   // A message the user wrote has an ID (core `transcript/message_numbers.rs`, CDXC:SessionChat 2026-11-20 there):
   // Copy reference copies it as a link that pastes as its pill, its words and the full ID in the link
   // (`referenceLink`, `[Fix the sidebar spacing](message:G9jt7.M12)`, core `copied_message_link`), Reference in
@@ -371,7 +385,7 @@ function useUserActionItems(message: ProjectedMessage): ActionItem[] {
   }
   if (takeable) {
     items.push({
-      label: 'Back to composer',
+      label: t('Unsend'),
       icon: 'arrow-back-up',
       run: () => dispatch({ type: 'takeBackQueued', messageId: message.id }),
     });

@@ -182,10 +182,12 @@ export function AgentSessionModeRows() {
             );
           })}
           <Caption>
-            Native is best for most people: Ghostex talks to the agent directly, so it's more stable. Terminal-based
-            is best if you prefer the terminal: the agent's own CLI, with all its options and instant switching
-            between Chat and Terminal. Native Antigravity needs Antigravity CLI 1.5.1 or newer. Applies to chats
-            started or resumed after you change it.
+            Native is best for most people. Ghostex talks to the agent directly, so it's more stable. Native
+            Antigravity needs Antigravity CLI 1.5.1 or newer.
+          </Caption>
+          <Caption>
+            Terminal-based is best if you prefer the terminal. It runs the agent's own CLI with all its options, and you
+            can switch between Chat and Terminal at any time. Applies to new or resumed sessions.
           </Caption>
         </>
       ) : null}

@@ -39,9 +39,11 @@ export type ActionSheetProps = {
   subtitle?: string;
   items: ActionSheetItem[];
   onClose: () => void;
+  /** The sheet has finished leaving: another sheet can open now (iOS shows one at a time). */
+  onClosed?: () => void;
 };
 
-export default function ActionSheet({ visible, title, subtitle, items, onClose }: ActionSheetProps) {
+export default function ActionSheet({ visible, title, subtitle, items, onClose, onClosed }: ActionSheetProps) {
   const confirm = useConfirmInPlace(visible);
   // Sheets list sessions, projects, accounts, remotes and paths: every drawn string is masked in Broadcast mode.
   const masked = useWasmMaskedTexts([
@@ -50,7 +52,7 @@ export default function ActionSheet({ visible, title, subtitle, items, onClose }
     ...items.flatMap((item) => [item.label, item.detail ?? '']),
   ]);
   return (
-    <HostedDialogSheet visible={visible} onDismiss={onClose} accessibilityLabel={masked(title)}>
+    <HostedDialogSheet visible={visible} onDismiss={onClose} onClosed={onClosed} accessibilityLabel={masked(title)}>
       <DialogTitle>{masked(title)}</DialogTitle>
       {subtitle !== undefined && subtitle.length > 0 ? <DialogMessage>{masked(subtitle)}</DialogMessage> : null}
       <DialogRows>

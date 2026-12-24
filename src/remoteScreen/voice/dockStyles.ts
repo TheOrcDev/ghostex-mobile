@@ -253,6 +253,25 @@ export function createVoiceDockStyles(appearance: Appearance) {
     sayCircleRecording: {
       backgroundColor: HANGUP_RED,
     },
+    cuaDriverCard: {
+      borderRadius: 12,
+      backgroundColor: appearance.neutralFill,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      marginBottom: 6,
+    },
+    cuaDriverTitle: {
+      color: appearance.foreground,
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '700',
+    },
+    cuaDriverBody: {
+      color: fg74,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: 2,
+    },
     confirmCard: {
       borderRadius: 12,
       backgroundColor: CONFIRM_BG,

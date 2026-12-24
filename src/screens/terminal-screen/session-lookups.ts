@@ -43,12 +43,19 @@ export function terminalSkillRows(output: unknown): TerminalSkillRow[] {
 export const AGENT_OVERLAY_NONE: AgentOverlay = { kind: 'none' };
 
 /**
- * A finished Export run, as the result sheet needs it. The markdown file lives
- * on the machine.
+ * A finished Export Transcript run, as the result sheet needs it. The markdown
+ * file lives on the machine, so everything here describes where it landed and
+ * what a follow-up conversation on that same machine would be started from.
  */
 export type ExportedTranscript = {
+  machine: MachineRecord;
+  projectId: string;
   /** Session the transcript came from — the sheet's subtitle. */
   sessionTitle: string;
+  /** Launcher agent id for the follow-up session ('' hides that choice). */
+  agentId: string;
+  /** Human name of that agent, for the follow-up row's description. */
+  agentLabel: string;
   /** Absolute path of the exported markdown file on the machine. */
   path: string;
 };

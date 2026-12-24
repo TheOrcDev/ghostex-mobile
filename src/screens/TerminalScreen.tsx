@@ -262,6 +262,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const [playbook, setPlaybook] = useState<{ machine: MachineConnectionTarget; projectId: string } | null>(null);
   const [agentProgress, setAgentProgress] = useState<string | null>(null);
   const [exportedTranscript, setExportedTranscript] = useState<ExportedTranscript | null>(null);
+  const [startingTranscriptConversation, setStartingTranscriptConversation] = useState(false);
+  const [exportedTranscriptError, setExportedTranscriptError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [keyboardOcclusionCorrection, setKeyboardOcclusionCorrection] = useState(0);
   const bottomEdgeFrameRef = useRef<ViewInstance>(null);
@@ -1067,6 +1069,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     runDelayedSend,
     cancelDelayedSend,
     toggleCloseAfterDone,
+    startTranscriptConversation,
     promptAttachmentSource,
     handleRefresh,
     handleMenuAction,
@@ -1084,7 +1087,11 @@ export default function TerminalScreen({ navigation, route }: Props) {
     setUploading,
     setAgentOverlay,
     setAgentProgress,
+    exportedTranscript,
     setExportedTranscript,
+    startingTranscriptConversation,
+    setStartingTranscriptConversation,
+    setExportedTranscriptError,
     setMenuVisible,
     setChatSearchRequestId,
     navigation,
@@ -2058,6 +2065,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
           visible
           sessionTitle={exportedTranscript.sessionTitle}
           path={exportedTranscript.path}
+          agentLabel={exportedTranscript.agentLabel}
+          starting={startingTranscriptConversation}
+          error={exportedTranscriptError}
+          onStartNewConversation={() => void startTranscriptConversation()}
           onClose={() => setExportedTranscript(null)}
         />
       ) : null}
