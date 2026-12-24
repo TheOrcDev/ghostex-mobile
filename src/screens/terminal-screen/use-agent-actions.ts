@@ -5,11 +5,12 @@
  * relative order.
  */
 
-import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Platform } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
+import { reportMissingAgentError } from '../../agents/missingAgent';
 import { createdSessionId, runGhostexCli } from '../../components/sessions/cli';
 import { type TerminalMenuActionId } from '../../components/terminal/TerminalMenu';
 import {
@@ -35,6 +36,12 @@ import {
 } from '../../chat/session-chat-helpers';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
 import { handoffLastTurns } from '../../contract/handoff/handoff';
+import {
+  createAgentWithFirstInputDraft,
+  machineAgents,
+  projectTitle,
+  stagedHandoffDraft,
+} from '../../chat/native/sessionShell';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import { ProgressCopy, RenameCopy, SessionCopy } from '../../copy';
 import { NotSentCopy } from '../../copy/terminal';
@@ -70,7 +77,11 @@ export type TerminalAgentActionsDeps = {
   setUploading: (uploading: boolean) => void;
   setAgentOverlay: Dispatch<SetStateAction<AgentOverlay>>;
   setAgentProgress: (progress: string | null) => void;
+  exportedTranscript: ExportedTranscript | null;
   setExportedTranscript: (exported: ExportedTranscript | null) => void;
+  startingTranscriptConversation: boolean;
+  setStartingTranscriptConversation: (starting: boolean) => void;
+  setExportedTranscriptError: (error: string | null) => void;
   setMenuVisible: (visible: boolean) => void;
   setChatSearchRequestId: Dispatch<SetStateAction<number>>;
   navigation: TerminalNavigation;
@@ -88,7 +99,11 @@ export function useTerminalAgentActions({
   setUploading,
   setAgentOverlay,
   setAgentProgress,
+  exportedTranscript,
   setExportedTranscript,
+  startingTranscriptConversation,
+  setStartingTranscriptConversation,
+  setExportedTranscriptError,
   setMenuVisible,
   setChatSearchRequestId,
   navigation,
@@ -322,16 +337,70 @@ export function useTerminalAgentActions({
       if (path.length === 0) {
         throw new Error('gxserver exported the transcript without reporting its path.');
       }
+      setStartingTranscriptConversation(false);
+      setExportedTranscriptError(null);
       setExportedTranscript({
+        machine,
+        projectId,
         sessionTitle: session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle,
+        agentId: session.agent.trim(),
+        agentLabel: session.agentName.length > 0 ? session.agentName : session.agent,
         path,
       });
     } catch (error) {
       setAgentProgress(null);
-      reportAgentFailure('Export Failed', error);
+      reportAgentFailure('Handoff / Export Failed', error);
     }
   }, [agentTarget, reportAgentFailure]);
 
+  /**
+   * "Start new conversation": launch the same agent again in the same project
+   * on the same machine, with the exported path staged as the new session's
+   * first input. `create-agent --first-input-draft` has gxserver type that
+   * mention into the agent's own input once the provider starts and stop
+   * there — the phone never sends anything for the user. A conversation that
+   * opens in chat gets the mention in its chat composer instead
+   * (`createAgentWithFirstInputDraft`).
+   */
+  const startTranscriptConversation = useCallback(async (): Promise<void> => {
+    if (exportedTranscript === null || startingTranscriptConversation) return;
+    const { machine, projectId, agentId, path, sessionTitle } = exportedTranscript;
+    if (agentId.length === 0) return;
+    setStartingTranscriptConversation(true);
+    setExportedTranscriptError(null);
+    try {
+      const sessionId = await createAgentWithFirstInputDraft(machine, {
+        projectId,
+        agent: machineAgents(machine.id).find((agent) => agent.agentId === agentId) ?? { agentId },
+        draft: await stagedHandoffDraft(machine, {
+          path,
+          sessionTitle,
+          projectTitle: projectTitle(machine.id, projectId),
+        }),
+      });
+      await useInventoryStore.getState().refreshMachine(machine);
+      // Creation-flow parity with Fork: the new conversation becomes the
+      // visible session instead of leaving the user on the exported one.
+      const record = useInventoryStore
+        .getState()
+        .inventoriesByMachineId[machine.id]?.summary?.sessions.find((entry) => entry.sessionId === sessionId);
+      const sessionKey = await useTerminalStore.getState().attachSession(machine, {
+        sessionId,
+        projectId,
+        title: record?.displayTitle,
+      });
+      useTerminalStore.getState().selectTab(sessionKey);
+      setStartingTranscriptConversation(false);
+      setExportedTranscript(null);
+    } catch (error) {
+      setStartingTranscriptConversation(false);
+      if (reportMissingAgentError(machine.id, error)) {
+        setExportedTranscript(null);
+        return;
+      }
+      setExportedTranscriptError(error instanceof Error ? error.message : String(error));
+    }
+  }, [exportedTranscript, startingTranscriptConversation]);
 
   /** Attach from the Files browser ('file') or the photo library ('image'). */
   const handleUpload = useCallback(
@@ -555,6 +624,7 @@ export function useTerminalAgentActions({
     runDelayedSend,
     cancelDelayedSend,
     toggleCloseAfterDone,
+    startTranscriptConversation,
     promptAttachmentSource,
     handleRefresh,
     handleMenuAction,
