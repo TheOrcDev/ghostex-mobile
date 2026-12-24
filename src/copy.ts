@@ -407,8 +407,8 @@ export const TriageCopy = localized({
   section: 'Waiting for you',
   /** Which card is in front. */
   place: (at: number, count: number) => `${at} of ${count}`,
-  /** The line the tucked card leaves. */
-  tucked: (count: number) => `${count} waiting for you`,
+  /** On the tucked line: the sessions that wait without anything in the Inbox, after the Inbox's own counts. */
+  more: (count: number, others: boolean) => (others ? `${count} more waiting` : `${count} waiting`),
   /** A screen reader's way around the swipes. */
   next: 'Next',
   previous: 'Previous',
@@ -2190,7 +2190,9 @@ export const CommandPadCopy = localized({
 /** The Inbox of every project: its row on the Sessions screen and the page it opens (`inbox/`). */
 export const InboxCopy = localized({
   title: 'Inbox',
-  rowLabel: (count: number) => (count === 0 ? 'Inbox' : `Inbox, ${plural(count, 'needs you', 'need you')}`),
+  /** On the card above the bottom bar. */
+  seeAll: 'See all',
+  seeAllLabel: 'See the whole Inbox',
   summary: (pings: number, finished: number, review: number) =>
     [pings > 0 ? plural(pings, 'needs you', 'need you') : '', review > 0 ? `${review} to review` : '', finished > 0 ? `${finished} finished` : '']
       .filter((part) => part.length > 0)
@@ -2218,7 +2220,6 @@ export const InboxCopy = localized({
     return `${parts.length > 0 ? `${parts.join(', ')} and ` : ''}${last}, not counted`;
   },
   catchUp: 'Catch up',
-  catchUpAll: 'Catch up through every project',
   caughtUp: "You're all caught up",
   /** What the next chat of a Catch up holds. */
   waits: (pings: number, finished: number, review: number) =>
@@ -2230,6 +2231,7 @@ export const InboxCopy = localized({
   /** Before a finished item's title while it can be taken back. */
   read: 'Read',
   approve: 'Approve',
+  whatToCheck: 'What to check',
   /** Before a reviewed item's title while it can be taken back. */
   approved: 'Approved',
   recommended: 'Recommended',
