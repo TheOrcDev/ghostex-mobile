@@ -160,7 +160,8 @@ export const ScanCopy = localized({
  */
 export const PairingCopy = localized({
   checkTitle: 'Check your computer',
-  checkPinLede: (computer: string) => `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
+  checkPinLede: (computer: string) =>
+    `${computer} shows a 4-character PIN. If it matches this one, click Approve there.`,
   checkLede: (computer: string) => `${computer} shows three words. If they are the same as these, click Approve there.`,
   waiting: 'Waiting for Approve on the computer…',
   minutesLeft: (minutes: number) => (minutes <= 1 ? 'Less than a minute left' : `${minutes} minutes left`),
@@ -1708,7 +1709,7 @@ export const PanesCopy = localized({
 export const UsageCopy = localized({
   readingFrom: (computer: string) => `From ${computer}`,
   readingOffline: (computer: string) => `${computer} offline`,
-  readingAge: (minutes: number) => minutes < 1 ? 'Just now' : `${minutes} min ago`,
+  readingAge: (minutes: number) => (minutes < 1 ? 'Just now' : `${minutes} min ago`),
   readingUnknown: 'Age unknown',
   lastReading: 'Last reading',
   /** The strip at the top of Usage: today's limits, then the computer's Cost and Tokens. */
@@ -2747,6 +2748,30 @@ export const AutomationsCopy = localized({
   settingsSearchDescription: 'See, pause, resume and run each computer’s scheduled automations, runs and triage.',
 } as const);
 
+/**
+ * What a computer says when its screen could not be shown (the main repo's packages/gx-protocol/src/
+ * remote_screen_words.rs, the same sentences). It sends them in English; they are listed here so they are translated,
+ * and remoteScreen/problemReport.ts looks the arriving sentence up.
+ */
+export const RemoteScreenProblemWords: readonly string[] = [
+  'Picture format not supported',
+  "That computer's desktop hands over its screen in a picture format Ghostex can't read. Copy the report to send it to us, or give it to your agent.",
+  "The screen didn't open",
+  'Screen sharing on that computer failed to start. Try again, or copy the report to send it to us or give it to your agent.',
+  'The screen stopped',
+  'Screen sharing on that computer ended unexpectedly. Open the screen again, or copy the report to send it to us or give it to your agent.',
+  'No desktop to share',
+  "Ghostex can't find a signed-in desktop on that computer. Sign in to its desktop, quit Ghostex there and open it again, then try again.",
+  'PipeWire is missing',
+  'Screen sharing on Linux needs PipeWire and the desktop portal. Install pipewire and xdg-desktop-portal with the portal for its desktop on that computer, sign out and back in, then try again.',
+  "Screen sharing wasn't allowed",
+  'The desktop on that computer refused or closed its screen sharing dialog. Someone there needs to allow it when it appears. If no dialog appears, install the desktop portal for its desktop, sign out and back in, then try again.',
+  'You can watch but not control',
+  'Ghostex could not take over the mouse and keyboard on that computer. Copy the fix steps and give them to your agent.',
+  "Screen sharing isn't included",
+  'The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.',
+];
+
 /** The remote screen viewer (CDXC:RemoteScreen 2026-11-26 in remoteScreen/api.ts). */
 export const RemoteScreenCopy = localized({
   close: 'Close',
@@ -2761,8 +2786,7 @@ export const RemoteScreenCopy = localized({
       ? 'Allow this phone on the computer to see its screen.'
       : `Allow this phone on ${computer} to see its screen.`,
   declinedTitle: 'Remote screen declined',
-  declinedBody: (computer: string) =>
-    `${computer === '' ? 'The computer' : computer} said no.`,
+  declinedBody: (computer: string) => `${computer === '' ? 'The computer' : computer} said no.`,
   timeoutTitle: (computer: string) => (computer === '' ? 'No answer from the computer' : `No answer from ${computer}`),
   timeoutBody: 'Nobody allowed it in time.',
   failedTitle: (computer: string) =>
@@ -2773,9 +2797,7 @@ export const RemoteScreenCopy = localized({
       case 'remoteScreenOff':
         return `Remote screen is off on ${there}.`;
       case 'remoteScreenDisplayUnavailable':
-        return message !== ''
-          ? message
-          : `The display on ${there} is asleep. Wake it or open the lid, then try again.`;
+        return message !== '' ? message : `The display on ${there} is asleep. Wake it or open the lid, then try again.`;
       case 'remoteScreenHelperMissing':
         return `Ghostex on ${there} has no screen helper yet.`;
       case 'forbidden':
@@ -2791,6 +2813,8 @@ export const RemoteScreenCopy = localized({
   tryAgain: 'Try again',
   /** Copies the computer's fix steps and details, for an agent on that computer or a bug report. */
   copyFixSteps: 'Copy fix steps',
+  /** On the card of a screen that failed or stopped: the computer's report, for a bug report or an agent. */
+  copyReport: 'Copy report',
   /** Under Open screen while that Mac hasn't allowed GhostexScreen yet. */
   permissionHint: (computer: string, missing: string, canSee: boolean) =>
     `${computer} still needs ${missing} turned on for GhostexScreen, in System Settings > Privacy & Security on ${computer}. Until then ${canSee ? 'you can see it but not control it' : "you can't see its screen"}.`,
@@ -2992,14 +3016,12 @@ export const RemoteScreenCopy = localized({
   clipboardSendButton: (computer: string) => `Send to ${computer === '' ? 'the computer' : computer}`,
   clipboardSending: 'Sending…',
   clipboardCopyButton: 'Copy to this phone',
-  clipboardSentTitle: (computer: string) =>
-    `On ${computer === '' ? "the computer's" : `${computer}'s`} clipboard`,
+  clipboardSentTitle: (computer: string) => `On ${computer === '' ? "the computer's" : `${computer}'s`} clipboard`,
   clipboardCopiedTitle: "On this phone's clipboard",
   clipboardReceiptDetail: (count: number) => `${plural(count, 'character', 'characters')}, just now`,
   clipboardPasteNow: 'Paste there now',
   clipboardDone: 'Done',
-  clipboardOffTitle: (computer: string) =>
-    `Clipboard is off on ${computer === '' ? 'the computer' : computer}`,
+  clipboardOffTitle: (computer: string) => `Clipboard is off on ${computer === '' ? 'the computer' : computer}`,
   clipboardOffBody:
     'Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.',
   clipboardEmptyTitle: 'Nothing to send',
@@ -3072,8 +3094,7 @@ export const RemoteScreenCopy = localized({
         ? 'This card goes away by itself when all three are done.'
         : 'This card goes away by itself when both are done.',
   /** Waiting for approval screen with live countdown and desktop ask-card replica. */
-  waitingForComputer: (computer: string) =>
-    computer === '' ? 'Waiting for the computer' : `Waiting for ${computer}`,
+  waitingForComputer: (computer: string) => (computer === '' ? 'Waiting for the computer' : `Waiting for ${computer}`),
   waitingSecondsRemaining: (seconds: number) => `${seconds} seconds remaining`,
   /** Far from the computer nobody can press it, so it says who must and how to avoid it next time. */
   waitingPromptHint: (computer: string) =>
