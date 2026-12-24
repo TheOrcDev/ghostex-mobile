@@ -709,7 +709,7 @@ export function CoordinatorControl({
                       }
                     )}
                     {label(
-                      "When this coordinator's chat gets too full, it starts a fresh one instead of compacting. The fresh chat gets your last 15 or so messages, the open work items and its rules. Your earlier chat stays above a thin line, so you can still scroll up to it.",
+                      "When this coordinator's chat gets long, it starts a fresh one instead of compacting. The fresh chat gets your last 15 or so messages, the open work items and its rules. Your earlier chat stays above a thin line, so you can still scroll up to it.",
                       true
                     )}
                     {label(
