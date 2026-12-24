@@ -160,7 +160,11 @@ export default function ViewerDialog({
                 ]}
               >
                 <Text
-                  style={[styles.buttonLabel, action.kind === 'destructive' && { color: REMOTE_SCREEN_COLORS.danger }]}
+                  style={[
+                    styles.buttonLabel,
+                    action.kind === 'primary' && styles.buttonLabelPrimary,
+                    action.kind === 'destructive' && { color: REMOTE_SCREEN_COLORS.danger },
+                  ]}
                 >
                   {action.label}
                 </Text>
@@ -288,13 +292,13 @@ const createStyles = (appearance: Appearance) => {
       backgroundColor: appearance.neutralFill,
     },
     buttonPrimary: {
-      backgroundColor: appearance.primaryFill,
+      backgroundColor: appearance.mainButton,
     },
     buttonPressed: {
       backgroundColor: appearance.neutralFillPressed,
     },
     buttonPrimaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
+      backgroundColor: appearance.mainButtonPressed,
     },
     buttonLabel: {
       color: appearance.foreground,
@@ -303,6 +307,7 @@ const createStyles = (appearance: Appearance) => {
       fontWeight: '600',
       textAlign: 'center',
     },
+    buttonLabelPrimary: { color: appearance.mainButtonText },
     disabled: {
       opacity: 0.4,
     },

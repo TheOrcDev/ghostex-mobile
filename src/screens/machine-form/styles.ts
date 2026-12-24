@@ -30,10 +30,8 @@ const createFormStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionLabel: {
     color: appearance.muted,
-    fontSize: 11.5,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
     marginTop: 4,
   },
   field: {

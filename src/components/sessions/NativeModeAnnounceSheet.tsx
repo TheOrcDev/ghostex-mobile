@@ -10,7 +10,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Glyph as ComposerGlyph } from '../../chat/native/composer/icons';
 import { chatMachineLink, onChatLinkHandshake } from '../../chat/rust/machine-link';
@@ -19,6 +19,7 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { extractAgentSessionModes } from '../../settings/agentSessionMode';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { DialogButton, DialogButtonPair } from '../common/dialog/DialogParts';
 
 const SEEN_STORAGE_KEY = 'ghostex.nativeModeAnnounceSeen.v1';
 // Cursor CLI is left out: it is no longer offered for new chats (CDXC:AgentLauncher 2026-12-03,
@@ -276,31 +277,10 @@ export function NativeModeAnnounceSheet({
         <Text style={styles.body}>
           Claude Code, Codex, Antigravity, OpenCode, Pi, OMP, Hermes Agent and Grok Build now run natively: Ghostex talks to the agent directly, so chats are more stable.
         </Text>
-        <View style={styles.actions}>
-          <Pressable
-            onPress={dismiss}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Later"
-            style={({ pressed }) => [styles.btn, styles.btnNeutral, pressed ? styles.btnNeutralPressed : null]}
-          >
-            <Text style={styles.btnNeutralLabel}>Later</Text>
-          </Pressable>
-          <Pressable
-            onPress={turnOn}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Turn on"
-            style={({ pressed }) => [
-              styles.btn,
-              styles.btnPrimary,
-              busy ? styles.btnDisabled : null,
-              pressed ? styles.btnPrimaryPressed : null,
-            ]}
-          >
-            <Text style={styles.btnPrimaryLabel}>{busy ? 'Turning on…' : 'Turn on'}</Text>
-          </Pressable>
-        </View>
+        <DialogButtonPair style={styles.actions}>
+          <DialogButton label="Later" kind="neutral" disabled={busy} onPress={dismiss} />
+          <DialogButton label="Turn on" kind="primary" busy={busy} onPress={turnOn} />
+        </DialogButtonPair>
       </View>
     </BottomSheet>
   );
@@ -312,6 +292,7 @@ const createStyles = (appearance: Appearance) =>
       gap: 12,
       paddingTop: 2,
     },
+    actions: { marginTop: 4 },
     headRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -336,43 +317,5 @@ const createStyles = (appearance: Appearance) =>
       fontSize: 13.5,
       lineHeight: 19.5,
       color: appearance.muted,
-    },
-    actions: {
-      flexDirection: 'row',
-      gap: 8,
-      paddingTop: 4,
-    },
-    btn: {
-      flex: 1,
-      height: 40,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 14,
-    },
-    btnNeutral: {
-      backgroundColor: appearance.neutralFill,
-    },
-    btnNeutralPressed: {
-      backgroundColor: appearance.neutralFillPressed,
-    },
-    btnPrimary: {
-      backgroundColor: appearance.primaryFill,
-    },
-    btnPrimaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
-    },
-    btnNeutralLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnPrimaryLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnDisabled: {
-      opacity: 0.5,
     },
   });

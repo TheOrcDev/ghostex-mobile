@@ -213,7 +213,7 @@ const createStyles = (appearance: Appearance) =>
     // The chat's own bubble: a soft blue tint over the page, under the normal text colour (the accent fill left dark text on dark navy in the light theme and light text on pale blue in the dark one).
     userBubble: { alignSelf: 'flex-end', backgroundColor: userBubbleTint(appearance.background, appearance.light) },
     agentBubble: { alignSelf: 'flex-start', backgroundColor: appearance.card, borderWidth: 1, borderColor: appearance.border },
-    role: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3, textTransform: 'uppercase', color: appearance.muted },
+    role: { fontSize: 12, fontWeight: '700', color: appearance.muted },
     body: { fontSize: 16, lineHeight: 22, color: appearance.foreground },
     composer: {
       flexDirection: 'row',

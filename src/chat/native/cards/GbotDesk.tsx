@@ -87,7 +87,7 @@ export function GbotDeskBar({ chat, document }: { chat: RustChat; document: Chat
           {desk.sections.map((section) => (
             <View key={section.id} style={styles.section}>
               <Text style={styles.heading}>
-                {section.title.toUpperCase()}
+                {section.title}
                 {section.more ? <Text style={styles.more}>{` · ${section.more}`}</Text> : null}
               </Text>
               {section.rows.length === 0 ? (

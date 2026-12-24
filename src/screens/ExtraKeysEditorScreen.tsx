@@ -44,6 +44,7 @@ import { AlertOutlet, closeOrCancelAlert } from '../components/common/dialog/Ale
 import { showAlert } from '../components/common/dialog/alert';
 import { useConfirmInPlace } from '../components/common/confirmInPlace';
 import SheetBackdrop from '../components/common/SheetBackdrop';
+import { DialogButton, DialogButtonPair } from '../components/common/dialog/DialogParts';
 
 const STATUS_LINE = SettingsCopy.extraKeysStatus;
 const EXAMPLES_LINE =
@@ -435,17 +436,10 @@ export default function ExtraKeysEditorScreen() {
                         />
                       </>
                     )}
-                    <View style={styles.modalActions}>
-                      <Pressable
-                        style={({ pressed }) => [styles.secondaryButton, pressed && styles.secondaryButtonPressed]}
-                        onPress={() => setCustomDraft(null)}
-                      >
-                        <Text style={styles.secondaryButtonLabel}>Cancel</Text>
-                      </Pressable>
-                      <Pressable style={[styles.primaryButton, styles.modalPrimaryButton]} onPress={submitCustomDraft}>
-                        <Text style={styles.primaryButtonLabel}>Add key</Text>
-                      </Pressable>
-                    </View>
+                    <DialogButtonPair>
+                      <DialogButton label="Cancel" kind="neutral" onPress={() => setCustomDraft(null)} />
+                      <DialogButton label="Add key" kind="primary" onPress={submitCustomDraft} />
+                    </DialogButtonPair>
                   </KeyboardAwareScrollView>
                 )}
               </View>
@@ -477,10 +471,8 @@ function createStyles(appearance: Appearance) {
     },
     rowHeader: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
       marginTop: 8,
       marginBottom: 6,
       paddingHorizontal: 2,
@@ -627,10 +619,8 @@ function createStyles(appearance: Appearance) {
     },
     modalSection: {
       color: appearance.muted,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
       marginTop: 10,
       marginBottom: 4,
     },
@@ -669,15 +659,6 @@ function createStyles(appearance: Appearance) {
     inputMultiline: {
       minHeight: 70,
       textAlignVertical: 'top',
-    },
-    modalActions: {
-      flexDirection: 'row',
-      justifyContent: 'flex-end',
-      gap: 8,
-      marginTop: 12,
-    },
-    modalPrimaryButton: {
-      paddingHorizontal: 16,
     },
   });
 }

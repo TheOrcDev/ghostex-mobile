@@ -15,6 +15,7 @@ import BottomSheet from '../../../components/common/BottomSheet';
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import type { NativeSwitchOffer } from '../../rust/document';
 import { Glyph as ComposerGlyph } from '../composer/icons';
+import { DialogButton, DialogButtonPair } from '../../../components/common/dialog/DialogParts';
 
 export function SwitchToNativeSheet({
   offer,
@@ -139,31 +140,10 @@ function SwitchModeSheet({
 
         {children}
 
-        <View style={styles.footer}>
-          <Pressable
-            onPress={onCancel}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            style={({ pressed }) => [styles.btn, styles.btnNeutral, pressed ? styles.btnPressed : null]}
-          >
-            <Text style={styles.btnNeutralLabel}>Cancel</Text>
-          </Pressable>
-          <Pressable
-            onPress={onConfirm}
-            disabled={busy || !visible}
-            accessibilityRole="button"
-            accessibilityLabel={confirmLabel}
-            style={({ pressed }) => [
-              styles.btn,
-              styles.btnPrimary,
-              busy ? styles.btnDisabled : null,
-              pressed ? styles.btnPrimaryPressed : null,
-            ]}
-          >
-            <Text style={styles.btnPrimaryLabel}>{confirmLabel}</Text>
-          </Pressable>
-        </View>
+        <DialogButtonPair style={styles.footer}>
+          <DialogButton label="Cancel" kind="neutral" disabled={busy} onPress={onCancel} />
+          <DialogButton label={confirmLabel} kind="primary" busy={busy} disabled={!visible} onPress={onConfirm} />
+        </DialogButtonPair>
       </View>
     </BottomSheet>
   );
@@ -188,6 +168,7 @@ const createStyles = (appearance: Appearance) =>
       lineHeight: 19.5,
       color: appearance.muted,
     },
+    footer: { marginTop: 2 },
     checkRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -220,43 +201,5 @@ const createStyles = (appearance: Appearance) =>
       fontSize: 13.5,
       lineHeight: 18,
       color: appearance.foreground,
-    },
-    footer: {
-      flexDirection: 'row',
-      gap: 8,
-      paddingTop: 2,
-    },
-    btn: {
-      flex: 1,
-      height: 40,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 14,
-    },
-    btnNeutral: {
-      backgroundColor: appearance.neutralFill,
-    },
-    btnPrimary: {
-      backgroundColor: appearance.primaryFill,
-    },
-    btnPrimaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
-    },
-    btnNeutralLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnPrimaryLabel: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnPressed: {
-      backgroundColor: appearance.neutralFillPressed,
-    },
-    btnDisabled: {
-      opacity: 0.5,
     },
   });

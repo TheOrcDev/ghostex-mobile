@@ -656,7 +656,7 @@ const buttonStyles = StyleSheet.create({
 });
 
 // ---------------------------------------------------------------------------
-// MACHINE_HEADER: muted 12dp ALL-CAPS; " …" suffix when collapsed, collapsed
+// MACHINE_HEADER: muted 12dp; " …" suffix when collapsed, collapsed
 // status counts, and an always-visible trailing overflow button (mobile-only
 // multi-machine construct, kept from the previous drawer).
 // ---------------------------------------------------------------------------
@@ -695,7 +695,7 @@ export function MachineHeaderRow({
       onLongPress={() => measurePress(rowRef, onMenu)}
     >
       <Text style={[machineHeaderStyles.title, { color: ink.muted }]} numberOfLines={1}>
-        {`${title.toUpperCase()}${collapsed ? ' …' : ''}`}
+        {`${title}${collapsed ? ' …' : ''}`}
       </Text>
       <View style={machineHeaderStyles.trailing}>
         {collapsed ? (
@@ -730,7 +730,6 @@ const machineHeaderStyles = StyleSheet.create({
     color: GhostexPalette.MUTED,
     fontSize: ds(12),
     fontWeight: '300',
-    letterSpacing: 0.9,
     minWidth: 0,
     flexShrink: 1,
   },

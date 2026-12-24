@@ -518,10 +518,8 @@ const createStyles = (appearance: Appearance) =>
     },
     groupKind: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: 0.5,
     },
     row: {
       flexDirection: 'row',

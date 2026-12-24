@@ -14,7 +14,7 @@
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { Glyph as ComposerGlyph } from '../../chat/native/composer/icons';
 import { chatMachineLink, onChatLinkHandshake } from '../../chat/rust/machine-link';
@@ -23,6 +23,7 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { visualPageAddress, type ComputerAddress } from '../../webPreview/machineLinks';
 import BottomSheet from '../common/BottomSheet';
+import { DialogButton, DialogButtonPair } from '../common/dialog/DialogParts';
 
 const SEEN_STORAGE_KEY = 'ghostex.coordinatorsV2AnnounceSeen.v1';
 
@@ -192,31 +193,10 @@ export function CoordinatorsV2AnnounceSheet({
         <Text style={styles.hint}>
           Existing coordinators stay on v1 until you convert them from your computer's chat toolbar.
         </Text>
-        <View style={styles.actions}>
-          <Pressable
-            onPress={lookAtNumbers}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Look at the numbers"
-            style={({ pressed }) => [
-              styles.btn,
-              styles.btnNeutral,
-              busy ? styles.btnDisabled : null,
-              pressed ? styles.btnNeutralPressed : null,
-            ]}
-          >
-            <Text style={styles.btnNeutralLabel}>{busy ? 'Opening...' : 'Look at the numbers'}</Text>
-          </Pressable>
-          <Pressable
-            onPress={dismiss}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Done"
-            style={({ pressed }) => [styles.btn, styles.btnPrimary, pressed ? styles.btnPrimaryPressed : null]}
-          >
-            <Text style={styles.btnPrimaryLabel}>Done</Text>
-          </Pressable>
-        </View>
+        <DialogButtonPair style={styles.actions}>
+          <DialogButton label="Look at the numbers" kind="neutral" busy={busy} onPress={lookAtNumbers} />
+          <DialogButton label="Done" kind="primary" disabled={busy} onPress={dismiss} />
+        </DialogButtonPair>
       </View>
     </BottomSheet>
   );
@@ -228,6 +208,7 @@ const createStyles = (appearance: Appearance) =>
       gap: 12,
       paddingTop: 2,
     },
+    actions: { marginTop: 4 },
     headRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -280,43 +261,5 @@ const createStyles = (appearance: Appearance) =>
       fontSize: 12,
       lineHeight: 17,
       color: appearance.muted,
-    },
-    actions: {
-      flexDirection: 'row',
-      gap: 8,
-      paddingTop: 2,
-    },
-    btn: {
-      flex: 1,
-      height: 40,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 12,
-    },
-    btnNeutral: {
-      backgroundColor: appearance.neutralFill,
-    },
-    btnNeutralPressed: {
-      backgroundColor: appearance.neutralFillPressed,
-    },
-    btnPrimary: {
-      backgroundColor: appearance.primaryFill,
-    },
-    btnPrimaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
-    },
-    btnNeutralLabel: {
-      fontSize: 13.5,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnPrimaryLabel: {
-      fontSize: 13.5,
-      fontWeight: '600',
-      color: appearance.foreground,
-    },
-    btnDisabled: {
-      opacity: 0.5,
     },
   });

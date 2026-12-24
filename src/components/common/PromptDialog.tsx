@@ -177,39 +177,4 @@ export const createPromptDialogStyles = (appearance: Appearance) => StyleSheet.c
     fontSize: 12,
     marginTop: 8,
   },
-  buttonRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-    marginTop: 16,
-  },
-  cancelButton: {
-    height: 40,
-    paddingHorizontal: 16,
-    borderRadius: GhostexRadii.card,
-    backgroundColor: appearance.neutralFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelButtonPressed: {
-    backgroundColor: appearance.neutralFillPressed,
-  },
-  cancelLabel: {
-    color: appearance.foreground,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  confirmButton: {
-    height: 40,
-    paddingHorizontal: 16,
-    borderRadius: GhostexRadii.card,
-    backgroundColor: appearance.primaryFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmLabel: {
-    color: appearance.foreground,
-    fontSize: 13,
-    fontWeight: '600',
-  },
 });

@@ -66,7 +66,7 @@ export function ContextPanel({
           {groups.length === 0 ? <Text style={styles.muted}>Nothing selected.</Text> : null}
           {groups.map((group, groupIndex) => (
             <View key={`${groupIndex}:${str(group, 'id')}`} style={styles.group}>
-              <Text style={styles.groupLabel}>{str(group, 'label').toUpperCase()}</Text>
+              <Text style={styles.groupLabel}>{str(group, 'label')}</Text>
               {arr(obj(group)?.items).map((item, itemIndex) => (
                 <View key={`${itemIndex}:${str(item, 'id')}`} style={styles.item}>
                   <Text style={styles.itemLabel}>{str(item, 'label')}</Text>
@@ -110,7 +110,7 @@ const useStyles = themedStyles((P) => ({
   detailsTitle: { color: P.foreground, fontSize: 14, fontWeight: '500' },
   pen: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   group: { paddingTop: 8, gap: 4 },
-  groupLabel: { color: P.mutedInk(0.7), fontSize: 11.0, fontWeight: '600', letterSpacing: 0.6 },
+  groupLabel: { color: P.mutedInk(0.7), fontSize: 11.0, fontWeight: '600' },
   item: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
   itemLabel: { color: P.mutedInk(0.75), fontSize: 13 },
   itemValue: { flex: 1, textAlign: 'right', color: P.muted, fontSize: 13 },

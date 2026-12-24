@@ -271,10 +271,8 @@ const createStyles = (appearance: Appearance) =>
     tileValue: { color: appearance.foreground, fontSize: 17, fontWeight: '700', marginTop: 2 },
     section: {
       color: appearance.muted,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: '600',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase',
     },
     bars: { height: 64, flexDirection: 'row', alignItems: 'flex-end', gap: 2 },
     bar: { flex: 1, borderRadius: 2, backgroundColor: appearance.muted },

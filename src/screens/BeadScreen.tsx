@@ -650,7 +650,7 @@ function BeadScreenView({ navigation, route }: Props) {
           </Text>
         </Field>
 
-        <Text style={styles.heading}>{BeadsCopy.description.toUpperCase()}</Text>
+        <Text style={styles.heading}>{BeadsCopy.description}</Text>
         {detailsLoading && details === null ? (
           <ActivityIndicator color={theme.muted} style={styles.spinner} />
         ) : detailsError !== null && details === null ? (
@@ -663,7 +663,7 @@ function BeadScreenView({ navigation, route }: Props) {
           <Text style={styles.mutedLeft}>{BeadsCopy.noDescription}</Text>
         )}
 
-        <Text style={styles.heading}>{BeadsCopy.comments(details?.comments.length ?? row.commentCount).toUpperCase()}</Text>
+        <Text style={styles.heading}>{BeadsCopy.comments(details?.comments.length ?? row.commentCount)}</Text>
         {(details?.comments ?? []).map((entryComment, index) => {
           const when = parseBdTime(entryComment.createdAt);
           return (
@@ -888,7 +888,7 @@ const useStyles = themedStyles((t) => ({
   chipText: { color: t.foreground, fontSize: 13, flexShrink: 1 },
   epicLink: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
   link: { color: t.foreground, fontSize: 14, textDecorationLine: 'underline', flexShrink: 1 },
-  heading: { color: t.muted, fontSize: 12, fontWeight: '600', letterSpacing: 0.4, marginTop: 20, marginBottom: 8 },
+  heading: { color: t.muted, fontSize: 12, fontWeight: '600', marginTop: 20, marginBottom: 8 },
   muted: { color: t.muted, fontSize: 13 },
   mutedLeft: { color: t.muted, fontSize: 14 },
   spinner: { alignSelf: 'flex-start' },
