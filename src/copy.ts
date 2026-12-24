@@ -9,7 +9,7 @@
  * User decision: Ghostex-owned user-facing copy in the desktop, web, and mobile apps uses no em dashes; use punctuation that preserves the sentence's natural reading instead.
  */
 
-import { localized } from './i18n';
+import { localized, t } from './i18n';
 import { gitHostTerms, type GitHostProvider } from './contract/gitProvider';
 import { plural } from './plural';
 import {
@@ -1334,6 +1334,29 @@ export const DocsCopy = localized({
   menuLabel: 'Files',
   listTitle: 'Files',
   searchPlaceholder: 'Search files',
+  // The Names / Text switch under Files' search box (`files/textSearch.ts`).
+  searchTextPlaceholder: 'Search the text in files',
+  searchInLabel: 'Search in',
+  searchNames: 'Names',
+  searchText: 'Text',
+  textSearchSection: (matches: number, files: number) =>
+    (matches === 1
+      ? t('Found 1 match in 1 file')
+      : files === 1
+        ? t('Found {matches} matches in 1 file')
+        : t('Found {matches} matches in {files} files')
+    )
+      .replace('{matches}', String(matches))
+      .replace('{files}', String(files)),
+  moreMatches: (count: number) => t('Show {count} more').replace('{count}', String(count)),
+  openAtLineHint: 'Opens the file at this line',
+  noTextMatches: 'No matching text',
+  noTextMatchesDetail: 'No file here has this text. Files that Git ignores and copied-in code are not searched.',
+  textSearchCapped: (limit: number) =>
+    t('Showing the first {limit} matches. Type more to narrow them.').replace('{limit}', String(limit)),
+  textSearchOld: 'Update Ghostex on the computer to search the text in its files from the phone.',
+  /** Under "Update Ghostex on <computer>" on the update card. */
+  textSearchOldDetail: 'Its Ghostex is too old to search the text in files. Searching names still works.',
   recentSection: 'Recently changed',
   foldersSection: 'Project Docs',
   searchSection: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
@@ -1399,9 +1422,10 @@ export const DocsCopy = localized({
   copyFailed: 'Could not copy the path',
   sourceView: (name: string) => `Source of ${name}`,
   infoWhy: {
-    image: 'Images are not shown on the phone.',
+    image: 'The phone can’t show this kind of picture.',
     binary: 'Binary files are not shown on the phone.',
     large: 'Files over 2 MB are not shown on the phone.',
+    largeImage: 'Pictures over 12 MB are not shown on the phone.',
   },
   infoKind: (extension: string, image: boolean) =>
     extension.length === 0 ? 'File' : `${extension.toUpperCase()} ${image ? 'image' : 'file'}`,

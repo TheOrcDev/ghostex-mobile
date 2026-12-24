@@ -51,15 +51,29 @@ export function renderTextDocument(text: string, title: string, appearance: Side
 /**
  * Source as the project file browser shows it (the design): monospace with
  * line numbers, lines kept whole and scrolled sideways so indentation stays readable; the numbers are not
- * selected with the text.
+ * selected with the text. `line` (1-based) is marked, as the desktop marks a search result it opens
+ * (`SOURCE_LINE_SCRIPT` brings it into view).
  */
-export function renderSourceDocument(text: string, title: string, appearance: SidebarAppearance): string {
+export function renderSourceDocument(
+  text: string,
+  title: string,
+  appearance: SidebarAppearance,
+  line?: number,
+): string {
   const lines = text.split(/\r?\n/u);
   // A file's closing newline ends its last line; it opens no line of its own.
   if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
-  const numbered = lines.map((line, index) => `<span class="ln">${index + 1}</span>${escapeHtml(line)}`).join('\n');
+  const numbered = lines
+    .map((words, index) => {
+      const row = `<span class="ln">${index + 1}</span>${escapeHtml(words)}`;
+      return index + 1 === line ? `<span id="found-line">${row}</span>` : row;
+    })
+    .join('\n');
   return shell(title, sourceStyles(String(lines.length).length), `<pre class="source">${numbered}</pre>`, appearance);
 }
+
+/** Run by the app in a source page opened at a line: the line in the middle of the screen, from its start. */
+export const SOURCE_LINE_SCRIPT = `(function () { var line = document.getElementById('found-line'); if (line) line.scrollIntoView({ block: 'center', inline: 'start' }); })(); true;`;
 
 /**
  * A page holding one picture; `fileName` is its name in the same folder.
@@ -175,6 +189,7 @@ function sourceStyles(numberDigits: number): string {
   -webkit-user-select: none;
   user-select: none;
 }
+#found-line { background: var(--gx-active); box-shadow: 0 0 0 3px var(--gx-active); border-radius: 2px; }
 `;
 }
 
