@@ -37,7 +37,7 @@
       { "id": "fork", "label": "Fork Session", "hotkey": "forkSession", "group": "agent" },
       { "id": "fullReload", "label": "Full Reload", "hotkey": "reloadSession", "group": "agent" },
       { "id": "switchAccount", "label": "Switch Account", "group": "agent" },
-      { "id": "exportTranscript", "label": "Handoff / Export", "hotkey": "exportTranscript", "group": "session" }
+      { "id": "exportTranscript", "label": "Export", "hotkey": "exportTranscript", "group": "session" }
     ],
     "optionLabels": {
       "model": "Sonnet 5",
