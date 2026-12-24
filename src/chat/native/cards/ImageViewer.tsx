@@ -1,22 +1,20 @@
 /**
- * The full-size image preview over the whole chat. Port of desktop `image_viewer/` (React's
- * `session-chat-image-viewer.tsx`): the picture fitted to the screen, pinch or double tap to zoom,
- * a tap outside it closes, next / previous (the round buttons at the sides, or a sideways swipe while
- * not zoomed) across the transcript's pictures with a "3 / 6" counter under them, and Copy path / Copy
- * image with a tick once done. Half folded like a laptop the side buttons stand in the lower half, off the knick, and
- * the card of a picture that cannot be shown (Copy path) stands below the fold, or above it when it does not fit.
+ * The full-size picture viewer over the whole chat: a plain dark screen with × and the picture's place in the list on
+ * top, the picture fitted between, and named buttons at the bottom. Pinch or double tap to zoom, a tap beside the
+ * picture closes, a sideways swipe goes to the next or previous one across the transcript's pictures. Desktop's is
+ * `image_viewer/`. The card of a picture that cannot be shown (Copy path) keeps off the knick of a half folded phone.
  *
  * CDXC:SessionChat 2026-10-24 SEE-ALSO:
  * The list is every picture the transcript shows, in order (gx-chat-core `transcript/pictures.rs`, with
- * the user's words, asked through `openPicture` in `../transcript/context.tsx`). It stops at its ends,
- * where that side's button is not drawn, as desktop's `image_viewer/step_arrows.rs` does; a phone has
- * no pointer to bring them near, so they show whenever there is a picture that way.
+ * the user's words, asked through `openPicture` in `../transcript/context.tsx`). It stops at its ends, where the
+ * picture gives a little under the finger and comes back.
  *
- * CDXC:SessionChat 2026-12-03 DECISION:
- * User picked "Two more buttons" for "Save or share a picture from a chat" (Q5926): Save (to Photos, a tick once
- * saved) and Share (the phone's share sheet) sit in the top bar next to Copy path and Copy image. The picture is
- * written to the cache first and handed over from there (`files/handToPhone.ts`); desktop's Save image goes to
- * Downloads, which the phone has no counterpart of, so the phone saves to Photos instead.
+ * CDXC:SessionChat 2026-12-24 DECISION:
+ * User picked "Buttons at the bottom, with names" for the phone's picture viewer: a plain dark background in every
+ * theme, no arrows over the picture (a swipe goes on), and Mark up, Copy, Save (to Photos), Share and Copy path with
+ * their names under them. Replaces the row of icons at the top of 2026-12-03 (Q5926 "Two more buttons"), which brought
+ * Save and Share. A saved or shared picture is written to the cache first and handed over from there
+ * (`files/handToPhone.ts`); desktop's Save image goes to Downloads, which the phone has no counterpart of.
  */
 
 import * as Clipboard from 'expo-clipboard';
@@ -52,17 +50,15 @@ import Animated, {
 
 import { showAlert } from '../../../components/common/dialog/alert';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
-import { FOLD_CLEARANCE } from '../../../components/common/verticalBar/layout';
-import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { DocsCopy } from '../../../copy';
 import { MarkUpCopy } from '../../../copy/markUp';
+import { PictureViewerCopy } from '../../../copy/pictureViewer';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../../../files/handToPhone';
 import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
 import { ImageUnavailable } from './ImageUnavailable';
 import { PictureMarkup } from '../markup/PictureMarkup';
-import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useChatImage, type ChatImageFailure } from './useChatImage';
 import { useChatOverlayStore, type ChatImage } from './overlayStore';
 
@@ -94,8 +90,6 @@ export function ImageViewerModal({
   viewer: ImageViewerList | null;
   onChange: (next: ImageViewerList | null) => void;
 }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
   const safe = useModalSafeArea();
   const { width, height } = useWindowDimensions();
   const [completed, setCompleted] = useState<string | null>(null);
@@ -136,7 +130,8 @@ export function ImageViewerModal({
     offsetY.value = 0;
     setNatural(null);
     setBroken(false);
-  }, [readyUri]);
+    // A picture swiped away is still off the screen when the next one has the same bytes.
+  }, [readyUri, viewer?.index]);
 
   if (viewer === null || image === null) return null;
   const close = () => onChange(null);
@@ -148,8 +143,9 @@ export function ImageViewerModal({
   const several = viewer.images.length > 1;
   const hasPrevious = viewer.index > 0;
   const hasNext = viewer.index < viewer.images.length - 1;
-  const frameWidth = width - 32;
-  const frameHeight = height - safe.frame.paddingTop - safe.bottom - 120;
+  const barBottom = Math.max(8, safe.bottom);
+  const frameWidth = width - 28;
+  const frameHeight = height - safe.frame.paddingTop - TOP_BAR - ACTION_BAR - barBottom - 16;
   const fitted = fit(natural, frameWidth, frameHeight);
   const failure: ChatImageFailure | null =
     source.status === 'unavailable' ? source.failure : broken ? { reason: 'unsupported', error: '' } : null;
@@ -157,6 +153,8 @@ export function ImageViewerModal({
   /** Only the chat box's own pictures are marked up; a sent one stays as it was sent. */
   const draftReference = uri !== null && uri.startsWith('data:') ? image.draftReference : undefined;
   const base64 = uri !== null && uri.startsWith('data:') ? uri.slice(uri.indexOf(',') + 1) : null;
+  /** The buttons keep their places while the picture loads; they work once it is there. */
+  const loading = uri === null && failure === null;
   /** Save to Photos or Share the picture on screen (header comment). */
   const handOver = (action: 'save' | 'share') => {
     if (uri === null || handing) return;
@@ -187,43 +185,18 @@ export function ImageViewerModal({
     <Modal visible transparent animationType="fade" onRequestClose={marking ? () => setMarking(false) : close} statusBarTranslucent>
       {/* A Modal is its own native root on Android, so its gestures need their own root view. */}
       <GestureHandlerRootView style={styles.backdrop}>
-        <Pressable accessibilityLabel="Close image preview" style={StyleSheet.absoluteFill} onPress={close} />
-        <View style={[styles.toolbar, { top: safe.frame.paddingTop + 8 }, safe.sideMargins]}>
-          <View style={styles.toolbarSpacer} />
-          <View style={styles.actions}>
-            {draftReference !== undefined ? (
-              <ToolbarButton label={MarkUpCopy.open} icon="pencil" onPress={() => setMarking(true)} />
-            ) : null}
-            {copyPath.length > 0 ? (
-              <ToolbarButton
-                label="Copy path"
-                icon={completed === 'Path copied' ? 'check' : 'copy'}
-                onPress={() => {
-                  void Clipboard.setStringAsync(copyPath).then(() => setCompleted('Path copied'));
-                }}
-              />
-            ) : null}
-            {base64 !== null ? (
-              <ToolbarButton
-                label="Copy image"
-                icon={completed === 'Image copied' ? 'check' : 'photo'}
-                onPress={() => {
-                  void Clipboard.setImageAsync(base64).then(() => setCompleted('Image copied'));
-                }}
-              />
-            ) : null}
-            {uri !== null ? (
-              <>
-                <ToolbarButton
-                  label="Save to Photos"
-                  icon={completed === 'Saved' ? 'check' : 'download'}
-                  onPress={() => handOver('save')}
-                />
-                <ToolbarButton label="Share" icon="share" onPress={() => handOver('share')} />
-              </>
-            ) : null}
-            <ToolbarButton label="Close" icon="x" onPress={close} />
-          </View>
+        <View style={[styles.topBar, { marginTop: safe.frame.paddingTop }, safe.sideMargins]}>
+          {several ? (
+            <Text style={styles.place}>{PictureViewerCopy.place(viewer.index + 1, viewer.images.length)}</Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={PictureViewerCopy.close}
+            onPress={close}
+            style={({ pressed }) => [styles.close, pressed && styles.pressed]}
+          >
+            <Glyph name="x" size={22} color={TEXT} />
+          </Pressable>
         </View>
         <View
           style={[styles.stage, uri === null && failure !== null && unavailablePlacement.style]}
@@ -245,13 +218,14 @@ export function ImageViewerModal({
                 />
               </View>
             ) : (
-              <ActivityIndicator color={P.muted} />
+              <ActivityIndicator color={MUTED} />
             )
           ) : (
             <ZoomSurface
               zoom={{ scale, offsetX, offsetY }}
               fitted={fitted}
-              several={several}
+              hasPrevious={hasPrevious}
+              hasNext={hasNext}
               label={image.alt || image.label || 'Image'}
               onStep={step}
               onClose={close}
@@ -270,11 +244,47 @@ export function ImageViewerModal({
             </ZoomSurface>
           )}
         </View>
-        {hasPrevious ? <EdgeButton side="left" onPress={() => step(-1)} /> : null}
-        {hasNext ? <EdgeButton side="right" onPress={() => step(1)} /> : null}
-        {several ? (
-          <View style={[styles.counterRow, { bottom: safe.bottom + 16 }]} pointerEvents="none">
-            <Text style={styles.counter}>{`${viewer.index + 1} / ${viewer.images.length}`}</Text>
+        {failure === null ? (
+          <View style={[styles.actions, { paddingBottom: barBottom }, safe.sideMargins]}>
+            {image.draftReference !== undefined ? (
+              <ActionButton
+                label={MarkUpCopy.open}
+                icon="pencil"
+                disabled={draftReference === undefined}
+                onPress={() => setMarking(true)}
+              />
+            ) : null}
+            {loading || base64 !== null ? (
+              <ActionButton
+                label={PictureViewerCopy.copy}
+                icon={completed === 'Image copied' ? 'check' : 'photo'}
+                disabled={base64 === null}
+                onPress={() => {
+                  if (base64 !== null) void Clipboard.setImageAsync(base64).then(() => setCompleted('Image copied'));
+                }}
+              />
+            ) : null}
+            <ActionButton
+              label={PictureViewerCopy.save}
+              icon={completed === 'Saved' ? 'check' : 'download'}
+              disabled={loading}
+              onPress={() => handOver('save')}
+            />
+            <ActionButton
+              label={PictureViewerCopy.share}
+              icon="share"
+              disabled={loading}
+              onPress={() => handOver('share')}
+            />
+            {copyPath.length > 0 ? (
+              <ActionButton
+                label={PictureViewerCopy.copyPath}
+                icon={completed === 'Path copied' ? 'check' : 'copy'}
+                onPress={() => {
+                  void Clipboard.setStringAsync(copyPath).then(() => setCompleted('Path copied'));
+                }}
+              />
+            ) : null}
           </View>
         ) : null}
         {chat !== null && marking && uri !== null && draftReference !== undefined ? (
@@ -307,13 +317,13 @@ export type Zoom = { scale: SharedValue<number>; offsetX: SharedValue<number>; o
  * iOS implements: on Android pinch did nothing and a double tap threw "zoomToRect is not
  * implemented" and crashed the app. Pinch, pan and double tap are now gesture-handler gestures on a
  * surface covering the stage, driving a reanimated transform, the same on both platforms. The
- * surface also takes the tap outside the picture that closes the viewer, because it sits over the
- * backdrop.
+ * surface also takes the tap outside the picture that closes the viewer.
  */
 export function ZoomSurface({
   zoom,
   fitted,
-  several = false,
+  hasPrevious = false,
+  hasNext = false,
   label,
   onStep,
   onClose,
@@ -321,13 +331,14 @@ export function ZoomSurface({
 }: {
   zoom: Zoom;
   fitted: { width: number; height: number };
-  several?: boolean;
+  /** Whether a swipe has a picture to go to on that side; needs `onStep`. */
+  hasPrevious?: boolean;
+  hasNext?: boolean;
   label: string;
   onStep?: (delta: number) => void;
   onClose: () => void;
   children: ReactNode;
 }) {
-  const styles = useStyles();
   const { scale, offsetX, offsetY } = zoom;
   const stageWidth = useSharedValue(0);
   const stageHeight = useSharedValue(0);
@@ -352,6 +363,7 @@ export function ZoomSurface({
     const dy = y - stageHeight.value / 2 - offsetY.value;
     return Math.abs(dx) <= (fitted.width * scale.value) / 2 && Math.abs(dy) <= (fitted.height * scale.value) / 2;
   };
+  const steps = onStep !== undefined && (hasPrevious || hasNext);
   const pinch = usePinchGesture({
     onActivate: (event) => {
       start.value = {
@@ -381,19 +393,30 @@ export function ZoomSurface({
     },
     onUpdate: (event) => {
       const limit = maxOffset(scale.value);
+      // A picture that is not zoomed goes along with the finger; at the list's end it only gives a little.
+      if (steps && scale.value <= 1.01) {
+        const open = event.translationX < 0 ? hasNext : hasPrevious;
+        offsetX.value = open ? event.translationX : event.translationX / 5;
+        return;
+      }
       offsetX.value = clamp(start.value.x + event.translationX, limit.x);
       offsetY.value = clamp(start.value.y + event.translationY, limit.y);
     },
     onDeactivate: (event) => {
       // A sideways swipe over a picture that is not zoomed steps to the next or previous one.
-      if (
-        several &&
-        onStep !== undefined &&
-        scale.value <= 1.01 &&
-        Math.abs(event.translationX) > SWIPE_STEP &&
-        Math.abs(event.translationX) > Math.abs(event.translationY)
-      ) {
-        runOnJS(onStep)(event.translationX < 0 ? 1 : -1);
+      if (steps && onStep !== undefined && scale.value <= 1.01) {
+        const forward = event.translationX < 0;
+        const goes =
+          (forward ? hasNext : hasPrevious) &&
+          Math.abs(event.translationX) > SWIPE_STEP &&
+          Math.abs(event.translationX) > Math.abs(event.translationY);
+        if (!goes) {
+          offsetX.value = withTiming(0);
+          return;
+        }
+        offsetX.value = withTiming((forward ? -1 : 1) * stageWidth.value, { duration: 140 }, (finished) => {
+          if (finished === true) runOnJS(onStep)(forward ? 1 : -1);
+        });
         return;
       }
       const limit = maxOffset(scale.value);
@@ -434,6 +457,12 @@ export function ZoomSurface({
         collapsable={false}
         accessible
         accessibilityLabel={label}
+        // A screen reader's own swipes never reach the pan above, so it steps through these.
+        accessibilityActions={[
+          ...(steps && hasNext ? [{ name: 'next', label: PictureViewerCopy.next }] : []),
+          ...(steps && hasPrevious ? [{ name: 'previous', label: PictureViewerCopy.previous }] : []),
+        ]}
+        onAccessibilityAction={(event) => onStep?.(event.nativeEvent.actionName === 'next' ? 1 : -1)}
         style={[StyleSheet.absoluteFill, styles.zoomSurface]}
         onLayout={(event) => {
           stageWidth.value = event.nativeEvent.layout.width;
@@ -469,129 +498,75 @@ function fit(natural: { width: number; height: number } | null, maxWidth: number
   return { width: natural.width * scale, height: natural.height * scale };
 }
 
-function ToolbarButton({ label, icon, onPress }: { label: string; icon: GlyphName; onPress: () => void }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
+/** One named button of the bar under the picture. */
+function ActionButton({
+  label,
+  icon,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  icon: GlyphName;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      hitSlop={6}
-      style={({ pressed }) => [styles.toolbarButton, pressed && { backgroundColor: P.input }]}
+      style={({ pressed }) => [styles.action, pressed && styles.pressed, disabled && styles.off]}
     >
-      <Glyph name={icon} size={16} color={P.primary} />
+      <Glyph name={icon} size={21} color={TEXT} />
+      <Text style={styles.actionLabel} numberOfLines={1}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
 
-/** The round previous / next button at one side, centred on the screen's height. */
-function EdgeButton({ side, onPress }: { side: 'left' | 'right'; onPress: () => void }) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
-  const fold = useLaptopFold();
-  return (
-    <View
-      style={[
-        styles.edge,
-        side === 'left' ? styles.edgeLeft : styles.edgeRight,
-        fold !== null && { top: fold.bottom + FOLD_CLEARANCE },
-      ]}
-      pointerEvents="box-none"
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={side === 'left' ? 'Previous image' : 'Next image'}
-        onPress={onPress}
-        hitSlop={8}
-        style={({ pressed }) => [styles.edgeButton, pressed && { backgroundColor: P.input }]}
-      >
-        <Glyph name={side === 'left' ? 'chevron-left' : 'chevron-right'} size={22} color={P.primary} />
-      </Pressable>
-    </View>
-  );
-}
+const TOP_BAR = 48;
+const ACTION_BAR = 60;
+// Dark in every theme, as a picture is looked at on nothing else (header comment).
+const TEXT = '#fafafa';
+const MUTED = '#a1a1aa';
 
-const useStyles = themedStyles((P) => ({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.86)',
-  },
-  toolbar: {
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: '#010409' },
+  topBar: { height: TOP_BAR, justifyContent: 'center' },
+  place: { color: MUTED, fontSize: 14, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  close: {
     position: 'absolute',
-    left: 16,
-    right: 16,
-    zIndex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  toolbarSpacer: {
-    flex: 1,
-  },
-  counterRow: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    zIndex: 2,
-    alignItems: 'center',
-  },
-  counter: {
-    color: P.primary,
-    fontSize: 12,
-    fontVariant: ['tabular-nums'],
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 999,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  edge: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    zIndex: 2,
-    justifyContent: 'center',
-  },
-  edgeLeft: {
-    left: 12,
-  },
-  edgeRight: {
-    right: 12,
-  },
-  edgeButton: {
+    left: 4,
     width: 44,
     height: 44,
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.5)',
   },
+  pressed: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  off: { opacity: 0.4 },
+  stage: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  zoomSurface: { alignItems: 'center', justifyContent: 'center' },
+  unavailable: { width: '100%', paddingHorizontal: 20, alignItems: 'center' },
   actions: {
     flexDirection: 'row',
-    overflow: 'hidden',
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: P.border,
-    backgroundColor: P.background,
+    paddingTop: 4,
+    paddingHorizontal: 8,
+    backgroundColor: '#101318',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.14)',
   },
-  toolbarButton: {
-    width: 40,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stage: {
+  action: {
     flex: 1,
+    minWidth: 44,
+    height: ACTION_BAR - 4,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
-  zoomSurface: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  unavailable: {
-    width: '100%',
-    paddingHorizontal: 20,
-    alignItems: 'center',
-  },
-}));
+  actionLabel: { color: TEXT, fontSize: 11 },
+});
