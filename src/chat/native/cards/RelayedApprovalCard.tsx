@@ -354,7 +354,9 @@ export function RelayedApprovalsMenu({ chat, document }: { chat: RustChat; docum
 
 /**
  * The board row's buttons for its thread's open card: one segmented pill, the thread card's own
- * choices, and the question on the line under it (the phone has no tooltip).
+ * choices, and the question on the line under it (the phone has no tooltip). While Autopilot decides, its words
+ * stand to the right of the buttons, as on the desktop (`board_relay_buttons` in native_chat/relayed_approval.rs,
+ * which holds the user's decision, Q2707).
  */
 export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) {
   const styles = useStyles();
@@ -363,7 +365,7 @@ export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispat
   const choices = arr(card.choices)
     .map(obj)
     .filter((choice): choice is JsonRecord => choice !== null);
-  return (
+  const buttons = (
     <View style={styles.segmented}>
       {choices.map((choice, index) => (
         <Pressable
@@ -387,6 +389,16 @@ export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispat
           </Text>
         </Pressable>
       ))}
+    </View>
+  );
+  const autopilot = obj(card.autopilot);
+  if (autopilot === null || !isTrue(autopilot, 'deciding')) return buttons;
+  return (
+    <View style={styles.relayLine}>
+      {buttons}
+      <Text style={styles.relayAutopilot} numberOfLines={1}>
+        {str(autopilot, 'text')}
+      </Text>
     </View>
   );
 }
@@ -503,6 +515,22 @@ const useStyles = themedStyles((P) => ({
   menuList: {
     gap: 8,
     paddingBottom: 8,
+  },
+  relayLine: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
+    maxWidth: '100%',
+    minWidth: 0,
+  },
+  relayAutopilot: {
+    color: P.cardMuted,
+    fontSize: 12.5,
+    lineHeight: 17,
+    flexShrink: 1,
+    minWidth: 0,
   },
   segmented: {
     flexDirection: 'row',
