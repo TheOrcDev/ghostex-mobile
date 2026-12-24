@@ -12,18 +12,15 @@
  * (`stdinBase64Bytes`: the `[Console]::In` read hangs when the bytes come late); each piece is bounded by that
  * command's own deadline and checked against the length the computer reports. Android uses it too, so both phones
  * send the same way to Windows.
- * SEE-ALSO: modules/ghostex-native/ios/SSH/SSHUpload.swift (the native upload macOS and Linux keep).
+ * SEE-ALSO: src/remote/linuxUpload.ts (Android to Linux, the same pieces); modules/ghostex-native/ios/SSH/SSHUpload.swift
+ * (the native upload the iPhone keeps for macOS and Linux).
  */
 
 import { powershellCommand, powershellPrelude, powershellQuote, stdinBase64Bytes, windowsProcess } from './powershell';
+import { UPLOADED_MARKER } from './pieceUpload';
 
 /** A Windows computer's side: PowerShell writes the file, or the selected WSL distribution does. */
 export type WindowsUploadTarget = { kind: 'powershell' } | { kind: 'wsl'; distribution: string };
-
-/** Raw bytes per PowerShell call: 4 MiB, about 5.6 MB of base64 on its stdin. */
-export const WINDOWS_UPLOAD_PIECE_BYTES = 4 * 1024 * 1024;
-
-const UPLOADED_MARKER = '__GHOSTEX_UPLOADED__';
 
 /** A Windows path PowerShell and .NET take as is: the phone hands paths around with forward slashes. */
 export function windowsPath(path: string): string {
@@ -87,27 +84,4 @@ export function windowsUploadCleanupCommand(target: WindowsUploadTarget, path: s
   return powershellCommand(
     windowsProcess("'wsl.exe'", ['--distribution', target.distribution, '--exec', 'rm', '-f', '--', path]),
   );
-}
-
-/** The file length a piece's command reported, or null when its output has none. */
-export function uploadedLength(stdout: string): number | null {
-  const line = stdout.split(/\r?\n/u).find((value) => value.startsWith(UPLOADED_MARKER));
-  if (line === undefined) return null;
-  const length = Number(line.slice(UPLOADED_MARKER.length).trim());
-  return Number.isSafeInteger(length) ? length : null;
-}
-
-/** `bytes` as base64, in slices so no call gets millions of arguments. */
-export function base64Bytes(bytes: Uint8Array): string {
-  let binary = '';
-  const slice = 0x8000;
-  for (let index = 0; index < bytes.length; index += slice) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + slice));
-  }
-  return btoa(binary);
-}
-
-/** How long one piece may take: a minute, plus its base64 at 32 KB/s. */
-export function windowsPieceTimeoutMs(pieceBytes: number): number {
-  return 60_000 + Math.ceil((pieceBytes * 4) / 3 / 32);
 }

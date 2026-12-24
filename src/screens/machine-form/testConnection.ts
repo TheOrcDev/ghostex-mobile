@@ -49,7 +49,8 @@ function parseVersion(stdout: string): string | null {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     if (/^v?\d+\.\d+/u.test(lines[index])) return lines[index].replace(/^v/u, '');
   }
-  return null;
+  // Text the computer prints at login may stand before the version on its line (src/remote/loginText.ts).
+  return /(?:^|[^\d.])v?(\d+\.\d+\.\d+\S*)$/u.exec(lines[lines.length - 1] ?? '')?.[1] ?? null;
 }
 
 const CLI_MISSING_TEXT = /command not found|not found|No such file/iu;

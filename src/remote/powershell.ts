@@ -1,4 +1,5 @@
 import { utf8Text } from './inflate';
+import { afterMarker, JSON_ANSWER } from './loginText';
 
 /**
  * `value` as one PowerShell single-quoted literal. PowerShell also ends a single-quoted string at
@@ -214,10 +215,10 @@ export function parseRawProcessResult(
   raw: { exitCode: number; stdout: string; stderr: string },
   marker: string,
 ): DecodedProcessResult {
-  const line = raw.stdout.split(/\r?\n/u).find((value) => value.startsWith(marker));
-  if (line !== undefined) {
+  const line = afterMarker(raw.stdout, marker, JSON_ANSWER);
+  if (line !== null) {
     try {
-      const payload = JSON.parse(line.slice(marker.length)) as {
+      const payload = JSON.parse(line) as {
         exitCode?: unknown;
         stdout?: unknown;
         stderr?: unknown;

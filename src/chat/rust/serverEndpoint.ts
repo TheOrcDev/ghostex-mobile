@@ -16,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { GhostexNative } from '../../../modules/ghostex-native/src';
 import { execRemoteCommand } from '../../remote/commands';
+import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import { getDeviceApiToken, type MachineConnectionTarget } from '../../machines/credentials';
 import { freshDeviceToken } from '../../machines/deviceToken';
@@ -325,7 +326,7 @@ export async function readServerEndpoint(machine: MachineConnectionTarget): Prom
   const storedDeviceToken = await getDeviceApiToken(machine.id);
   const command = storedDeviceToken ? 'ghostex server endpoint --no-token' : 'ghostex server endpoint';
   const exec = await execRemoteCommand(machine.id, command, ENDPOINT_TIMEOUT_MS, 'handshake');
-  const answer = lastJsonObject(exec.stdout);
+  const answer = lastJsonObjectLine(exec.stdout);
   const port = typeof answer?.port === 'number' ? answer.port : null;
   // A pairing v2 token is renewed with the device key before it lapses (`deviceToken.ts`).
   const deviceToken =
@@ -365,19 +366,4 @@ export async function readServerEndpoint(machine: MachineConnectionTarget): Prom
     kind: 'failed',
     message: `Could not read the computer's gxserver endpoint${detail ? `: ${detail.slice(0, 200)}` : '.'}`,
   };
-}
-
-function lastJsonObject(stdout: string): Record<string, unknown> | null {
-  const lines = `${stdout}`.trim().split('\n').reverse();
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith('{')) continue;
-    try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed === 'object' && parsed !== null) return parsed as Record<string, unknown>;
-    } catch {
-      // not the answer line
-    }
-  }
-  return null;
 }
