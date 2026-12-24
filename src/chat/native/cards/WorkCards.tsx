@@ -107,16 +107,18 @@ import { BeingBuiltGroup, dockBeingBuilt } from './BeingBuilt';
 import { DOCK_HEADER_PAD_R, DockHeaderEnd, PingsHeader, dockPings, pingsOpen } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import {
+  dockStatuses,
+  reviewColor,
   StatusActionButton,
   StatusAvailabilityPill,
   StatusCount,
-  StatusDetailsFold,
   StatusDetailsBox,
+  StatusDetailsFold,
   StatusesSection,
-  SuggestionFoot,
-  dockStatuses,
-  StatusRowMark,
   statusRowInFinished,
+  StatusRowMark,
+  SuggestionFoot,
+  WhatToCheck,
 } from './InboxStatuses';
 import { InboxHoldArea, heldKeys, holdRows, type InboxHold } from './InboxHold';
 import {
@@ -717,6 +719,20 @@ export function WorkDock({
   const listRows = heldPings.rows;
   const hidden = Math.max(0, listRows.length - limit);
   const shown = all && hidden > 0 ? listRows : listRows.slice(0, limit);
+  const unfoldInbox = () => {
+    if (!collapsed) return;
+    if (errorShown) setErrorPeek(true);
+    if (typing) setPeek(true);
+    if (hiddenInCore) setOptimisticDockHidden(false);
+  };
+  /** The header's "to review" count: opens the Inbox with Review unfolded. */
+  const openReview = () => {
+    unfoldInbox();
+    const section = statusSections.find((entry) => str(entry, 'id') === 'review');
+    if (section !== undefined && isTrue(section, 'folded')) {
+      dispatch({ type: 'inboxStatuses', op: 'unfold', section: 'review' } as never);
+    }
+  };
   /**
    * The header's blocked count: opens the Inbox, not the Work sheet. One blocked row opens as a
    * tap on it does (its sheet, or its page, form or thread); with more, the list scrolls to the
@@ -728,11 +744,7 @@ export function WorkDock({
    * `native_chat/inbox_blocked.rs`. The needs you and in progress counts still open the Work sheet.
    */
   const openBlocked = () => {
-    if (collapsed) {
-      if (errorShown) setErrorPeek(true);
-      if (typing) setPeek(true);
-      if (hiddenInCore) setOptimisticDockHidden(false);
-    }
+    unfoldInbox();
     const blocked = rows.filter((row) => str(row, 'status') === 'blocked' && !isTrue(row, 'settled'));
     if (blocked.length === 1) {
       const only = blocked[0];
@@ -770,12 +782,17 @@ export function WorkDock({
               rows={rows}
               board={board}
               pingCount={dockPingCount(document)}
+              reviewCount={dockReviewCount(document)}
               status={status}
               working={document.workingCard?.working === true}
               collapsible={collapsible}
               open={!collapsed}
               onOpenGroup={(group) =>
-                group === 'blocked' ? openBlocked() : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
+                group === 'blocked'
+                  ? openBlocked()
+                  : group === 'review'
+                    ? openReview()
+                    : dispatch({ type: 'showCoordinatorBoardGroup', group } as never)
               }
               catchUp={catchUpButton}
               onCatchUp={(command) => dispatch(command as never)}
@@ -1165,6 +1182,15 @@ const HEADER_GROUPS: { id: string; status: string; one: string; many: string }[]
   { id: 'moving', status: 'moving', one: 'in progress', many: 'in progress' },
 ];
 
+/**
+ * How many items wait in Review, after the pings.
+ *
+ * CDXC:Coordinators 2026-12-24 DECISION: User (Q2483), of the closed bar: "show count". While the Inbox is folded the
+ * bar says how many are left to review (gx-chat-core `inbox_review::bar`); what is finished is still not counted.
+ * Same as the desktop's `work_dock_header`.
+ */
+const REVIEW_GROUP = { id: 'review', status: 'review', one: 'to review', many: 'to review' };
+
 /** The dock's rows (gx-chat-core `workDock.rows`). */
 function dockRows(document: ChatDocument | null): JsonRecord[] {
   return arr(obj(document?.workDock)?.rows)
@@ -1226,6 +1252,12 @@ function dockCounts(
           : 0;
     return { group, count };
   }).filter((entry) => entry.count > 0);
+}
+
+/** How many items wait in Review; 0 from a core or a computer that has no Review. */
+function dockReviewCount(document: ChatDocument | null): number {
+  const count = obj(obj(document?.workDock)?.reviewBar)?.count;
+  return typeof count === 'number' ? count : 0;
 }
 
 /** The core's pink number for a chat with no board, `null` from a core that predates it. */
@@ -1368,6 +1400,7 @@ function DockHeader({
   board,
   statusCount = 0,
   pingCount = null,
+  reviewCount = 0,
   status,
   working,
   collapsible,
@@ -1386,6 +1419,8 @@ function DockHeader({
   statusCount?: number;
   /** The pings that count (`workDock.pingCount`): the pink number on a chat with no board. */
   pingCount?: number | null;
+  /** The items that wait in Review (`workDock.reviewBar.count`). */
+  reviewCount?: number;
   status: WorkingCardValue | null;
   /** The agent works while `status` is null: Status line in the chat draws its line in the transcript. */
   working: boolean;
@@ -1427,6 +1462,9 @@ function DockHeader({
   // the bar's width with room kept for a long "Worked for" line, never the status's own words, so
   // nothing on the right moves as the status changes.
   const allCounts = open ? [] : dockCounts(rows, board, pingCount);
+  if (!open && reviewCount > 0) {
+    allCounts.splice(allCounts[0]?.group.id === 'needs' ? 1 : 0, 0, { group: REVIEW_GROUP, count: reviewCount });
+  }
   // CDXC:Coordinators 2026-12-16 DECISION: User, of the gray file icon and its number on the Inbox
   // bar: "remove this 1 status icon and number here pls i dont think we need it". The bar no longer
   // counts the unread statuses (the caller passes none); they still show in the open Inbox. Same as
@@ -1503,16 +1541,31 @@ function DockHeader({
         </Pressable>
         {counts.map(({ group, count }) => {
           const groupTitle =
-            group.id === 'needs' ? ASKS_GROUP_NAME : group.id === 'blocked' ? 'Blocked' : 'In progress';
+            group.id === 'needs'
+              ? ASKS_GROUP_NAME
+              : group.id === 'blocked'
+                ? 'Blocked'
+                : group.id === 'review'
+                  ? 'Review'
+                  : 'In progress';
           const chipLabel = `${count} ${count === 1 ? group.one : group.many}`;
-          // Blocked shows its rows in the Inbox itself (`openBlocked`); the others open the Work sheet.
-          const blockedChip = group.id === 'blocked';
-          return board !== null || blockedChip ? (
+          // Blocked and Review show their rows in the Inbox itself (`openBlocked`, `openReview`); the others open the
+          // Work sheet.
+          const inboxChip = group.id === 'blocked' || group.id === 'review';
+          const marker =
+            group.id === 'review' ? (
+              <Glyph name="eye" size={13} color={reviewColor(P.light)} />
+            ) : (
+              <StatusMarker status={group.status} size={13} />
+            );
+          return board !== null || inboxChip ? (
             <Pressable
               key={group.id}
               accessibilityRole="button"
               accessibilityLabel={
-                blockedChip ? `Show Blocked in ${INBOX_NAME}: ${chipLabel}` : `Open ${groupTitle} in Work: ${chipLabel}`
+                inboxChip
+                  ? `Show ${groupTitle} in ${INBOX_NAME}: ${chipLabel}`
+                  : `Open ${groupTitle} in Work: ${chipLabel}`
               }
               hitSlop={{ top: 6, bottom: 6, left: 3, right: 3 }}
               onPress={(event) => {
@@ -1529,7 +1582,7 @@ function DockHeader({
             >
               {({ pressed }) => (
                 <>
-                  <StatusMarker status={group.status} size={13} />
+                  {marker}
                   <View style={styles.dockCountLabel}>
                     <Text style={styles.dockCountNumber}>{count}</Text>
                     {named ? (
@@ -1543,7 +1596,7 @@ function DockHeader({
             </Pressable>
           ) : (
             <View key={group.id} accessibilityLabel={chipLabel} style={styles.dockCount}>
-              <StatusMarker status={group.status} size={13} />
+              {marker}
               <Text style={styles.dockCountNumber}>{count}</Text>
               {named ? <Text style={styles.dockCountName}>{count === 1 ? group.one : group.many}</Text> : null}
             </View>
@@ -2022,6 +2075,7 @@ function DockRow({
                 />
               </View>
             ) : null}
+            <WhatToCheck row={row} dispatch={dispatch} />
             {opened ? (
               statusDetailsOpen ? (
                 <StatusDetailsBox
