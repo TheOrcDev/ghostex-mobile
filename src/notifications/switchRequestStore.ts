@@ -21,6 +21,8 @@ export type SwitchRequest = {
   projectId?: string;
   sessionId?: string;
   externalUrl?: string;
+  /** `openPage`: the page of the app the agent wants to show (`APP_PAGES` in gx-core's renderer_commands). */
+  page?: string;
   /** Page opens: the computer's "Agents open pages in" is My default browser (the toast's External browser switch, #762). */
   externalBrowser?: boolean;
   createdAt?: string;
@@ -47,6 +49,11 @@ function clearDismissTimer(): void {
   }
 }
 
+function pageOf(payload: unknown): string | undefined {
+  const page = (payload as { page?: unknown } | null | undefined)?.page;
+  return typeof page === 'string' ? page : undefined;
+}
+
 function parseSwitchRequest(value: unknown): SwitchRequest | null {
   if (typeof value !== 'object' || value === null) return null;
   const raw = value as Record<string, unknown>;
@@ -71,6 +78,7 @@ function parseSwitchRequest(value: unknown): SwitchRequest | null {
     projectId: optStr('projectId'),
     sessionId: optStr('sessionId'),
     externalUrl: optStr('externalUrl'),
+    page: pageOf(raw.payload),
     externalBrowser: raw.externalBrowser === true ? true : undefined,
     createdAt: optStr('createdAt'),
   };

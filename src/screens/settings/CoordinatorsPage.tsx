@@ -51,7 +51,6 @@ const KINDS = [
   { key: 'hard', kind: 'focused', title: 'Hard, focused work' },
   { key: 'simple', kind: 'simple', title: 'Simple work' },
 ] as const;
-const WEEKLY_CAPS = [70, 80, 85, 90, 95];
 const REPLY_LINE_CHOICES = [8, 12, 16, 24, 40, 60];
 const REPLY_CHAR_CHOICES = [600, 1000, 1500, 2000, 3000, 5000, 8000];
 
@@ -66,7 +65,6 @@ type View_ = {
   setup: {
     work: Partial<Record<'large' | 'hard' | 'simple', WorkPickLabels>>;
     lowUsage?: { choice?: string; otherAgent?: string };
-    weeklyCap?: number | null;
   };
   agents: Agent[];
   computers: { name: string; local?: boolean; allowed?: boolean }[];
@@ -343,8 +341,6 @@ function CoordinatorsBody({
   const agents = view.agents ?? [];
   const low = view.setup.lowUsage ?? {};
   const choice = low.choice === 'switch' || low.choice === 'stay' ? low.choice : 'ask';
-  const cap = typeof view.setup.weeklyCap === 'number' ? Math.round(view.setup.weeklyCap) : null;
-  const caps = cap !== null && !WEEKLY_CAPS.includes(cap) ? [...WEEKLY_CAPS, cap].sort((a, b) => a - b) : WEEKLY_CAPS;
 
   const [playbook, setPlaybook] = useState<PlaybookView | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -504,16 +500,6 @@ function CoordinatorsBody({
             onChange={(next) => set({ otherAgent: next })}
           />
         ) : null}
-        <PickerRow
-          label="Keep every account under"
-          subtitle="A new thread never starts on an account that has used this much of its weekly limit."
-          options={[
-            { value: 'none', label: 'No cap' },
-            ...caps.map((entry) => ({ value: String(entry), label: `${entry}% of weekly` })),
-          ]}
-          value={cap === null ? 'none' : String(cap)}
-          onChange={(next) => set({ weeklyCap: next === 'none' ? null : Number(next) })}
-        />
       </SettingsSection>
       <SettingsSection name="settings:coordinators:computers">
         <SectionHeader title="Where threads run" />

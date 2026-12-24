@@ -1239,14 +1239,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
-    section: 'settings:coordinators:low-usage',
-    group: 'When usage runs low',
-    title: 'Keep every account under',
-    description: 'A new thread never starts on an account that has used this much of its weekly limit.',
-    catalog: 'coordinatorWeeklyCap',
-  },
-  {
-    page: 'coordinators',
     section: 'settings:coordinators:computers',
     title: 'Where threads run',
     description: 'Computers a coordinator may start threads on.',

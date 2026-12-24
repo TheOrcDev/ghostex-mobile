@@ -1425,7 +1425,7 @@ export function NativeComposer({
           input?.replace(
             [
               draftAt.current.text,
-              'Read ghostex coordinator panel show --json and make this change. Turn a switch on or off yourself with ghostex coordinator panel set; propose anything else for my review with ghostex coordinator panel propose. ' + request,
+              'Read ghostex coordinator panel show --json and make this change. Use ghostex coordinator panel set for a switch panel show marks as yours to change. If it refuses, do what it says. Propose thread rules, playbook text and prompts for my review with ghostex coordinator panel propose. ' + request,
             ].filter(Boolean).join('\n\n'),
           )
         }

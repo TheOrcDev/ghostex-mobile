@@ -459,12 +459,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
-  "coordinatorWeeklyCap": {
-    "title": "Keep every account under",
-    "subtitle": "No cap, or a share of the weekly limit no new thread starts above (85% of weekly and the like). Also ghostex coordinator setup weekly-cap.",
-    "options": [],
-    "keywords": []
-  },
   "coordinatorWork-focused": {
     "title": "Hard, focused work",
     "subtitle": "The agent, model and effort for hard, focused work, the usual kind. Also ghostex coordinator start-thread --work focused.",
