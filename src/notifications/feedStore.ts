@@ -131,7 +131,7 @@ export type MachineFeedState = {
 type AttentionFeedState = {
   /** Per enabled computer; a computer appears once its first read finished. */
   feeds: Record<string, MachineFeedState>;
-  /** iOS's notification permission; null until read (and always on Android). */
+  /** The system's notification permission; null until read. */
   permission: PermissionState | null;
   /**
    * The computers that confirmed they accepted this phone's push registration, as the record of announced events

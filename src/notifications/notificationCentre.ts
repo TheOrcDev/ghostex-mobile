@@ -1,11 +1,13 @@
 /**
- * The iPhone's notification centre through `expo-notifications` (SDK 58, MIT): local notifications, the
+ * The phone's notification centre through `expo-notifications` (SDK 58, MIT): local notifications, the
  * permission behind the one-time ask, banners while the app is in front, taps, and push (remote notifications
  * and their background mode are on in the config plugin): the Expo push token, its changes, the push project
- * the build carries, and the background task iOS runs for a push with content-available.
+ * the build carries, and, on the iPhone only, the background task iOS runs for a push with content-available and the
+ * link from iOS Settings to the app's own notification settings.
  *
- * iOS only: on Android nothing here touches expo-notifications; the Android persistent
- * notification (`src/app/persistentNotification.ts`) stays what it was.
+ * On Android a notice goes to one of the channels of `androidChannels.ts`, and Firebase shows a push itself while the
+ * app is not in front. The ongoing notification (`src/app/persistentNotification.ts`) is the app's own service, not
+ * part of this.
  */
 
 import Constants from 'expo-constants';
@@ -15,6 +17,7 @@ import { Platform } from 'react-native';
 import { GhostexNotificationSettings } from '../../modules/ghostex-notification-settings/src/GhostexNotificationSettings';
 import { logAppEvent } from '../app/appLog';
 import { useSettingsStore } from '../settings/store';
+import { alertChannels, ensureAlertChannels } from './androidChannels';
 import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
 import type { PermissionAdapter, PermissionState } from './firstAsk';
@@ -24,10 +27,16 @@ import type { NotificationCentre, NotificationData } from './notify';
 import { parsePushScreenTarget } from './screenTarget';
 import { effectiveSound, notificationSoundName } from './sounds';
 
-export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios';
+export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios' || Platform.OS === 'android';
+
+/**
+ * Whether the system runs the app's background task for a push (`BACKGROUND_PUSH_TASK`): iOS, for the Live Activity,
+ * the widgets and the record of what it showed. Android has no use for it and would run it for every push.
+ */
+export const BACKGROUND_PUSH_SUPPORTED = Platform.OS === 'ios';
 
 /** True only on iOS builds that include the native in-app notification settings bridge. */
-const SUPPORTS_APP_SETTINGS = NOTIFICATIONS_SUPPORTED && GhostexNotificationSettings !== null;
+const SUPPORTS_APP_SETTINGS = Platform.OS === 'ios' && GhostexNotificationSettings !== null;
 
 /** The name the background task for pushes is defined and registered under. */
 export const BACKGROUND_PUSH_TASK = 'ghostex-background-push';
@@ -44,6 +53,11 @@ function permissionRequestOptions(): Notifications.NotificationPermissionsReques
 }
 
 function permissionState(status: Notifications.NotificationPermissionsStatus): PermissionState {
+  if (Platform.OS === 'android') {
+    if (status.granted && status.status === 'granted') return 'granted';
+    // Android 13 and later say `denied` before anyone was asked, and after one refusal; both can still be asked.
+    return status.canAskAgain ? 'undetermined' : 'denied';
+  }
   switch (status.ios?.status) {
     case Notifications.IosAuthorizationStatus.AUTHORIZED:
     case Notifications.IosAuthorizationStatus.PROVISIONAL:
@@ -114,6 +128,17 @@ function chosenSoundName(kind: 'finished' | 'needsYou'): string {
   return notificationSoundName(effectiveSound(kind, useSettingsStore.getState().settings));
 }
 
+/**
+ * Where a notice goes: at once, on Android in the channel that has its sound (or none). The iPhone needs neither a
+ * channel nor a trigger.
+ */
+async function channelFor(sound: 'finished' | 'needsYou' | null): Promise<{ channelId: string } | null> {
+  const channels = alertChannels();
+  if (channels === undefined) return null;
+  await ensureAlertChannels();
+  return { channelId: channels[sound ?? 'silent'] };
+}
+
 /** How long a notification waits for the Broadcast-mode mask before it posts the generic words. */
 const NOTIFICATION_MASK_TIMEOUT_MS = 1_500;
 
@@ -132,17 +157,25 @@ export const expoNotificationCentre: NotificationCentre = {
     });
     const [title, body] =
       masked ?? ['Ghostex', request.data.kind === 'finished' ? 'An agent finished.' : 'An agent needs you.'];
+    // The chosen Agent needs you sound for a wait, else the Agent finished sound (`default` for Standard).
+    const sound = request.data.kind === 'needsInput' ? 'needsYou' : 'finished';
+    const android = Platform.OS === 'android';
     await Notifications.scheduleNotificationAsync({
-      identifier: request.identifier,
+      /*
+      CDXC:Notifications 2026-12-24 WHY: Android has no stack by thread; a computer's push carries `machine:session` as
+      its tag, and a notice with the same tag replaces the one before. The app's own notice takes that tag as its
+      identifier, so one session has one notice in the shade whichever side posted it. (`threadIdentifier` would add a
+      group summary, a second notice, on Android.)
+      */
+      identifier: android ? (request.threadId ?? request.identifier) : request.identifier,
       content: {
         title: title ?? '',
         body: body ?? '',
-        // The chosen Agent needs you sound for a wait, else the Agent finished sound (`default` for Standard).
-        sound: request.sound && chosenSoundName(request.data.kind === 'needsInput' ? 'needsYou' : 'finished'),
+        sound: request.sound && chosenSoundName(sound),
         data: request.data,
-        ...(request.threadId === undefined ? {} : { threadIdentifier: request.threadId }),
+        ...(android || request.threadId === undefined ? {} : { threadIdentifier: request.threadId }),
       },
-      trigger: null,
+      trigger: await channelFor(request.sound ? sound : null),
     });
   },
 };
@@ -150,17 +183,23 @@ export const expoNotificationCentre: NotificationCentre = {
 /**
  * Settings › Notifications › Send a test notification: one local notification 5 seconds from now, with the chosen
  * sound of `sound` (none when null), so the person can leave the app or lock the phone and see how a notice looks and
- * sounds. It goes through iOS only, not through a computer.
+ * sounds. It goes through the phone only, not through a computer.
  */
 export async function postTestNotification(
   title: string,
   body: string,
   sound: 'finished' | 'needsYou' | null,
 ): Promise<void> {
+  const channel = await channelFor(sound);
   await Notifications.scheduleNotificationAsync({
     identifier: 'ghostex-test-notification',
-    content: { title, body, sound: sound !== null && chosenSoundName(sound), threadIdentifier: 'ghostex-test' },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5 },
+    content: {
+      title,
+      body,
+      sound: sound !== null && chosenSoundName(sound),
+      ...(channel === null ? { threadIdentifier: 'ghostex-test' } : {}),
+    },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5, ...channel },
   });
 }
 
@@ -229,7 +268,8 @@ export function installNotificationCentre(
     const data = tapData(response);
     if (data === null) return;
     Notifications.clearLastNotificationResponse();
-    const tapped = response.notification.request.identifier;
+    // With its time: on Android every notice of a session has the same identifier.
+    const tapped = `${response.notification.request.identifier}\n${response.notification.date}`;
     if (tapped === lastTapped) return;
     lastTapped = tapped;
     onTap(data);
@@ -258,7 +298,7 @@ export async function expoPushToken(projectId: string): Promise<string> {
 }
 
 /**
- * Calls `onChange` with iOS's device token each time iOS announces one: after every registration, also when the
+ * Calls `onChange` with the system's device token each time it announces one: after every registration, also when the
  * token is the same as before, so the caller tells a new token from a repeated one (it stays out of the log).
  */
 export function watchPushToken(onChange: (deviceToken: string) => void): void {
@@ -270,7 +310,7 @@ export function watchPushToken(onChange: (deviceToken: string) => void): void {
 
 /** Lets iOS run the background task for pushes (`BACKGROUND_PUSH_TASK`, defined where the app starts). */
 export async function registerBackgroundPushTask(): Promise<void> {
-  if (!NOTIFICATIONS_SUPPORTED) return;
+  if (!BACKGROUND_PUSH_SUPPORTED) return;
   await Notifications.registerTaskAsync(BACKGROUND_PUSH_TASK);
 }
 
