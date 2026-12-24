@@ -37,6 +37,7 @@ import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { coordinatorQualityWarning } from '../../sessions/coordinatorQuality';
 import { Masked } from '../../broadcast/Masked';
+import { DialogButton, DialogButtonPair } from '../../components/common/dialog/DialogParts';
 
 /**
  * The (i) text beside "New Orchestrator…" in the agent menu.
@@ -246,23 +247,15 @@ export default function NewCoordinatorSheet({
                   first. Write your first request in its chat.
                 </Text>
               </View>
-              <View style={styles.buttonRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed]}
-                  onPress={onCancel}
-                >
-                  <Text style={styles.cancelLabel}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
+              <DialogButtonPair>
+                <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
+                <DialogButton
+                  label="Next"
                   accessibilityHint="Opens the list of agents to pick the coordinator's"
-                  style={styles.primaryButton}
+                  kind="primary"
                   onPress={next}
-                >
-                  <Text style={styles.primaryLabel}>Next</Text>
-                </Pressable>
-              </View>
+                />
+              </DialogButtonPair>
             </KeyboardAwareScrollView>
           </View>
         </View>
@@ -369,36 +362,5 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   chipLabelSelected: {
     color: appearance.foreground,
     fontWeight: '600',
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    marginTop: 16,
-    gap: 8,
-  },
-  primaryButton: {
-    flex: 1,
-    borderRadius: 8,
-    backgroundColor: appearance.primaryFill,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  primaryLabel: {
-    color: appearance.foreground,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  cancelButton: {
-    flex: 1,
-    borderRadius: 8,
-    backgroundColor: appearance.neutralFill,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  cancelButtonPressed: {
-    backgroundColor: appearance.neutralFillPressed,
-  },
-  cancelLabel: {
-    color: appearance.foreground,
-    fontSize: 14,
   },
 });

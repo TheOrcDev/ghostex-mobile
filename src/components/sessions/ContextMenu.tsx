@@ -807,10 +807,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionLabel: {
     color: appearance.muted,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
     paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 2,

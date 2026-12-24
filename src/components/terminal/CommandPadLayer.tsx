@@ -307,10 +307,8 @@ const createStyles = (appearance: Appearance) =>
       gap: 8,
     },
     title: {
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '700',
-      letterSpacing: 0.4,
-      textTransform: 'uppercase',
       color: appearance.muted,
     },
     hint: {
@@ -370,10 +368,8 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionTitle: {
       marginTop: 4,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: '600',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase',
       color: appearance.muted,
     },
     row: {

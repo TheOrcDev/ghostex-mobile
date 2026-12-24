@@ -1,12 +1,15 @@
 /**
  * Mobile Resources sheet: parity with the desktop minimal Resources popup (`W582`, `Q1778`–`Q1781`,
  * `Q1787`–`Q1789`), rendered in Ghostex's native-feeling `DialogSheet`. JS-only OTA compatible.
+ *
+ * CDXC:Mobile 2026-12-24 DECISION: User picked "Fill the empty space in Resources": a row that doesn't open has an icon
+ * of what it is where the others have their arrow, and every button is a full finger wide.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Glyph } from '../../chat/native/cards/icons';
+import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { showToast } from '../common/appToast';
 import { HostedDialogSheet } from '../common/dialog/AlertHost';
 import { ComputerLoadCopy } from '../../copy';
@@ -25,6 +28,13 @@ import { GhostexRadii } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 const VISIBLE_AGENTS_COLLAPSED = 3;
+const KIND_ICON: Record<ResourceRow['kind'], GlyphName> = {
+  tmp: 'folder',
+  build: 'package',
+  app: 'window',
+  agent: 'robot',
+  orphan: 'terminal-2',
+};
 
 export function ComputerResourcesSheet() {
   const machineId = useComputerResourcesSheetStore((state) => state.machineId);
@@ -223,15 +233,15 @@ export function ComputerResourcesSheet() {
     const byKind = (k: ResourceRow['kind']) => snapshot.rows.filter((r) => r.kind === k);
     const out: { label: string; rows: ResourceRow[]; extra?: ResourceRow[] }[] = [];
     const tmp = byKind('tmp');
-    if (tmp.length > 0) out.push({ label: 'TEMP FILES', rows: tmp });
+    if (tmp.length > 0) out.push({ label: 'Temporary files', rows: tmp });
     const builds = byKind('build');
-    if (builds.length > 0) out.push({ label: 'BUILDS', rows: builds });
+    if (builds.length > 0) out.push({ label: 'Builds', rows: builds });
     const apps = byKind('app');
-    if (apps.length > 0) out.push({ label: 'APPS', rows: apps });
+    if (apps.length > 0) out.push({ label: 'Apps', rows: apps });
     const agents = snapshot.rows.filter((r) => r.kind === 'agent' || r.kind === 'orphan');
     if (agents.length > 0) {
       out.push({
-        label: 'AGENTS',
+        label: 'Agents',
         rows: agents.slice(0, VISIBLE_AGENTS_COLLAPSED),
         extra: agents.slice(VISIBLE_AGENTS_COLLAPSED),
       });
@@ -261,8 +271,10 @@ export function ComputerResourcesSheet() {
         >
           <View style={styles.chevSlot}>
             {isExp ? (
-              <Glyph name={isOpen ? 'chevron-down' : 'chevron-right'} size={13} color={appearance.muted} />
-            ) : null}
+              <Glyph name={isOpen ? 'chevron-down' : 'chevron-right'} size={16} color={appearance.muted} />
+            ) : (
+              <Glyph name={KIND_ICON[row.kind]} size={19} color={appearance.muted} />
+            )}
           </View>
           <View style={styles.rowText}>
             <Text style={styles.rowTitle} numberOfLines={1}>
@@ -280,16 +292,16 @@ export function ComputerResourcesSheet() {
                   onPress={() => void handleCleanTmp(row)}
                   style={styles.iconBtn}
                 >
-                  <Glyph name="trash" size={14} color={appearance.foreground} />
+                  <Glyph name="trash" size={18} color={appearance.foreground} />
                 </Pressable>
               ) : null}
               {row.canStopBuild ? (
                 <Pressable
                   accessibilityLabel="Stop build"
                   onPress={() => void handleStopBuild(row)}
-                  style={[styles.iconBtn, styles.dangerBtn]}
+                  style={styles.iconBtn}
                 >
-                  <Glyph name="player-stop" size={14} color={appearance.danger} />
+                  <Glyph name="player-stop" size={18} color={appearance.danger} />
                 </Pressable>
               ) : null}
               {row.canRestartAgent ? (
@@ -298,7 +310,7 @@ export function ComputerResourcesSheet() {
                   onPress={() => void handleRestartAgent(row)}
                   style={styles.iconBtn}
                 >
-                  <Glyph name="refresh" size={14} color={appearance.foreground} />
+                  <Glyph name="refresh" size={18} color={appearance.foreground} />
                 </Pressable>
               ) : null}
               {row.canSleep ? (
@@ -307,7 +319,7 @@ export function ComputerResourcesSheet() {
                   onPress={() => void handleSleepSession(row)}
                   style={styles.iconBtn}
                 >
-                  <Glyph name="moon" size={14} color={appearance.foreground} />
+                  <Glyph name="moon" size={18} color={appearance.foreground} />
                 </Pressable>
               ) : null}
             </View>
@@ -360,21 +372,21 @@ export function ComputerResourcesSheet() {
                 !machine || machine.idleSleepCount === 0 || sleepingIdle ? styles.btnDisabled : null,
               ]}
             >
-              <Glyph name="moon" size={16} color={appearance.foreground} />
+              <Glyph name="moon" size={18} color={appearance.foreground} />
             </Pressable>
             <Pressable
               accessibilityLabel="Refresh"
               onPress={() => void load(true)}
               style={styles.headerBtn}
             >
-              <Glyph name="refresh" size={16} color={appearance.foreground} />
+              <Glyph name="refresh" size={18} color={appearance.foreground} />
             </Pressable>
             <Pressable
               accessibilityLabel="Close"
               onPress={closeComputerResourcesSheet}
               style={styles.headerBtn}
             >
-              <Glyph name="x" size={16} color={appearance.foreground} />
+              <Glyph name="x" size={18} color={appearance.foreground} />
             </Pressable>
           </View>
         </View>
@@ -417,9 +429,7 @@ export function ComputerResourcesSheet() {
                 <View key={sec.label} style={styles.section}>
                   <View style={styles.secHead}>
                     <Text style={styles.secLabel}>{sec.label}</Text>
-                    <Text style={styles.secSum}>
-                      {formatMbCompact(totalMb)} · {sec.rows.length + extraCount}
-                    </Text>
+                    <Text style={styles.secSum}>{formatMbCompact(totalMb)}</Text>
                   </View>
                   <View style={styles.rowsStack}>
                     {sec.rows.map(renderRow)}
@@ -469,16 +479,15 @@ const createStyles = (a: Appearance) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 14,
       paddingVertical: 10,
     },
     headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
     title: { fontSize: 15, fontWeight: '700', color: a.foreground, flexShrink: 1 },
     dot: { width: 7, height: 7, borderRadius: 4 },
-    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     headerBtn: {
-      width: 32,
-      height: 32,
+      width: 44,
+      height: 44,
       borderRadius: GhostexRadii.control,
       alignItems: 'center',
       justifyContent: 'center',
@@ -491,7 +500,6 @@ const createStyles = (a: Appearance) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingHorizontal: 14,
       paddingVertical: 8,
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: a.border,
@@ -499,13 +507,13 @@ const createStyles = (a: Appearance) =>
     summaryText: { fontSize: 12, color: a.foreground, fontWeight: '500' },
     summaryMuted: { fontSize: 12, color: a.muted },
     scroll: { maxHeight: 400 },
-    scrollContent: { padding: 12, gap: 12 },
+    scrollContent: { paddingVertical: 12, gap: 12 },
     centerBox: { alignItems: 'center', paddingVertical: 28, gap: 8 },
     mutedLine: { fontSize: 13, color: a.muted },
     section: { gap: 6 },
     secHead: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 2 },
-    secLabel: { fontSize: 11, fontWeight: '600', color: a.muted, letterSpacing: 0.4 },
-    secSum: { fontSize: 11, color: a.muted },
+    secLabel: { fontSize: 13, fontWeight: '600', color: a.muted },
+    secSum: { fontSize: 12, color: a.muted },
     rowsStack: { gap: 7 },
     rowCard: {
       borderRadius: GhostexRadii.card,
@@ -519,38 +527,32 @@ const createStyles = (a: Appearance) =>
     rowHeader: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 8,
-      paddingVertical: 8,
-      gap: 8,
+      minHeight: 60,
+      paddingLeft: 12,
+      paddingRight: 10,
+      paddingVertical: 7,
+      gap: 10,
     },
-    chevSlot: { width: 16, alignItems: 'center' },
+    chevSlot: { width: 20, alignItems: 'center' },
     rowText: { flex: 1, minWidth: 0, gap: 2 },
-    rowTitle: { fontSize: 13, fontWeight: '500', color: a.foreground },
+    rowTitle: { fontSize: 14, fontWeight: '600', color: a.foreground },
     rowSub: { fontSize: 12, color: a.muted },
-    actionRail: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    // Bare icons, so a chat's name keeps the room (the filled buttons cut it off).
+    actionRail: { flexDirection: 'row', alignItems: 'center' },
     iconBtn: {
-      width: 28,
-      height: 28,
+      width: 44,
+      height: 44,
       borderRadius: GhostexRadii.control,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: a.neutralFill,
     },
-    dangerBtn: { backgroundColor: a.dangerFill },
     ramChip: {
-      minWidth: 62,
-      paddingHorizontal: 8,
-      height: 24,
-      borderRadius: GhostexRadii.control,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: a.border,
-      backgroundColor: a.neutralFill,
-      alignItems: 'center',
-      justifyContent: 'center',
+      minWidth: 50,
+      alignItems: 'flex-end',
     },
-    ramText: { fontSize: 12, fontWeight: '500', color: a.foreground },
+    ramText: { fontSize: 13, fontWeight: '600', color: a.foreground },
     childrenBox: {
-      paddingLeft: 32,
+      paddingLeft: 42,
       paddingRight: 10,
       paddingBottom: 8,
       gap: 4,
@@ -563,25 +565,25 @@ const createStyles = (a: Appearance) =>
       alignItems: 'center',
       gap: 8,
       paddingHorizontal: 10,
-      height: 32,
+      height: 44,
       borderRadius: GhostexRadii.row,
     },
-    moreLabel: { flex: 1, fontSize: 12, color: a.muted },
+    moreLabel: { flex: 1, fontSize: 13, color: a.muted },
     moreRam: { fontSize: 12, color: a.muted },
     footer: {
       flexDirection: 'row',
       justifyContent: 'flex-end',
       gap: 8,
-      paddingHorizontal: 12,
       paddingTop: 8,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: a.border,
     },
     footerBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 7,
+      minHeight: 44,
+      paddingHorizontal: 16,
+      justifyContent: 'center',
       borderRadius: GhostexRadii.control,
       backgroundColor: a.neutralFill,
     },
-    footerBtnText: { fontSize: 12, fontWeight: '500', color: a.foreground },
+    footerBtnText: { fontSize: 14, fontWeight: '500', color: a.foreground },
   });

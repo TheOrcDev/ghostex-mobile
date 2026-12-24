@@ -465,8 +465,8 @@ export const SessionSearchCopy = localized({
   filesHeading: 'Files',
   close: 'Close search',
   clear: 'Clear search',
-  noMatchesTitle: 'No sessions found',
-  noMatches: 'No sessions match that search.',
+  nothingFound: (words: string) => t('Nothing has the words “{words}”').replace('{words}', () => words),
+  nothingFoundDetail: 'Check the spelling, or try a shorter word.',
   noSessionsTitle: 'No sessions yet',
   noSessions: 'Start an agent and it shows up here.',
   noClosedTitle: 'No closed sessions yet',
@@ -1349,46 +1349,48 @@ export const DocsCopy = localized({
   menuLabel: 'Files',
   listTitle: 'Files',
   searchPlaceholder: 'Search files',
-  // The Names / Text switch under Files' search box (`files/textSearch.ts`).
-  searchTextPlaceholder: 'Search the text in files',
+  /** The search row's back arrow (`files/FilesSearchBar.tsx`). */
+  closeSearch: 'Close the search',
+  // The switch under Files' search field (`files/textSearch.ts`).
   searchInLabel: 'Search in',
-  searchNames: 'Names',
-  searchText: 'Text',
+  searchNames: 'File names',
+  searchText: 'Words in files',
   textSearchSection: (matches: number, files: number) =>
     (matches === 1
-      ? t('Found 1 match in 1 file')
+      ? t('1 match in 1 file')
       : files === 1
-        ? t('Found {matches} matches in 1 file')
-        : t('Found {matches} matches in {files} files')
+        ? t('{matches} matches in 1 file')
+        : t('{matches} matches in {files} files')
     )
       .replace('{matches}', String(matches))
       .replace('{files}', String(files)),
   moreMatches: (count: number) => t('Show {count} more').replace('{count}', String(count)),
   openAtLineHint: 'Opens the file at this line',
-  noTextMatches: 'No matching text',
-  noTextMatchesDetail: 'No file here has this text. Files that Git ignores and copied-in code are not searched.',
+  noTextMatches: (words: string) => t('No file has the words “{words}”').replace('{words}', () => words),
+  noTextMatchesDetail: 'Files that Git ignores and copied-in code are not searched.',
   textSearchCapped: (limit: number) =>
     t('Showing the first {limit} matches. Type more to narrow them.').replace('{limit}', String(limit)),
   /** Under "Update Ghostex on <computer>" on the update card. */
-  textSearchOldDetail: 'Its Ghostex is too old to search the text in files. Searching names still works.',
+  textSearchOldDetail: 'Searching the words in files needs a newer Ghostex. File names still work.',
   recentSection: 'Recently changed',
-  foldersSection: 'Project Docs',
-  searchSection: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
+  searchSection: (count: number) => (count === 1 ? t('1 match') : t('{count} matches').replace('{count}', String(count))),
   loading: 'Listing this project’s files…',
   noFiles: 'No files found',
   noFilesDetail: 'This project has no files to show yet.',
-  noMatches: 'No matching files',
-  noMatchesDetail: 'No file or folder name matches this search.',
+  noMatches: (words: string) => t('No file has “{words}” in its name').replace('{words}', () => words),
+  noMatchesDetail: 'Check the spelling, or try a shorter word.',
+  noTypeMatches: 'No files of these types',
+  noTypeMatchesDetail: 'Pick other types in the ⋯ menu.',
   searching: 'Searching…',
   searchIncompleteDetail: 'This project is large, so search covers its first 200,000 files and folders.',
   searchFailed: 'Couldn’t search the files',
-  clearTheSearch: 'Clear the search',
   tryAgain: 'Try again',
   searchTruncated: 'Showing the best matches. Type more to narrow them.',
   filterTruncated: 'Showing the first 3,000 files of these types. Type a name to narrow them.',
   clearSearch: 'Clear search',
-  filterByType: 'Filter by file type',
-  filterShowing: (types: readonly string[]) => `Showing ${types.join(', ')} files`,
+  filterByType: 'Show only',
+  filterShowing: (types: readonly string[]) => t('Showing only: {types}').replace('{types}', () => types.join(', ')),
+  showEveryType: 'Show every type of file',
   allFiles: 'All files',
   typeFilterLabels: { markdown: 'Markdown', html: 'HTML', excalidraw: 'Excalidraw', image: 'Image', video: 'Video' },
   filesMenu: 'Files menu',
@@ -1434,6 +1436,11 @@ export const DocsCopy = localized({
   reload: 'Reload',
   copyPath: 'Copy path',
   copyFailed: 'Could not copy the path',
+  /** The pencil over a drawing: shows the drawing tools, and puts them away again. */
+  editDrawing: 'Edit the drawing',
+  stopEditingDrawing: 'Stop editing',
+  drawingFailed: 'The computer could not open this drawing. Try again.',
+  drawingOldComputer: 'Update Ghostex on the computer to open drawings on the phone.',
   sourceView: (name: string) => `Source of ${name}`,
   infoWhy: {
     image: 'The phone can’t show this kind of picture.',

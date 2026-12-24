@@ -16,6 +16,7 @@ export const MarkUpCopy = localized({
   blue: 'Blue',
   white: 'White',
   typeText: 'Type your text',
+  addTextTitle: 'Add text',
   addText: 'Add',
   cancelText: 'Cancel',
   openFailedTitle: "Couldn't open the picture",

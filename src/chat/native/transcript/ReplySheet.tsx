@@ -512,7 +512,7 @@ export function ReplySheet({
         {mentionVisible ? (
           <View style={styles.mentionPopup} accessibilityRole="menu" accessibilityLabel={mentionHeading}>
             <View style={styles.mentionHeaderRow}>
-              <Text style={styles.mentionHeading}>{mentionHeading.toUpperCase()}</Text>
+              <Text style={styles.mentionHeading}>{mentionHeading}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close menu"
@@ -539,7 +539,7 @@ export function ReplySheet({
                 <Fragment key={`${index}:${str(row, 'label')}`}>
                   {str(row, 'section').length > 0 ? (
                     <Text style={styles.mentionSection} accessibilityRole="header">
-                      {maskMention(str(row, 'section')).toUpperCase()}
+                      {maskMention(str(row, 'section'))}
                     </Text>
                   ) : null}
                   <Pressable
@@ -745,10 +745,10 @@ const useStyles = themedStyles((P) => ({
   holdHintLight: { backgroundColor: '#fefefe', borderColor: '#e5e5e5' },
   holdHintText: { color: P.foreground, fontSize: 13, lineHeight: 18 },
   disabled: { opacity: 0.5 },
-  primary: { backgroundColor: P.primaryFill },
-  primaryPressed: { backgroundColor: P.primaryFillPressed },
+  primary: { backgroundColor: P.mainButton },
+  primaryPressed: { backgroundColor: P.mainButtonPressed },
   buttonText: { color: P.foreground, fontSize: 14, fontWeight: '600' as const },
-  primaryText: { color: P.foreground },
+  primaryText: { color: P.mainButtonText },
   mentionPopup: {
     borderRadius: 12,
     borderWidth: 1,
@@ -764,12 +764,11 @@ const useStyles = themedStyles((P) => ({
     paddingTop: 6,
     paddingBottom: 2,
   },
-  mentionHeading: { color: P.muted, fontSize: 11, fontWeight: '600' as const, letterSpacing: 0.4 },
+  mentionHeading: { color: P.muted, fontSize: 11, fontWeight: '600' as const },
   mentionSection: {
     color: P.muted,
     fontSize: 11,
     fontWeight: '600' as const,
-    letterSpacing: 0.4,
     paddingHorizontal: 8,
     paddingTop: 6,
     paddingBottom: 2,

@@ -1432,6 +1432,17 @@ function RemoteScreenMovie({ size, color, strokeWidth = 1.9 }: TablerIconProps) 
   );
 }
 
+function RemoteScreenMusic({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M3 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" stroke={color} />
+      <Path d="M13 17a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" stroke={color} />
+      <Path d="M9 17v-13h10v13" stroke={color} />
+      <Path d="M9 8h10" stroke={color} />
+    </Svg>
+  );
+}
+
 function RemoteScreenParachute({ size, color, strokeWidth = 1.9 }: TablerIconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round">
@@ -1833,6 +1844,7 @@ export const REMOTE_SCREEN_ICONS = {
   "microphone-off": RemoteScreenMicrophoneOff,
   "mouse-2": RemoteScreenMouse2,
   "movie": RemoteScreenMovie,
+  "music": RemoteScreenMusic,
   "parachute": RemoteScreenParachute,
   "photo": RemoteScreenPhoto,
   "photo-down": RemoteScreenPhotoDown,

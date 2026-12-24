@@ -971,10 +971,8 @@ const createStyles = (appearance: Appearance) =>
     axisLabel: { color: appearance.muted, fontSize: 11 },
     section: {
       color: appearance.muted,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: '600',
-      letterSpacing: 0.5,
-      textTransform: 'uppercase',
       paddingHorizontal: 4,
       marginBottom: -4,
     },

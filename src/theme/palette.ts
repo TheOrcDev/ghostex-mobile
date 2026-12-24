@@ -23,6 +23,21 @@ export function primaryButtonFills(light: boolean): ButtonFills {
     : { rest: 'rgba(255,255,255,0.20)', pressed: 'rgba(255,255,255,0.32)' };
 }
 
+/** The main button of a box or sheet: a solid fill and the ink on it. */
+export type MainButtonColours = ButtonFills & { text: string };
+
+/**
+ * The one main button of a box or sheet (Save, Add, Turn on): the ink colour as a solid fill, with the page's colour as
+ * its label.
+ *
+ * CDXC:PhoneDialogs 2026-12-24 DECISION: User picked "White main button" from the pictures: the main button of every phone box is white with a near-black label, so it stands out at once from Cancel. On a light theme it turns around: near-black with a light label. Delete and Stop never take it (`DialogParts.tsx`).
+ */
+export function mainButtonColours(light: boolean): MainButtonColours {
+  return light
+    ? { rest: '#18181b', pressed: '#3f3f46', text: '#fafafa' }
+    : { rest: '#fafafa', pressed: '#d4d4d8', text: '#18181b' };
+}
+
 /** The filled destructive button (Remove, Delete): a tint of the destructive colour under its label. */
 export function destructiveButtonFills(destructive: string, light: boolean): ButtonFills {
   return light

@@ -40,10 +40,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
     marginTop: 12,
   },
   /** Same leading gap as a standalone section title, with a trailing action. */
@@ -56,10 +54,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionHeaderTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   portEntryRow: {
     flexDirection: 'row',

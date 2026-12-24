@@ -15,7 +15,7 @@
 
 import { File, Paths } from 'expo-file-system';
 import { useState, type ReactElement } from 'react';
-import { ActivityIndicator, Platform, Share, Switch, Text, View } from 'react-native';
+import { Platform, Share, Switch, Text, View } from 'react-native';
 
 import { runGhostexCli } from '../../components/sessions/cli';
 import { GbotIcon } from '../../components/sessions/gbotIcons';
@@ -119,7 +119,6 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
   const [scope, setScope] = useState('team');
   const [pick, setPick] = useState('');
   const [notes, setNotes] = useState(false);
-  const spinner = <ActivityIndicator color={appearance.foreground} />;
 
   const run = (work: () => Promise<void>): void => {
     if (busy) return;
@@ -140,7 +139,6 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           busy={false}
           onCancel={onClose}
           onPress={onClose}
-          spinner={spinner}
         />
       }
     >
@@ -181,7 +179,6 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
             busy={busy}
             onCancel={onClose}
             onPress={exportNow}
-            spinner={spinner}
           />
         }
       >
@@ -255,7 +252,6 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
             busy={busy}
             onCancel={onClose}
             onPress={undo}
-            spinner={spinner}
           />
         }
       >
@@ -303,7 +299,6 @@ export default function GbotTeamSheet({ target, start, onChanged, onClose }: Gbo
           busy={busy}
           onCancel={onClose}
           onPress={primary}
-          spinner={spinner}
         />
       }
     >

@@ -331,15 +331,15 @@ const createStyles = (appearance: Appearance) => {
       height: 34,
       paddingHorizontal: 14,
       borderRadius: 9,
-      backgroundColor: appearance.primaryFill,
+      backgroundColor: appearance.mainButton,
       alignItems: 'center',
       justifyContent: 'center',
     },
     donePillPressed: {
-      backgroundColor: appearance.primaryFillPressed,
+      backgroundColor: appearance.mainButtonPressed,
     },
     doneLabel: {
-      color: appearance.foreground,
+      color: appearance.mainButtonText,
       fontSize: 13,
       lineHeight: 16,
       fontWeight: '600',

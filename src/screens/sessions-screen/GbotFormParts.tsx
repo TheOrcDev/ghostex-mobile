@@ -17,6 +17,7 @@ import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Masked } from '../../broadcast/Masked';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
+import { DialogButton, DialogButtonPair } from '../../components/common/dialog/DialogParts';
 
 export function useGbotFormStyles(): { appearance: Appearance; styles: ReturnType<typeof createStyles> } {
   const appearance = useAppearance();
@@ -375,40 +376,6 @@ const createStyles = (appearance: Appearance) =>
     loading: {
       marginTop: 16,
     },
-    buttonRow: {
-      flexDirection: 'row',
-      marginTop: 16,
-      gap: 8,
-    },
-    primaryButton: {
-      flex: 1,
-      borderRadius: 8,
-      backgroundColor: appearance.primaryFill,
-      alignItems: 'center',
-      paddingVertical: 10,
-    },
-    buttonDisabled: {
-      opacity: 0.4,
-    },
-    primaryLabel: {
-      color: appearance.foreground,
-      fontSize: 14,
-      fontWeight: '600',
-    },
-    cancelButton: {
-      flex: 1,
-      borderRadius: 8,
-      backgroundColor: appearance.neutralFill,
-      alignItems: 'center',
-      paddingVertical: 10,
-    },
-    cancelButtonPressed: {
-      backgroundColor: appearance.neutralFillPressed,
-    },
-    cancelLabel: {
-      color: appearance.foreground,
-      fontSize: 14,
-    },
   });
 
 /** Cancel and the sheet's own button (Save, Add GBot), with a spinner while it runs. */
@@ -418,33 +385,17 @@ export function GbotSheetButtons({
   busy,
   onCancel,
   onPress,
-  spinner,
 }: {
   primaryLabel: string;
   canPress: boolean;
   busy: boolean;
   onCancel: () => void;
   onPress: () => void;
-  spinner: ReactNode;
 }): ReactElement {
-  const { styles } = useGbotFormStyles();
   return (
-    <View style={styles.buttonRow}>
-      <Pressable
-        accessibilityRole="button"
-        style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed]}
-        onPress={onCancel}
-      >
-        <Text style={styles.cancelLabel}>Cancel</Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        disabled={!canPress}
-        style={[styles.primaryButton, !canPress ? styles.buttonDisabled : null]}
-        onPress={onPress}
-      >
-        {busy ? spinner : <Text style={styles.primaryLabel}>{primaryLabel}</Text>}
-      </Pressable>
-    </View>
+    <DialogButtonPair>
+      <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
+      <DialogButton label={primaryLabel} kind="primary" busy={busy} disabled={!canPress} onPress={onPress} />
+    </DialogButtonPair>
   );
 }

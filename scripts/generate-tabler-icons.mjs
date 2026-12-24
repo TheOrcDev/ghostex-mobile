@@ -197,6 +197,7 @@ const REMOTE_SCREEN_ICONS = {
   'microphone-off': 'microphone-off',
   'mouse-2': 'mouse-2',
   movie: 'movie',
+  music: 'music',
   parachute: 'parachute',
   photo: 'photo',
   'photo-down': 'photo-down',

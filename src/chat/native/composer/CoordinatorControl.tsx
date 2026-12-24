@@ -1,4 +1,5 @@
 import { Glyph } from './icons';
+import { ComputerChoiceRow, computerChoiceLabel, type ComputerChoices } from './ComputerChoiceRow';
 import { useEffect, useRef, useState } from 'react';
 import {
   Caption,
@@ -380,18 +381,7 @@ export function CoordinatorControl({
       setReview(false);
       setError('');
     };
-    const machineName = (id: string | null) => {
-      const r = data.computers.rows.find((v) => v.id === id);
-      return r ? r.name + (r.available ? '' : ' · unavailable') : 'Unavailable';
-    };
-    const machines = [
-      { value: 'default', label: 'Default computer · ' + machineName(data.computers.host) },
-      { value: 'main', label: 'Main machine · ' + machineName(data.computers.main) },
-      ...(knowsAnyFreeComputer || [c.fallback, ...c.rules].some((r) => r.computer === 'auto')
-        ? [{ value: 'auto', label: 'Any free computer' }]
-        : []),
-      ...data.computers.rows.map((r) => ({ value: r.id, label: 'Pin to ' + machineName(r.id) })),
-    ];
+    const computers: ComputerChoices = { ...data.computers, anyFree: knowsAnyFreeComputer };
     const describe = (r: Rule) => {
       const m = r.agent ? r : c.fallback;
       return (
@@ -402,7 +392,7 @@ export function CoordinatorControl({
         ' ' +
         m.effort +
         '\n' +
-        (machines.find((v) => v.value === (r.computer || c.fallback.computer || 'default'))?.label ?? 'Unavailable')
+        computerChoiceLabel(computers, r.computer || c.fallback.computer || 'default')
       );
     };
     const rule = edit === null ? undefined : (c.rules[edit] ?? c.fallback);
@@ -538,16 +528,16 @@ export function CoordinatorControl({
                         change({ effort: v })
                       )
                     : null}
-                  {menu(
-                    'Computer',
-                    edit < c.rules.length ? [{ value: '', label: 'Use Everything else' }, ...machines] : machines,
-                    rule.computer || (edit === c.rules.length ? 'default' : ''),
-                    (computer) => change({ computer })
-                  )}
-                  {label(
-                    'Default follows this coordinator. Main follows Ghostex. A pinned computer stays fixed.',
-                    true
-                  )}
+                  <View pointerEvents={busy ? 'none' : 'auto'}>
+                    <ComputerChoiceRow
+                      choices={computers}
+                      value={rule.computer || (edit === c.rules.length ? 'default' : '')}
+                      offersElse={edit < c.rules.length}
+                      onChange={(computer) => {
+                        if (!busy) change({ computer });
+                      }}
+                    />
+                  </View>
                   {edit < c.rules.length ? (
                     <>
                       {edit > 0 ? button('Move up', () => move(edit, edit - 1)) : null}
