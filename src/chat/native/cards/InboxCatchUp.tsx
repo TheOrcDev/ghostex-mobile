@@ -40,6 +40,7 @@ import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold, WhatToCh
 import { openWorkReply, WorkDescription } from './workItemParts';
 import { ApprovalSpansText } from './ApprovalText';
 import { AutopilotLine, hasAutopilotLine } from './AutopilotLine';
+import { RequestWords } from './RequestWords';
 import { RelayedAsk, RelayedAskEnd } from './RelayedApprovalCard';
 import { useQuestionReplyOwner } from '../transcript/QuestionReply';
 
@@ -265,7 +266,7 @@ function Why({ why }: { why: JsonRecord | null }) {
       <View style={styles.answerWords}>
         <Text style={styles.answerHint}>{str(why, 'label')}</Text>
         <Text style={styles.whyText} numberOfLines={4}>
-          {words}
+          <RequestWords text={words} pieces={why?.pieces} />
         </Text>
       </View>
     </View>
