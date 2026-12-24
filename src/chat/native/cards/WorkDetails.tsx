@@ -2,6 +2,7 @@
 import { Text, View } from 'react-native';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { arr, isTrue, obj, str } from './json';
+import { RequestWords } from './RequestWords';
 import { STATUS_COLOR, TextArea } from './workItemParts';
 
 export function LandedLine({ row, expanded }: { row: unknown; expanded: boolean }) {
@@ -37,12 +38,17 @@ export function WorkDetails({ row }: { row: unknown }) {
             return (
               <View
                 key={str(request, 'id') || index}
-                accessible
+                // One label for the row, unless a picture in it has to be reachable by itself.
+                accessible={obj(request)?.pieces === undefined}
                 accessibilityLabel={`${done ? 'Done' : 'Pending'}, ${words}`}
                 style={styles.line}
               >
                 <View style={styles.box}>{done ? <Text style={styles.check}>✓</Text> : null}</View>
-                <Text style={[styles.words, done && styles.done]}>{index === 0 ? `“${words}”` : words}</Text>
+                <Text style={[styles.words, done && styles.done]}>
+                  {index === 0 ? '“' : ''}
+                  <RequestWords text={words} pieces={obj(request)?.pieces} />
+                  {index === 0 ? '”' : ''}
+                </Text>
               </View>
             );
           })}
