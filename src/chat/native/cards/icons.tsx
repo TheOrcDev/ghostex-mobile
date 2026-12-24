@@ -196,6 +196,10 @@ const GLYPHS = {
   },
   /** "Back to open" on a For later row (desktop `titlebar/arrow-back-up.svg`). */
   /** Mark up's tools (desktop `capture/crop.svg`, `rectangle.svg` and `text.svg`). */
+  /** An app on the computer. */
+  window: {
+    paths: ['M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10', 'M6 8h.01', 'M9 8h.01'],
+  },
   /** Opens a picture over the whole screen. */
   maximize: {
     paths: ['M4 8v-2a2 2 0 0 1 2 -2h2', 'M4 16v2a2 2 0 0 0 2 2h2', 'M16 4h2a2 2 0 0 1 2 2v2', 'M16 20h2a2 2 0 0 0 2 -2v-2'],

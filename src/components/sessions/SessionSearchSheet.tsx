@@ -42,6 +42,7 @@ import { agentIconTint, isCoordinatorWorker, resolveAgentArtId, visibleSessions,
 import { resolveSessionTag } from '../../contract/sessionTags';
 import { SessionSearchCopy } from '../../copy';
 import { NoticeCard } from '../common/NoticeCard';
+import NothingFound from '../common/NothingFound';
 import { useInventoryStore } from '../../inventory/store';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import { FileKindIcon } from '../../files/FileRows';
@@ -330,7 +331,6 @@ export default function SessionSearchSheet({
   const maskText = useWasmMaskedTexts(maskInputs);
   const shownHistoryTitle = projectHistory !== null ? maskText(projectHistory.title) : '';
   const shownRestoreError = restoreError !== null ? maskText(restoreError) : null;
-  const firstKey = sections[0]?.data[0]?.key;
 
   const close = (): void => {
     if (restoringKey !== null) return;
@@ -389,7 +389,7 @@ export default function SessionSearchSheet({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${maskText(file.name)}, ${place}`}
-        style={({ pressed }) => [styles.row, pressed || file.key === firstKey ? styles.rowSelected : null]}
+        style={({ pressed }) => [styles.row, pressed ? styles.rowSelected : null]}
         onPress={() => openRow(file)}
       >
         <View style={styles.glyphTile}>
@@ -449,7 +449,7 @@ export default function SessionSearchSheet({
         accessibilityState={{ busy: restoring, disabled: closed && !item.closed.isRestorable }}
         style={({ pressed }) => [
           styles.row,
-          pressed || restoring || (restoringKey === null && item.key === firstKey) ? styles.rowSelected : null,
+          pressed || restoring ? styles.rowSelected : null,
           closed && !item.closed.isRestorable ? styles.rowUnavailable : null,
         ]}
         onPress={() => open(item)}
@@ -572,6 +572,7 @@ export default function SessionSearchSheet({
                 spellCheck={false}
                 returnKeyType="search"
                 submitBehavior="blurAndSubmit"
+                // CDXC:Sessions 2026-12-24 DECISION: User picked "No row looks chosen before you touch it": the first row has no highlight, though the keyboard's Search key still opens it.
                 onSubmitEditing={() => {
                   const first = sections[0]?.data[0];
                   if (first !== undefined) openRow(first);
@@ -616,18 +617,9 @@ export default function SessionSearchSheet({
             contentContainerStyle={styles.listContent}
             ListEmptyComponent={
               closedLoading || filesLoading ? undefined : query.trim().length > 0 ? (
-                <NoticeCard
-                  icon="search"
-                  style={styles.notice}
-                  title={SessionSearchCopy.noMatchesTitle}
-                  detail={SessionSearchCopy.noMatches}
-                  action={{
-                    label: 'Clear the search',
-                    onPress: () => {
-                      setQuery('');
-                      inputRef.current?.focus();
-                    },
-                  }}
+                <NothingFound
+                  title={SessionSearchCopy.nothingFound(query.trim())}
+                  detail={SessionSearchCopy.nothingFoundDetail}
                 />
               ) : (
                 <NoticeCard

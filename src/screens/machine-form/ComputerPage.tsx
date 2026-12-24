@@ -76,6 +76,7 @@ import {
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
 import { useAppearance } from '../../theme/useAppearance';
 import { machineCardStatus, machineCardTitle } from '../machines-screen/machineCardModel';
+import { joinNames } from '../settings/agentsHub/parts';
 import { EasyConnectFallbackSwitch } from './EasyConnectFallbackSwitch';
 import PairedDevicesSection from './PairedDevicesSection';
 import ServerLinksSection from './ServerLinksSection';
@@ -663,24 +664,32 @@ function UpdateAllRow({
 }) {
   const formStyles = useFormStyles();
   const copy = ComputerPageRowsCopy;
-  const lines: { label: string; names: string[] }[] =
-    view.kind === 'ended'
-      ? [
-          { label: copy.notUpdated, names: view.notUpdated },
-          { label: copy.updated, names: view.updated },
-        ].filter((line) => line.names.length > 0)
-      : [{ label: view.kind === 'running' ? copy.updating : copy.updatesReady, names: view.names }];
+  const failed = view.kind === 'ended' && view.notUpdated.length > 0;
+  let title: string;
+  let detail: string;
+  if (view.kind === 'ended') {
+    // CDXC:Updates 2026-12-24 DECISION: User picked 'A clearer "didn't update" line': what went wrong comes first, in one sentence with its name, and the button says Try again.
+    title = failed ? copy.notUpdated(joinNames(view.notUpdated)) : copy.updated;
+    detail = !failed
+      ? view.updated.join(', ')
+      : view.updated.length > 0
+        ? copy.upToDate(joinNames(view.updated), view.updated.length)
+        : '';
+  } else {
+    title = view.kind === 'running' ? copy.updating : copy.updatesReady;
+    detail = view.names.join(', ');
+  }
   return (
     <View style={[formStyles.row, formStyles.rowFirst]}>
       <View style={formStyles.rowMain}>
-        {lines.map((line) => (
-          <View key={line.label} style={styles.names}>
-            <Text style={formStyles.rowLabel}>{line.label}</Text>
-            <Text style={formStyles.rowDetail}>
-              <Masked text={line.names.join(', ')} />
-            </Text>
-          </View>
-        ))}
+        <Text style={formStyles.rowLabel}>
+          <Masked text={title} />
+        </Text>
+        {detail.length > 0 ? (
+          <Text style={formStyles.rowDetail}>
+            <Masked text={detail} />
+          </Text>
+        ) : null}
         {view.kind === 'ready' && view.notStarted ? (
           <Text style={[formStyles.rowDetail, formStyles.danger]}>{copy.notStarted}</Text>
         ) : null}
@@ -688,7 +697,7 @@ function UpdateAllRow({
       {view.kind === 'running' || view.ids.length > 0 ? (
         <SetupButton
           small
-          label={copy.updateAll}
+          label={failed ? copy.tryAgain : copy.updateAll}
           busy={view.kind === 'running'}
           disabled={disabled}
           onPress={() => {
@@ -739,9 +748,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  names: {
-    gap: 3,
   },
   readings: {
     flex: 1,

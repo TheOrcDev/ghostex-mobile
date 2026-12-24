@@ -10,6 +10,10 @@
  * CDXC:Updates 2026-12-04 DECISION: User (notice cards page, "Update it from here"): every "Update Ghostex
  * on a computer" notice is a card whose button updates that computer from the card, as Settings › Devices
  * already can; when the computer is too old even for that, the button opens its page with the steps.
+ *
+ * CDXC:Updates 2026-12-24 DECISION: User picked "One clear message and a lighter button": the card says once why the
+ * update is needed. When the computer has to be updated on its own page, the button is "See updates" and that page says
+ * how; the reason is not repeated under the card's text.
  * SEE-ALSO: src/components/common/NoticeCard.tsx (the card), src/screens/machine-form/AppUpdateSection.tsx
  * (the computer's Updates page).
  */
@@ -20,6 +24,7 @@ import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 import { Masked } from '../broadcast/Masked';
 import { navigationRef } from '../app/deepLinks';
 import { NoticeCard, type NoticeAction } from '../components/common/NoticeCard';
+import { ComputerPageRowsCopy } from '../copy/computerPage';
 import { t } from '../i18n';
 import { useAppearance } from '../theme/useAppearance';
 import { APP_UPDATE_FRESH_MS, appUpdateView, refreshAppUpdate, runAppUpdateOp, useAppUpdateStore } from './appUpdate';
@@ -54,6 +59,7 @@ export function UpdateComputerCard({
       detail={detail}
       action={action}
       secondaryAction={secondaryAction}
+      lightAction
       style={style}
     >
       {status !== null && status.length > 0 ? (
@@ -142,8 +148,7 @@ export function useComputerUpdateAction(machineId: string | null | undefined): {
       status = view.tone === 'muted' ? null : view.detail;
     } else {
       // Too old to update from here, no updater, a Linux package, or a failed read: its page has the steps.
-      action = { label: `Open ${computer}'s updates`, onPress: openUpdatesPage };
-      status = view.detail;
+      action = { label: ComputerPageRowsCopy.seeUpdates, onPress: openUpdatesPage };
     }
   }
 
