@@ -126,6 +126,7 @@ import { PhoneDictationSheet } from './PhoneDictationSheet';
 import { toneLook } from '../cards/ToneCard';
 import { dictationClock, useDictation } from './useDictation';
 import { engineStatusLine, type DictateEngine } from '../../../voice/dictateModel';
+import { openHexSetup } from '../../../voice/hexSetup';
 import { computerName } from '../../../screens/settings/voiceComputer';
 import { KeyboardLiftedView } from './KeyboardLiftedView';
 import { useChatPlacement } from '../chatPlacement';
@@ -745,6 +746,15 @@ export function NativeComposer({
     },
     [onHostAction],
   );
+
+  /** The sheet that sets up Hex on the chat's computer; its Voice settings when its Ghostex predates that. */
+  const chatMachine = chat.machine;
+  const setUpHex = useCallback(() => {
+    if (chatMachine === null) return;
+    void openHexSetup(chatMachine).then((opened) => {
+      if (!opened) host('voiceSettings', { machineId: chatMachine.id });
+    });
+  }, [chatMachine, host]);
 
   const openAttach = useCallback(async () => {
     // A copied screenshot leads the sheet: iOS's long-press Paste offers none for a text field.
@@ -1551,19 +1561,17 @@ export function NativeComposer({
             onCancel={() => void dictation.cancel()}
             onRetry={() => void dictation.retry()}
             onFix={() => {
-              // Open settings: the computer's Voice settings, where the engine, Install Hex and the keys are.
+              // Open settings: the computer's Voice settings, where the engine and the keys are.
               if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
             }}
+            onSetUpHex={setUpHex}
           />
           <PhoneDictationSheet
             visible={dictation.choices}
             computer={machineLabel ?? 'Your computer'}
             onClose={dictation.closeChoices}
             onUsePhone={() => void dictation.dictateOnPhone()}
-            onSetUpHex={() => {
-              // Set up Hex: the computer's Voice settings, where Install Hex and its steps are.
-              if (chat.machine !== null) host('voiceSettings', { machineId: chat.machine.id });
-            }}
+            onSetUpHex={setUpHex}
           />
           <ProjectPickerSheet
             visible={projectChoices !== null}
@@ -1849,6 +1857,12 @@ export function NativeComposer({
                                 (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
                               ) {
                                 submitDraft('send');
+                              } else if (!chatEnterSends && !hasDraft && (document?.unsending?.length ?? 0) > 0) {
+                                // Ctrl+Return (Cmd+Return on iPhone) in the empty box sends what still waits, as on the
+                                // computer (gx-chat-core composer/unsend.rs). Only while it is the key that sends: with
+                                // Return sending, the native view reports both keys alike, and a second Return must not
+                                // skip the wait.
+                                dispatch({ type: 'sendWaitingNow' });
                               }
                             }}
                           />

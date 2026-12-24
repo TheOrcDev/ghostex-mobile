@@ -12,6 +12,8 @@ export type InboxAnswer = {
   label: string;
   description?: string;
   recommended?: boolean;
+  /** `primary` for the one that goes ahead (Allow). */
+  tone?: string;
   command: unknown;
 };
 
@@ -30,6 +32,8 @@ export type InboxItem = {
   detail: string;
   /** What an approval would allow; null for everything else. */
   allows: { code: string; path: string; more: string; why: string } | null;
+  /** The Live page it is about, by id and address; null for everything else. */
+  page: { id: string; url: string } | null;
   busy: boolean;
   /** Null when it can only be answered in its chat. */
   answers: InboxAnswer[] | null;
@@ -77,6 +81,8 @@ export type InboxList = {
   finished: number;
   /** The computers that cannot be reached and had something waiting when last read. */
   offline: string[];
+  /** The computers whose Inbox is in it. */
+  machines: string[];
   /** Whether any computer has answered yet. */
   loaded: boolean;
 };
@@ -88,6 +94,7 @@ export const EMPTY_INBOX: InboxList = {
   pings: 0,
   finished: 0,
   offline: [],
+  machines: [],
   loaded: false,
 };
 
@@ -107,9 +114,11 @@ function itemOf(row: Fields): InboxItem {
           label: text(answer.label),
           description: text(answer.description),
           recommended: answer.recommended === true,
+          tone: text(answer.tone),
           command: answer.command,
         }))
       : null;
+  const page = fields(row.page);
   return {
     id: text(row.id),
     sessionId: text(row.sessionId),
@@ -124,6 +133,8 @@ function itemOf(row: Fields): InboxItem {
       typeof row.allows === 'object' && row.allows !== null
         ? { code: text(allows.code), path: text(allows.path), more: text(allows.more), why: text(allows.why) }
         : null,
+    page:
+      text(page.pageId).length > 0 && text(page.url).length > 0 ? { id: text(page.pageId), url: text(page.url) } : null,
     busy: row.busy === true,
     answers,
     read: row.read ?? null,
@@ -160,6 +171,25 @@ export function inboxItemKey(machineId: string, item: { sessionId: string; id: s
   return `${machineId}:${item.sessionId}:${item.id}`;
 }
 
+export type InboxEntry = { project: InboxProject; item: InboxItem };
+
+/**
+ * Everything shown, in the order Catch up goes through it: project by project as listed, in each the chats with pings
+ * before those that only finished something, and in each chat its pings before its finished work.
+ */
+export function inboxInOrder(inbox: InboxList): InboxEntry[] {
+  return inbox.shown.flatMap((project) => {
+    const chats = new Map<string, InboxEntry[]>();
+    for (const item of [...project.pings, ...project.finished]) {
+      if (item.sessionId.length === 0) continue;
+      const entries = chats.get(item.sessionId);
+      if (entries === undefined) chats.set(item.sessionId, [{ project, item }]);
+      else entries.push({ project, item });
+    }
+    return [...chats.values()].flat();
+  });
+}
+
 const open = (project: InboxProject): boolean => project.pings.length + project.finished.length > 0;
 
 export type MachineInbox = {
@@ -168,8 +198,8 @@ export type MachineInbox = {
   online: boolean;
   /** Undefined before its first read, and for a Ghostex without an Inbox. */
   projects: readonly InboxProject[] | undefined;
-  /** Its project ids in the list's order. */
-  order: readonly string[];
+  /** Its project ids in the list's order; undefined before its session list was read, and its Inbox waits for that. */
+  order: readonly string[] | undefined;
 };
 
 /**
@@ -179,17 +209,18 @@ export type MachineInbox = {
 export function joinedInbox(machines: readonly MachineInbox[], leaving: ReadonlySet<string>): InboxList {
   const projects: InboxProject[] = [];
   const offline: string[] = [];
-  let loaded = false;
+  const listing: string[] = [];
   for (const machine of machines) {
-    if (machine.projects === undefined) continue;
+    const { order } = machine;
+    if (machine.projects === undefined || order === undefined) continue;
     const listed = machine.projects.map((project) => withoutLeaving(project, leaving));
     if (!machine.online) {
       if (listed.some((project) => !project.muted && !project.leftOut && open(project))) offline.push(machine.name);
       continue;
     }
-    loaded = true;
+    listing.push(machine.machineId);
     const place = (project: InboxProject): number => {
-      const at = machine.order.indexOf(project.projectId);
+      const at = order.indexOf(project.projectId);
       return at < 0 ? Number.MAX_SAFE_INTEGER : at;
     };
     projects.push(...listed.sort((left, right) => place(left) - place(right)));
@@ -203,7 +234,8 @@ export function joinedInbox(machines: readonly MachineInbox[], leaving: Readonly
     pings: sum((project) => project.pings.length),
     finished: sum((project) => project.finished.length),
     offline,
-    loaded,
+    machines: listing,
+    loaded: listing.length > 0,
   };
 }
 

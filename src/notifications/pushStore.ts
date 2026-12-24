@@ -21,7 +21,8 @@
  *
  * The background task is defined when this module loads: iOS can start the app in the background for a push,
  * and then no screen is mounted and `initPushNotifications` does not run. The task brings the Live Activity and
- * widgets in line after reading the session list (`updateLiveActivity`, `updateWidgets`). iOS only.
+ * widgets in line after reading the session list (`updateLiveActivity`, `updateWidgets`); that task is iOS only, the
+ * registration is the same on Android, with its notification channels (`androidChannels.ts`).
  */
 
 import * as TaskManager from 'expo-task-manager';
@@ -33,10 +34,12 @@ import { useInventoryStore } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { ensureSettingsSyncLoaded } from '../settingsSync/settingsSync';
+import { alertChannels, ensureAlertChannels } from './androidChannels';
 import { handleBackgroundPush } from './backgroundPush';
 import { pushAccepted, recordPushShownByIos, setPushSplitSupported } from './feedStore';
 import { updateLiveActivity } from './liveActivity';
 import {
+  BACKGROUND_PUSH_SUPPORTED,
   BACKGROUND_PUSH_TASK,
   backgroundTaskResult,
   expoPermission,
@@ -101,6 +104,16 @@ function offersSounds(machineId: string): boolean {
   const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
   if (machine === undefined) return false;
   return chatMachineLink(machine).capabilities()?.includes(PUSH_SOUNDS_CAPABILITY) ?? false;
+}
+
+/** gxserver's capability for `channels` (an Android phone's notification channels) in `/api/registerPushToken`. */
+const PUSH_CHANNELS_CAPABILITY = 'pushChannels';
+
+/** Whether the computer's endpoint lists `pushChannels`; false while its link has settled no endpoint. */
+function offersChannels(machineId: string): boolean {
+  const machine = useMachinesStore.getState().machines.find((entry) => entry.id === machineId);
+  if (machine === undefined) return false;
+  return chatMachineLink(machine).capabilities()?.includes(PUSH_CHANNELS_CAPABILITY) ?? false;
 }
 
 /** The push sound files the Agent finished and Agent needs you sounds chose. */
@@ -187,7 +200,13 @@ async function sendPushToken(
 }
 
 const registration = new PushTokenRegistration({
-  permission: () => expoPermission.current(),
+  permission: async () => {
+    // Every registration pass asks for the permission first: the channels it names exist by then.
+    await ensureAlertChannels().catch(() => {
+      logAppEvent('Notifications: Android did not make the alert channels; tried again at the next occasion');
+    });
+    return expoPermission.current();
+  },
   settings: () => useSettingsStore.getState().settings.notifications,
   projectId: pushProjectId,
   obtainToken: expoPushToken,
@@ -202,6 +221,8 @@ const registration = new PushTokenRegistration({
   offersAlertChoices,
   offersSounds,
   sounds: pushSounds,
+  offersChannels,
+  channels: alertChannels,
   offersSeparateNeedsYou,
   sessionNames: () => useSettingsStore.getState().settings.liveActivitySessionNames,
   hideProjectNames: () => useSettingsStore.getState().settings.hideProjectNames,
@@ -214,7 +235,7 @@ const registration = new PushTokenRegistration({
   inFront: () => AppState.currentState === 'active',
 });
 
-if (NOTIFICATIONS_SUPPORTED) {
+if (BACKGROUND_PUSH_SUPPORTED) {
   TaskManager.defineTask(BACKGROUND_PUSH_TASK, async ({ data, executionInfo }) =>
     backgroundTaskResult(
       await handleBackgroundPush(data, {
@@ -265,7 +286,7 @@ export function useRemovalAsksComputer(): boolean {
 /**
  * The person removes computer `machineId`; call it while its saved record and link still exist, before the link is
  * closed. Asks the computer to remove this phone's push token (when `removalAsksComputer`) and resolves with its
- * answer or after the removal's wait at the latest; never throws. iOS only; on Android it resolves at once.
+ * answer or after the removal's wait at the latest; never throws.
  */
 export async function unregisterBeforeRemoval(machineId: string): Promise<void> {
   if (!NOTIFICATIONS_SUPPORTED) return;

@@ -25,6 +25,7 @@ import {
 import { CrashReportsSettingsCopy } from '../../../copy/crashReports';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../../feedback/crashReports';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
+import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
 import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
@@ -453,6 +454,24 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Unsend',
+    catalog: 'chatUnsend',
+    description: 'Every message you send waits a few seconds, so you can unsend it.',
+    keywords: ['undo', 'undo send', 'take back', 'recall', 'delay'],
+  },
+  {
+    page: 'chat',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Unsend for',
+    catalog: 'chatUnsendSeconds',
+    description: 'How many seconds a message waits before the agent gets it, from 1 to 60.',
+    keywords: ['undo send', 'seconds', 'delay'],
+  },
+  {
+    page: 'chat',
     section: 'settings:chat:keyboard',
     group: 'Hardware keyboard',
     title: 'Send with',
@@ -866,6 +885,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
           title: NotificationsCopy.settings.ongoingNotification,
           options: [NotificationsCopy.settings.fullList, NotificationsCopy.settings.alertsForNeedsYou],
         } as const,
+        {
+          page: 'notifications',
+          section: '',
+          group: NotificationsCopy.settings.sectionAgents,
+          title: AndroidNotificationsCopy.sessionNamesToggle,
+          description: AndroidNotificationsCopy.sessionNamesCaption,
+          keywords: ['session names', 'title', 'lock screen', 'privacy', 'push'],
+        } as const,
       ]
     : []),
   ...(NOTIFICATIONS_SUPPORTED
@@ -880,7 +907,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
         } as const,
         ...(
           [
-            [NotificationChoicesCopy.approvals, NotificationChoicesCopy.approvalsDetail],
+            [
+              NotificationChoicesCopy.approvals,
+              (Platform.OS === 'android' ? AndroidNotificationsCopy : NotificationChoicesCopy).approvalsDetail,
+            ],
             [NotificationChoicesCopy.questions, NotificationChoicesCopy.questionsDetail],
             [NotificationChoicesCopy.waiting, NotificationChoicesCopy.waitingDetail],
             [NotificationChoicesCopy.finished, NotificationChoicesCopy.finishedDetail],
@@ -921,7 +951,8 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
           section: '',
           group: NotificationsCopy.settings.sectionAgents,
           title: NotificationsCopy.settings.quietWhileAtComputerToggle,
-          description: NotificationsCopy.settings.quietWhileAtComputerCaption,
+          description: (Platform.OS === 'android' ? AndroidNotificationsCopy : NotificationsCopy.settings)
+            .quietWhileAtComputerCaption,
           catalog: 'quietPhoneWhileActive',
           keywords: ['quiet', 'pause', 'mute', 'computer', 'desktop', 'active', 'away', 'push'],
         } as const,
@@ -930,8 +961,16 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
           section: '',
           group: NotificationsCopy.settings.sectionAgents,
           title: NotificationsCopy.settings.hideProjectNamesToggle,
-          description: NotificationsCopy.settings.hideProjectNamesCaption,
-          keywords: ['project names', 'hide project', 'folder', 'privacy', 'live activity', 'push'],
+          description: (Platform.OS === 'android' ? AndroidNotificationsCopy : NotificationsCopy.settings)
+            .hideProjectNamesCaption,
+          keywords: [
+            'project names',
+            'hide project',
+            'folder',
+            'privacy',
+            'push',
+            ...(Platform.OS === 'android' ? [] : ['live activity']),
+          ],
         } as const,
       ]
     : []),
