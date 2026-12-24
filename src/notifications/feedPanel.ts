@@ -129,9 +129,14 @@ export function feedRowStartsFix(row: FeedRow): boolean {
   return isComputerRow(row);
 }
 
-/** A row with no screen to open (banked-reset account or security row): a tap only marks it read. */
+/** A row with no screen to open (a banked-reset account row): a tap does nothing. */
 export function feedRowOpensNothing(row: FeedRow): boolean {
-  return (isAccountRow(row) && !isAccountPoolRow(row)) || isSecurityRow(row);
+  return isAccountRow(row) && !isAccountPoolRow(row);
+}
+
+/** A "Check this was you" row: a tap opens that computer's activity log (`security/ActivityLogSheet.tsx`). */
+export function feedRowOpensActivityLog(row: FeedRow): boolean {
+  return isSecurityRow(row);
 }
 
 /**
