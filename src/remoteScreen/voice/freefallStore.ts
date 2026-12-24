@@ -15,6 +15,7 @@ import { RemoteScreenVoiceCopy } from '../../copy/remoteScreen';
 
 import {
   answerFreefallConfirm,
+  dismissFreefallCuaDriver,
   freefallErrorMessage,
   hasFreefallRemoteCapability,
   installFreefall,
@@ -29,6 +30,7 @@ import {
   startFreefall,
   stopFreefallTask,
   turnOffFreefall,
+  updateFreefallCuaDriver,
   type FreefallCommandError,
   type FreefallCommandResult,
   type FreefallInputMode,
@@ -75,6 +77,8 @@ export interface FreefallStoreController {
   answerConfirm(id: string, approved: boolean): Promise<FreefallCommandResult>;
   install(): Promise<FreefallCommandResult>;
   retry(): Promise<FreefallCommandResult>;
+  updateCuaDriver(): Promise<FreefallCommandResult>;
+  dismissCuaDriver(): Promise<FreefallCommandResult>;
 }
 
 export type FreefallStoreOptions = {
@@ -435,6 +439,14 @@ export function createFreefallStore(options: FreefallStoreOptions = {}): Freefal
     return runCommand('starting', (t) => retryFreefall(t));
   }
 
+  function updateCuaDriver(): Promise<FreefallCommandResult> {
+    return runCommand(null, (t) => updateFreefallCuaDriver(t));
+  }
+
+  function dismissCuaDriver(): Promise<FreefallCommandResult> {
+    return runCommand(null, (t) => dismissFreefallCuaDriver(t));
+  }
+
   return {
     store,
     openSession,
@@ -453,6 +465,8 @@ export function createFreefallStore(options: FreefallStoreOptions = {}): Freefal
     answerConfirm,
     install,
     retry,
+    updateCuaDriver,
+    dismissCuaDriver,
   };
 }
 

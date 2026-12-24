@@ -43,6 +43,7 @@ import {
 } from '../../../voice/dictation';
 import { mightOfferDictationChoices, offersDictationChoices, type DictateEngine } from '../../../voice/dictateModel';
 import { readDictateEngine, readDictateOverview } from '../../../voice/dictateSettings';
+import { openHexSetup } from '../../../voice/hexSetup';
 import {
   loadPhoneDictation,
   phoneRecognizerAvailable,
@@ -554,7 +555,15 @@ export function useDictation(
    */
   const offerChoices = useCallback(
     async (answer: DictateEngine, current: { cancelled: boolean }): Promise<boolean> => {
-      if (machine === null || !mightOfferDictationChoices(answer)) return false;
+      if (machine === null) return false;
+      // Ghostex is setting Hex up there: how far it is, instead of what to pick.
+      if (typeof answer.setupPercent === 'number') {
+        dispatch({ type: 'dictationAnchor', clear: true });
+        setPhase('idle');
+        void openHexSetup(machine);
+        return true;
+      }
+      if (!mightOfferDictationChoices(answer)) return false;
       const overview = (await within(readDictateOverview(machine), ENGINE_CHECK_MS)) ?? null;
       // Another press or ✕ took over meanwhile: nothing more to show for this one.
       if (run.current !== current || current.cancelled) return true;

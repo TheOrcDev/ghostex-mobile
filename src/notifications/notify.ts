@@ -70,7 +70,7 @@ export type NotificationRequest = {
   data: NotificationData;
 };
 
-/** The system's notification centre (expo-notifications on iOS, a fake in tests). */
+/** The system's notification centre (expo-notifications, a fake in tests). */
 export type NotificationCentre = { post(request: NotificationRequest): Promise<void> };
 
 export type NotifyDeps = {
@@ -222,8 +222,8 @@ export function postNotification(
       ),
     )
     .catch(() => {
-    // iOS's own error text stays out of the app log, which can be exported.
-    deps.log(`Notification not shown (${event.kind}): iOS did not take it.`);
+    // The system's own error text stays out of the app log, which can be exported.
+    deps.log(`Notification not shown (${event.kind}): the phone did not take it.`);
   });
   return 'posted';
 }
