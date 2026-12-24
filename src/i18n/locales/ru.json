@@ -3552,5 +3552,17 @@
  "Diagram": "Диаграмма",
  "Open diagram larger": "Открыть диаграмму крупнее",
  "Drawing the diagram...": "Диаграмма рисуется...",
- "Copy diagram text": "Скопировать текст диаграммы"
+ "Copy diagram text": "Скопировать текст диаграммы",
+ "Crop": "Обрезка",
+ "Yellow": "Жёлтый",
+ "Mark up": "Сделать пометки",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "На этом телефоне нельзя рисовать на картинке такого типа. Она осталась в поле чата.",
+ "Couldn't save the picture": "Не удалось сохранить картинку",
+ "Mark up closed": "Пометки закрылись",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Телефону не хватило памяти. Картинка осталась в поле чата, но без вашего рисунка.",
+ "Rectangle": "Прямоугольник",
+ "Your drawing is still here. Try Save again.": "Ваш рисунок на месте. Нажмите «Сохранить» ещё раз.",
+ "Arrow": "Стрелка",
+ "Type your text": "Введите текст",
+ "Discard": "Не сохранять"
 }

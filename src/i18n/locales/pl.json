@@ -3552,5 +3552,17 @@
  "Diagram": "Diagram",
  "Open diagram larger": "Otwórz większy diagram",
  "Drawing the diagram...": "Rysowanie diagramu...",
- "Copy diagram text": "Kopiuj tekst diagramu"
+ "Copy diagram text": "Kopiuj tekst diagramu",
+ "Crop": "Przytnij",
+ "Yellow": "Żółty",
+ "Mark up": "Zaznacz na obrazie",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Ten telefon nie może rysować na obrazie tego typu. Obraz nadal jest w polu czatu.",
+ "Couldn't save the picture": "Nie udało się zapisać obrazu",
+ "Mark up closed": "Zaznaczanie zostało zamknięte",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Telefonowi zabrakło pamięci. Obraz nadal jest w polu czatu, bez Twojego rysunku.",
+ "Rectangle": "Prostokąt",
+ "Your drawing is still here. Try Save again.": "Twój rysunek nadal tu jest. Spróbuj zapisać ponownie.",
+ "Arrow": "Strzałka",
+ "Type your text": "Wpisz tekst",
+ "Discard": "Odrzuć"
 }

@@ -3552,5 +3552,17 @@
  "Diagram": "図",
  "Open diagram larger": "図を大きく開く",
  "Drawing the diagram...": "図を描いています...",
- "Copy diagram text": "図のテキストをコピー"
+ "Copy diagram text": "図のテキストをコピー",
+ "Crop": "切り抜き",
+ "Yellow": "黄",
+ "Mark up": "書き込む",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "このスマホではこの種類の画像に書き込めません。画像はチャット欄に残っています。",
+ "Couldn't save the picture": "画像を保存できませんでした",
+ "Mark up closed": "書き込み画面が閉じました",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "スマホのメモリが足りませんでした。画像は書き込みなしでチャット欄に残っています。",
+ "Rectangle": "四角形",
+ "Your drawing is still here. Try Save again.": "書き込みは残っています。もう一度保存してください。",
+ "Arrow": "矢印",
+ "Type your text": "文字を入力",
+ "Discard": "破棄"
 }

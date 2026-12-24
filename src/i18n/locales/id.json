@@ -3552,5 +3552,17 @@
  "Diagram": "Diagram",
  "Open diagram larger": "Buka diagram lebih besar",
  "Drawing the diagram...": "Menggambar diagram...",
- "Copy diagram text": "Salin teks diagram"
+ "Copy diagram text": "Salin teks diagram",
+ "Crop": "Pangkas",
+ "Yellow": "Kuning",
+ "Mark up": "Coret gambar",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Ponsel ini tidak dapat menggambar di jenis gambar ini. Gambarnya masih ada di kotak chat.",
+ "Couldn't save the picture": "Gambar tidak dapat disimpan",
+ "Mark up closed": "Coret gambar tertutup",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Memori ponsel tidak cukup. Gambarnya masih ada di kotak chat, tanpa coretan Anda.",
+ "Rectangle": "Persegi",
+ "Your drawing is still here. Try Save again.": "Coretan Anda masih ada. Coba Simpan lagi.",
+ "Arrow": "Panah",
+ "Type your text": "Ketik teks Anda",
+ "Discard": "Buang"
 }

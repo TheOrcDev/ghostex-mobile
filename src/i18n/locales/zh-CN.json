@@ -3552,5 +3552,17 @@
  "Diagram": "图表",
  "Open diagram larger": "放大打开图表",
  "Drawing the diagram...": "正在绘制图表...",
- "Copy diagram text": "复制图表文本"
+ "Copy diagram text": "复制图表文本",
+ "Crop": "裁剪",
+ "Yellow": "黄色",
+ "Mark up": "标注",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "这部手机无法在这类图片上绘制。图片仍在聊天框中。",
+ "Couldn't save the picture": "无法保存图片",
+ "Mark up closed": "标注已关闭",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "手机内存不足。图片仍在聊天框中，但没有你的绘制内容。",
+ "Rectangle": "矩形",
+ "Your drawing is still here. Try Save again.": "你的绘制内容还在。请再次点按保存。",
+ "Arrow": "箭头",
+ "Type your text": "输入文字",
+ "Discard": "放弃"
 }

@@ -3552,5 +3552,17 @@
  "Diagram": "Diyagram",
  "Open diagram larger": "Diyagramı daha büyük aç",
  "Drawing the diagram...": "Diyagram çiziliyor...",
- "Copy diagram text": "Diyagram metnini kopyala"
+ "Copy diagram text": "Diyagram metnini kopyala",
+ "Crop": "Kırp",
+ "Yellow": "Sarı",
+ "Mark up": "İşaretle",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Bu telefon bu tür resmin üzerine çizemiyor. Resim hâlâ sohbet kutusunda.",
+ "Couldn't save the picture": "Resim kaydedilemedi",
+ "Mark up closed": "İşaretleme kapandı",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Telefonun belleği yetmedi. Resim hâlâ sohbet kutusunda, çiziminiz olmadan.",
+ "Rectangle": "Dikdörtgen",
+ "Your drawing is still here. Try Save again.": "Çiziminiz hâlâ burada. Kaydet'i yeniden deneyin.",
+ "Arrow": "Ok",
+ "Type your text": "Metni yaz",
+ "Discard": "Vazgeç"
 }
