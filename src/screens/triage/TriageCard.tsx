@@ -1,5 +1,6 @@
 /**
- * One card of "Waiting for you" (`TriageDock.tsx`): the session, what it asks and the answer that fits it (`model.ts`).
+ * The card of a session that waits without anything in the Inbox (`TriageDock.tsx`): one that needs a written reply, or
+ * one on a computer whose Ghostex has no Inbox. The session, what it asks and the answer that fits it (`model.ts`).
  * Its head opens the session exactly as its list row does.
  *
  * - Approval: the stored card's Deny and Allow (`approvalAnswer`) or the permission notice's folded rows, with their
@@ -50,17 +51,30 @@ import type { TriageEntry } from './model';
 import type { TriageChat } from './useTriageData';
 
 /** How long a request stands on a card before a tap counts, as for the approval rows of the chat's Inbox. */
-const ANSWER_ARM_MS = 400;
+export const ANSWER_ARM_MS = 400;
 /** How long a card waits for its chat to say what it asks, before it offers Open Question. */
 const READ_WAIT_MS = 8_000;
 const stoodLongEnough = (since: number): boolean => Date.now() - since >= ANSWER_ARM_MS;
 const APPROVAL_HUE = toneLook('approval', false).hue ?? SetupPalette.WARN;
 
-export type TriageCardProps = {
+/** What the dock gives every card. */
+export type CardShellProps = {
+  appearance: SidebarAppearance;
+  /** The line at its top: the Inbox, which card this is, See all. */
+  heading: ReactNode;
+  /** Tuck and the other cards for a screen reader, which cannot swipe the card. */
+  actions: { name: string; label: string }[];
+  onAction: (name: string) => void;
+  /** The tallest the card may stand; its body scrolls past that. */
+  maxHeight: number;
+  /** The head's height and whether the body scrolls, for the swipe down (`TriageDock.tsx`). */
+  onScrolls: (scrolls: boolean) => void;
+  onHeadHeight: (height: number) => void;
+};
+
+export type TriageCardProps = CardShellProps & {
   /** Whether this card is the one in sight; the others stay mounted and take no tap. */
   front: boolean;
-  /** Which of how many this card is ("2 of 4"); empty when it is the only one. */
-  place: string;
   /** The session's computer, named while the phone has several; else empty. */
   computer: string;
   session: GhostexSession;
@@ -72,20 +86,11 @@ export type TriageCardProps = {
   /** The session's chat, for the entries answered through it. */
   chat: TriageChat | undefined;
   waited: string | null;
-  appearance: SidebarAppearance;
   onOpen: () => void;
   /** The chat took the answered card away: `title` says what went out. */
   onAnswered: (title: string) => void;
   onOpenQuestion: () => void;
   onOpenPage: (page: string) => void;
-  /** Tuck and the other cards for a screen reader, which cannot swipe the card. */
-  actions: { name: string; label: string }[];
-  onAction: (name: string) => void;
-  /** The tallest the card may stand; its body scrolls past that. */
-  maxHeight: number;
-  /** The head's height and whether the body scrolls, for the swipe down (`TriageDock.tsx`). */
-  onScrolls: (scrolls: boolean) => void;
-  onHeadHeight: (height: number) => void;
 };
 
 /**
@@ -104,7 +109,7 @@ type Pending = {
 
 export default function TriageCard({
   front,
-  place,
+  heading,
   computer,
   session,
   capabilities,
@@ -204,16 +209,6 @@ export default function TriageCard({
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const shownTitle = maskText(title);
   const shownPlace = [maskText(session.projectName), maskText(computer)].filter((part) => part.length > 0).join(' · ');
-  const bodyFrame = useRef({ content: 0, room: 0 });
-  const [scrolls, setScrolls] = useState(false);
-  const measured = (part: Partial<{ content: number; room: number }>): void => {
-    Object.assign(bodyFrame.current, part);
-    const { content, room } = bodyFrame.current;
-    if (room > 0) setScrolls(content > room + 1);
-  };
-  useEffect(() => {
-    if (front) onScrolls(scrolls);
-  }, [front, scrolls, onScrolls]);
   const dots = statusBadge(session, capabilities)?.dots ?? [];
   // The appearance's neutral fill.
   const fills = neutralButtonFills(ink.light);
@@ -221,38 +216,219 @@ export default function TriageCard({
   const askHue = askColor(ink.light);
 
   return (
-    <View accessibilityLabel={shownTitle} style={{ maxHeight }}>
-      <View onLayout={(event) => onHeadHeight(event.nativeEvent.layout.height)}>
-        <View style={styles.heading}>
-          <Text accessibilityRole="header" style={[styles.headingText, { color: appearance.muted }]}>
-            {TriageCopy.section}
-          </Text>
-          {place.length > 0 ? <Text style={[styles.place, { color: appearance.muted }]}>{place}</Text> : null}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={TriageCopy.open(shownTitle, waited)}
-          accessibilityActions={actions}
-          onAccessibilityAction={(event) => onAction(event.nativeEvent.actionName)}
-          onPress={onOpen}
-          style={({ pressed }) => [styles.head, pressed ? { backgroundColor: appearance.cardActive } : null]}
-        >
-          <Icon size={18} color={agentIconTint(iconId)} />
-          <View style={styles.name}>
-            <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
-              {shownTitle}
-            </Text>
-            {shownPlace.length > 0 ? (
-              <Text style={[styles.project, { color: appearance.muted }]} numberOfLines={1}>
-                {shownPlace}
+    <CardBody
+      label={shownTitle}
+      front={front}
+      maxHeight={maxHeight}
+      onScrolls={onScrolls}
+      onHeadHeight={onHeadHeight}
+      head={
+        <>
+          {heading}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={TriageCopy.open(shownTitle, waited)}
+            accessibilityActions={actions}
+            onAccessibilityAction={(event) => onAction(event.nativeEvent.actionName)}
+            onPress={onOpen}
+            style={({ pressed }) => [styles.head, pressed ? { backgroundColor: appearance.cardActive } : null]}
+          >
+            <Icon size={18} color={agentIconTint(iconId)} />
+            <View style={styles.name}>
+              <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>
+                {shownTitle}
               </Text>
-            ) : null}
+              {shownPlace.length > 0 ? (
+                <Text style={[styles.project, { color: appearance.muted }]} numberOfLines={1}>
+                  {shownPlace}
+                </Text>
+              ) : null}
+            </View>
+            {waited !== null ? <Text style={[styles.waited, { color: ink.time }]}>{waited}</Text> : null}
+            <OverlappedDots colors={dots} size={STATUS_DOT_SIZE} ringColor={appearance.card} />
+            <ChevronRightGlyph size={14} color={appearance.mutedGlyph} />
+          </Pressable>
+        </>
+      }
+      foot={
+        answering && asked.reconnecting ? (
+          <Text
+            accessibilityRole="alert"
+            style={[styles.note, { color: appearance.muted, borderTopColor: appearance.border }]}
+          >
+            {RECONNECTING_NOTE}
+          </Text>
+        ) : null
+      }
+    >
+      {entry.kind === 'approval' ? (
+        <>
+          <ToneLine
+            glyph="shield-check"
+            hue={APPROVAL_HUE}
+            title={entry.title}
+            detail={entry.detail}
+            appearance={appearance}
+          />
+          {entry.command.length > 0 ? (
+            // CDXC:SessionChat 2026-11-29 WHY: The quick card drew the raw command cut to four lines with no count, so a long command's end and its hidden characters were out of sight one tap from Allow. It draws the chat core's display as the chat's approval cards do: markers, a counted gap, the real end and what the computer left out. Allow stays one tap away (Q183), so the command shows whole above it without scrolling: the core's compact view (start, counted gap and real end in about eight lines), not the chat's scroll box, which showed only its first eight lines (the third security review).
+            <ApprovalCommandBox
+              display={entry.commandDisplay}
+              command={entry.command}
+              shell={isShellTool(entry.tool)}
+              cut={entry.commandCut}
+              compact
+            />
+          ) : (
+            <Text style={[styles.question, { color: appearance.foreground }]}>{entry.ask}</Text>
+          )}
+          <View style={styles.actions}>
+            <CardButton
+              fill
+              label={sendingLabel === entry.deny.label ? TriageCopy.sending : entry.deny.label}
+              appearance={appearance}
+              accessibilityLabel={entry.deny.label}
+              disabled={locked}
+              onPress={() => answer(entry.deny.label, TriageCopy.sent(entry.deny.label), entry.deny.action)}
+            />
+            <CardButton
+              fill
+              primary
+              label={sendingLabel === entry.approve.label ? TriageCopy.sending : entry.approve.label}
+              appearance={appearance}
+              accessibilityLabel={entry.approve.label}
+              disabled={locked}
+              onPress={() => answer(entry.approve.label, TriageCopy.sent(entry.approve.label), entry.approve.action)}
+            />
           </View>
-          {waited !== null ? <Text style={[styles.waited, { color: ink.time }]}>{waited}</Text> : null}
-          <OverlappedDots colors={dots} size={STATUS_DOT_SIZE} ringColor={appearance.card} />
-          <ChevronRightGlyph size={14} color={appearance.mutedGlyph} />
-        </Pressable>
-      </View>
+        </>
+      ) : entry.kind === 'approvalInSession' ? (
+        <>
+          <ToneLine
+            glyph="shield-check"
+            hue={APPROVAL_HUE}
+            title={WallCopy.badge.approval}
+            detail=""
+            appearance={appearance}
+          />
+          <CardButton label={TriageCopy.openChat} appearance={appearance} onPress={onOpen} />
+        </>
+      ) : entry.kind === 'question' ? (
+        <>
+          <QuestionText header={entry.header} text={entry.text} appearance={appearance} />
+          <View accessibilityLabel={TriageCopy.answers} style={styles.options}>
+            {entry.options.map((option, index) => (
+              <AnswerButton
+                key={index}
+                accessibilityLabel={option}
+                disabled={locked}
+                onPress={() => answer(option, TriageCopy.answered(option), questionOptionAnswer(index))}
+                style={({ pressed }) => [
+                  styles.option,
+                  { backgroundColor: pressed ? fills.pressed : fills.rest },
+                  sendingLabel === option ? { borderColor: askHue } : null,
+                  locked && sendingLabel !== option ? styles.disabled : null,
+                ]}
+              >
+                <Text style={[styles.optionText, { color: appearance.foreground }]}>{option}</Text>
+                {sendingLabel === option ? (
+                  // On the option's neutral fill (at rest, or pressed while the finger is still down).
+                  <Text
+                    style={[
+                      styles.sending,
+                      {
+                        color: readableSecondaryText(appearance.muted, appearance.foreground, [
+                          colorOver(fills.rest, appearance.card),
+                          colorOver(fills.pressed, appearance.card),
+                        ]),
+                      },
+                    ]}
+                  >
+                    {TriageCopy.sending}
+                  </Text>
+                ) : null}
+              </AnswerButton>
+            ))}
+          </View>
+        </>
+      ) : entry.kind === 'openQuestion' ? (
+        <>
+          {entry.text.length > 0 ? (
+            <QuestionText
+              header={entry.reason === 'steps' ? TriageCopy.stepHeader(entry.header, entry.steps) : entry.header}
+              text={entry.reason === null ? maskText(entry.text) : entry.text}
+              appearance={appearance}
+            />
+          ) : null}
+          {entry.reason !== null ? (
+            <Text style={[styles.hint, { color: appearance.muted }]}>
+              {entry.reason === 'steps'
+                ? TriageCopy.hint.steps(entry.steps)
+                : entry.reason === 'multiSelect'
+                  ? TriageCopy.hint.multiSelect
+                  : TriageCopy.hint.text}
+            </Text>
+          ) : null}
+          {entry.page !== null ? (
+            <CardButton
+              primary
+              label={TriageCopy.openPage}
+              appearance={appearance}
+              trailing={<Glyph name="arrow-up-right" size={16} color={appearance.foreground} />}
+              onPress={() => {
+                if (entry.page !== null) onOpenPage(entry.page);
+              }}
+            />
+          ) : (
+            <CardButton
+              label={unread && !gaveUp ? TriageCopy.readingQuestion : TriageCopy.openQuestion}
+              disabled={unread && !gaveUp}
+              appearance={appearance}
+              glyph={<Glyph name="help-circle" size={16} color={appearance.foreground} />}
+              onPress={onOpenQuestion}
+            />
+          )}
+        </>
+      ) : (
+        <>
+          <Text style={[styles.question, { color: appearance.foreground }]}>{TriageCopy.needsReply}</Text>
+          <CardButton label={TriageCopy.openChat} appearance={appearance} onPress={onOpen} />
+        </>
+      )}
+    </CardBody>
+  );
+}
+
+/** A card's frame: the head, a body that scrolls once the card would stand taller than `maxHeight`, and a note. */
+export function CardBody({
+  label,
+  front = true,
+  head,
+  foot = null,
+  maxHeight,
+  onScrolls,
+  onHeadHeight,
+  children,
+}: Pick<CardShellProps, 'maxHeight' | 'onScrolls' | 'onHeadHeight'> & {
+  label: string;
+  front?: boolean;
+  head: ReactNode;
+  foot?: ReactNode;
+  children: ReactNode;
+}) {
+  const frame = useRef({ content: 0, room: 0 });
+  const [scrolls, setScrolls] = useState(false);
+  const measured = (part: Partial<{ content: number; room: number }>): void => {
+    Object.assign(frame.current, part);
+    const { content, room } = frame.current;
+    if (room > 0) setScrolls(content > room + 1);
+  };
+  useEffect(() => {
+    if (front) onScrolls(scrolls);
+  }, [front, scrolls, onScrolls]);
+  return (
+    <View accessibilityLabel={label} style={{ maxHeight }}>
+      <View onLayout={(event) => onHeadHeight(event.nativeEvent.layout.height)}>{head}</View>
       <ScrollView
         scrollEnabled={scrolls}
         bounces={false}
@@ -261,147 +437,9 @@ export default function TriageCard({
         onLayout={(event) => measured({ room: event.nativeEvent.layout.height })}
         onContentSizeChange={(_width, height) => measured({ content: height })}
       >
-        {entry.kind === 'approval' ? (
-          <>
-            <ToneLine
-              glyph="shield-check"
-              hue={APPROVAL_HUE}
-              title={entry.title}
-              detail={entry.detail}
-              appearance={appearance}
-            />
-            {entry.command.length > 0 ? (
-              // CDXC:SessionChat 2026-11-29 WHY: The quick card drew the raw command cut to four lines with no count, so a long command's end and its hidden characters were out of sight one tap from Allow. It draws the chat core's display as the chat's approval cards do: markers, a counted gap, the real end and what the computer left out. Allow stays one tap away (Q183), so the command shows whole above it without scrolling: the core's compact view (start, counted gap and real end in about eight lines), not the chat's scroll box, which showed only its first eight lines (the third security review).
-              <ApprovalCommandBox
-                display={entry.commandDisplay}
-                command={entry.command}
-                shell={isShellTool(entry.tool)}
-                cut={entry.commandCut}
-                compact
-              />
-            ) : (
-              <Text style={[styles.question, { color: appearance.foreground }]}>{entry.ask}</Text>
-            )}
-            <View style={styles.actions}>
-              <CardButton
-                label={sendingLabel === entry.deny.label ? TriageCopy.sending : entry.deny.label}
-                appearance={appearance}
-                accessibilityLabel={entry.deny.label}
-                disabled={locked}
-                onPress={() => answer(entry.deny.label, TriageCopy.sent(entry.deny.label), entry.deny.action)}
-              />
-              <CardButton
-                primary
-                label={sendingLabel === entry.approve.label ? TriageCopy.sending : entry.approve.label}
-                appearance={appearance}
-                accessibilityLabel={entry.approve.label}
-                disabled={locked}
-                onPress={() => answer(entry.approve.label, TriageCopy.sent(entry.approve.label), entry.approve.action)}
-              />
-            </View>
-          </>
-        ) : entry.kind === 'approvalInSession' ? (
-          <>
-            <ToneLine
-              glyph="shield-check"
-              hue={APPROVAL_HUE}
-              title={WallCopy.badge.approval}
-              detail=""
-              appearance={appearance}
-            />
-            <CardButton label={TriageCopy.openChat} appearance={appearance} onPress={onOpen} />
-          </>
-        ) : entry.kind === 'question' ? (
-          <>
-            <QuestionText header={entry.header} text={entry.text} appearance={appearance} />
-            <View accessibilityLabel={TriageCopy.answers} style={styles.options}>
-              {entry.options.map((option, index) => (
-                <AnswerButton
-                  key={index}
-                  accessibilityLabel={option}
-                  disabled={locked}
-                  onPress={() => answer(option, TriageCopy.answered(option), questionOptionAnswer(index))}
-                  style={({ pressed }) => [
-                    styles.option,
-                    { backgroundColor: pressed ? fills.pressed : fills.rest },
-                    sendingLabel === option ? { borderColor: askHue } : null,
-                    locked && sendingLabel !== option ? styles.disabled : null,
-                  ]}
-                >
-                  <Text style={[styles.optionText, { color: appearance.foreground }]}>{option}</Text>
-                  {sendingLabel === option ? (
-                    // On the option's neutral fill (at rest, or pressed while the finger is still down).
-                    <Text
-                      style={[
-                        styles.sending,
-                        {
-                          color: readableSecondaryText(appearance.muted, appearance.foreground, [
-                            colorOver(fills.rest, appearance.card),
-                            colorOver(fills.pressed, appearance.card),
-                          ]),
-                        },
-                      ]}
-                    >
-                      {TriageCopy.sending}
-                    </Text>
-                  ) : null}
-                </AnswerButton>
-              ))}
-            </View>
-          </>
-        ) : entry.kind === 'openQuestion' ? (
-          <>
-            {entry.text.length > 0 ? (
-              <QuestionText
-                header={entry.reason === 'steps' ? TriageCopy.stepHeader(entry.header, entry.steps) : entry.header}
-                text={entry.reason === null ? maskText(entry.text) : entry.text}
-                appearance={appearance}
-              />
-            ) : null}
-            {entry.reason !== null ? (
-              <Text style={[styles.hint, { color: appearance.muted }]}>
-                {entry.reason === 'steps'
-                  ? TriageCopy.hint.steps(entry.steps)
-                  : entry.reason === 'multiSelect'
-                    ? TriageCopy.hint.multiSelect
-                    : TriageCopy.hint.text}
-              </Text>
-            ) : null}
-            {entry.page !== null ? (
-              <CardButton
-                primary
-                label={TriageCopy.openPage}
-                appearance={appearance}
-                trailing={<Glyph name="arrow-up-right" size={16} color={appearance.foreground} />}
-                onPress={() => {
-                  if (entry.page !== null) onOpenPage(entry.page);
-                }}
-              />
-            ) : (
-              <CardButton
-                label={unread && !gaveUp ? TriageCopy.readingQuestion : TriageCopy.openQuestion}
-                disabled={unread && !gaveUp}
-                appearance={appearance}
-                glyph={<Glyph name="help-circle" size={16} color={appearance.foreground} />}
-                onPress={onOpenQuestion}
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={[styles.question, { color: appearance.foreground }]}>{TriageCopy.needsReply}</Text>
-            <CardButton label={TriageCopy.openChat} appearance={appearance} onPress={onOpen} />
-          </>
-        )}
+        {children}
       </ScrollView>
-      {answering && asked.reconnecting ? (
-        <Text
-          accessibilityRole="alert"
-          style={[styles.note, { color: appearance.muted, borderTopColor: appearance.border }]}
-        >
-          {RECONNECTING_NOTE}
-        </Text>
-      ) : null}
+      {foot}
     </View>
   );
 }
@@ -487,10 +525,11 @@ function AnswerButton({ onPress, disabled, ...button }: Omit<PressableProps, 'on
  * A card's button: the primary one in the model's accent, the others the neutral fill of the appearance (a wash of white
  * on dark cards, of black on light ones) with the ink that reads on it.
  */
-function CardButton({
+export function CardButton({
   label,
   accessibilityLabel,
   primary = false,
+  fill = false,
   glyph,
   trailing,
   appearance,
@@ -500,6 +539,8 @@ function CardButton({
   label: string;
   accessibilityLabel?: string;
   primary?: boolean;
+  /** Shares its row's width with the buttons beside it. */
+  fill?: boolean;
   glyph?: ReactNode;
   trailing?: ReactNode;
   appearance: SidebarAppearance;
@@ -515,6 +556,7 @@ function CardButton({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
+        fill ? styles.fill : null,
         {
           backgroundColor: primary
             ? pressed
@@ -544,15 +586,6 @@ function CardButton({
 }
 
 const styles = StyleSheet.create({
-  heading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingTop: 9,
-  },
-  headingText: { fontSize: 12, fontWeight: '600' },
-  place: { fontSize: 12, fontVariant: ['tabular-nums'] },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -578,8 +611,8 @@ const styles = StyleSheet.create({
   },
   toneTitle: { fontSize: 14, fontWeight: '600' },
   actions: { flexDirection: 'row', gap: 8 },
+  fill: { flex: 1 },
   button: {
-    flex: 1,
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',

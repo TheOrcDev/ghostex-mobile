@@ -316,7 +316,6 @@ export function SessionsScreenOverlays({
     sessionMenuView,
     projectMenuView,
     projectFolderMenuView,
-    startTranscriptConversation,
     loadWorkLinkCandidates,
     saveWorkLinks,
     collectionMenuRootItems,
@@ -486,10 +485,6 @@ export function SessionsScreenOverlays({
           visible
           sessionTitle={overlay.exported.sessionTitle}
           path={overlay.exported.path}
-          agentLabel={overlay.exported.agentId.length > 0 ? overlay.exported.agentLabel : ''}
-          starting={false}
-          error={null}
-          onStartNewConversation={() => startTranscriptConversation(overlay.exported, overlay.projectTitle)}
           onClose={() => setOverlay(NONE)}
         />
       ) : null}

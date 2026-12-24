@@ -14,8 +14,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { sessionDeepLink } from '../app/deepLinkHandler';
-import { openDeepLink } from '../app/deepLinks';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
 import { answeredColor, askColor, tint } from '../chat/native/cards/askCard';
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
@@ -29,20 +27,14 @@ import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../component
 import { ChevronDownGlyph, ChevronRightGlyph, FilterGlyph } from '../components/sessions/icons';
 import { LetterTile, ProjectIcon } from '../components/sessions/rows';
 import { InboxCopy } from '../copy';
+import { inboxMark } from '../inbox/mark';
+import { openInboxItem } from '../inbox/open';
 import { inboxItemKey, type InboxItem, type InboxList, type InboxProject, type InboxSnoozed } from '../inbox/list';
-import {
-  answerInboxItem,
-  leaveOutInboxProject,
-  muteInboxProject,
-  refreshEveryInbox,
-  useInbox,
-} from '../inbox/store';
+import { answerInboxItem, leaveOutInboxProject, muteInboxProject, refreshEveryInbox, useInbox } from '../inbox/store';
 import { startInboxTour } from '../inbox/tour';
 import { useInventoryStore } from '../inventory/store';
 import { machineNameById, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
-import { aimAskDetails } from '../notifications/pendingAskDetails';
-import { attachSessionKey } from '../terminal/sessions';
 import { GhostexRadii, GhostexStrokeWidth, SidebarPalette, colorWithOpacity } from '../theme/palette';
 import { ScreenArtBackdrop, useHasScreenArtBackdrop } from '../theme/ScreenArtBackdrop';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
@@ -112,25 +104,6 @@ function entriesOf(inbox: InboxList, flipped: ReadonlySet<string>): Entry[] {
   return entries;
 }
 
-function markOf(item: InboxItem, light: boolean): { name: GlyphName; color: string } {
-  const pink = askColor(light);
-  if (item.finished) return { name: 'circle-check', color: answeredColor(light) };
-  switch (item.kind) {
-    case 'approval':
-      return { name: 'shield-alert', color: SidebarPalette.ROW_APPROVAL };
-    case 'page':
-      return { name: 'file', color: pink };
-    case 'todo':
-      return { name: 'checkbox', color: pink };
-    case 'blocked':
-      return { name: 'barrier-block', color: pink };
-    case 'wait':
-      return { name: 'clock', color: pink };
-    default:
-      return { name: 'help-circle', color: pink };
-  }
-}
-
 /** The project's own icon as the Sessions list draws it, or its letter. */
 function InboxProjectIcon({ project, title }: { project: InboxProject; title: string }) {
   const icon = useInventoryStore(
@@ -139,7 +112,11 @@ function InboxProjectIcon({ project, title }: { project: InboxProject; title: st
         (entry) => entry.projectId === project.projectId,
       )?.icon,
   );
-  return icon === undefined ? <LetterTile title={title} size={TILE} /> : <ProjectIcon icon={icon} title={title} size={TILE} />;
+  return icon === undefined ? (
+    <LetterTile title={title} size={TILE} />
+  ) : (
+    <ProjectIcon icon={icon} title={title} size={TILE} />
+  );
 }
 
 function SmallButton({
@@ -212,13 +189,6 @@ function HeldRow({
       {children}
     </Pressable>
   );
-}
-
-function openInChat(project: InboxProject, item: InboxItem): void {
-  const { machineId } = project;
-  const { sessionId } = item;
-  if (!item.finished) aimAskDetails(attachSessionKey(machineId, sessionId), item.id);
-  openDeepLink(sessionDeepLink({ machineId, sessionId, ...(item.finished ? {} : { view: 'question' as const }) }));
 }
 
 export default function InboxScreen({ navigation }: Props) {
@@ -314,11 +284,7 @@ export default function InboxScreen({ navigation }: Props) {
         label: masked(project.name),
         selected: !project.muted && !project.leftOut,
         disabled: project.muted,
-        suffix: project.muted
-          ? InboxCopy.mutedMark
-          : severalComputers
-            ? machineNameById(project.machineId)
-            : undefined,
+        suffix: project.muted ? InboxCopy.mutedMark : severalComputers ? machineNameById(project.machineId) : undefined,
         onPress: () => leaveOutInboxProject(project, !project.leftOut),
       }));
     }
@@ -337,7 +303,7 @@ export default function InboxScreen({ navigation }: Props) {
       }
       items.push({ kind: 'separator', key: 'allows-line' });
     }
-    items.push(row('open', InboxCopy.openChat, () => openInChat(project, item)));
+    items.push(row('open', InboxCopy.openChat, () => openInboxItem(project, item)));
     if (item.busy) return items;
     if (item.finished && item.read !== null) {
       const words = `${InboxCopy.read}: ${masked(item.title)}`;
@@ -416,7 +382,7 @@ export default function InboxScreen({ navigation }: Props) {
       }
       case 'item': {
         const { project, item } = entry;
-        const mark = markOf(item, appearance.light);
+        const mark = inboxMark(item, appearance.light);
         const title = masked(item.title);
         return (
           <HeldRow
@@ -424,12 +390,15 @@ export default function InboxScreen({ navigation }: Props) {
             hint={InboxCopy.openChat}
             style={styles.item}
             pressedFill={pressedFill}
-            onPress={() => openInChat(project, item)}
+            onPress={() => openInboxItem(project, item)}
             onHold={(frame) => setMenu({ kind: 'item', project, item, frame })}
           >
             <Glyph name={mark.name} size={18} color={mark.color} />
             <View style={styles.itemText}>
-              <Text numberOfLines={1} style={[styles.itemTitle, { color: item.finished ? muted : appearance.foreground }]}>
+              <Text
+                numberOfLines={1}
+                style={[styles.itemTitle, { color: item.finished ? muted : appearance.foreground }]}
+              >
                 {title}
               </Text>
               {item.refused.length > 0 ? (

@@ -75,6 +75,8 @@ export type FreefallSessionHandle = Omit<FreefallStoreSnapshot, 'machineId'> &
     | 'answerConfirm'
     | 'install'
     | 'retry'
+    | 'updateCuaDriver'
+    | 'dismissCuaDriver'
   >;
 
 export function useFreefallSession({
