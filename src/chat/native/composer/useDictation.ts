@@ -796,7 +796,7 @@ export function useDictation(
     notice: phase === 'notice' ? notice : null,
     /** The words heard so far, shown until the finished text is typed in; empty when nothing gives them. */
     heard: phase === 'recording' || phase === 'transcribing' ? heard : '',
-    /** What became of the failed recording ("Your recording is safe in Past recordings."). */
+    /** What became of the failed recording ("Your recording is on your computer, in …"). */
     kept: failure === null ? null : keptSentence(failure),
     recordingId: phase === 'recording' ? liveRecording : null,
     fix,

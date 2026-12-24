@@ -200,7 +200,7 @@ export function sendUploadBytes(machineId: string, localUri: string, remotePath:
 }
 
 /** Where a failed upload started, as its app log entry says. */
-export type UploadOrigin = 'terminal view' | 'terminal view, chat mode' | 'chat box' | 'chat';
+export type UploadOrigin = 'terminal view' | 'terminal view, chat mode' | 'chat box' | 'chat' | 'media gen';
 
 /** A file's size as the app log says it: "840 KB", "12.4 MB". */
 export function uploadSizeText(bytes: number): string {

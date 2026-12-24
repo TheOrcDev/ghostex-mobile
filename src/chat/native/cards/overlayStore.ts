@@ -1,11 +1,11 @@
 /**
  * The chat's full-screen previews that the renderer opens itself, not the core: the image viewer
- * (a transcript image or thumbnail was tapped) and the table preview (a table's expand button).
- * Desktop keeps the same two as view state on `NativeChatView` (`image_viewer`, `table_preview`);
+ * (a transcript image or thumbnail was tapped), the table preview (a table's expand button) and the
+ * larger diagram (a diagram was tapped). Desktop keeps the first two as view state on `NativeChatView` (`image_viewer`, `table_preview`);
  * nothing about them is in the document.
  *
- * Transcript rows call `openChatImageViewer` / `openChatTablePreview`; `NativeChatOverlays` draws
- * whichever is open and closes both when the chat screen goes away.
+ * Transcript rows call `openChatImageViewer` / `openChatTablePreview` / `openChatDiagramPreview`;
+ * `NativeChatOverlays` draws whichever is open and closes them when the chat screen goes away.
  */
 
 import { create } from 'zustand';
@@ -24,15 +24,23 @@ export type ChatImage = {
   alt?: string;
   copyPath?: string;
   fileName?: string;
+  /** The chat box's own picture: its whole reference in the draft (`[label](path)`), which Mark up's Save replaces. */
+  draftReference?: string;
   [key: string]: unknown;
 };
 
 type OverlayState = {
   imageViewer: { images: ChatImage[]; index: number } | null;
   tablePreview: { source: string; realSource?: string } | null;
+  /** `svg` is the finished drawing, `source` what its Copy takes. */
+  diagramPreview: { svg: string; source: string } | null;
 };
 
-export const useChatOverlayStore = create<OverlayState>(() => ({ imageViewer: null, tablePreview: null }));
+export const useChatOverlayStore = create<OverlayState>(() => ({
+  imageViewer: null,
+  tablePreview: null,
+  diagramPreview: null,
+}));
 
 /** Opens the full-size viewer on `images[index]`; the rest of the list is next / previous. */
 export function openChatImageViewer(images: readonly ChatImage[], index: number): void {
@@ -47,8 +55,13 @@ export function openChatTablePreview(source: string, realSource?: string): void 
   useChatOverlayStore.setState({ tablePreview: realSource !== undefined ? { source, realSource } : { source } });
 }
 
+/** Opens a drawn Mermaid diagram full screen; `source` is its real text for Copy, never drawn. */
+export function openChatDiagramPreview(svg: string, source: string): void {
+  useChatOverlayStore.setState({ diagramPreview: { svg, source } });
+}
+
 export function closeChatOverlays(): void {
-  useChatOverlayStore.setState({ imageViewer: null, tablePreview: null });
+  useChatOverlayStore.setState({ imageViewer: null, tablePreview: null, diagramPreview: null });
 }
 
 /*

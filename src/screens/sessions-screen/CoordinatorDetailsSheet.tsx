@@ -20,6 +20,7 @@ import SheetBackdrop from '../../components/common/SheetBackdrop';
 import { XGlyph } from '../../components/sessions/icons';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { Masked } from '../../broadcast/Masked';
+import { CoordinatorNotesCopy } from '../../copy';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 
 export type StandingRuleTrigger =
@@ -386,7 +387,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                       <Text style={styles.cancelLabel}>Add</Text>
                     </Pressable>
                   </View>
-                  <Text style={styles.hint}>Every thread it starts gets these notes with its task.</Text>
+                  <Text style={styles.hint}>{CoordinatorNotesCopy.passedOn}</Text>
                 </>
               ) : null}
               {error !== null ? (

@@ -1,10 +1,11 @@
 /**
  * Files: a project's file browser on the phone. The whole project folder, one folder at a
  * time as it is opened (gxserver's project-scope listing, `src/files/`), the Markdown and HTML files changed
- * last on top, a search over the whole project with the desktop's file type filter, and per row a menu with
- * Open and Copy Full Path, and for files Share… and, in a browser opened from an agent session, Add to Session
- * Context. Markdown and HTML open rendered in the Docs viewer, other text as source, and pictures, binary and
- * large files by name and size in that same viewer. Nothing here changes the project.
+ * last on top, a search over the whole project's file names or the text in them, with the desktop's file type
+ * filter, and per row a menu with Open and Copy Full Path, and for files Share… and, in a browser opened from an
+ * agent session, Add to Session Context. Markdown and HTML open rendered in the Docs viewer, other text as source,
+ * pictures, video, audio and Excalidraw drawings as a chat link opens them, and what the phone cannot show by name
+ * and size in that same viewer. Nothing here changes the project.
  * Half folded like a laptop the list runs across the fold (`components/common/foldGap.tsx`): its rows, which take
  * their state from this screen, continue below the fold's band, and no row or section title is drawn on the knick, at
  * rest or while scrolling.
@@ -48,6 +49,7 @@ import { NoticeCard } from '../components/common/NoticeCard';
 import HeaderButton from '../components/common/HeaderButton';
 import { measureInWindow } from '../components/common/measureInWindow';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
+import SegmentedStrip from '../components/common/SegmentedStrip';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useStackScreenRail } from '../components/common/verticalBar/stackRail';
@@ -66,7 +68,6 @@ import { EllipsisIcon, ExternalLinkIcon, RefreshIcon } from '../components/termi
 import { DocsCopy } from '../copy';
 import { listProjectDocs, resolveDocsEntryPath } from '../docs/client';
 import type { DocsEntry } from '../docs/entries';
-import { openComputerPage } from '../docs/openComputerFile';
 import { FileRow, FileRowContent, FolderRow, FolderRowContent, type MeasureAnchor } from '../files/FileRows';
 import {
   browserFile,
@@ -78,7 +79,7 @@ import {
   type TreeRow,
 } from '../files/list';
 import { currentMachine, useProjectDocsRpc } from '../files/machine';
-import { statProjectFile } from '../files/preview';
+import { openProjectFile } from '../files/openProjectFile';
 import { failureMessage } from '../files/request';
 import { rowMenuActions, type RowAction } from '../files/rowMenu';
 import {
@@ -90,6 +91,14 @@ import {
   type TypeFilter,
 } from '../files/search';
 import { canShareFiles } from '../files/shareSheet';
+import { MoreMatchesRow, TextMatchRow } from '../files/TextMatchRow';
+import {
+  searchProjectText,
+  TEXT_MATCH_LIMIT,
+  type SearchIn,
+  type TextMatch,
+  type TextSearchAnswer,
+} from '../files/textSearch';
 import { useProjectTree } from '../files/useProjectTree';
 import { useAddToSessionContext } from '../files/useSessionContext';
 import { useShareFile } from '../files/useShareFile';
@@ -109,6 +118,8 @@ const SEARCH_DELAY_MS = 300;
 /** On a wide window (the unfolded iPhone Duo) the list stays one readable column, as in the design. */
 const COLUMN_MAX_WIDTH = 720;
 const MENU_ICON_SIZE = 14;
+/** The matching lines a file first lists in a text search; the rest open under its last one. */
+const LINES_PER_FILE = 5;
 
 /** The last top level and Recently changed per project, so returning to Files shows them at once while they refresh. */
 const browserCache = new Map<string, { root: readonly DocsEntry[] | null; recent: readonly BrowserFile[] }>();
@@ -119,6 +130,10 @@ type Row =
   | { kind: 'status'; key: string; text: string }
   /** An empty list or a failed search, as a notice card with what to do about it. */
   | { kind: 'notice'; key: string; title: string; detail: string | null; then: 'clearSearch' | 'searchAgain' | 'refresh' }
+  /** The computer's Ghostex is too old to search the text in files. */
+  | { kind: 'update'; key: string }
+  | { kind: 'match'; key: string; file: BrowserFile; match: TextMatch }
+  | { kind: 'moreMatches'; key: string; path: string; count: number }
   | Extract<TreeRow, { kind: 'folder' }>
   | FileListRow;
 
@@ -144,7 +159,12 @@ type RowMenu =
       measure: MeasureAnchor;
     };
 
-type SearchState = { key: string; answer: SearchAnswer | null; error: string | null };
+type SearchState = {
+  key: string;
+  names: SearchAnswer | null;
+  text: TextSearchAnswer | 'tooOld' | null;
+  error: string | null;
+};
 
 /** A file row outside the tree (Recently changed, search): it names its folder, or the project at the top level. */
 function placedRow(key: string, file: BrowserFile, projectName: string): FileListRow {
@@ -154,6 +174,48 @@ function placedRow(key: string, file: BrowserFile, projectName: string): FileLis
 
 function fileListRow(row: Extract<TreeRow, { kind: 'file' }>): FileListRow {
   return { ...row, location: null };
+}
+
+/** A text search's rows: each file with its first matching lines, and one row for the rest of them. */
+function textSearchRows(
+  { files, matchCount, capped }: TextSearchAnswer,
+  projectName: string,
+  showHidden: boolean,
+  allLines: ReadonlySet<string>,
+): Row[] {
+  const shown = showHidden ? files : files.filter(({ file }) => !isHiddenPath(file.displayPath));
+  if (shown.length === 0) {
+    return [
+      {
+        kind: 'notice',
+        key: 'empty',
+        title: DocsCopy.noTextMatches,
+        detail: DocsCopy.noTextMatchesDetail,
+        then: 'clearSearch',
+      },
+    ];
+  }
+  const count = showHidden ? matchCount : shown.reduce((sum, { matches }) => sum + matches.length, 0);
+  const out: Row[] = [{ kind: 'section', key: 'matches', title: DocsCopy.textSearchSection(count, shown.length) }];
+  for (const { file, matches } of shown) {
+    out.push(placedRow(`text:${file.path}`, file, projectName));
+    // One line past the limit would cost as much room as the row that opens it.
+    const listed =
+      allLines.has(file.path) || matches.length <= LINES_PER_FILE + 1 ? matches : matches.slice(0, LINES_PER_FILE);
+    listed.forEach((match, index) =>
+      out.push({ kind: 'match', key: `line:${file.path}:${index}`, file, match }),
+    );
+    if (listed.length < matches.length) {
+      out.push({
+        kind: 'moreMatches',
+        key: `more:${file.path}`,
+        path: file.path,
+        count: matches.length - listed.length,
+      });
+    }
+  }
+  if (capped) out.push({ kind: 'status', key: 'capped', text: DocsCopy.textSearchCapped(TEXT_MATCH_LIMIT) });
+  return out;
 }
 
 export default function DocsScreen({ navigation, route }: Props) {
@@ -202,6 +264,10 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRun, setRecentRun] = useState(0);
   const [query, setQuery] = useState('');
+  const [searchIn, setSearchIn] = useState<SearchIn>('names');
+  const [searchFocused, setSearchFocused] = useState(false);
+  /** Text search: the files whose every matching line is listed. */
+  const [allLines, setAllLines] = useState<ReadonlySet<string>>(() => new Set());
   const [types, setTypes] = useState<readonly TypeFilter[]>([]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [search, setSearch] = useState<SearchState | null>(null);
@@ -257,20 +323,27 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
 
   // The project-wide search, and the type filter's listing when only types are picked.
   const trimmed = query.trim();
-  const searchKey = trimmed.length === 0 && types.length === 0 ? null : `${trimmed}\u0000${types.join(',')}`;
+  // With nothing typed there is no text to look for: picked types then list their files, on either side of the switch.
+  const searchingIn: SearchIn = trimmed.length === 0 ? 'names' : searchIn;
+  const searchKey =
+    trimmed.length === 0 && types.length === 0 ? null : `${trimmed}\u0000${types.join(',')}\u0000${searchingIn}`;
   useEffect(() => {
     if (searchKey === null) return undefined;
-    const [term = '', picked = ''] = searchKey.split('\u0000');
+    const [term = '', picked = '', where = 'names'] = searchKey.split('\u0000');
     const pickedTypes = TYPE_FILTERS.map((filter) => filter.id).filter((id) => picked.split(',').includes(id));
     let ignore = false;
     // Waits until typing pauses (SEARCH_DELAY_MS), so a term goes out once rather than for every keystroke.
     const timer = setTimeout(() => {
-      searchProjectFiles(rpc, projectId, term, pickedTypes).then(
+      const request =
+        where === 'text'
+          ? searchProjectText(rpc, projectId, term, pickedTypes).then((text) => ({ names: null, text }))
+          : searchProjectFiles(rpc, projectId, term, pickedTypes).then((names) => ({ names, text: null }));
+      request.then(
         (answer) => {
-          if (!ignore) setSearch({ key: searchKey, answer, error: null });
+          if (!ignore) setSearch({ key: searchKey, ...answer, error: null });
         },
         (failure: unknown) => {
-          if (!ignore) setSearch({ key: searchKey, answer: null, error: failureMessage(failure) });
+          if (!ignore) setSearch({ key: searchKey, names: null, text: null, error: failureMessage(failure) });
         },
       );
     }, SEARCH_DELAY_MS);
@@ -304,21 +377,25 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
     [machineId, projectId, projectPath, showNotice],
   );
 
-  // A Ghostex page opens as its page (`openComputerPage`); every other file opens in the Docs viewer, which applies
-  // the browser's preview policy.
-  // A search result carries no size, so it is measured first: a file over 2 MB never opens its content. A browser
+  // Opens a file where the phone shows it (`openProjectFile`), at `line` for a line of a text search. A browser
   // opened from an agent session hands that session on, for the preview's Reference in Session.
   const openFile = useCallback(
-    (file: BrowserFile) => {
+    (file: BrowserFile, line?: number) => {
       if (opening !== null) return;
       setOpening(file.path);
       void (async () => {
         try {
-          const size = file.size ?? (await statProjectFile(rpc, projectId, file.path));
           const path = await resolveDocsEntryPath(currentMachine(machineId), projectId, projectPath, file.path);
-          if (await openComputerPage(navigation, machineId, path, { projectId })) return;
-          const from = session !== undefined ? { session } : {};
-          navigation.push('DocViewer', { machineId, projectId, entryPath: file.path, path, size, ...from });
+          await openProjectFile(navigation, {
+            machineId,
+            projectId,
+            projectPath,
+            entryPath: file.path,
+            path,
+            size: file.size,
+            ...(session !== undefined ? { session } : {}),
+            ...(line !== undefined ? { line } : {}),
+          });
         } catch (failure) {
           showNotice(failureMessage(failure), true, DocsCopy.openFailed);
         } finally {
@@ -326,7 +403,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
         }
       })();
     },
-    [machineId, navigation, opening, projectId, projectPath, rpc, session, showNotice],
+    [machineId, navigation, opening, projectId, projectPath, session, showNotice],
   );
 
   const filtering = trimmed.length === 0 && types.length > 0;
@@ -396,7 +473,9 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
   const rows = useMemo<Row[]>(() => {
     if (searchKey !== null) {
       if (searched === null) return [{ kind: 'status', key: 'searching', text: DocsCopy.searching }];
-      if (searched.answer === null) {
+      if (searched.text === 'tooOld') return [{ kind: 'update', key: 'update' }];
+      if (searched.text !== null) return textSearchRows(searched.text, projectName, showHidden, allLines);
+      if (searched.names === null) {
         return [
           {
             kind: 'notice',
@@ -407,7 +486,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
           },
         ];
       }
-      const { entries, truncated, incomplete } = searched.answer;
+      const { entries, truncated, incomplete } = searched.names;
       const files = searchedFiles(entries, showHidden);
       const out: Row[] = [];
       const empty: Row | null =
@@ -455,7 +534,19 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       });
     }
     return out;
-  }, [collapsed, expanded, filtering, folders, projectName, recent, recentError, searchKey, searched, showHidden]);
+  }, [
+    allLines,
+    collapsed,
+    expanded,
+    filtering,
+    folders,
+    projectName,
+    recent,
+    recentError,
+    searchKey,
+    searched,
+    showHidden,
+  ]);
 
   const heldPath =
     rowMenu === null || !rowMenu.open
@@ -495,6 +586,21 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
               style={styles.noticeCard}
             />
           );
+        case 'update':
+          return (
+            <View style={styles.noticeCard}>
+              <UpdateComputerCard machineId={machineId} detail={DocsCopy.textSearchOldDetail} />
+            </View>
+          );
+        case 'match':
+          return <TextMatchRow file={item.file} match={item.match} onOpen={openFile} />;
+        case 'moreMatches':
+          return (
+            <MoreMatchesRow
+              count={item.count}
+              onPress={() => setAllLines((current) => new Set(current).add(item.path))}
+            />
+          );
         case 'folder':
           return (
             <FolderRow
@@ -531,6 +637,7 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
       copyPath,
       followRowMenu,
       heldPath,
+      machineId,
       openFile,
       openFileMenu,
       openFolderMenu,
@@ -676,9 +783,11 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
             style={styles.searchInput}
             value={query}
             onChangeText={setQuery}
-            placeholder={DocsCopy.searchPlaceholder}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
+            placeholder={searchIn === 'text' ? DocsCopy.searchTextPlaceholder : DocsCopy.searchPlaceholder}
             placeholderTextColor={appearance.muted}
-            accessibilityLabel={DocsCopy.searchPlaceholder}
+            accessibilityLabel={searchIn === 'text' ? DocsCopy.searchTextPlaceholder : DocsCopy.searchPlaceholder}
             autoCapitalize="none"
             autoCorrect={false}
             spellCheck={false}
@@ -696,6 +805,19 @@ export function DocsBrowser({ machineId, projectId, projectName, projectPath, se
             </Pressable>
           ) : null}
         </View>
+        {searchFocused || query.length > 0 || searchIn === 'text' ? (
+          <View style={styles.searchIn}>
+            <SegmentedStrip
+              items={[
+                { key: 'names', label: DocsCopy.searchNames },
+                { key: 'text', label: DocsCopy.searchText },
+              ]}
+              selected={searchIn}
+              onSelect={setSearchIn}
+              accessibilityLabel={DocsCopy.searchInLabel}
+            />
+          </View>
+        ) : null}
       </View>
       {rootError !== null && searchKey === null ? (
         <View style={controlColumn}>
@@ -902,6 +1024,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     backgroundColor: appearance.accent,
   },
   searchInput: { flex: 1, color: appearance.foreground, fontSize: 15, paddingVertical: 0 },
+  searchIn: { paddingTop: 4, paddingBottom: 4 },
   clearButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   listContent: { paddingTop: 4 },
   sectionTitle: {
