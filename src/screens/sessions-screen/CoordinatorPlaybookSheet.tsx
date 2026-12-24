@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import MarkdownBox from '../../components/common/MarkdownBox';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import SheetBackdrop from '../../components/common/SheetBackdrop';
@@ -89,9 +90,11 @@ export default function CoordinatorPlaybookSheet({ load, computer, onClose }: Co
           ) : null}
           {guide !== null ? (
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
-              <Text selectable style={styles.guide}>
-                {guide.length > 0 ? <Masked text={guide} chat /> : `No playbook came from ${computer}.`}
-              </Text>
+              {guide.length > 0 ? (
+                <MarkdownBox text={guide} />
+              ) : (
+                <Text style={styles.guide}>{`No playbook came from ${computer}.`}</Text>
+              )}
             </ScrollView>
           ) : null}
           <Pressable

@@ -6,6 +6,7 @@ import {
   type RemoteScript,
 } from '../../remote/commands';
 import { windowsAttachmentPath } from '../../remote/files';
+import { afterMarker, FULL_PATH, REMOTE_PATH_MARKER } from '../../remote/loginText';
 /**
  * File attach & send flow (terminal-screen.md §5):
  * document picker (Files) or image picker (photo library) → remote temp path
@@ -49,7 +50,7 @@ export function remoteAttachmentPathScript(sanitizedFilename: string): string {
     'tmp_path="$(mktemp "$attachment_dir/upload-XXXXXX")"',
     `target_path="\${tmp_path}-${sanitizedFilename}"`,
     'mv "$tmp_path" "$target_path"',
-    `printf '%s\\n' "$target_path"`,
+    `printf '${REMOTE_PATH_MARKER}%s\\n' "$target_path"`,
   ].join('\n');
 }
 
@@ -136,7 +137,7 @@ export function remoteSessionChatUploadPathScript(directory: 'i' | 'f', prefix: 
     `  target_path="$upload_dir/${prefix}-\${index}${tail}"`,
     '  index=$((index + 1))',
     'done',
-    `printf '%s\\n' "$target_path"`,
+    `printf '${REMOTE_PATH_MARKER}%s\\n' "$target_path"`,
   ].join('\n');
 }
 
@@ -180,7 +181,7 @@ async function inStep<T>(step: UploadStep, run: () => Promise<T>): Promise<T> {
 /** Runs the path script on the computer and answers the path it printed; any failure is the path step's. */
 export async function makeRemoteUploadPath(machineId: string, script: RemoteScript): Promise<string> {
   const exec = await inStep('path', () => execRemoteScript(machineId, script, REMOTE_PATH_EXEC_TIMEOUT_MS));
-  const remotePath = exec.stdout.trim().split('\n').pop()?.trim() ?? '';
+  const remotePath = afterMarker(exec.stdout, REMOTE_PATH_MARKER, FULL_PATH) ?? '';
   if (exec.exitCode !== 0 || remotePath.length === 0) {
     const stderr = exec.stderr.trim();
     throw new UploadStepError('path', new Error(stderr.length > 0 ? stderr : 'Remote path creation failed.'), {

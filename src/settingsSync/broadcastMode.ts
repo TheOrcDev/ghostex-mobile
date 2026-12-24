@@ -26,7 +26,13 @@ import { useSyncedEntriesStore } from './syncedEntries';
 
 export const SCREENSHOT_MODE_SYNC_KEY = 'always/setting/screenshotMode';
 export const SCREENSHOT_MODE_AUTO_SYNC_KEY = 'always/setting/screenshotModeAuto';
-/** The desktop's "Turn on Broadcast mode automatically" (Settings > Accounts > Privacy); absent means on. */
+/**
+ * Turn on Broadcast mode automatically, on unless it was turned off.
+ *
+ * CDXC:ScreenshotMode 2026-12-19 DECISION: User: "let's please add a toggle for automatically enabling broadcast mode.
+ * enabled by default". The computers' own setting (apps/desktop/src/app/screenshot_mode.rs `BROADCAST_AUTO_ON_KEY`), so
+ * turning it off on one device stops the automatic turning on everywhere. Turning it off never turns Broadcast mode off.
+ */
 const BROADCAST_AUTO_ON_SYNC_KEY = 'always/setting/broadcastAutoOn';
 
 const PHONE_CAPTURE_PREFIX = 'phoneCapture:';
@@ -45,7 +51,7 @@ export function useBroadcastModeAuto(): string {
   });
 }
 
-/** Whether a screen recording may turn Broadcast mode on by itself. */
+/** Whether Broadcast mode may turn itself on. */
 export function useBroadcastAutoOn(): boolean {
   return useSyncedEntriesStore((state) => state.values[BROADCAST_AUTO_ON_SYNC_KEY] !== false);
 }
@@ -112,6 +118,20 @@ export async function setBroadcastModeByHand(enabled: boolean): Promise<void> {
   if (enabled) {
     void maybeShowFirstEnableToast();
   }
+}
+
+/** Turn on Broadcast mode automatically (its Settings switch). */
+export async function setBroadcastAutoOn(enabled: boolean): Promise<void> {
+  await editSyncedEntries([[BROADCAST_AUTO_ON_SYNC_KEY, enabled]]);
+}
+
+/** Turns Broadcast mode off and stops it turning on by itself, in one edit. */
+export async function turnOffBroadcastModeAndStopAutomatic(): Promise<void> {
+  await editSyncedEntries([
+    [SCREENSHOT_MODE_SYNC_KEY, false],
+    [SCREENSHOT_MODE_AUTO_SYNC_KEY, ''],
+    [BROADCAST_AUTO_ON_SYNC_KEY, false],
+  ]);
 }
 
 let captureInitDone = false;

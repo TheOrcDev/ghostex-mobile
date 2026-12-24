@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
+import MarkdownBox from '../../components/common/MarkdownBox';
 import { SwitchRow } from '../../components/common/SwitchRow';
 
 import { gbotMemoryGaugeLabel, gbotMemoryWhen, type GbotMemory } from '../../contract/gbotMemory';
@@ -223,9 +224,11 @@ export default function GbotMemoryView(props: GbotMemoryViewProps): ReactElement
       <View style={styles.section}>
         <Text style={styles.heading}>MEMORY.md</Text>
         <View style={styles.box}>
-          <Text style={styles.memoryText} selectable>
-            {memory.text.trim().length > 0 ? <Masked text={memory.text.trimEnd()} chat /> : '(Empty)'}
-          </Text>
+          {memory.text.trim().length > 0 ? (
+            <MarkdownBox text={memory.text.trimEnd()} breaks maxHeight={360} />
+          ) : (
+            <Text style={styles.memoryText}>(Empty)</Text>
+          )}
         </View>
         <Text style={[styles.small, { marginTop: 4 }]}>Edit it from GBot Settings on your computer.</Text>
       </View>
@@ -393,9 +396,11 @@ function SharedPreferences({
       {text === null && error === null ? <ActivityIndicator color={appearance.muted} /> : null}
       {text !== null && draft === null ? (
         <View style={box}>
-          <Text style={{ color: appearance.foreground, fontSize: 13, lineHeight: 19 }} selectable>
-            {text.trim().length > 0 ? <Masked text={text.trimEnd()} chat /> : 'Nothing yet.'}
-          </Text>
+          {text.trim().length > 0 ? (
+            <MarkdownBox text={text.trimEnd()} breaks maxHeight={280} />
+          ) : (
+            <Text style={{ color: appearance.foreground, fontSize: 13, lineHeight: 19 }}>Nothing yet.</Text>
+          )}
         </View>
       ) : null}
       {draft !== null ? (
