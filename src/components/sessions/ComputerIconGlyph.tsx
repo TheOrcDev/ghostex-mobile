@@ -1,7 +1,8 @@
 /**
  * A computer's icon (machines/computerIcons.ts), drawn from the desktop's own drawings (computerIconPaths.ts), with
- * the letters set on it (`LetteredMark`). With letters it is at least as large as an account's logo with letters and
- * takes no more height than the plain icon, so no row grows.
+ * the letters set on it (`LetteredMark`). With or without letters it is as large as an account's logo with letters, so
+ * every computer's icon has one size (the user's decision of 2026-12-24 in computer_icons.rs), and it takes no more
+ * height than `size`, so no row grows.
  */
 
 import { View } from 'react-native';
@@ -37,16 +38,19 @@ function Drawing({ drawing, size, color }: GlyphProps & { drawing: string }) {
 }
 
 export function ComputerIconGlyph({ look, size, color }: GlyphProps & { look: ComputerLook }) {
-  if (look.letters.length === 0) return <Drawing drawing={look.drawing} size={size} color={color} />;
   const logoSize = Math.max(size, LETTERED_LOGO_SIZE);
   return (
     <View style={{ flexShrink: 0, marginVertical: (size - logoSize) / 2 }}>
-      <LetteredMark
-        logo={<Drawing drawing={look.drawing} size={logoSize} color={color} />}
-        letters={look.letters}
-        color={color}
-        size={logoSize}
-      />
+      {look.letters.length === 0 ? (
+        <Drawing drawing={look.drawing} size={logoSize} color={color} />
+      ) : (
+        <LetteredMark
+          logo={<Drawing drawing={look.drawing} size={logoSize} color={color} />}
+          letters={look.letters}
+          color={color}
+          size={logoSize}
+        />
+      )}
     </View>
   );
 }

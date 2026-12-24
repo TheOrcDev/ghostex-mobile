@@ -1,6 +1,6 @@
 /**
  * The drawings of the computer icons (CDXC:RemoteMachines 2026-11-12 in the desktop's packages/gx-core/src/computer_icons.rs),
- * copied from the desktop's apps/desktop/assets/titlebar/*.svg so both apps draw the same picture. Generated: keep
+ * copied from the desktop's apps/desktop/assets/titlebar/computers/*.svg so both apps draw the same picture. Generated: keep
  * them equal to those files.
  */
 
@@ -15,7 +15,7 @@ export type ComputerIconDrawing = {
 export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing>> = {
   // device-laptop.svg
   laptop: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 1.07 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -25,7 +25,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // device-desktop.svg
   desktop: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -37,7 +37,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // server.svg
   server: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -49,7 +49,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // cloud.svg
   cloud: {
-    viewBox: '0 0 24 24',
+    viewBox: '-0.57 -1.07 25.14 25.14',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -60,7 +60,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // terminal-2.svg
   terminal: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -71,7 +71,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // cpu.svg
   cpu: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -89,7 +89,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // database.svg
   database: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -100,7 +100,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // home.svg
   home: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.71 1.7 20.59 20.59',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -112,7 +112,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // building.svg
   building: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -128,7 +128,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // briefcase.svg
   briefcase: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.07 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -140,7 +140,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // world.svg
   world: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -153,14 +153,14 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // bolt.svg
   bolt: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [{ d: 'M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11' }],
   },
   // star.svg
   star: {
-    viewBox: '0 0 24 24',
+    viewBox: '-0.46 -0.94 24.89 24.89',
     filled: false,
     strokeWidth: 1.8,
     paths: [
@@ -171,7 +171,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // moon.svg
   moon: {
-    viewBox: '0 0 32 32',
+    viewBox: '0.35 -1.05 33.39 33.39',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -183,7 +183,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // leaf.svg
   leaf: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.14 1.64 21.71 21.71',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -193,7 +193,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // rocket.svg
   rocket: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.66 1.71 20.63 20.63',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -204,7 +204,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // flask.svg
   flask: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -215,7 +215,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // coffee.svg
   coffee: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -230,7 +230,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-windows.svg
   brandWindows: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.71 1.71 20.57 20.57',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -255,7 +255,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-ubuntu.svg
   brandUbuntu: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.45 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -269,7 +269,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-linux.svg
   brandLinux: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -284,7 +284,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-debian.svg
   brandDebian: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -296,7 +296,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-fedora.svg
   brandFedora: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [
@@ -307,14 +307,14 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-arch.svg
   brandArch: {
-    viewBox: '0 0 24 24',
+    viewBox: '0.57 0.57 22.86 22.86',
     filled: false,
     strokeWidth: 2.0,
     paths: [{ d: 'M12 3l-9 18c2.4 -1.4 4.4 -2.4 6 -3c0 -2.6 1.3 -4.5 3 -4.5s3 1.9 3 4.5c1.6 .6 3.6 1.6 6 3l-9 -18' }],
   },
   // brand-manjaro.svg
   brandManjaro: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.71 1.71 20.57 20.57',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -326,7 +326,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-endeavouros.svg
   brandEndeavouros: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.74 1.8 20.54 20.54',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -338,7 +338,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-cachyos.svg
   brandCachyos: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.73 1.72 20.56 20.56',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -350,7 +350,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-mint.svg
   brandMint: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.71 1.71 20.57 20.57',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -362,7 +362,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-popos.svg
   brandPopos: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.71 1.71 20.57 20.57',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -374,7 +374,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-opensuse.svg
   brandOpensuse: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.73 1.71 20.57 20.57',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -386,7 +386,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-nixos.svg
   brandNixos: {
-    viewBox: '0 0 24 24',
+    viewBox: '1.73 1.73 20.54 20.54',
     filled: true,
     strokeWidth: 2,
     paths: [
@@ -398,7 +398,7 @@ export const COMPUTER_ICON_DRAWINGS: Readonly<Record<string, ComputerIconDrawing
   },
   // brand-redhat.svg
   brandRedhat: {
-    viewBox: '0 0 24 24',
+    viewBox: '-0.57 -0.07 25.14 25.14',
     filled: false,
     strokeWidth: 2.0,
     paths: [
