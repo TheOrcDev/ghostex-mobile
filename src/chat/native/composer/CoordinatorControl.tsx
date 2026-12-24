@@ -103,7 +103,16 @@ function rebase(old: unknown, draft: unknown, latest: unknown): unknown {
     }
     return out;
   }
-  return same(draft, old) ? latest : draft;
+  if (same(draft, old)) return latest;
+  // A list both changed: the user's, without what was taken out meanwhile and with what was added.
+  if (Array.isArray(old) && Array.isArray(draft) && Array.isArray(latest)) {
+    const has = (list: unknown[], item: unknown) => list.some((other) => same(other, item));
+    return [
+      ...draft.filter((item) => has(latest, item) || !has(old, item)),
+      ...latest.filter((item) => !has(old, item) && !has(draft, item)),
+    ];
+  }
+  return draft;
 }
 
 const changeTitle = (c: Change) => c.label + ' turned ' + (c.isOn ? 'on' : 'off');
@@ -202,7 +211,8 @@ export function CoordinatorControl({
     if (now.proposal && latest.pending.id !== now.page.pending.id) {
       setProposal(false);
       setReview(false);
-      setDraft(latest.draft);
+      // What the user edited on top of it stays.
+      setDraft(rebase(now.page.pending.draft, now.draft, latest.draft) as CoordinatorDraft);
     } else if (now.proposal && latest.pending.draft && same(now.draft, now.page.pending.draft)) {
       setDraft(latest.pending.draft);
     } else {
