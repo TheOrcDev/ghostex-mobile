@@ -174,6 +174,11 @@ export function previewKindForPath(path: string): PreviewKind | null {
   return null;
 }
 
+/** Whether `path` is an Excalidraw drawing: the viewer shows the computer's own drawing page for it (`drawingPage.ts`). */
+export function isDrawing(path: string): boolean {
+  return extensionOf(path) === 'excalidraw';
+}
+
 export function normalizeRemotePath(path: string): string {
   const trimmed = path.trim();
   return /^[a-z]:[\\/]/iu.test(trimmed) || /^\\\\/u.test(trimmed) ? trimmed.replace(/\\/gu, '/') : trimmed;
