@@ -26,15 +26,11 @@ import { resetAfterAbandonedUpload } from './channelPressure';
 import { logAppEvent } from '../app/appLog';
 import { readStartupKey } from '../app/startupStorage';
 import { File, FileMode } from 'expo-file-system';
-import {
-  WINDOWS_UPLOAD_PIECE_BYTES,
-  base64Bytes,
-  uploadedLength,
-  windowsPieceTimeoutMs,
-  windowsUploadCleanupCommand,
-  windowsUploadPieceCommand,
-  type WindowsUploadTarget,
-} from './windowsUpload';
+import { Platform } from 'react-native';
+import { afterMarker, JSON_ANSWER } from './loginText';
+import { linuxUploadCleanupCommand, linuxUploadPieceCommand } from './linuxUpload';
+import { UPLOAD_PIECE_BYTES, base64Bytes, pieceTimeoutMs, uploadedLength } from './pieceUpload';
+import { windowsUploadCleanupCommand, windowsUploadPieceCommand } from './windowsUpload';
 
 export type RemoteEnvironment = { kind: 'posix' } | { kind: 'powershell' } | { kind: 'wsl'; distribution: string };
 
@@ -236,15 +232,39 @@ export class OwnUploadError extends Error {
 /**
  * Uploads a phone file to `remotePath` over the machine's connection, as one heavy transfer: while it
  * runs, a quiet link is busy, not lost, so no liveness check tears the connection down under it.
- * A Windows computer (PowerShell or WSL) takes it through PowerShell (`windowsUpload.ts`); the native upload,
- * SCP with a `cat >` fallback, cannot write there.
+ * A Windows computer (PowerShell or WSL) takes it in pieces through PowerShell (`windowsUpload.ts`), since the native
+ * upload cannot write there, and a Linux computer takes an Android phone's in pieces too (`linuxUpload.ts`).
  */
 export async function uploadOverLink(machineId: string, localPath: string, remotePath: string): Promise<void> {
   if (!isDemoMachineId(machineId)) {
     const target = await remoteEnvironment(machineId);
-    if (target.kind !== 'posix') return uploadToWindows(machineId, target, localPath, remotePath);
+    if (target.kind !== 'posix') {
+      return uploadInPieces(machineId, localPath, {
+        piece: (first) => windowsUploadPieceCommand(target, remotePath, first),
+        cleanup: windowsUploadCleanupCommand(target, remotePath),
+      });
+    }
+    if (Platform.OS === 'android' && (await isLinux(machineId))) {
+      return uploadInPieces(machineId, localPath, {
+        piece: (first) => linuxUploadPieceCommand(remotePath, first),
+        cleanup: linuxUploadCleanupCommand(remotePath),
+      });
+    }
   }
   return uploadNatively(machineId, localPath, remotePath);
+}
+
+/** Computers whose login answered that they run Linux (true) or not, for this app run. */
+const linuxMachines = new Map<string, boolean>();
+
+async function isLinux(machineId: string): Promise<boolean> {
+  const known = linuxMachines.get(machineId);
+  if (known !== undefined) return known;
+  const marker = '__GHOSTEX_OS__';
+  const answer = await exec(machineId, `printf ${marker}; uname -s`, PROBE_TIMEOUT);
+  const linux = afterMarker(answer.stdout, marker, /^\w+$/u) === 'Linux';
+  if (answer.exitCode === 0) linuxMachines.set(machineId, linux);
+  return linux;
 }
 
 /**
@@ -290,14 +310,13 @@ function uploadNatively(machineId: string, localPath: string, remotePath: string
 }
 
 /**
- * Sends the file to a Windows computer in pieces, each one PowerShell command fed base64 on its stdin and bounded by
- * its own deadline; the computer's file length is checked after every piece. A failed upload removes what it left.
+ * Sends the file in pieces, each one command fed base64 on its stdin and bounded by its own deadline; the computer's
+ * file length is checked after every piece. A failed upload removes what it left.
  */
-async function uploadToWindows(
+async function uploadInPieces(
   machineId: string,
-  target: WindowsUploadTarget,
   localPath: string,
-  remotePath: string,
+  commands: { piece: (first: boolean) => string; cleanup: string },
 ): Promise<void> {
   const file = localFile(localPath);
   if (file === null) throw new OwnUploadError('other', 'the file is no longer on this phone');
@@ -305,10 +324,10 @@ async function uploadToWindows(
   let sent = 0;
   try {
     for (let first = true; ; first = false) {
-      const piece = await handle.readBytes(WINDOWS_UPLOAD_PIECE_BYTES);
+      const piece = await handle.readBytes(UPLOAD_PIECE_BYTES);
       if (piece.length === 0 && !first) break;
-      const command = windowsUploadPieceCommand(target, remotePath, first);
-      const timeoutMs = windowsPieceTimeoutMs(piece.length);
+      const command = commands.piece(first);
+      const timeoutMs = pieceTimeoutMs(piece.length);
       const result = readableResult(
         await logFailedCommand(
           machineId,
@@ -327,11 +346,11 @@ async function uploadToWindows(
           result.stderr.trim() || `the computer has ${length ?? 'none'} of the ${sent} bytes sent so far`,
         );
       }
-      if (piece.length < WINDOWS_UPLOAD_PIECE_BYTES) break;
+      if (piece.length < UPLOAD_PIECE_BYTES) break;
     }
   } catch (error) {
-    logAppEvent(`Upload: ${machineId}: Windows upload stopped after ${Math.round(sent / 1024)} KB`);
-    void exec(machineId, windowsUploadCleanupCommand(target, remotePath), 15_000).catch(() => undefined);
+    logAppEvent(`Upload: ${machineId}: upload stopped after ${Math.round(sent / 1024)} KB`);
+    void exec(machineId, commands.cleanup, 15_000).catch(() => undefined);
     throw error;
   } finally {
     handle.close();
@@ -342,6 +361,7 @@ export function forgetRemoteEnvironment(machineId: string): void {
   forgottenEnvs.add(machineId);
   environments.delete(machineId);
   resolved.delete(machineId);
+  linuxMachines.delete(machineId);
   verifiedThisConnection.delete(machineId);
   persistEnvironment(machineId, null);
 }
@@ -407,11 +427,11 @@ async function probeEnvironment(machineId: string): Promise<RemoteEnvironment> {
   const unix = await exec(machineId, "printf '__GHOSTEX_POSIX__'; uname -s", PROBE_TIMEOUT);
   if (unix.exitCode === 0 && /__GHOSTEX_POSIX__(Linux|Darwin)/u.test(unix.stdout)) return { kind: 'posix' };
   const windows = readableResult(await exec(machineId, powershellCommand(windowsEnvironmentProbe), PROBE_TIMEOUT));
-  const line = windows.stdout.split(/\r?\n/u).find((value) => value.startsWith('__GHOSTEX_REMOTE_WINDOWS__'));
-  if (windows.exitCode !== 0 || line === undefined) {
+  const line = afterMarker(windows.stdout, '__GHOSTEX_REMOTE_WINDOWS__', JSON_ANSWER);
+  if (windows.exitCode !== 0 || line === null) {
     throw new Error(windows.stderr.trim() || unix.stderr.trim() || 'Could not identify the remote SSH shell.');
   }
-  const settings = JSON.parse(line.slice('__GHOSTEX_REMOTE_WINDOWS__'.length)) as {
+  const settings = JSON.parse(line) as {
     backend?: string;
     distribution?: string;
   };
@@ -432,11 +452,7 @@ async function probeEnvironment(machineId: string): Promise<RemoteEnvironment> {
     ),
   );
   const wsl = parseRawProcessResult(raw, WSL_PROBE_MARKER);
-  const distribution = wsl.stdout
-    .split(/\r?\n/u)
-    .find((value) => value.startsWith('__GHOSTEX_WSL__'))
-    ?.slice('__GHOSTEX_WSL__'.length)
-    .trim();
+  const distribution = afterMarker(wsl.stdout, '__GHOSTEX_WSL__', /^[^%"$]+$/u);
   if (wsl.exitCode !== 0 || !distribution) {
     const detail = wslProbeFailureDetail(wsl.stderr, wsl.stdout);
     const message = detail.length > 0 ? `${FailureCopy.wslUnavailable}\n${detail}` : FailureCopy.wslUnavailable;
@@ -588,7 +604,7 @@ export async function remoteShellCommand(machineId: string, cwd?: string): Promi
 
 /**
  * The path `uploadOverLink` is given for `path` on the computer. Uploads to a Windows computer go through PowerShell
- * (`uploadToWindows`), which takes a WSL distribution's own Linux path, so only PowerShell paths change (forward
+ * (`uploadInPieces`), which takes a WSL distribution's own Linux path, so only PowerShell paths change (forward
  * slashes, as the phone hands them around).
  */
 export async function remoteUploadPath(machineId: string, path: string): Promise<string> {

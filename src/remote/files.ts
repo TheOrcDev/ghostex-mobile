@@ -1,3 +1,4 @@
+import { REMOTE_PATH_MARKER } from './loginText';
 import { powershellQuote, windowsStorage } from './powershell';
 
 export function windowsAttachmentPath(sanitizedName: string): string {
@@ -6,7 +7,7 @@ $directory=Join-Path ([IO.Path]::GetTempPath()) 'ghostex-mobile-attachments'
 [IO.Directory]::CreateDirectory($directory) | Out-Null
 $path=Join-Path $directory (([guid]::NewGuid().ToString('N')) + '-' + ${powershellQuote(sanitizedName)})
 [IO.File]::Open($path,[IO.FileMode]::CreateNew).Dispose()
-Write-Output $path
+Write-Output ('${REMOTE_PATH_MARKER}' + $path)
 `;
 }
 
@@ -19,7 +20,7 @@ for ($index=1; $index -le 100; $index++) {
   $path=Join-Path $directory (${powershellQuote(prefix)} + $suffix + ${powershellQuote(tail)})
   try {
     [IO.File]::Open($path,[IO.FileMode]::CreateNew).Dispose()
-    Write-Output $path
+    Write-Output ('${REMOTE_PATH_MARKER}' + $path)
     exit 0
   } catch [IO.IOException] { if (!(Test-Path -LiteralPath $path)) { throw } }
 }
