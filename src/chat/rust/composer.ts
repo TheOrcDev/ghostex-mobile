@@ -17,6 +17,7 @@ import { nextDraftVersion, randomUuid } from './host-records';
 import type { UserAction } from './actions';
 import { endAnswerHoldForSend } from '../native/transcript/answerHold';
 import { looksLikeSecret } from './secretLike';
+import { unsendMs } from '../../settingsSync/unsend';
 import { useTranscriptBottomStore } from '../native/transcript/bottomStore';
 import {
   findUploadTokens,
@@ -337,6 +338,7 @@ export class ComposerModel {
       type: mode,
       text: this.state.text,
       draftVersion: this.version(),
+      unsendMs: unsendMs(),
       ...(sendNow ? { sendNow } : {}),
       ...(interrupt ? { interrupt } : {}),
       ...(uploading ? { caret: firstAt ?? utf16Caret(sent, this.state.selection.end) } : {}),
