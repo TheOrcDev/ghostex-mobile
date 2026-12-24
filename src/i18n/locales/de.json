@@ -1991,5 +1991,13 @@
  "It needs the “Read your chats” permission to read this chat.": "Es fehlt die Berechtigung „Ihre Chats lesen“, um diesen Chat zu lesen.",
  "This extension stopped.": "Diese Erweiterung wurde angehalten.",
  "This extension took too long, so it was stopped.": "Diese Erweiterung hat zu lange gebraucht und wurde angehalten.",
- "{extension} didn't finish": "{extension} wurde nicht fertig"
+ "{extension} didn't finish": "{extension} wurde nicht fertig",
+ "Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box. Answers to an agent's question go right away. Syncs with your computers.": "Jede gesendete Nachricht wartet ein paar Sekunden, bevor der Agent sie bekommt. Tippe auf den Pfeil neben der Nachricht, um sie wieder ins Chatfeld zu holen. Antworten auf Fragen eines Agenten gehen sofort raus. Wird mit deinen Computern synchronisiert.",
+ "Every message you send waits a few seconds, so you can unsend it.": "Jede gesendete Nachricht wartet ein paar Sekunden, damit du sie zurückholen kannst.",
+ "How many seconds a message waits before the agent gets it, from 1 to 60.": "Wie viele Sekunden eine Nachricht wartet, bevor der Agent sie bekommt, von 1 bis 60.",
+ "Send now": "Jetzt senden",
+ "Turn off Unsend": "Zurückholen ausschalten",
+ "Unsend": "Zurückholen",
+ "Unsend for": "Zurückholen für",
+ "seconds": "Sekunden"
 }

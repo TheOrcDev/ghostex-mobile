@@ -2046,5 +2046,13 @@
  "It needs the “Read your chats” permission to read this chat.": "Bu sohbeti okumak için “Sohbetlerini oku” izni gerekiyor.",
  "This extension stopped.": "Bu eklenti durdu.",
  "This extension took too long, so it was stopped.": "Bu eklenti çok uzun sürdüğü için durduruldu.",
- "{extension} didn't finish": "{extension} tamamlanmadı"
+ "{extension} didn't finish": "{extension} tamamlanmadı",
+ "Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box. Answers to an agent's question go right away. Syncs with your computers.": "Gönderdiğiniz her mesaj, ajana ulaşmadan önce birkaç saniye bekler. Mesajı sohbet kutusuna geri getirmek için yanındaki oka dokunun. Ajanın sorularına verilen yanıtlar hemen gider. Bilgisayarlarınızla eşitlenir.",
+ "Every message you send waits a few seconds, so you can unsend it.": "Gönderdiğiniz her mesaj birkaç saniye bekler; böylece göndermeyi geri alabilirsiniz.",
+ "How many seconds a message waits before the agent gets it, from 1 to 60.": "Bir mesajın ajana ulaşmadan önce kaç saniye bekleyeceği, 1 ile 60 arası.",
+ "Send now": "Şimdi gönder",
+ "Turn off Unsend": "Göndermeyi geri al'ı kapat",
+ "Unsend": "Göndermeyi geri al",
+ "Unsend for": "Göndermeyi geri alma süresi",
+ "seconds": "saniye"
 }

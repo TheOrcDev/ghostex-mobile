@@ -2036,5 +2036,13 @@
  "It needs the “Read your chats” permission to read this chat.": "Potrzebuje uprawnienia „Odczyt czatów”, aby przeczytać ten czat.",
  "This extension stopped.": "To rozszerzenie zostało zatrzymane.",
  "This extension took too long, so it was stopped.": "To rozszerzenie działało zbyt długo i zostało zatrzymane.",
- "{extension} didn't finish": "Rozszerzenie {extension} nie dokończyło działania"
+ "{extension} didn't finish": "Rozszerzenie {extension} nie dokończyło działania",
+ "Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box. Answers to an agent's question go right away. Syncs with your computers.": "Każda wysłana wiadomość czeka kilka sekund, zanim dostanie ją agent. Dotknij strzałki obok wiadomości, aby wróciła do pola czatu. Odpowiedzi na pytania agenta są wysyłane od razu. Synchronizuje się z Twoimi komputerami.",
+ "Every message you send waits a few seconds, so you can unsend it.": "Każda wysłana wiadomość czeka kilka sekund, więc możesz cofnąć wysłanie.",
+ "How many seconds a message waits before the agent gets it, from 1 to 60.": "Ile sekund wiadomość czeka, zanim dostanie ją agent, od 1 do 60.",
+ "Send now": "Wyślij teraz",
+ "Turn off Unsend": "Wyłącz Cofnij wysłanie",
+ "Unsend": "Cofnij wysłanie",
+ "Unsend for": "Cofnij wysłanie przez",
+ "seconds": "s"
 }

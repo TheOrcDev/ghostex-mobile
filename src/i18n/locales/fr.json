@@ -1989,5 +1989,13 @@
  "It needs the “Read your chats” permission to read this chat.": "Il faut l'autorisation « Lire vos chats » pour lire ce chat.",
  "This extension stopped.": "Cette extension s'est arrêtée.",
  "This extension took too long, so it was stopped.": "Cette extension a mis trop de temps et a été arrêtée.",
- "{extension} didn't finish": "{extension} n'a pas terminé"
+ "{extension} didn't finish": "{extension} n'a pas terminé",
+ "Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box. Answers to an agent's question go right away. Syncs with your computers.": "Chaque message que vous envoyez attend quelques secondes avant d'arriver à l'agent. Touchez la flèche à côté du message pour le retrouver dans la zone de saisie du chat. Les réponses aux questions d'un agent partent tout de suite. Synchronisé avec vos ordinateurs.",
+ "Every message you send waits a few seconds, so you can unsend it.": "Chaque message que vous envoyez attend quelques secondes, pour que vous puissiez annuler l'envoi.",
+ "How many seconds a message waits before the agent gets it, from 1 to 60.": "Nombre de secondes d'attente avant qu'un message arrive à l'agent, de 1 à 60.",
+ "Send now": "Envoyer maintenant",
+ "Turn off Unsend": "Désactiver Annuler l'envoi",
+ "Unsend": "Annuler l'envoi",
+ "Unsend for": "Annuler l'envoi pendant",
+ "seconds": "secondes"
 }

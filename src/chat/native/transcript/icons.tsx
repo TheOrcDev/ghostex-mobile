@@ -292,6 +292,10 @@ const GLYPHS = {
     'M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
   ],
   /** A table's ⋯ copy menu (`Markdown.tsx`), the desktop's titlebar/dots.svg. */
+  'circle-off': [
+    'M20.042 16.045a9 9 0 0 0 -12.087 -12.087m-2.318 1.677a9 9 0 1 0 12.725 12.73',
+    'M3 3l18 18',
+  ],
   dots: [
     'M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',
     'M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0',

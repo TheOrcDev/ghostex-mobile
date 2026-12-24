@@ -2056,5 +2056,13 @@
  "It needs the “Read your chats” permission to read this chat.": "需要“读取你的聊天”权限才能读取此聊天。",
  "This extension stopped.": "此扩展已停止。",
  "This extension took too long, so it was stopped.": "此扩展耗时过长，已被停止。",
- "{extension} didn't finish": "{extension} 未完成"
+ "{extension} didn't finish": "{extension} 未完成",
+ "Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box. Answers to an agent's question go right away. Syncs with your computers.": "你发送的每条消息都会先等几秒再交给智能体。轻点消息旁的箭头，即可让它回到聊天框。对智能体提问的回答会立即发送。会与你的电脑同步。",
+ "Every message you send waits a few seconds, so you can unsend it.": "你发送的每条消息都会先等几秒，这样你可以撤回它。",
+ "How many seconds a message waits before the agent gets it, from 1 to 60.": "消息在交给智能体之前等待多少秒，范围 1 到 60。",
+ "Send now": "立即发送",
+ "Turn off Unsend": "关闭撤回",
+ "Unsend": "撤回",
+ "Unsend for": "撤回时限",
+ "seconds": "秒"
 }
