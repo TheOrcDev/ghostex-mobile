@@ -23,8 +23,11 @@ import {
   findUploadTokens,
   insertUploadTokens,
   landedReferences,
+  nextReferenceLabel,
+  referenceNoun,
   replaceUploadToken,
   stripUploadTokens,
+  uploadPath,
   type UploadTokenState,
 } from './uploadTokens';
 
@@ -464,6 +467,32 @@ export class ComposerModel {
     // The box takes the keyboard after a pick, as it did when the reference landed.
     this.hooks.onFocusRequested();
     return uploads.map((upload) => upload.token);
+  }
+
+  /**
+   * The picture `reference` (its whole `[label](path)`) is being uploaded again as `name`, marked up: its reference
+   * becomes a stand-in with the same label where it stands, so "Image #2" stays "Image #2". Answers the stand-in's
+   * token for `attachFiles`, or null when the reference has left the text.
+   */
+  replaceWithUpload(reference: string, name: string): number | null {
+    const text = this.state.text;
+    const start = text.indexOf(reference);
+    const label = /^\[((?:\\.|[^\]\\\r\n])*)\]\(/u.exec(reference)?.[1];
+    if (start < 0 || label === undefined) return null;
+    for (const entry of findUploadTokens(text)) this.lastUploadToken = Math.max(this.lastUploadToken, entry.token);
+    const token = ++this.lastUploadToken;
+    const standIn = `[${label.trim().length > 0 ? label : nextReferenceLabel(text, referenceNoun(name))}](${uploadPath(token)})`;
+    const end = start + reference.length;
+    const shift = standIn.length - reference.length;
+    const map = (offset: number): number =>
+      offset <= start ? offset : offset >= end ? offset + shift : start + standIn.length;
+    const { selection } = this.state;
+    this.set({
+      uploadTokens: { ...this.state.uploadTokens, [token]: 'uploading' },
+      selection: { start: map(selection.start), end: map(selection.end) },
+    });
+    this.write(text.slice(0, start) + standIn + text.slice(end), null);
+    return token;
   }
 
   /** A long paste that looks like a key went in as the file at `path` (its stand-in's, then the landed one). */

@@ -304,6 +304,7 @@
  "Apr": "4月",
  "Archive": "归档",
  "Are you sure?": "确定吗？",
+ "Arrow": "箭头",
  "Arrow down": "向下箭头",
  "Arrow left": "向左箭头",
  "Arrow right": "向右箭头",
@@ -3474,5 +3475,17 @@
  "Screen sharing isn't included": "不包含屏幕共享",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "那台电脑上的 Ghostex 没有屏幕共享功能。请更新那里的 Ghostex，然后重试。",
  "Copy report": "复制报告",
- "Copy fix steps": "复制修复步骤"
+ "Copy fix steps": "复制修复步骤",
+ "Couldn't open the picture": "无法打开图片",
+ "Couldn't save the picture": "无法保存图片",
+ "Crop": "裁剪",
+ "Discard": "放弃",
+ "Mark up": "标注",
+ "Mark up closed": "标注已关闭",
+ "Rectangle": "矩形",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "手机内存不足。图片仍在聊天框中，但没有你的绘制内容。",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "这部手机无法在这类图片上绘制。图片仍在聊天框中。",
+ "Type your text": "输入文字",
+ "Yellow": "黄色",
+ "Your drawing is still here. Try Save again.": "你的绘制内容还在。请再次点按保存。"
 }

@@ -304,6 +304,7 @@
  "Apr": "4月",
  "Archive": "アーカイブ",
  "Are you sure?": "よろしいですか?",
+ "Arrow": "矢印",
  "Arrow down": "下矢印",
  "Arrow left": "左矢印",
  "Arrow right": "右矢印",
@@ -3474,5 +3475,17 @@
  "Screen sharing isn't included": "画面共有が含まれていません",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "そのコンピューターの Ghostex には画面共有がありません。Ghostex をアップデートしてから、もう一度お試しください。",
  "Copy report": "レポートをコピー",
- "Copy fix steps": "修正手順をコピー"
+ "Copy fix steps": "修正手順をコピー",
+ "Couldn't open the picture": "画像を開けませんでした",
+ "Couldn't save the picture": "画像を保存できませんでした",
+ "Crop": "切り抜き",
+ "Discard": "破棄",
+ "Mark up": "書き込む",
+ "Mark up closed": "書き込み画面が閉じました",
+ "Rectangle": "四角形",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "スマホのメモリが足りませんでした。画像は書き込みなしでチャット欄に残っています。",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "このスマホではこの種類の画像に書き込めません。画像はチャット欄に残っています。",
+ "Type your text": "文字を入力",
+ "Yellow": "黄",
+ "Your drawing is still here. Try Save again.": "書き込みは残っています。もう一度保存してください。"
 }

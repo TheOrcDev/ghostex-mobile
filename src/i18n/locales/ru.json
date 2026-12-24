@@ -304,6 +304,7 @@
  "Apr": "Апр",
  "Archive": "Архив",
  "Are you sure?": "Вы уверены?",
+ "Arrow": "Стрелка",
  "Arrow down": "Стрелка вниз",
  "Arrow left": "Стрелка влево",
  "Arrow right": "Стрелка вправо",
@@ -3474,5 +3475,17 @@
  "Screen sharing isn't included": "Показ экрана не входит в эту версию",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "В Ghostex на том компьютере нет показа экрана. Обновите там Ghostex и повторите попытку.",
  "Copy report": "Копировать отчёт",
- "Copy fix steps": "Копировать шаги исправления"
+ "Copy fix steps": "Копировать шаги исправления",
+ "Couldn't open the picture": "Не удалось открыть картинку",
+ "Couldn't save the picture": "Не удалось сохранить картинку",
+ "Crop": "Обрезка",
+ "Discard": "Не сохранять",
+ "Mark up": "Сделать пометки",
+ "Mark up closed": "Пометки закрылись",
+ "Rectangle": "Прямоугольник",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Телефону не хватило памяти. Картинка осталась в поле чата, но без вашего рисунка.",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "На этом телефоне нельзя рисовать на картинке такого типа. Она осталась в поле чата.",
+ "Type your text": "Введите текст",
+ "Yellow": "Жёлтый",
+ "Your drawing is still here. Try Save again.": "Ваш рисунок на месте. Нажмите «Сохранить» ещё раз."
 }

@@ -195,6 +195,10 @@ const GLYPHS = {
     ],
   },
   /** "Back to open" on a For later row (desktop `titlebar/arrow-back-up.svg`). */
+  /** Mark up's tools (desktop `capture/crop.svg`, `rectangle.svg` and `text.svg`). */
+  crop: { paths: ['M8 5v10a1 1 0 0 0 1 1h10', 'M5 8h10a1 1 0 0 1 1 1v10'] },
+  rectangle: { paths: ['M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z'] },
+  text: { paths: ['M6 4h12', 'M12 4v16'] },
   'arrow-back-up': { paths: ['M9 14l-4 -4l4 -4', 'M5 10h11a4 4 0 1 1 0 8h-1'] },
   /** An already-opened page row's read indicator (desktop `titlebar/mail-opened.svg`). */
   'mail-opened': { paths: ['M3 9l9 6l9 -6l-9 -6l-9 6', 'M21 9v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10', 'M3 19l6 -6', 'M15 13l6 6'] },

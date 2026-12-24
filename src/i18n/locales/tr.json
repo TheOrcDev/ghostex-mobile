@@ -304,6 +304,7 @@
  "Apr": "Nis",
  "Archive": "Arşivle",
  "Are you sure?": "Emin misiniz?",
+ "Arrow": "Ok",
  "Arrow down": "Aşağı ok",
  "Arrow left": "Sol ok",
  "Arrow right": "Sağ ok",
@@ -3474,5 +3475,17 @@
  "Screen sharing isn't included": "Ekran paylaşımı dahil değil",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "O bilgisayardaki Ghostex'te ekran paylaşımı yok. Orada Ghostex'i güncelleyin ve tekrar deneyin.",
  "Copy report": "Raporu kopyala",
- "Copy fix steps": "Düzeltme adımlarını kopyala"
+ "Copy fix steps": "Düzeltme adımlarını kopyala",
+ "Couldn't open the picture": "Resim açılamadı",
+ "Couldn't save the picture": "Resim kaydedilemedi",
+ "Crop": "Kırp",
+ "Discard": "Vazgeç",
+ "Mark up": "İşaretle",
+ "Mark up closed": "İşaretleme kapandı",
+ "Rectangle": "Dikdörtgen",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Telefonun belleği yetmedi. Resim hâlâ sohbet kutusunda, çiziminiz olmadan.",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Bu telefon bu tür resmin üzerine çizemiyor. Resim hâlâ sohbet kutusunda.",
+ "Type your text": "Metni yaz",
+ "Yellow": "Sarı",
+ "Your drawing is still here. Try Save again.": "Çiziminiz hâlâ burada. Kaydet'i yeniden deneyin."
 }

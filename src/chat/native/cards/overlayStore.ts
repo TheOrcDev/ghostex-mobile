@@ -24,6 +24,8 @@ export type ChatImage = {
   alt?: string;
   copyPath?: string;
   fileName?: string;
+  /** The chat box's own picture: its whole reference in the draft (`[label](path)`), which Mark up's Save replaces. */
+  draftReference?: string;
   [key: string]: unknown;
 };
 

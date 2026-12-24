@@ -304,6 +304,7 @@
  "Apr": "Apr",
  "Archive": "Arsip",
  "Are you sure?": "Anda yakin?",
+ "Arrow": "Panah",
  "Arrow down": "Panah bawah",
  "Arrow left": "Panah kiri",
  "Arrow right": "Panah kanan",
@@ -3474,5 +3475,17 @@
  "Screen sharing isn't included": "Berbagi layar tidak disertakan",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex di komputer itu tidak memiliki berbagi layar. Perbarui Ghostex di sana, lalu coba lagi.",
  "Copy report": "Salin laporan",
- "Copy fix steps": "Salin langkah perbaikan"
+ "Copy fix steps": "Salin langkah perbaikan",
+ "Couldn't open the picture": "Gambar tidak dapat dibuka",
+ "Couldn't save the picture": "Gambar tidak dapat disimpan",
+ "Crop": "Pangkas",
+ "Discard": "Buang",
+ "Mark up": "Coret gambar",
+ "Mark up closed": "Coret gambar tertutup",
+ "Rectangle": "Persegi",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "Memori ponsel tidak cukup. Gambarnya masih ada di kotak chat, tanpa coretan Anda.",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Ponsel ini tidak dapat menggambar di jenis gambar ini. Gambarnya masih ada di kotak chat.",
+ "Type your text": "Ketik teks Anda",
+ "Yellow": "Kuning",
+ "Your drawing is still here. Try Save again.": "Coretan Anda masih ada. Coba Simpan lagi."
 }

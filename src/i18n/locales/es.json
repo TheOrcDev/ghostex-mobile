@@ -303,6 +303,7 @@
  "Apr": "abr",
  "Archive": "Archivar",
  "Are you sure?": "¿Seguro?",
+ "Arrow": "Flecha",
  "Arrow down": "Flecha abajo",
  "Arrow left": "Flecha izquierda",
  "Arrow right": "Flecha derecha",
@@ -3473,5 +3474,17 @@
  "Screen sharing isn't included": "No incluye pantalla compartida",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "El Ghostex de ese equipo no puede compartir la pantalla. Actualiza Ghostex allí e inténtalo de nuevo.",
  "Copy report": "Copiar informe",
- "Copy fix steps": "Copiar pasos para arreglarlo"
+ "Copy fix steps": "Copiar pasos para arreglarlo",
+ "Couldn't open the picture": "No se pudo abrir la imagen",
+ "Couldn't save the picture": "No se pudo guardar la imagen",
+ "Crop": "Recortar",
+ "Discard": "Descartar",
+ "Mark up": "Anotar",
+ "Mark up closed": "Se cerró la anotación",
+ "Rectangle": "Rectángulo",
+ "The phone ran out of memory for it. The picture is still in the chat box, without your drawing.": "El teléfono se quedó sin memoria. La imagen sigue en el cuadro de chat, sin tu dibujo.",
+ "This phone cannot draw on this kind of picture. It is still in the chat box.": "Este teléfono no puede dibujar en este tipo de imagen. Sigue en el cuadro de chat.",
+ "Type your text": "Escribe el texto",
+ "Yellow": "Amarillo",
+ "Your drawing is still here. Try Save again.": "Tu dibujo sigue aquí. Pulsa Guardar otra vez."
 }
