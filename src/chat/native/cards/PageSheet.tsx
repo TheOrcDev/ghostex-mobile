@@ -31,6 +31,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import * as IntentLauncher from 'expo-intent-launcher';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -61,6 +62,7 @@ import { ShareLinkSheet } from '../../../sharing/ShareLinkSheet';
 import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers, queuePageChange } from './pageAnswers';
+import { PageChangeBox, answersOf, pageChangePlace, type PageChangeAnswers, type PageChangePlace } from './PageChangeBox';
 import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
@@ -68,6 +70,7 @@ import {
   PAGE_SCRIPT,
   PENDING_DRAFT_SCRIPT,
   RELOAD_SCRIPT,
+  changeBoxScript,
   pageIdOfPath,
   readPageMessage,
   resendScript,
@@ -264,6 +267,16 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
   /** The page's theme while the reader may switch it (the ⋯ menu's Dark and Light), as the page says. */
   const [pageTheme, setPageTheme] = useState<'dark' | 'light' | null>(null);
   useEffect(() => setPageTheme(null), [pageId]);
+  /** The page's "Ask for changes" box, under it (`PageChangeBox.tsx`). */
+  const [changeBox, setChangeBox] = useState<PageChangePlace | null>(null);
+  const [changeAnswers, setChangeAnswers] = useState<PageChangeAnswers>({});
+  const [changeFocus, setChangeFocus] = useState(0);
+  const openingBox = useRef(false);
+  const [pageHeight, setPageHeight] = useState(0);
+  useEffect(() => {
+    openingBox.current = false;
+    setChangeBox(null);
+  }, [page, pageId]);
   const [refreshing, setRefreshing] = useState(false);
   const refreshingRef = useRef(false);
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
@@ -543,11 +556,51 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
     });
   }, [keepPendingDraft, onHide, pageId, title]);
 
+  const closeChangeBox = useCallback(() => {
+    setChangeBox(null);
+    webviewRef.current?.injectJavaScript(changeBoxScript('cancelled'));
+  }, []);
+
+  /** The page's "Ask for changes" button or menu row, and its newer answers while the box is open. */
+  const changeBoxAsked = useCallback(
+    (message: { type: string; path: string; toggle: boolean; answers: unknown }) => {
+      if (page === null || pageId === null || pageIdOfPath(message.path) !== pageId) return;
+      const asks = message.type === 'askChanges';
+      if (changeBox !== null) {
+        if (asks && message.toggle) {
+          closeChangeBox();
+          return;
+        }
+        setChangeAnswers(answersOf(message.answers));
+        // Again after the page was loaded anew under the open box.
+        webviewRef.current?.injectJavaScript(changeBoxScript('open'));
+        if (asks) setChangeFocus((count) => count + 1);
+        return;
+      }
+      if (!asks || openingBox.current) return;
+      openingBox.current = true;
+      setChangeAnswers(answersOf(message.answers));
+      void pageChangePlace(machineRef.current, page, pageId)
+        .catch(() => null)
+        .then((place) => {
+          // Closed, or another page, meanwhile.
+          if (!openingBox.current) return;
+          openingBox.current = false;
+          webviewRef.current?.injectJavaScript(changeBoxScript(place === null ? 'unavailable' : 'open'));
+          if (place === null) return;
+          setChangeBox(place);
+          setChangeFocus((count) => count + 1);
+        });
+    },
+    [changeBox, closeChangeBox, page, pageId],
+  );
+
   /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
   const backPressed = useCallback(() => {
-    if (armed) close();
+    if (changeBox !== null) closeChangeBox();
+    else if (armed) close();
     else setArmed(true);
-  }, [armed, close]);
+  }, [armed, changeBox, close, closeChangeBox]);
 
   /** Publishes the file again under the same address, then reloads where the reader was. */
   const refresh = useCallback(async () => {
@@ -655,12 +708,13 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
       else if (message.type === 'submit') handOff(message.path, message.body, message.title);
       else if (message.type === 'change')
         handOff(message.path, message.body, message.title, { id: message.changeId, note: message.note });
+      else if (message.type === 'askChanges' || message.type === 'askChangesAnswers') changeBoxAsked(message);
       else if (message.type === 'dictate') askDictation(message.action);
       else if (message.type === 'blurredArt') receiveBlurredArt(message);
       else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
       else close();
     },
-    [askDictation, close, handOff, heldLinkMenu, receiveBlurredArt],
+    [askDictation, changeBoxAsked, close, handOff, heldLinkMenu, receiveBlurredArt],
   );
 
   if (page === null) return null;
@@ -676,8 +730,10 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <View
-        style={[styles.sheet, safe.page]}
+      <KeyboardAvoidingContainer
+        // The chat box under the page keeps the bottom inset, and on iPhone the keyboard's lift, itself.
+        enabled={changeBox !== null && Platform.OS === 'android'}
+        style={[styles.sheet, safe.page, changeBox !== null && { paddingBottom: 0 }]}
         onLayout={(event) => {
           const { width, height } = event.nativeEvent.layout;
           setMeasuredSheetSize((prev) => (prev?.width === width && prev.height === height ? prev : { width, height }));
@@ -802,6 +858,7 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
             const { x, y, height } = event.nativeEvent.layout;
             setPageBottom(y + height);
             setMeasuredPageOrigin((prev) => (prev?.x === x && prev.y === y ? prev : { x, y }));
+            if (changeBox === null) setPageHeight(height);
           }}
         >
           <View testID="page-area" style={[styles.page, pageInset > 0 && { marginBottom: pageInset }]}>
@@ -876,7 +933,24 @@ export function PageSheet({ chat, machine, page, starredPages, inChat, onClose, 
             ) : null}
           </View>
         </View>
-      </View>
+        {changeBox !== null ? (
+          <PageChangeBox
+            key={changeBox.pageId}
+            place={changeBox}
+            title={title.length > 0 ? title : 'Live page'}
+            answers={changeAnswers}
+            room={Math.round((pageHeight || windowDims.height) * 0.6)}
+            focusRequestId={changeFocus}
+            onSent={() => {
+              webviewRef.current?.injectJavaScript(changeBoxScript('asked'));
+              setPictures(null);
+              sendingRef.current = null;
+              onClose();
+            }}
+            onCancel={closeChangeBox}
+          />
+        ) : null}
+      </KeyboardAvoidingContainer>
       {/* Inside the sheet's modal so it opens over the page, which stays open underneath. */}
       <ImageViewerModal chat={chat} viewer={pictures} onChange={setPictures} />
       {canShare && pageId !== null ? (

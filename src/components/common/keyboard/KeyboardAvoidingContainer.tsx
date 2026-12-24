@@ -54,12 +54,15 @@ export type KeyboardAvoidingContainerProps = ViewProps & {
    * squeezed into the space above the keyboard would otherwise grow up under it.
    */
   safeAreaTop?: boolean;
+  /** False: only a frame for now, whose content does not mind the keyboard. */
+  enabled?: boolean;
 };
 
 export default function KeyboardAvoidingContainer({
   style,
   onLayout,
   safeAreaTop = false,
+  enabled = true,
   ...props
 }: KeyboardAvoidingContainerProps) {
   const keyboard = useKeyboardOverlap();
@@ -77,7 +80,7 @@ export default function KeyboardAvoidingContainer({
         safeAreaTop ? { paddingTop: stylePadding(style, 'paddingTop') + frame.paddingTop } : null,
         safeAreaTop && frame.paddingLeft > 0 ? { paddingLeft: stylePadding(style, 'paddingLeft') + frame.paddingLeft } : null,
         safeAreaTop && frame.paddingRight > 0 ? { paddingRight: stylePadding(style, 'paddingRight') + frame.paddingRight } : null,
-        keyboard.overlap > 0 ? { paddingBottom: stylePadding(style, 'paddingBottom') + keyboard.overlap } : null,
+        enabled && keyboard.overlap > 0 ? { paddingBottom: stylePadding(style, 'paddingBottom') + keyboard.overlap } : null,
       ]}
     />
   );
