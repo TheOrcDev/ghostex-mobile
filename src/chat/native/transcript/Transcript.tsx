@@ -667,15 +667,15 @@ export function NativeTranscript({ chat, items, main = true, active = true, sess
     const question = questionRetry.current;
     questionRetry.current = false;
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-    setTimeout(
-      () =>
-        listRef.current?.scrollToIndex(
-          question
-            ? { index: info.index, viewPosition: 0, animated: false }
-            : { index: info.index, viewPosition: 0.5, animated: true },
-        ),
-      120,
-    );
+    setTimeout(() => {
+      // The transcript can get shorter in this wait, and scrollToIndex throws past its last row.
+      if (info.index >= dataRef.current.length) return;
+      listRef.current?.scrollToIndex(
+        question
+          ? { index: info.index, viewPosition: 0, animated: false }
+          : { index: info.index, viewPosition: 0.5, animated: true },
+      );
+    }, 120);
   }, []);
 
   let body: ReactNode;
