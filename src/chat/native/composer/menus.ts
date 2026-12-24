@@ -273,6 +273,11 @@ export const TRIGGER_ROWS: readonly MenuRow[] = [
   },
 ];
 
+/** The `/` `@` `+` pickers, each typing its character into the chat box. */
+export function triggerRows(ready: boolean): MenuRow[] {
+  return TRIGGER_ROWS.map((row) => ({ ...row, disabled: !ready }));
+}
+
 export function sendMenuRows({
   sendWillQueue,
   ready,
@@ -289,7 +294,7 @@ export function sendMenuRows({
   hasText: boolean;
   working: boolean;
 }): MenuRow[] {
-  const rows: MenuRow[] = TRIGGER_ROWS.map((row) => ({ ...row, disabled: !ready }));
+  const rows = triggerRows(ready);
   if (!hasDraft) return rows;
   rows.push({ separator: true });
   if (sendWillQueue) {

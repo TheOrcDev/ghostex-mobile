@@ -112,6 +112,8 @@ export type RowNesting = {
    * older-threads row reads "N finished threads" (gx-core `RowNesting::finished_threads`).
    */
   finishedThreads: number;
+  /** Every one of its older threads is a subworker, so that row says subworkers (gx-core `RowNesting::older_are_subworkers`). */
+  olderAreSubworkers: boolean;
   /**
    * On a coordinator row: its threads whose merged-PR Clean up / Keep offer its banner answers for all of them at once
    * (`offerInBanner`, gx-core `RowNesting::cleanup_offers`).
@@ -327,6 +329,14 @@ function isBusyThread(session: GhostexSession): boolean {
  * CDXC:WorkMode 2026-11-20 SEE-ALSO: the user's decision in server/src/server/work_cleanup_threads.rs (Q4286, B and C): finished threads fold away behind the coordinator's older-threads row however recently they were active, the row reads "N finished threads" while every thread it holds is finished, and a coordinator's merged-PR offers go in one "N merged worktrees" banner after its threads (`offerInBanner`; drawn by src/components/sessions/CleanupBanner.tsx, the desktop's in apps/desktop/src/app/native_sidebar/cleanup_banner.rs).
  */
 export function isFinishedThread(session: GhostexSession, capabilities: GhostexSummaryCapabilities): boolean {
+  // A subworker has no PR to wait for: it is finished once it rests, unseen reply or not (gx-core `is_finished_thread`).
+  if (session.isSubworker) {
+    return (
+      !isBusyThread(session) &&
+      !needsUserOnly(session) &&
+      !hasQuestion(session.pendingQuestionCount, capabilities.awaitingAnswer && session.awaitingAnswer)
+    );
+  }
   const work = session.work;
   if (work === undefined || !(work.cleanedUp || work.pullRequestState === 'merged')) return false;
   const needsYou =
@@ -338,6 +348,7 @@ export function isFinishedThread(session: GhostexSession, capabilities: GhostexS
 
 /** A thread an expanded coordinator lists without its "N older threads" row; a finished one never is. */
 function isRecentThread(session: GhostexSession, nowMs: number, capabilities: GhostexSummaryCapabilities): boolean {
+  if (session.isSubworker) return !isFinishedThread(session, capabilities);
   if (isBusyThread(session)) return true;
   if (isFinishedThread(session, capabilities)) return false;
   const activeAt = Date.parse(session.lastActiveAt);
@@ -570,9 +581,11 @@ export function nestCoordinatorThreads<S>(
   const foldedOf = sessions.map(() => false);
   const sectionOfRow = [...baseSections];
   // A lead (lead links) folds like a coordinator but has no "N older threads" row, so all its linked sessions stay
-  // listed while it is open (gx-core threads.rs).
+  // listed while it is open; only its finished subworkers wait behind one (gx-core threads.rs).
   const leadParent = sessions.map((session) => session.isLead === true && !session.isCoordinator);
-  // The coordinator banner's counts over its direct threads, folded or not (a lead has none).
+  const tucks = (parent: number, child: number): boolean =>
+    isOlder[child] && (!leadParent[parent] || sessions[child].isSubworker === true);
+  // The coordinator banner's counts over its direct threads, folded or not (a lead has only finished subworkers).
   type Banner = {
     offers: number;
     autoCleaned: number;
@@ -584,7 +597,6 @@ export function nestCoordinatorThreads<S>(
   const banners = new Map<number, Banner>();
   const inBanner = sessions.map(() => false);
   for (const [parent, list] of children) {
-    if (leadParent[parent]) continue;
     const banner: Banner = {
       offers: 0,
       autoCleaned: 0,
@@ -595,6 +607,8 @@ export function nestCoordinatorThreads<S>(
     };
     for (const child of list) {
       const thread = sessions[child];
+      if (tucks(parent, child) && isFinishedThread(thread, capabilities)) banner.finished += 1;
+      if (leadParent[parent]) continue;
       if (offerInBanner(thread, sessions[parent])) {
         inBanner[child] = true;
         banner.offers += 1;
@@ -609,12 +623,11 @@ export function nestCoordinatorThreads<S>(
         banner.autoCleaned += 1;
         if (autoCleaned) banner.autoCleanedUndo += 1;
       }
-      if (isOlder[child] && isFinishedThread(thread, capabilities)) banner.finished += 1;
     }
     banners.set(parent, banner);
   }
   const hidden = (parent: number, child: number): boolean =>
-    !leadParent[parent] && !olderShown.has(keys[parent]) && isOlder[child];
+    !olderShown.has(keys[parent]) && tucks(parent, child);
   const threadsOf = (index: number): TreeChildren<number> => {
     const list = children.get(index) ?? [];
     return { list, drawn: list.filter((child) => !hidden(index, child)).length, open: !isCollapsed[index] };
@@ -641,7 +654,8 @@ export function nestCoordinatorThreads<S>(
         threadCount: list.length,
         collapsed: isCollapsed[index],
         folded: foldedOf[index],
-        olderThreads: leadParent[index] ? 0 : list.filter((child) => isOlder[child]).length,
+        olderThreads: list.filter((child) => tucks(index, child)).length,
+        olderAreSubworkers: list.every((child) => sessions[child].isSubworker === true || !tucks(index, child)),
         olderShown: olderShown.has(keys[index]),
         finishedThreads: banners.get(index)?.finished ?? 0,
         cleanupOffers: banners.get(index)?.offers ?? 0,

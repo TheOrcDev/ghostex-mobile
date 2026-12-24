@@ -14,17 +14,30 @@ export function isObject(value: unknown): value is JsonObject {
 }
 
 /** Treat JSON nulls as missing; stringify scalars like the Android parser does. */
+/** A thread, or a subworker (`isSubworker`), on another computer; `startedByCoordinator` on a subworker under a coordinator. */
+export type RemoteThreadRef = {
+  globalRef: string;
+  threadState: string;
+  isSubworker?: true;
+  startedByCoordinator?: true;
+};
+
 /** A coordinator's `coordinatorRemoteThreads`, each by the `globalRef` its own computer lists it under. */
-export function parseRemoteThreads(value: unknown): Array<{ globalRef: string; threadState: string }> {
+export function parseRemoteThreads(value: unknown): RemoteThreadRef[] {
   if (!Array.isArray(value)) return [];
-  const threads: Array<{ globalRef: string; threadState: string }> = [];
+  const threads: RemoteThreadRef[] = [];
   for (const entry of value) {
     if (!isObject(entry)) continue;
     const serverId = trimmedValue(entry, 'serverId');
     const projectId = trimmedValue(entry, 'projectId');
     const sessionId = trimmedValue(entry, 'sessionId');
     if (serverId === '' || projectId === '' || sessionId === '') continue;
-    threads.push({ globalRef: `${serverId}:${projectId}:${sessionId}`, threadState: trimmedValue(entry, 'threadState') });
+    threads.push({
+      globalRef: `${serverId}:${projectId}:${sessionId}`,
+      threadState: trimmedValue(entry, 'threadState'),
+      ...(entry.isSubworker === true ? { isSubworker: true as const } : {}),
+      ...(entry.startedByCoordinator === true ? { startedByCoordinator: true as const } : {}),
+    });
   }
   return threads;
 }

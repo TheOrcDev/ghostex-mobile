@@ -58,6 +58,8 @@ export type UnifiedCrew = {
   containsActive: boolean;
   /** Its older threads that are finished (`RowNesting.finishedThreads`). */
   finished: number;
+  /** Every one of its older threads is a subworker (`RowNesting.olderAreSubworkers`). */
+  olderAreSubworkers: boolean;
   /** What its merged-worktrees banner says (`RowNesting.cleanupOffers`, `autoCleaned`). */
   cleanupOffers: number;
   autoCleaned: number;
@@ -96,12 +98,14 @@ function isBusy(session: UnifiedSessionInput): boolean {
 
 /** Its PR is merged (or its worktree was cleaned up for it), and it neither works nor waits on the user (gx-core `is_finished_thread`). */
 function isFinished(session: UnifiedSessionInput): boolean {
+  if (session.isSubworker) return !isBusy(session) && session.needsUserOnly !== true && !session.hasQuestion;
   const work = session.work;
   if (work === undefined || !(work.cleanedUp || work.pullRequestState === 'merged')) return false;
   return !isBusy(session) && !session.awaitingApproval && !session.hasQuestion && session.activity !== 'attention';
 }
 
 function isRecent(session: UnifiedSessionInput, nowMs: number): boolean {
+  if (session.isSubworker) return !isFinished(session);
   return (
     isBusy(session) ||
     (!isFinished(session) && session.lastInteractionMs !== null && session.lastInteractionMs + RECENT_THREAD_MS > nowMs)
@@ -235,7 +239,7 @@ export function nestUnifiedRows<S>(
     const facts: Subtree = {
       matched: row.matched,
       listed:
-        isLeadLinked(session) ||
+        (isLeadLinked(session) && !session.isSubworker) ||
         isRecent(session, nowMs) ||
         needsYou(session) ||
         session.isFocused === true ||
@@ -298,10 +302,11 @@ export function nestUnifiedRows<S>(
       autoKept: 0,
       autoKeptReasons: [] as string[],
     };
+    const olderAreSubworkers = row.threads.every((child) => child.shown || child.session.isSubworker === true);
     for (const child of row.threads) {
       const work = child.session.work;
+      if (!child.shown && isFinished(child.session) && (!leadParent || child.session.isSubworker)) banner.finished += 1;
       if (!leadParent) {
-        if (!child.shown && isFinished(child.session)) banner.finished += 1;
         // gx-core `offer_in_banner`: answered for all at once, by the coordinator's computer.
         child.cleanupInBanner = work?.offerCleanup === true && work.offerCleanupAll && child.machine === row.machine;
         if (child.cleanupInBanner) {
@@ -330,7 +335,7 @@ export function nestUnifiedRows<S>(
       child.shown =
         narrowed || forced
           ? child.subtreeMatched
-          : leadParent
+          : leadParent && !child.session.isSubworker
             ? true
             : listedChild || olderShown || (narrowingHere && child.subtreeMatched);
     }
@@ -381,7 +386,8 @@ export function nestUnifiedRows<S>(
       older: total - listed,
       olderShown,
       heldOpen: matchBelow && (narrowed || query),
-      olderRow: !leadParent && open && !narrowed && !forced && total > listed,
+      olderAreSubworkers,
+      olderRow: open && !narrowed && !forced && total > listed,
       badge: badgeOf(tally),
       foldedStatus,
       teamStatus,
@@ -447,6 +453,7 @@ export function nestingAt<S>(row: UnifiedRow<S>, spot: TreeSpot = TREE_ROOT): Ro
     olderThreads: crew !== null && crew.olderRow ? crew.older : 0,
     olderShown: crew?.olderShown ?? false,
     finishedThreads: crew !== null && crew.olderRow ? crew.finished : 0,
+    olderAreSubworkers: crew?.olderAreSubworkers ?? false,
     cleanupOffers: crew?.cleanupOffers ?? 0,
     autoCleaned: crew?.autoCleaned ?? 0,
     autoCleanedUndo: crew?.autoCleanedUndo ?? 0,

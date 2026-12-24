@@ -24,7 +24,30 @@ export const CHIEF_LABEL = 'Ghostex AI';
  */
 export const CHIEF_NAME = 'Ghostex AI';
 
-/** What Change Agent asks first, from its row and from its chat's model picker. */
+/**
+ * Whether the computer's Ghostex AI keeps its chat when its agent changes (`ghostex chief status`): the phone then asks
+ * only while the agent works. An older computer starts a new chat, which asks first.
+ */
+export function chiefChangesAgentInPlace(json: Record<string, unknown> | null): boolean {
+  return json?.changesAgentInPlace === true;
+}
+
+/** Why `ghostex chief set-agent --ask` did not change the agent yet, or null when it did. */
+export function chiefSetAgentAsks(json: Record<string, unknown> | null): 'working' | 'newChat' | null {
+  if (json?.status !== 'asks') return null;
+  return json.reason === 'agentNeedsNewChat' ? 'newChat' : 'working';
+}
+
+/** The question while Ghostex AI's agent works. */
+export const CHIEF_WORKING_TITLE = `${CHIEF_NAME} is still working`;
+export const CHIEF_WORKING_BODY =
+  'Changing its agent stops it. Anything it was in the middle of stays unfinished.';
+export const CHIEF_WORKING_CONFIRM = 'Stop and switch';
+
+/** The new agent has to start before the computer answers. */
+export const CHIEF_SET_AGENT_TIMEOUT_MS = 100_000;
+
+/** What a Change Agent that takes a new chat asks first, from its row and from its chat's model picker. */
 export const CHIEF_CHANGE_AGENT_TITLE = `Move ${CHIEF_NAME} to another agent?`;
 export const CHIEF_CHANGE_AGENT_BODY = `A new chat starts on that agent. This chat stays under ${CHIEF_NAME} as an earlier chat, and its goal, memory and threads carry over.`;
 

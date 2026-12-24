@@ -571,7 +571,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
               kind: 'older',
               key: `older:${crew.key}`,
               coordinatorKey: crew.key,
-              label: SessionCopy.olderThreadsRow(crew.older, crew.finished, crew.olderShown),
+              label: SessionCopy.olderThreadsRow(crew.older, crew.finished, crew.olderShown, crew.olderAreSubworkers),
               nesting: line.nesting,
             });
           }

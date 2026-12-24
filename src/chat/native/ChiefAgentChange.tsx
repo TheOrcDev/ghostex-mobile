@@ -1,7 +1,7 @@
 /**
- * Another agent's model picked in Ghostex AI's own chat (the core's `changeChiefAgent`): the same change as Change Agent
- * on its row, asked the same way. Ghostex AI is one chat per computer, so it moves to the agent with its memory and
- * threads; it is not one of the chats whose agent changes in place.
+ * Another agent's model picked in Ghostex AI's own chat on a computer whose Ghostex is from before 2026-12-24 (the
+ * core's `changeChiefAgent`): Ghostex AI moves to a new chat on that agent with its memory and threads, asked as Change
+ * Agent on its row does there. A newer computer changes the agent of the same chat, as in every other chat.
  * SEE-ALSO: apps/desktop/src/app/native_sidebar/chief_agents.rs (`change_chief_agent_from_chat`),
  * screens/SessionsScreen.tsx (`runChief`, the row's Change Agent).
  */
