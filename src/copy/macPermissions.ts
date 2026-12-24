@@ -20,7 +20,7 @@ export type MacPermissionGroup = 'screen' | 'voice' | 'files';
 
 export const MacPermissionsCopy = localized({
   title: 'macOS Permissions',
-  pageDetail: 'What macOS lets Ghostex do on each Mac',
+  pageDetail: 'What macOS lets Ghostex do on each Mac.',
   computerLabel: 'Mac',
   groups: {
     screen: 'Screen and apps',
@@ -32,7 +32,7 @@ export const MacPermissionsCopy = localized({
     remoteScreen: { title: 'Remote screen', detail: 'See and use this Mac from your other devices' },
     computerUse: { title: 'Computer Use', detail: 'Agents see, click and type in your apps' },
     spaceo: { title: 'SpaceO', detail: 'Agents use apps on a screen of their own' },
-    freefall: { title: 'Freefall', detail: 'Sees your screen, clicks and types when you ask it to' },
+    freefall: { title: 'Freefall', detail: 'Sees your screen, clicks and types for you' },
     microphone: { title: 'Microphone', detail: 'Dictation and Voice Agent' },
     notifications: { title: 'Notifications', detail: 'Know when an agent finishes or needs you' },
     folders: {
@@ -49,7 +49,7 @@ export const MacPermissionsCopy = localized({
     needsRestart: 'Needs restart',
     unknown: "Can't check",
   },
-  allowThere: (name: string) => `To allow one, open Settings > macOS Permissions in Ghostex on ${name}.`,
+  allowThere: (name: string) => `To change one, open Settings > macOS Permissions in Ghostex on ${name}.`,
   noMac: { title: 'No Mac connected', detail: 'Connect a Mac to see what macOS lets Ghostex do there.' },
   notRead: {
     title: 'Nothing to show yet',
