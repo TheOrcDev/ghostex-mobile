@@ -21,6 +21,7 @@ import SoundPickerPage from './SoundPickerPage';
 import KeyboardPage from './KeyboardPage';
 import NotificationsPage from './NotificationsPage';
 import LiveActivityPage from './LiveActivityPage';
+import MacPermissionsPage from './MacPermissionsPage';
 import LicencesPage from './LicencesPage';
 import PrivacyAnalyticsPage from './PrivacyAnalyticsPage';
 import { SETTINGS_PAGES, type SettingsPageId } from './pages';
@@ -106,6 +107,8 @@ function SettingsPageBody({ page }: { page: SettingsPageId }) {
       return <CoordinatorsPage />;
     case 'permissions':
       return <PermissionsPage />;
+    case 'macPermissions':
+      return <MacPermissionsPage />;
     case 'autopilot':
       return <AutopilotPage />;
     case 'agentsHub':
