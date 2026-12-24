@@ -367,7 +367,7 @@ type SessionCapabilities = {
 
 /**
  * gx-core `SessionCapabilities::resolve` for a row on the machine the menu is about, which is how
- * the computer's own sidebar sees it. Note, Park and Export additionally need the
+ * the computer's own sidebar sees it. Note, Park and Handoff / Export additionally need the
  * session's project id, because their `ghostex` verbs select the session by project and id.
  */
 function sessionCapabilities(session: GhostexSession): SessionCapabilities {
@@ -966,7 +966,7 @@ export const SIDEBAR_MENU_MAKE: SessionMenuMake<SidebarMenuItem> = {
  * What the phone's session menus fill each place of the one session menu with, for one session (gx-core `full_menu`'s
  * `fill`): none, one row, or a block. The long-press menu fills every place from here (`buildSessionMenu`); the chat's
  * and the terminal's ⋯ take the places they share with it (Coordinator, Mark Thread Done, Copy, Tag As, Close After
- * Done, Export, Link to, Make Coordinator, Postpone By, Close) and fill the rest themselves.
+ * Done, Handoff / Export, Link to, Make Coordinator, Postpone By, Close) and fill the rest themselves.
  *
  * Fill nothing, because the phone has no way to run them: Switch Account, Branches, Box, claude.ai and Move to Group,
  * and Postpone By's presets (no verb for `/api/postponeDelayedSend`; Edit and Disable Delayed Send stay).
