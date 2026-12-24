@@ -29,7 +29,7 @@ import { ChevronDownGlyph, ChevronRightGlyph, FilterGlyph } from '../components/
 import { LetterTile, ProjectIcon } from '../components/sessions/rows';
 import { InboxCopy } from '../copy';
 import { inboxMark } from '../inbox/mark';
-import { openInboxItem } from '../inbox/open';
+import { openInboxChat, openInboxItem } from '../inbox/open';
 import { inboxItemKey, type InboxItem, type InboxList, type InboxProject, type InboxSnoozed } from '../inbox/list';
 import { answerInboxItem, leaveOutInboxProject, muteInboxProject, refreshEveryInbox, useInbox } from '../inbox/store';
 import { startInboxTour } from '../inbox/tour';
@@ -325,7 +325,11 @@ export default function InboxScreen({ navigation }: Props) {
           row(
             `answer-${index}`,
             answer.label,
-            () => void answerInboxItem(project, item, answer.command, words),
+            () => {
+              // An answer that goes on in its chat opens it, so there is no Undo to wait out.
+              void answerInboxItem(project, item, answer.command, answer.opensChat === true ? null : words);
+              if (answer.opensChat === true) openInboxChat(project, item);
+            },
             answer.recommended === true ? { suffix: InboxCopy.recommended } : {},
           ),
         );

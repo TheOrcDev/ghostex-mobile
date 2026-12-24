@@ -562,6 +562,17 @@ export const SuppressedRow = memo(function SuppressedRow({ message }: { message:
     case 'status': {
       const compaction = obj(suppressed.compaction);
       if (compaction !== null) return <CompactionRow id={message.id} suppressed={suppressed} compaction={compaction} />;
+      // A model Claude changed by itself says why under its row too (gx-chat-core `transcript/model_change.rs`).
+      if (str(suppressed, 'note').length > 0) {
+        return (
+          <CompactionRow
+            id={message.id}
+            suppressed={suppressed}
+            compaction={suppressed}
+            glyph={subjectGlyph(str(suppressed, 'subject'))}
+          />
+        );
+      }
       return <StatusRows id={message.id} suppressed={suppressed} />;
     }
     case 'inline':
