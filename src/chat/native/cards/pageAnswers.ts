@@ -27,6 +27,7 @@ import * as Clipboard from 'expo-clipboard';
 import { GhostexNative } from '../../../../modules/ghostex-native/src';
 import { showToast } from '../../../components/common/appToast';
 import { showAlert } from '../../../components/common/dialog/alert';
+import { noteAskedPage } from '../../../inbox/store';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { openComputerForward, type ComputerAddress } from '../../../webPreview/machineLinks';
 import { localPreviewUrl } from '../../../webPreview/urls';
@@ -101,6 +102,11 @@ function notifyPageSubmit(
   }
 }
 
+function notifyPending(entry: PendingAnswers): void {
+  if (entry.change) noteAskedPage(entry.pageId, 'onItsWay');
+  notifyPageSubmit(entry.machine.id, pendingAction(entry));
+}
+
 /** What the open chats hear while `entry` is on its way. */
 function pendingAction({ pageId, body, change, title, queuedAt }: PendingAnswers) {
   return change
@@ -109,11 +115,13 @@ function pendingAction({ pageId, body, change, title, queuedAt }: PendingAnswers
 }
 
 function notifySettled({ machine, pageId, body, change }: PendingAnswers): void {
+  if (change) noteAskedPage(pageId, 'taken');
   if (change) notifyPageSubmit(machine.id, { type: 'pageChangeSettled', pageId });
   else notifyPageSubmit(machine.id, { type: 'pageSubmitSettled', pageId, seenOnly: isSeenOnlyBody(body) });
 }
 
 function notifyFailed({ machine, pageId, change }: PendingAnswers): void {
+  if (change) noteAskedPage(pageId, 'notSent');
   notifyPageSubmit(machine.id, { type: change ? 'pageChangeFailed' : 'pageSubmitFailed', pageId, error: '' });
 }
 
@@ -199,7 +207,7 @@ async function deliver(id: string): Promise<void> {
     for (let tries = 1; tries <= TRIES; tries++) {
       const entry = pending.get(id);
       if (entry === undefined) return;
-      if (tries === 1) notifyPageSubmit(entry.machine.id, pendingAction(entry));
+      if (tries === 1) notifyPending(entry);
       let status: number | null = null;
       let error = '';
       let kept = false;
@@ -312,7 +320,7 @@ function queue(entry: PendingAnswers): void {
   // Deduplicate rapid double-taps while the exact same page submission is already posting.
   if (posting.has(id) && pending.get(id)?.body === entry.body) return;
   pending.set(id, entry);
-  notifyPageSubmit(entry.machine.id, pendingAction(entry));
+  notifyPending(entry);
   const key = storageKey(entry);
   let raw = JSON.stringify(entry);
   if (entry.change && raw.length > MAX_STORED_CHARS) raw = JSON.stringify({ ...entry, body: withoutPictures(entry.body) });

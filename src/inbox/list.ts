@@ -204,16 +204,20 @@ export type MachineInbox = {
 
 /**
  * Joins every computer's list, each in its own project order. An offline computer's rows leave until it is back.
- * `leaving` are the items a tap just answered (`inboxItemKey`).
+ * `leaving` are the items a tap just answered (`inboxItemKey`), `asked` whether a Live page was just asked to be changed.
  */
-export function joinedInbox(machines: readonly MachineInbox[], leaving: ReadonlySet<string>): InboxList {
+export function joinedInbox(
+  machines: readonly MachineInbox[],
+  leaving: ReadonlySet<string>,
+  asked: (machineId: string, pageId: string) => boolean,
+): InboxList {
   const projects: InboxProject[] = [];
   const offline: string[] = [];
   const listing: string[] = [];
   for (const machine of machines) {
     const { order } = machine;
     if (machine.projects === undefined || order === undefined) continue;
-    const listed = machine.projects.map((project) => withoutLeaving(project, leaving));
+    const listed = machine.projects.map((project) => withoutLeaving(project, leaving, asked));
     if (!machine.online) {
       if (listed.some((project) => !project.muted && !project.leftOut && open(project))) offline.push(machine.name);
       continue;
@@ -239,10 +243,16 @@ export function joinedInbox(machines: readonly MachineInbox[], leaving: Readonly
   };
 }
 
-function withoutLeaving(project: InboxProject, leaving: ReadonlySet<string>): InboxProject {
-  if (leaving.size === 0) return project;
+function withoutLeaving(
+  project: InboxProject,
+  leaving: ReadonlySet<string>,
+  asked: (machineId: string, pageId: string) => boolean,
+): InboxProject {
   const stays = (row: { sessionId: string; id: string }): boolean => !leaving.has(inboxItemKey(project.machineId, row));
-  const pings = project.pings.filter(stays);
+  const pings = project.pings.filter(
+    (row) => stays(row) && !(row.page !== null && asked(project.machineId, row.page.id)),
+  );
+  if (leaving.size === 0 && pings.length === project.pings.length) return project;
   return {
     ...project,
     unread: Math.max(0, project.unread - (project.pings.length - pings.length)),
