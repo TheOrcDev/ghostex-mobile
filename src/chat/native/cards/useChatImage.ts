@@ -21,14 +21,15 @@ const NO_SOURCE: ChatImageSource = { status: 'unavailable', failure: { reason: '
 /** Paths already asked for, per chat state object, so a list of thumbnails asks once each. */
 const requested = new WeakMap<object, Set<string>>();
 
-export function useChatImage(chat: RustChat, image: ChatImage | null | undefined): ChatImageSource {
+/** `chat` is null for a viewer outside a chat, whose pictures bring their own address (`url` or `data`). */
+export function useChatImage(chat: RustChat | null, image: ChatImage | null | undefined): ChatImageSource {
   const transport = image?.transport ?? 'none';
   const path = transport === 'read' && typeof image?.path === 'string' ? image.path : '';
-  const loaded = path.length > 0 ? chat.state?.images[path] : undefined;
-  const host = chat.composer;
+  const loaded = path.length > 0 ? chat?.state?.images[path] : undefined;
+  const host = chat?.composer ?? null;
 
   useEffect(() => {
-    if (path.length === 0 || loaded !== undefined || host === null) return;
+    if (path.length === 0 || loaded !== undefined || chat === null || host === null) return;
     let asked = requested.get(host);
     if (asked === undefined) {
       asked = new Set();

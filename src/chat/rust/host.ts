@@ -102,8 +102,28 @@ import { readAloudSetAuto, readAloudSpeak, readAloudStopSpeaking, registerReadAl
 import { chatStatusLineOnFor, subscribeChatStatusLine } from '../statusLineSwitch';
 import { chatHostsBlockReason, flushAllStrictly, noteAutoReloadEdit } from '../../updates/autoApplyGuard';
 
-/** Which chat a host serves. */
-export type RustChatTarget = { machine: MachineConnectionTarget; projectId: string; sessionId: string };
+/**
+ * Which chat a host serves. `pageBox`: this is not the chat itself but the "Ask for changes" box of the
+ * Live page with that id (`PageChangeBox.tsx`), which runs a core of its own beside the chat's, with a
+ * draft of its own, and hands its text to the phone instead of the agent
+ * (packages/gx-chat-core/src/composer/page_box.rs).
+ */
+export type RustChatTarget = {
+  machine: MachineConnectionTarget;
+  projectId: string;
+  sessionId: string;
+  pageBox?: string;
+};
+
+/** The chat's key among the hosts and the retained transcripts; a page box adds its page. */
+function targetKey({ machine, projectId, sessionId, pageBox }: RustChatTarget): string {
+  return JSON.stringify([machine.id, projectId, sessionId, ...(pageBox === undefined ? [] : [pageBox])]);
+}
+
+/** The key of what the phone keeps for the chat: the desktop's `storage_session_key` (gx_chat/identity.rs). */
+function storageKeyOf({ machine, projectId, sessionId, pageBox }: RustChatTarget): string {
+  return `remote-${machine.id}:${projectId}:${sessionId}${pageBox === undefined ? '' : `~${pageBox}`}`;
+}
 
 /** One image the transcript asked for (`loadImage`), as the viewer and thumbnails read it. */
 export type ChatImageState =
@@ -364,8 +384,8 @@ export class RustChatHost {
   constructor(private target: RustChatTarget) {
     this.carrier = new AttachmentCarrier(target, (name, args) => this.queryAsync(name, args));
     const { machine, projectId, sessionId } = target;
-    this.retainedKey = JSON.stringify([machine.id, projectId, sessionId]);
-    this.sessionKey = `remote-${machine.id}:${projectId}:${sessionId}`;
+    this.retainedKey = targetKey(target);
+    this.sessionKey = storageKeyOf(target);
     this.openTraceKey = `${machine.id}:${sessionId}`;
     this.composer = new ComposerModel({
       dispatch: (action) => this.dispatch(action),
@@ -418,7 +438,9 @@ export class RustChatHost {
     this.unsubscribeCoreLost = core.onLost(() => this.restartCore(core));
     const initialPresentation = presentationCache.get(this.retainedKey);
     const link = chatMachineLink(this.target.machine);
-    const socketRouteReady = link.socketUp() || link.current() === 'socket';
+    // Nothing brings a page's box the transcript but the seed read itself.
+    const socketRouteReady =
+      this.target.pageBox === undefined && (link.socketUp() || link.current() === 'socket');
     // Warm the chat WebSocket in parallel with boot storage + WASM start so the WS snapshot arrives
     // immediately and `lightSeed` avoids a duplicate 300-row HTTP `readSessionChat` on first open.
     if (link.current() === 'socket' && !link.socketUp()) link.warmSocket();
@@ -431,6 +453,7 @@ export class RustChatHost {
         projectId: this.target.projectId,
         sessionId: this.target.sessionId,
         retainedKey: this.retainedKey,
+        ...(this.target.pageBox !== undefined ? { pageBox: this.target.pageBox } : {}),
         // The phone's field has no Enter-to-send; the core then names the tap and hold gestures.
         touchComposer: true,
         // For a computer that can't switch a chat's agent in place (`handsOff` in document.ts).
@@ -758,8 +781,8 @@ export class RustChatHost {
     this.target = next;
     this.carrier = new AttachmentCarrier(next, (name, args) => this.queryAsync(name, args));
     const { machine, projectId, sessionId } = next;
-    this.retainedKey = JSON.stringify([machine.id, projectId, sessionId]);
-    this.sessionKey = `remote-${machine.id}:${projectId}:${sessionId}`;
+    this.retainedKey = targetKey(next);
+    this.sessionKey = storageKeyOf(next);
     this.openTraceKey = `${machine.id}:${sessionId}`;
     this.poll = new SessionChatStream(machine, projectId, sessionId, {
       onFrame: (frame, rawJson) => {
@@ -852,6 +875,10 @@ export class RustChatHost {
         this.update({ images });
       }
       this.enqueue({ type: 'action', action });
+      // The message left the box: the page closes on the tap, whatever the message still waits for.
+      if (this.target.pageBox !== undefined && action.type === 'send') {
+        this.view({ kind: 'hostAction', action: 'pageChangeSent', params: {} });
+      }
     }
   }
 
@@ -1044,6 +1071,16 @@ export class RustChatHost {
       return { id, file, token };
     });
     for (const { id, file, token } of started) await this.attachOne(id, file, token);
+  }
+
+  /**
+   * Mark up's Save: `file` takes the place of the chat box's picture `reference` (its whole `[label](path)`), and goes
+   * in at the caret when that picture has left the chat box meanwhile. The upload is any attached picture's, so one
+   * that fails stays marked failed and Send tries it again.
+   */
+  replacePicture(reference: string, file: { uri: string; name: string }): Promise<void> {
+    const token = this.composer.replaceWithUpload(reference, file.name);
+    return this.attachFiles([{ ...file, ...(token !== null ? { token } : {}) }]);
   }
 
   /**
@@ -1372,7 +1409,9 @@ export class RustChatHost {
         this.sendRpc(effect.requestId, effect.method, effect.params, answers);
         return;
       case 'subscribe': {
-        this.poll.start(effect.limit);
+        // A page's box shares the chat's one live read with nobody (`ChatMachineLink.follow` keeps one listener a
+        // chat): the core's own read of the chat brings its agent and its lists, and no transcript shows here.
+        if (this.target.pageBox === undefined) this.poll.start(effect.limit);
         const catalog = chatMachineLink(this.target.machine).currentModelCatalog();
         if (effect.catalog && catalog !== null) answers.push({ type: 'modelCatalogChanged', catalog });
         return;
@@ -1381,7 +1420,7 @@ export class RustChatHost {
         this.poll.stop();
         return;
       case 'reconnect':
-        this.poll.restart();
+        if (this.target.pageBox === undefined) this.poll.restart();
         return;
       case 'readStorage':
         answers.push({ type: 'storageLoaded', key: effect.key, value: await this.read(effect.key, nowMs) });
@@ -1531,7 +1570,7 @@ export class RustChatHost {
         void checkComputer(this.target.machine);
         return;
       case 'reconnectComputer': {
-        this.poll.restart();
+        if (this.target.pageBox === undefined) this.poll.restart();
         // The card's Retry rebuilds the link (forward, connection check, handshake) before it checks again, so a
         // forward that died under the chat is not what the check finds.
         const machine = this.target.machine;
@@ -1598,6 +1637,7 @@ export class RustChatHost {
       }
       case 'submissionFailed':
         this.composer.failed(typeof fields.text === 'string' ? fields.text : '');
+        if (this.target.pageBox !== undefined) this.view({ kind: 'hostAction', action: 'pageChangeFailed', params: {} });
         return;
       case 'draftReceived':
         this.composer.received(fields);
@@ -2149,7 +2189,7 @@ export class RustChatHost {
 
 // ---- one host per chat ---------------------------------------------------------------------------
 
-const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string }>();
+const hosts = new Map<string, { host: RustChatHost; references: number; machineId: string; pageBox: boolean }>();
 const hostStartedListeners = new Set<(machineId: string, host: RustChatHost) => void>();
 
 /** Registers a listener invoked whenever a new `RustChatHost` starts (e.g. to replay in-flight Live page submits). */
@@ -2184,11 +2224,11 @@ export function flushOpenChatDrafts(): Promise<void> {
   return flushAllStrictly(pending);
 }
 
-/** Every open `RustChatHost` currently mounted for `machineId`. */
+/** Every open `RustChatHost` currently mounted for `machineId`; a page's "Ask for changes" box is none of them. */
 export function openRustChatHostsForMachine(machineId: string): RustChatHost[] {
   const result: RustChatHost[] = [];
   for (const entry of hosts.values()) {
-    if (entry.machineId === machineId) result.push(entry.host);
+    if (entry.machineId === machineId && !entry.pageBox) result.push(entry.host);
   }
   return result;
 }
@@ -2206,13 +2246,14 @@ function hostKey(machineId: string, projectId: string, sessionId: string): strin
  * transcript, its composer and its live read rather than starting over.
  */
 export function acquireRustChatHost(target: RustChatTarget): { host: RustChatHost; release: () => void } {
-  const key = hostKey(target.machine.id, target.projectId, target.sessionId);
+  const key = targetKey(target);
   let entry = hosts.get(key);
   if (entry === undefined) {
-    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id };
+    const pageBox = target.pageBox !== undefined;
+    entry = { host: new RustChatHost(target), references: 0, machineId: target.machine.id, pageBox };
     hosts.set(key, entry);
     entry.host.start();
-    for (const listener of hostStartedListeners) {
+    for (const listener of pageBox ? [] : hostStartedListeners) {
       try {
         listener(target.machine.id, entry.host);
       } catch {

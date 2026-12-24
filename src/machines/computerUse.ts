@@ -8,6 +8,9 @@
  * CDXC:FreeComputers 2026-12-23 DECISION:
  * User, answering "Knowing which computers are free for agents": the phone's Devices list shows the same line as the
  * computer's.
+ *
+ * The computer's own page shows the line too, with its readings (`facts`: processor, memory, storage, graphics card,
+ * power, what runs now), as the computer's Devices page lists them.
  */
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
@@ -21,16 +24,23 @@ const READ_TIMEOUT_MS = 10_000;
 
 const unsupported = new Set<string>();
 
-/** The computer's line about itself in its answer, or null when it can't say. */
-export function ownUseLine(value: unknown): string | null {
+export type ComputerReading = { label: string; value: string };
+export type ComputerUse = { line: string; facts: readonly ComputerReading[] };
+
+/** What the computer says about itself in its answer, or null when it can't say. */
+export function ownUse(value: unknown): ComputerUse | null {
   const computers = (value as { computers?: unknown } | null)?.computers;
   if (!Array.isArray(computers)) return null;
   const own = computers.find((row) => row?.local === true);
-  return typeof own?.state === 'string' && typeof own.line === 'string' && own.line.length > 0 ? own.line : null;
+  if (typeof own?.state !== 'string' || typeof own.line !== 'string' || own.line.length === 0) return null;
+  const facts = (Array.isArray(own.facts) ? own.facts : []).filter(
+    (fact: Partial<ComputerReading> | null) => typeof fact?.label === 'string' && typeof fact.value === 'string',
+  );
+  return { line: own.line, facts };
 }
 
-/** Null when the computer gave no line now. */
-async function readUseLine(machineId: string): Promise<string | null> {
+/** Null when the computer said nothing now. */
+async function readUse(machineId: string): Promise<ComputerUse | null> {
   const target = lookupMachineTarget(machineId);
   if (target === null || unsupported.has(machineId)) return null;
   const link = chatMachineLink(target);
@@ -38,12 +48,12 @@ async function readUseLine(machineId: string): Promise<string | null> {
   // What it knows about the other computers isn't needed here, so it need not ask them.
   const answer = await link.rpc(COMPUTER_STATES_METHOD, { cached: true }, READ_TIMEOUT_MS);
   if (answer.error?.code === 'notFound') unsupported.add(machineId);
-  return answer.error == null ? ownUseLine(answer.result) : null;
+  return answer.error == null ? ownUse(answer.result) : null;
 }
 
-/** Each connected computer's line while `active` (Devices focused), by machine id. */
-export function useComputerUseLines(machineIds: readonly string[], active: boolean): Record<string, string> {
-  const [lines, setLines] = useState<Record<string, string>>({});
+/** What each connected computer says while `active` (its screen focused), by machine id. */
+export function useComputerUse(machineIds: readonly string[], active: boolean): Record<string, ComputerUse> {
+  const [uses, setUses] = useState<Record<string, ComputerUse>>({});
   const key = machineIds.join('\n');
   useEffect(() => {
     if (!active || key.length === 0) return undefined;
@@ -52,15 +62,15 @@ export function useComputerUseLines(machineIds: readonly string[], active: boole
     const tick = (): void => {
       if (!inFront) return;
       for (const machineId of key.split('\n')) {
-        void readUseLine(machineId)
+        void readUse(machineId)
           .catch(() => null)
-          .then((line) => {
+          .then((use) => {
             if (stopped) return;
-            setLines((before) => {
-              if ((before[machineId] ?? null) === line) return before;
+            setUses((before) => {
+              if (JSON.stringify(before[machineId] ?? null) === JSON.stringify(use)) return before;
               const next = { ...before };
-              if (line === null) delete next[machineId];
-              else next[machineId] = line;
+              if (use === null) delete next[machineId];
+              else next[machineId] = use;
               return next;
             });
           });
@@ -78,5 +88,5 @@ export function useComputerUseLines(machineIds: readonly string[], active: boole
       subscription.remove();
     };
   }, [active, key]);
-  return lines;
+  return uses;
 }

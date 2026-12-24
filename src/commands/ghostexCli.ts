@@ -145,6 +145,14 @@ export function renameSessionCommand(sessionId: string, title: string, projectId
   );
 }
 
+/** Rename Project: `ghostex rename-project --project-id <id> --new-name=<name> --json` (its name in Ghostex only). */
+export function renameProjectCommand(projectId: string, name: string): string {
+  return (
+    `ghostex rename-project --project-id ${shellQuote(requireId(projectId, 'project id'))}` +
+    ` --new-name=${shellQuote(requireId(name, 'project name'))} --json`
+  );
+}
+
 /**
  * Move to project: `ghostex move-session-to-project --session-id <id> --project-id <id> --to <project id> --json`,
  * for a chat in No project (screens/sessions-screen/move-to-project.ts). Answers `{ok, session}`, the chat where it is
@@ -322,13 +330,21 @@ export function settingsGetCommand(key: string): string {
 }
 
 /** Chief's Change Agent, on the model picked with it (a computer whose Ghostex predates the flags picks its own). */
-export function chiefSetAgentCommand(agentId: string, pick?: { model: string; effort: string }): string {
+export function chiefSetAgentCommand(
+  agentId: string,
+  pick?: { model: string; effort: string },
+  /** For a computer that keeps the chat (`chiefChangesAgentInPlace`): it says when to ask first, and this is the answer. */
+  asking?: { stopWorking?: boolean; newChat?: boolean },
+): string {
   const model = pick?.model.trim() ?? '';
   const effort = pick?.effort.trim() ?? '';
   return [
     `ghostex chief set-agent ${shellQuote(requireId(agentId, 'agent id'))}`,
     ...(model.length > 0 ? [`--model ${shellQuote(model)}`] : []),
     ...(model.length > 0 && effort.length > 0 ? [`--effort ${shellQuote(effort)}`] : []),
+    ...(asking === undefined ? [] : ['--ask']),
+    ...(asking?.stopWorking === true ? ['--stop-working'] : []),
+    ...(asking?.newChat === true ? ['--new-chat'] : []),
     '--json',
   ].join(' ');
 }

@@ -161,6 +161,7 @@ function useFakeChat(scene: string): RustChat {
         replace: (text) => model.replace(text, null, false),
       },
       attachFiles: async () => undefined,
+      replacePicture: async () => undefined,
       attachLongPaste: () => undefined,
       dropFailedPicture: () => undefined,
       uploadFiles: async () => [],

@@ -1,8 +1,8 @@
 /**
  * What the project file browser does with a file it opens, and how it names a
  * file's kind and size. Markdown and HTML open rendered in the Docs viewer, as from Files before; other text up
- * to the host's preview limit opens as source; pictures, files that are not text and files over the limit show
- * their name and size only, with Copy Full Path.
+ * to the host's preview limit opens as source; pictures, video and audio open in the viewer as a chat link opens
+ * them; what the phone cannot show and files over the limits show their name and size only, with Copy Full Path.
  *
  * CDXC:Docs SEE-ALSO: the kinds follow the desktop files list's (`DocsFileKind`, `DocsMediaKind` in
  * apps/desktop/src/app/native_docs/state.rs); the limit is gxserver's `FILE_PREVIEW_MAX_BYTES`
@@ -16,6 +16,9 @@ import { projectScopeAction, type DocsRpc } from './request';
 
 /** The host's preview limit, 2 MB. */
 export const PREVIEW_MAX_BYTES = 2_000_000;
+
+/** The largest picture the viewer copies to the phone; video and audio stream, so they have no limit. */
+export const PICTURE_MAX_BYTES = 12 * 1024 * 1024;
 
 /** Pictures, as the desktop's files list counts them (its own, its embed page's and the system app's). */
 export const IMAGE_EXTENSIONS: readonly string[] = [
@@ -132,16 +135,28 @@ export function fileKind(name: string): FileKind {
 }
 
 /** Why a file shows only its name and size. */
-export type InfoReason = 'image' | 'binary' | 'large';
+export type InfoReason = 'image' | 'binary' | 'large' | 'largeImage';
 
-export type FilePreview = { kind: 'document' } | { kind: 'source' } | { kind: 'info'; reason: InfoReason };
+export type FilePreview =
+  | { kind: 'document' }
+  | { kind: 'source' }
+  | { kind: 'media' }
+  | { kind: 'info'; reason: InfoReason };
 
 /**
  * How the browser opens a file of this name and size (null: not known): rendered in the Docs viewer (Markdown,
- * HTML), as source (other text, read and checked first), or its name and size only.
+ * HTML), as source (other text, read and checked first), as a picture or a player (the formats the phone shows,
+ * `previewKindForPath`), or its name and size only. `asSource` opens Markdown and HTML as source too: a line found
+ * by Files' text search is a line of the file, not of the rendered page.
  */
-export function filePreview(name: string, size: number | null): FilePreview {
+export function filePreview(name: string, size: number | null, asSource = false): FilePreview {
+  const media = previewKindForPath(name);
+  if (media === 'video' || media === 'audio') return { kind: 'media' };
+  if (media === 'image' && !asSource) {
+    return size !== null && size > PICTURE_MAX_BYTES ? { kind: 'info', reason: 'largeImage' } : { kind: 'media' };
+  }
   if (size !== null && size > PREVIEW_MAX_BYTES) return { kind: 'info', reason: 'large' };
+  if (asSource) return { kind: 'source' };
   switch (fileKind(name)) {
     case 'markdown':
     case 'html':

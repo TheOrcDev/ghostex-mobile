@@ -18,7 +18,13 @@ import { Platform } from 'react-native';
 
 import { DocsCopy } from '../copy';
 import type { SidebarAppearance } from '../theme/sidebarAppearance';
-import { filePreview, isTextFile, PREVIEW_MAX_BYTES, type InfoReason } from '../files/preview';
+import {
+  filePreview,
+  isTextFile,
+  PICTURE_MAX_BYTES,
+  PREVIEW_MAX_BYTES,
+  type InfoReason,
+} from '../files/preview';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { renderMarkdownDocument } from './markdownDocument';
 import { computerFileUrl, type ViewerProject } from './mediaStream';
@@ -81,6 +87,9 @@ export type DocPage =
       /** Computer loopback ports the document's own markup names: the only ones the viewer forwards. */
       loopbackPorts: ReadonlySet<number>;
     };
+
+/** The numbered source page is text and its own styles: nothing in it runs or loads. */
+const SOURCE_PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'";
 
 /** One opened page's mirror bookkeeping. */
 type DocMirror = {
@@ -422,7 +431,8 @@ export async function mirrorRequestedAssets(
 /**
  * Reads a file off the computer and mirrors it, with what it embeds, for the viewer: HTML as
  * authored, Markdown rendered, text and pictures in a page of their own. A size from Files applies
- * its preview limit and numbered source mode, or returns metadata without reading unsupported content.
+ * its preview limits and numbered source mode, or returns metadata without reading unsupported content.
+ * `line` (1-based, from Files' text search) opens the file as numbered source with that line marked.
  * Throws a message fit to show when the file cannot be read.
  */
 export async function buildDocPage(
@@ -432,9 +442,10 @@ export async function buildDocPage(
   isCancelled: () => boolean = () => false,
   project: ViewerProject | null = null,
   fileSize?: number | null,
+  line?: number,
 ): Promise<DocPage> {
   const documentPath = normalizeRemotePath(remotePath);
-  const browserPreview = fileSize === undefined ? null : filePreview(baseName(documentPath), fileSize);
+  const browserPreview = fileSize === undefined ? null : filePreview(baseName(documentPath), fileSize, line !== undefined);
   if (browserPreview?.kind === 'info') return { ...browserPreview, size: fileSize ?? null };
   const numberedSource = browserPreview?.kind === 'source';
   const kind = numberedSource ? 'text' : previewKindForPath(documentPath);
@@ -466,10 +477,10 @@ export async function buildDocPage(
   }
 
   const maximumBytes =
-    fileSize !== undefined
-      ? PREVIEW_MAX_BYTES
-      : kind === 'image'
-        ? ASSET_MAX_BYTES
+    kind === 'image'
+      ? PICTURE_MAX_BYTES
+      : fileSize !== undefined
+        ? PREVIEW_MAX_BYTES
         : kind === 'text'
           ? TEXT_MAX_BYTES
           : DOCUMENT_MAX_BYTES;
@@ -478,12 +489,15 @@ export async function buildDocPage(
     throw new Error(fileSize !== undefined ? DocsCopy.fileMissing : `File not found: ${documentPath}`);
   }
   if (read.status === 'tooLarge') {
-    if (fileSize !== undefined) return { kind: 'info', reason: 'large', size: fileSize };
+    if (fileSize !== undefined) {
+      return { kind: 'info', reason: kind === 'image' ? 'largeImage' : 'large', size: fileSize };
+    }
     throw new Error('This file is too large to open on the phone.');
   }
   if (numberedSource) {
     if (!isTextFile(read.base64)) return { kind: 'info', reason: 'binary', size: read.bytes };
-    return { kind: 'source', html: renderSourceDocument(decodeBase64Utf8(read.base64), title, appearance) };
+    const html = renderSourceDocument(decodeBase64Utf8(read.base64), title, appearance, line);
+    return { kind: 'source', html: withPagePolicy(html, SOURCE_PAGE_POLICY) };
   }
 
   if (kind === 'image') {

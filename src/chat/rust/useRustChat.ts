@@ -34,6 +34,8 @@ export type RustChat = {
   setShown(shown: boolean): void;
   composer: RustChatHost['composerInput'] | null;
   attachFiles(files: readonly { uri: string; name?: string }[]): Promise<void>;
+  /** Puts a marked-up picture in the place of the chat box's own (see `RustChatHost.replacePicture`). */
+  replacePicture(reference: string, file: { uri: string; name: string }): Promise<void>;
   /** A paste past the long-paste limit goes in as a file (see `RustChatHost.attachLongPaste`). */
   attachLongPaste(text: string, before: string, start: number, end: number): void;
   /** Removes a picture whose upload failed from the chat box (see `RustChatHost.dropFailedPicture`). */
@@ -64,10 +66,11 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
   const machineId = target?.machine.id ?? '';
   const projectId = target?.projectId ?? '';
   const sessionId = target?.sessionId ?? '';
+  const pageBox = target?.pageBox;
   const [host, setHost] = useState<RustChatHost | null>(null);
 
   // The machine object changes identity on every store update; only the chat's identity matters.
-  const latestTarget = useMemo(() => target, [machineId, projectId, sessionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const latestTarget = useMemo(() => target, [machineId, projectId, sessionId, pageBox]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (latestTarget === null) {
@@ -92,6 +95,11 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
   const setShown = useCallback((shown: boolean) => host?.setShown(shown), [host]);
   const attachFiles = useCallback(
     (files: readonly { uri: string; name?: string }[]) => host?.attachFiles(files) ?? Promise.resolve(),
+    [host],
+  );
+  const replacePicture = useCallback(
+    (reference: string, file: { uri: string; name: string }) =>
+      host?.replacePicture(reference, file) ?? Promise.resolve(),
     [host],
   );
   const dropFailedPicture = useCallback((key: number) => host?.dropFailedPicture(key), [host]);
@@ -131,6 +139,7 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
       setShown,
       composer: host?.composerInput ?? null,
       attachFiles,
+      replacePicture,
       attachLongPaste,
       dropFailedPicture,
       uploadFiles,
@@ -148,6 +157,7 @@ export function useRustChat(target: RustChatTarget | null): RustChat {
       setTitle,
       setShown,
       attachFiles,
+      replacePicture,
       attachLongPaste,
       dropFailedPicture,
       uploadFiles,

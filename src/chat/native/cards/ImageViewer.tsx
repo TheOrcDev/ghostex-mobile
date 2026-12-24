@@ -56,10 +56,12 @@ import { FOLD_CLEARANCE } from '../../../components/common/verticalBar/layout';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { DocsCopy } from '../../../copy';
+import { MarkUpCopy } from '../../../copy/markUp';
 import { pictureFile, savePicture, sharePicture, type PictureFile } from '../../../files/handToPhone';
 import type { RustChat } from '../../rust/useRustChat';
 import { Glyph, type GlyphName } from './icons';
 import { ImageUnavailable } from './ImageUnavailable';
+import { PictureMarkup } from '../markup/PictureMarkup';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { useChatImage, type ChatImageFailure } from './useChatImage';
 import { useChatOverlayStore, type ChatImage } from './overlayStore';
@@ -81,14 +83,14 @@ export type ImageViewerList = { images: ChatImage[]; index: number };
 
 /**
  * The viewer itself, for a list its opener keeps: the page sheet (`PageSheet.tsx`) opens it over the
- * page with the page's pictures, without touching the transcript's viewer.
+ * page with the page's pictures, without touching the transcript's viewer. Media Gen opens it with no chat.
  */
 export function ImageViewerModal({
   chat,
   viewer,
   onChange,
 }: {
-  chat: RustChat;
+  chat: RustChat | null;
   viewer: ImageViewerList | null;
   onChange: (next: ImageViewerList | null) => void;
 }) {
@@ -99,6 +101,8 @@ export function ImageViewerModal({
   const [completed, setCompleted] = useState<string | null>(null);
   /** Save or Share is writing the picture out or handing it over; a second tap waits for it. */
   const [handing, setHanding] = useState(false);
+  /** Mark up is open on the picture on screen. */
+  const [marking, setMarking] = useState(false);
   /** The zoom (`Zoom`), kept here so a new picture starts unzoomed. */
   const scale = useSharedValue(1);
   const offsetX = useSharedValue(0);
@@ -126,6 +130,7 @@ export function ImageViewerModal({
 
   useEffect(() => {
     setCompleted(null);
+    setMarking(false);
     scale.value = 1;
     offsetX.value = 0;
     offsetY.value = 0;
@@ -149,6 +154,8 @@ export function ImageViewerModal({
   const failure: ChatImageFailure | null =
     source.status === 'unavailable' ? source.failure : broken ? { reason: 'unsupported', error: '' } : null;
   const copyPath = failure === null && typeof image.copyPath === 'string' ? image.copyPath : '';
+  /** Only the chat box's own pictures are marked up; a sent one stays as it was sent. */
+  const draftReference = uri !== null && uri.startsWith('data:') ? image.draftReference : undefined;
   const base64 = uri !== null && uri.startsWith('data:') ? uri.slice(uri.indexOf(',') + 1) : null;
   /** Save to Photos or Share the picture on screen (header comment). */
   const handOver = (action: 'save' | 'share') => {
@@ -177,13 +184,16 @@ export function ImageViewerModal({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close} statusBarTranslucent>
+    <Modal visible transparent animationType="fade" onRequestClose={marking ? () => setMarking(false) : close} statusBarTranslucent>
       {/* A Modal is its own native root on Android, so its gestures need their own root view. */}
       <GestureHandlerRootView style={styles.backdrop}>
         <Pressable accessibilityLabel="Close image preview" style={StyleSheet.absoluteFill} onPress={close} />
         <View style={[styles.toolbar, { top: safe.frame.paddingTop + 8 }, safe.sideMargins]}>
           <View style={styles.toolbarSpacer} />
           <View style={styles.actions}>
+            {draftReference !== undefined ? (
+              <ToolbarButton label={MarkUpCopy.open} icon="pencil" onPress={() => setMarking(true)} />
+            ) : null}
             {copyPath.length > 0 ? (
               <ToolbarButton
                 label="Copy path"
@@ -228,7 +238,7 @@ export function ImageViewerModal({
                   copied={completed === 'Path copied'}
                   onCopied={() => setCompleted('Path copied')}
                   onTryAgain={
-                    image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
+                    chat !== null && image.transport === 'read' && typeof image.path === 'string' && image.path.length > 0
                       ? () => chat.dispatch({ type: 'loadImage', path: image.path as string })
                       : undefined
                   }
@@ -266,6 +276,18 @@ export function ImageViewerModal({
           <View style={[styles.counterRow, { bottom: safe.bottom + 16 }]} pointerEvents="none">
             <Text style={styles.counter}>{`${viewer.index + 1} / ${viewer.images.length}`}</Text>
           </View>
+        ) : null}
+        {chat !== null && marking && uri !== null && draftReference !== undefined ? (
+          <PictureMarkup
+            uri={uri}
+            name={pictureName(image)}
+            onSave={(marked) => {
+              void chat.replacePicture(draftReference, marked);
+              setMarking(false);
+              close();
+            }}
+            onClose={() => setMarking(false)}
+          />
         ) : null}
       </GestureHandlerRootView>
     </Modal>

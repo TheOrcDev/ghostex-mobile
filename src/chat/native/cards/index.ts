@@ -24,7 +24,13 @@ export { QuestionExchangeCards } from './QuestionExchangeCards';
 export { subagentOpenAction } from './AgentPanels';
 
 // The previews the transcript opens.
-export { openChatImageViewer, openChatTablePreview, closeChatOverlays, type ChatImage } from './overlayStore';
+export {
+  openChatDiagramPreview,
+  openChatImageViewer,
+  openChatTablePreview,
+  closeChatOverlays,
+  type ChatImage,
+} from './overlayStore';
 export { useChatImage, type ChatImageSource } from './useChatImage';
 export { tableChatText, tableCsv, tableRightAligned, tableTextRows } from './TablePreview';
 export type { TranscriptItemRenderer } from './SubagentViewer';
