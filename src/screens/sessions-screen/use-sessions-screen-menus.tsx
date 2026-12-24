@@ -1122,6 +1122,9 @@ export function useSessionsScreenMenus({
       case 'projectActions':
         setOverlay({ kind: 'actionsMenu', ctx });
         return;
+      case 'renameProject':
+        setOverlay({ kind: 'projectRename', ctx, error: null });
+        return;
       case 'files':
         setOverlay(NONE);
         navigation.navigate('Docs', {
@@ -1227,6 +1230,8 @@ export function useSessionsScreenMenus({
     const bot = summary?.projects.some(
       (project) => project.projectId === header.projectId && project.gbotsProject === true,
     );
+    // A GBot's folder is named after its bot, as on the desktop (gx-core sidebar_menu/project.rs).
+    if (!home && bot !== true && header.projectId.length > 0) own.push('renameProject');
     const menu = buildProjectMenu(
       {
         groupId: header.projectKey,

@@ -3564,5 +3564,11 @@
  "Your drawing is still here. Try Save again.": "Coretan Anda masih ada. Coba Simpan lagi.",
  "Arrow": "Panah",
  "Type your text": "Ketik teks Anda",
- "Discard": "Buang"
+ "Discard": "Buang",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Ghostex di komputer itu terlalu lama untuk mengganti nama proyek. Perbarui, lalu coba lagi.",
+ "Rename project": "Ganti nama proyek",
+ "Could not rename the project": "Tidak dapat mengganti nama proyek",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Ini mengubah nama di Ghostex. Folder di komputer tetap memakai namanya.",
+ "Enter a project name.": "Masukkan nama proyek.",
+ "Project name": "Nama proyek"
 }

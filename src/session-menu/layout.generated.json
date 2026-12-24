@@ -709,6 +709,9 @@
         "row": "projectActions"
       },
       {
+        "row": "renameProject"
+      },
+      {
         "rows": [
           {
             "row": "copyPath"

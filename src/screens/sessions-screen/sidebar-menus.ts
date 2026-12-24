@@ -1328,6 +1328,7 @@ export function buildSessionMenu(input: SessionMenuInput, layout: SessionMenuLay
 /** The phone's own project menu rows, by their place in the project menu's layout. */
 export type ProjectOwnAction =
   | 'projectActions'
+  | 'renameProject'
   | 'files'
   | 'automations'
   | 'autopilot'
@@ -1463,9 +1464,8 @@ function projectMembershipMenu(input: ProjectMenuInput, layout: SessionMenuLayou
  * A project header's context menu: the project menu's `phoneProject` layout (gx-core `project_menu_layout`, the
  * user's Q4313 A), filled for this project. A worktree keeps its own short menu (Copy Path, Remove Worktree).
  *
- * Left out: Open Folder (opens Finder on the computer), Rename Project, Rename Worktree, Delete Worktree, New
- * Group and Copy Remote URL (no `ghostex` verb, and the summary carries no git remote), and Hide (the desktop's own
- * list state).
+ * Left out: Open Folder (opens Finder on the computer), Rename Worktree, Delete Worktree, New Group and Copy Remote
+ * URL (no `ghostex` verb, and the summary carries no git remote), and Hide (the desktop's own list state).
  *
  * CDXC:ContextMenus 2026-09-25 WHY:
  * Close Project parks the project in Recent Projects through gxserver's `/api/closeProjectToRecent`
@@ -1511,6 +1511,7 @@ export function buildProjectMenu(input: ProjectMenuInput, layout: SessionMenuLay
         return rows;
       }
       case 'projectActions':
+      case 'renameProject':
       case 'files':
       case 'moveProjectUp':
       case 'moveProjectDown':

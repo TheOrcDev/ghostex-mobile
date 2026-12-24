@@ -3561,5 +3561,11 @@
  "Your drawing is still here. Try Save again.": "Votre dessin est toujours là. Réessayez Enregistrer.",
  "Arrow": "Flèche",
  "Type your text": "Saisissez le texte",
- "Discard": "Abandonner"
+ "Discard": "Abandonner",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Le Ghostex de cet ordinateur est trop ancien pour renommer des projets. Mettez-le à jour, puis réessayez.",
+ "Rename project": "Renommer le projet",
+ "Could not rename the project": "Impossible de renommer le projet",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Cela change le nom dans Ghostex. Le dossier sur l'ordinateur garde son nom.",
+ "Enter a project name.": "Saisissez un nom de projet.",
+ "Project name": "Nom du projet"
 }

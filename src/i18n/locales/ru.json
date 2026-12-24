@@ -3564,5 +3564,11 @@
  "Your drawing is still here. Try Save again.": "Ваш рисунок на месте. Нажмите «Сохранить» ещё раз.",
  "Arrow": "Стрелка",
  "Type your text": "Введите текст",
- "Discard": "Не сохранять"
+ "Discard": "Не сохранять",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Ghostex на том компьютере слишком старый, чтобы переименовывать проекты. Обновите его и повторите попытку.",
+ "Rename project": "Переименовать проект",
+ "Could not rename the project": "Не удалось переименовать проект",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Имя изменится в Ghostex. Папка на компьютере сохранит своё имя.",
+ "Enter a project name.": "Введите имя проекта.",
+ "Project name": "Имя проекта"
 }

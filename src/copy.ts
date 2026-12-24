@@ -968,6 +968,16 @@ export const RenameCopy = localized({
   emptyTitleError: 'Enter a session title.',
 } as const);
 
+/** Rename Project's name box, the one a session's Rename uses. */
+export const ProjectRenameCopy = localized({
+  title: 'Rename project',
+  body: 'This changes the name in Ghostex. The folder on the computer keeps its name.',
+  inputHint: 'Project name',
+  emptyNameError: 'Enter a project name.',
+  failed: 'Could not rename the project',
+  tooOld: 'The Ghostex on that computer is too old to rename projects. Update it, then try again.',
+} as const);
+
 /**
  * Session note prompt copy. The body says "conversation", not "session",
  * because that is literally what the note is attached to: it survives closing

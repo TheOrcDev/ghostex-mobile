@@ -3564,5 +3564,11 @@
  "Your drawing is still here. Try Save again.": "你的绘制内容还在。请再次点按保存。",
  "Arrow": "箭头",
  "Type your text": "输入文字",
- "Discard": "放弃"
+ "Discard": "放弃",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "那台电脑上的 Ghostex 版本太旧，无法重命名项目。请更新后重试。",
+ "Rename project": "重命名项目",
+ "Could not rename the project": "无法重命名项目",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "这会更改在 Ghostex 中的名称。电脑上的文件夹名称保持不变。",
+ "Enter a project name.": "请输入项目名称。",
+ "Project name": "项目名称"
 }

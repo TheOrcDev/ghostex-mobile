@@ -3564,5 +3564,11 @@
  "Your drawing is still here. Try Save again.": "書き込みは残っています。もう一度保存してください。",
  "Arrow": "矢印",
  "Type your text": "文字を入力",
- "Discard": "破棄"
+ "Discard": "破棄",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "そのコンピューターの Ghostex は古いため、プロジェクト名を変更できません。アップデートしてから、もう一度お試しください。",
+ "Rename project": "プロジェクト名を変更",
+ "Could not rename the project": "プロジェクト名を変更できませんでした",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Ghostex での名前が変わります。コンピューターのフォルダー名は変わりません。",
+ "Enter a project name.": "プロジェクト名を入力してください。",
+ "Project name": "プロジェクト名"
 }

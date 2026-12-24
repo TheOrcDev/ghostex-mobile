@@ -3564,5 +3564,11 @@
  "Your drawing is still here. Try Save again.": "Çiziminiz hâlâ burada. Kaydet'i yeniden deneyin.",
  "Arrow": "Ok",
  "Type your text": "Metni yaz",
- "Discard": "Vazgeç"
+ "Discard": "Vazgeç",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "O bilgisayardaki Ghostex, projeleri yeniden adlandırmak için çok eski. Güncelleyip tekrar deneyin.",
+ "Rename project": "Projeyi yeniden adlandır",
+ "Could not rename the project": "Proje yeniden adlandırılamadı",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Bu, Ghostex'teki adı değiştirir. Bilgisayardaki klasörün adı aynı kalır.",
+ "Enter a project name.": "Bir proje adı girin.",
+ "Project name": "Proje adı"
 }
