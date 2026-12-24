@@ -17,6 +17,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { DocsCopy } from '../copy';
+import { PlayerCopy } from '../copy/player';
 import type { SidebarAppearance } from '../theme/sidebarAppearance';
 import {
   filePreview,
@@ -43,6 +44,7 @@ import {
   DOCS_LOADER_ORIGIN,
   docsLoaderUrl,
   extensionOf,
+  isDrawing,
   fileUrlForDocsLoaderUrl,
   MIRROR_FOLDER,
   mirrorSegments,
@@ -52,7 +54,9 @@ import {
   resolveRemoteReference,
   type PreviewKind,
 } from './paths';
-import { renderImageDocument, renderMediaDocument, renderSourceDocument, renderTextDocument } from './plainDocument';
+import { drawingPageForPhone } from './drawingPage';
+import { renderImageDocument, renderSourceDocument, renderTextDocument } from './plainDocument';
+import { renderPlayerPage } from './playerPage';
 import { decodeBase64Utf8, readRemoteFiles } from './remoteFiles';
 
 const DOCUMENT_MAX_BYTES = 8 * 1024 * 1024;
@@ -68,6 +72,11 @@ const ASSET_MAX_DEPTH = 4;
 export type DocPage =
   | { kind: 'info'; reason: InfoReason; size: number | null }
   | { kind: 'source'; html: string }
+  /**
+   * A video, a sound or a drawing: a page of the app's own making over the computer's file, loaded with the file's own
+   * address as its base (`mediaStream.ts`), so it may read that file and, for a drawing, save it.
+   */
+  | { kind: 'live'; what: 'video' | 'audio' | 'drawing'; html: string; baseUrl: string }
   | {
       kind: PreviewKind;
       /** What the WebView loads: the mirror file's `file://` URI, under the Docs loader's origin on Android. */
@@ -87,6 +96,9 @@ export type DocPage =
       /** Computer loopback ports the document's own markup names: the only ones the viewer forwards. */
       loopbackPorts: ReadonlySet<number>;
     };
+
+/** A page with a mirror folder of its own files: a document, a text or a picture. */
+export type MirroredDocPage = Extract<DocPage, { mirror: unknown }>;
 
 /** The numbered source page is text and its own styles: nothing in it runs or loads. */
 const SOURCE_PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'";
@@ -401,7 +413,7 @@ function remotePathForRequestedUrl(url: string): string | null {
  * out, and the page tries each file again only once.
  */
 export async function mirrorRequestedAssets(
-  page: Exclude<DocPage, { kind: 'info' | 'source' }>,
+  page: MirroredDocPage,
   urls: readonly string[],
 ): Promise<Record<string, string>> {
   const byPath = new Map<string, string[]>();
@@ -428,6 +440,20 @@ export async function mirrorRequestedAssets(
   return replacements;
 }
 
+/** The computer's drawing page for an Excalidraw file, made ready for the phone (`drawingPage.ts`). */
+async function drawingPage(
+  machine: MachineConnectionTarget,
+  documentPath: string,
+  project: ViewerProject | null,
+): Promise<DocPage> {
+  const address = await computerFileUrl(machine, documentPath, project);
+  const answer = await fetch(address);
+  if (!answer.ok) throw new Error(answer.status === 404 ? DocsCopy.fileMissing : DocsCopy.drawingFailed);
+  // A computer from before the drawing page hands out the file itself.
+  if (!/html/iu.test(answer.headers.get('content-type') ?? '')) throw new Error(DocsCopy.drawingOldComputer);
+  return { kind: 'live', what: 'drawing', html: drawingPageForPhone(await answer.text()), baseUrl: address };
+}
+
 /**
  * Reads a file off the computer and mirrors it, with what it embeds, for the viewer: HTML as
  * authored, Markdown rendered, text and pictures in a page of their own. A size from Files applies
@@ -445,6 +471,7 @@ export async function buildDocPage(
   line?: number,
 ): Promise<DocPage> {
   const documentPath = normalizeRemotePath(remotePath);
+  if (isDrawing(documentPath) && line === undefined) return drawingPage(machine, documentPath, project);
   const browserPreview = fileSize === undefined ? null : filePreview(baseName(documentPath), fileSize, line !== undefined);
   if (browserPreview?.kind === 'info') return { ...browserPreview, size: fileSize ?? null };
   const numberedSource = browserPreview?.kind === 'source';
@@ -463,17 +490,7 @@ export async function buildDocPage(
   if (kind === 'video' || kind === 'audio') {
     // Streamed from the computer rather than copied: the page only names where it plays from.
     const source = await computerFileUrl(machine, documentPath, project);
-    writeMirrorFile(pageUri, renderMediaDocument(kind, source, title, appearance), 'utf8');
-    return {
-      kind,
-      uri: loadUrl(pageUri),
-      rootUri,
-      readAccessUri,
-      title,
-      skippedAssets: 0,
-      mirror: emptyMirror(machine, rootUri, documentPath, scope),
-      loopbackPorts: new Set(),
-    };
+    return { kind: 'live', what: kind, html: renderPlayerPage(kind, source, title, appearance, PlayerCopy), baseUrl: source };
   }
 
   const maximumBytes =

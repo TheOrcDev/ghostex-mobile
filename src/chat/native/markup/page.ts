@@ -19,7 +19,7 @@ export type MarkUpMessage =
   | { type: 'unreadable' }
   /** How many steps Undo can take back. */
   | { type: 'steps'; count: number }
-  /** The Text tool was tapped somewhere: the app asks for the words. */
+  /** The Text tool was tapped somewhere: the app brings the keyboard, and the words appear there as they are typed. */
   | { type: 'typing' }
   | { type: 'saved'; mediaType: string; base64: string }
   | { type: 'notSaved' };
@@ -50,6 +50,8 @@ let jpeg = false;
 let tool = 'arrow', color = '#ef4444';
 let marks = [], crop = null, past = [];
 let gesture = null, pending = null, queued = false;
+// While text is typed: how big the picture was before the keyboard came, and how far it is moved up for the text.
+let held = null, caret = 0, blink = 0, caretOn = true;
 
 const full = () => ({ x: 0, y: 0, w: picture.width, h: picture.height });
 const region = () => (tool === 'crop' || crop === null ? full() : crop);
@@ -59,6 +61,16 @@ const unit = () => Math.max(picture.width, picture.height) / 400;
 function placing() {
   const r = region();
   const w = view.clientWidth, h = view.clientHeight;
+  if (held !== null && pending !== null && r.h * held.scale > h - PAD * 2) {
+    // The keyboard takes half the screen: the picture keeps its size, so the text stays readable, and moves instead.
+    const high = r.h * held.scale, near = 44;
+    const mark = (pending.at.y - r.y) * held.scale;
+    held.y = clamp(held.y, h - PAD - high, PAD);
+    held.y = Math.min(held.y, h - near - mark);
+    held.y = Math.max(held.y, near - mark);
+    held.y = clamp(held.y, h - PAD - high, PAD);
+    return { r, scale: held.scale, x: (w - r.w * held.scale) / 2, y: held.y };
+  }
   const scale = Math.max(0.001, Math.min((w - PAD * 2) / r.w, (h - PAD * 2) / r.h, 3));
   return { r, scale, x: (w - r.w * scale) / 2, y: (h - r.h * scale) / 2 };
 }
@@ -108,6 +120,9 @@ function drawText(c, mark) {
   c.fill();
   c.fillStyle = mark.color;
   lines.forEach((text, index) => c.fillText(text, x + pad, y + pad + line * (index + 0.5)));
+  if (mark !== pending || !caretOn) return;
+  c.fillStyle = '#ffffff';
+  c.fillRect(x + pad + c.measureText(mark.text.slice(0, caret)).width, y + pad, Math.max(0.5 * u, 1.5 / placing().scale), line);
 }
 function drawMarks(c) {
   const u = unit();
@@ -117,7 +132,7 @@ function drawMarks(c) {
     c.lineCap = c.lineJoin = 'round';
     if (mark.kind === 'arrow') drawArrow(c, mark);
     else if (mark.kind === 'box') c.strokeRect(mark.x, mark.y, mark.w, mark.h);
-    else if (mark.text.length > 0) drawText(c, mark);
+    else if (mark.text.length > 0 || mark === pending) drawText(c, mark);
   }
 }
 function drawCrop(c, at) {
@@ -168,6 +183,18 @@ function redraw() {
   if (queued) return;
   queued = true;
   requestAnimationFrame(draw);
+}
+function startTyping() {
+  const at = placing();
+  held = { scale: at.scale, y: at.y };
+  caret = 0;
+  caretOn = true;
+  blink = setInterval(() => { caretOn = !caretOn; redraw(); }, 530);
+}
+function stopTyping() {
+  clearInterval(blink);
+  held = null;
+  pending = null;
 }
 function step() {
   past.push({ marks: [...marks], crop });
@@ -221,6 +248,7 @@ view.addEventListener('pointerdown', (event) => {
   }
   const from = pointOf(event, true);
   if (tool === 'text') {
+    if (held === null) startTyping();
     pending = { kind: 'text', at: from, text: pending !== null && pending.kind === 'text' ? pending.text : '', color };
     post({ type: 'typing' });
     redraw();
@@ -277,7 +305,7 @@ window.gx = {
       post({ type: 'unreadable' });
     }
   },
-  tool(next) { tool = next; pending = null; redraw(); },
+  tool(next) { tool = next; stopTyping(); redraw(); },
   color(next) {
     color = next;
     if (pending !== null) pending.color = next;
@@ -292,11 +320,19 @@ window.gx = {
     redraw();
   },
   // The words as they are typed, then put down (or left out when there are none).
-  words(text) { if (pending !== null && pending.kind === 'text') { pending.text = text; redraw(); } },
+  words(text) {
+    if (pending === null || pending.kind !== 'text') return;
+    pending.text = text;
+    caret = text.length;
+    caretOn = true;
+    redraw();
+  },
+  // The keyboard's caret moved in what was typed.
+  caret(at) { caret = at; caretOn = true; redraw(); },
   place(keep) {
     if (pending === null || pending.kind !== 'text') return;
     const mark = { ...pending, text: pending.text.trim() };
-    pending = null;
+    stopTyping();
     if (keep && mark.text.length > 0) { step(); marks.push(mark); }
     redraw();
   },

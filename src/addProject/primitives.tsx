@@ -384,10 +384,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
     marginTop: 12,
   },
   sectionHeaderRow: {
@@ -399,10 +397,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   sectionHeaderRowTitle: {
     color: appearance.muted,
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
     flexShrink: 1,
   },
   sectionHeaderRowAction: {
@@ -569,10 +565,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   badgeLabel: {
     color: appearance.working,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
   },
   primaryButton: {
     height: 48,

@@ -259,9 +259,9 @@ export function AutomationDetailsBottomSheet({
             style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, busy && styles.disabled]}
           >
             {busy ? (
-              <ActivityIndicator size="small" color={appearance.foreground} />
+              <ActivityIndicator size="small" color={appearance.mainButtonText} />
             ) : (
-              <Glyph name="player-play" size={14} color={appearance.foreground} />
+              <Glyph name="player-play" size={14} color={appearance.mainButtonText} />
             )}
             <Text style={styles.primaryLabel}>{AutomationsCopy.runNow}</Text>
           </Pressable>
@@ -439,7 +439,7 @@ export function AutomationDetailsBottomSheet({
               onPress={() => onOpenSession(run, automationName)}
               style={({ pressed }) => [styles.primaryButton, pressed && styles.primaryPressed, busy && styles.disabled]}
             >
-              <Glyph name="external-link" size={14} color={appearance.foreground} />
+              <Glyph name="external-link" size={14} color={appearance.mainButtonText} />
               <Text style={styles.primaryLabel}>{AutomationsCopy.openSession}</Text>
             </Pressable>
           ) : null}
@@ -568,13 +568,13 @@ const createStyles = (appearance: Appearance) =>
       paddingHorizontal: 14,
       height: 36,
       borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.primaryFill,
+      backgroundColor: appearance.mainButton,
     },
     primaryPressed: {
-      backgroundColor: appearance.primaryFillPressed,
+      backgroundColor: appearance.mainButtonPressed,
     },
     primaryLabel: {
-      color: appearance.foreground,
+      color: appearance.mainButtonText,
       fontSize: 13.5,
       fontWeight: '600',
     },
@@ -613,10 +613,8 @@ const createStyles = (appearance: Appearance) =>
     },
     sectionLabel: {
       color: appearance.muted,
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: '600',
-      textTransform: 'uppercase',
-      letterSpacing: 0.4,
       paddingHorizontal: 2,
     },
     card: {

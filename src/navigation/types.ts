@@ -150,6 +150,8 @@ export type RootStackParamList = {
     fragment?: string;
     /** The session's project, whose file link streams a video or audio file (`docs/mediaStream.ts`). */
     projectId?: string;
+    /** Opened from Files: that project's folder, for a computer whose list of projects is not here yet. */
+    projectPath?: string;
     /** Opened from Files: the file's path in the project, which Share… fetches. */
     entryPath?: string;
     /** Opened from Files: the listed size; null when unknown. Enables the browser's preview policy. */

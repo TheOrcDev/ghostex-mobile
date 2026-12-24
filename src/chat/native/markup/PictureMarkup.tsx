@@ -3,11 +3,16 @@
  * Undo, Discard and Save, like the desktop's Capture editor opened from a chat picture. Drawn inside the image viewer's
  * own Modal (`cards/ImageViewer.tsx`): an iPhone cannot open a second one while the first is leaving. The drawing itself
  * is a page's (`page.ts`).
+ *
+ * CDXC:GhostexCapture 2026-12-24 DECISION:
+ * User picked "Type right on the picture" for adding text on the phone: no text box at all, the words grow where they
+ * will stay, with Cancel and Add on top and the colours above the keyboard. The field that takes the typing is therefore
+ * on the screen but not seen; the page draws its words and its caret.
  */
 
 import { File, Paths } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View, type TextInputInstance } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -15,7 +20,6 @@ import KeyboardAvoidingContainer from '../../../components/common/keyboard/Keybo
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { MarkUpCopy } from '../../../copy/markUp';
 import { Glyph, type GlyphName } from '../cards/icons';
-import { ChatButton } from '../cards/primitives';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { markUpPage, type MarkUpMessage, type MarkUpTool } from './page';
 
@@ -64,6 +68,7 @@ export function PictureMarkup({
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();
   const webView = useRef<WebView<object>>(null);
+  const input = useRef<TextInputInstance>(null);
   const page = useMemo(() => ({ html: markUpPage(P.background) }), [P.background]);
   const [opened, setOpened] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -110,6 +115,8 @@ export function PictureMarkup({
         break;
       case 'typing':
         setWords((current) => current ?? '');
+        // Android's Back puts the keyboard away and leaves the words: the next tap brings it again.
+        input.current?.focus();
         break;
       case 'saved':
         saveMarkedPicture(name, message.mediaType, message.base64).then(onSave, notSaved);
@@ -133,10 +140,7 @@ export function PictureMarkup({
     call(`place(${keep})`);
   };
   const save = () => {
-    // Words still in the box count: Save does not lose them.
-    const typed = words !== null && words.trim().length > 0;
-    if (words !== null) place(true);
-    if (steps === 0 && !typed) {
+    if (steps === 0) {
       onClose();
       return;
     }
@@ -159,32 +163,36 @@ export function PictureMarkup({
   return (
     <KeyboardAvoidingContainer style={styles.screen}>
       <View style={[styles.header, { paddingTop: safe.frame.paddingTop + 8 }, safe.sideMargins]}>
-        <ChatButton label={MarkUpCopy.discard} onPress={onClose} />
-        <Pressable
-          accessibilityRole='button'
-          accessibilityLabel={MarkUpCopy.undo}
-          accessibilityState={{ disabled: steps === 0 }}
-          disabled={steps === 0 || saving}
-          hitSlop={8}
-          onPress={() => call('undo()')}
-          style={[styles.undo, steps === 0 && styles.off]}
-        >
-          <Glyph name='arrow-back-up' size={20} color={P.foreground} />
-        </Pressable>
-        <Pressable
-          accessibilityRole='button'
-          accessibilityState={{ disabled: !opened || saving }}
-          disabled={!opened || saving}
-          hitSlop={6}
-          onPress={save}
-          style={({ pressed }) => [
-            styles.save,
-            { backgroundColor: pressed ? P.primaryFillPressed : P.primaryFill },
-            (!opened || saving) && styles.off,
-          ]}
-        >
-          <Text style={styles.saveLabel}>{MarkUpCopy.save}</Text>
-        </Pressable>
+        {words === null ? (
+          <>
+            <HeaderButton label={MarkUpCopy.discard} onPress={onClose} />
+            <View style={styles.space} />
+            <Pressable
+              accessibilityRole='button'
+              accessibilityLabel={MarkUpCopy.undo}
+              accessibilityState={{ disabled: steps === 0 || saving }}
+              disabled={steps === 0 || saving}
+              onPress={() => call('undo()')}
+              style={[styles.undo, (steps === 0 || saving) && styles.off]}
+            >
+              <Glyph name='arrow-back-up' size={20} color={P.foreground} />
+            </Pressable>
+            <HeaderButton main label={MarkUpCopy.save} disabled={!opened || saving} onPress={save} />
+          </>
+        ) : (
+          <>
+            <HeaderButton label={MarkUpCopy.cancelText} onPress={() => place(false)} />
+            <Text style={styles.title} numberOfLines={1}>
+              {MarkUpCopy.addTextTitle}
+            </Text>
+            <HeaderButton
+              main
+              label={MarkUpCopy.addText}
+              disabled={words.trim().length === 0}
+              onPress={() => place(true)}
+            />
+          </>
+        )}
       </View>
       <View style={styles.stage}>
         <WebView<object>
@@ -200,33 +208,37 @@ export function PictureMarkup({
           onContentProcessDidTerminate={stopped}
           style={styles.page}
         />
-        {!opened || saving ? (
-          <View style={styles.wait} pointerEvents={saving ? 'auto' : 'none'}>
-            <ActivityIndicator color={P.muted} />
-          </View>
-        ) : null}
-      </View>
-      {words !== null ? (
-        <View style={[styles.typing, safe.sideMargins]}>
+        {words !== null ? (
           <TextInput
+            ref={input}
             autoFocus
             value={words}
             onChangeText={(next) => {
               setWords(next);
               call(`words(${JSON.stringify(next)})`);
             }}
+            onSelectionChange={(event) => call(`caret(${event.nativeEvent.selection.end})`)}
             onSubmitEditing={() => place(true)}
-            placeholder={MarkUpCopy.typeText}
-            placeholderTextColor={P.muted}
             accessibilityLabel={MarkUpCopy.typeText}
             returnKeyType='done'
+            caretHidden
+            pointerEvents='none'
             style={styles.input}
           />
-          <ChatButton label={MarkUpCopy.cancelText} onPress={() => place(false)} />
-          <ChatButton label={MarkUpCopy.addText} disabled={words.trim().length === 0} onPress={() => place(true)} />
-        </View>
-      ) : null}
-      <View style={[styles.tools, { paddingBottom: words !== null ? 8 : Math.max(12, safe.bottom) }, safe.sideMargins]}>
+        ) : null}
+        {!opened || saving ? (
+          <View style={styles.wait} pointerEvents={saving ? 'auto' : 'none'}>
+            <ActivityIndicator color={P.muted} />
+          </View>
+        ) : null}
+      </View>
+      <View
+        style={[
+          styles.tools,
+          words !== null ? styles.typingTools : { paddingBottom: Math.max(12, safe.bottom) },
+          safe.sideMargins,
+        ]}
+      >
         {words === null ? (
           <View style={styles.toolRow} accessibilityRole='radiogroup'>
             {TOOLS.map((entry) => (
@@ -252,30 +264,58 @@ export function PictureMarkup({
           </View>
         ) : null}
         {tool === 'crop' ? null : (
-          <View style={styles.colors} accessibilityRole='radiogroup'>
+          <View style={[styles.colors, words !== null && styles.typingColors]} accessibilityRole='radiogroup'>
             {COLORS.map((entry) => (
               <Pressable
                 key={entry.hex}
                 accessibilityRole='radio'
                 accessibilityLabel={entry.label()}
                 accessibilityState={{ checked: color === entry.hex }}
-                hitSlop={{ top: 8, bottom: 8 }}
                 onPress={() => pickColor(entry.hex)}
-                style={styles.color}
+                style={[styles.color, words !== null && styles.typingColor]}
               >
-                <View
-                  style={[
-                    styles.dot,
-                    { backgroundColor: entry.hex },
-                    color === entry.hex && { borderColor: P.foreground, borderWidth: 2.5 },
-                  ]}
-                />
+                <View style={[styles.ring, color === entry.hex && { borderColor: P.foreground }]}>
+                  <View style={[styles.dot, { backgroundColor: entry.hex }]} />
+                </View>
               </Pressable>
             ))}
           </View>
         )}
       </View>
     </KeyboardAvoidingContainer>
+  );
+}
+
+/** A button in Mark up's top bar; `main` is the one that keeps what was made. */
+function HeaderButton({
+  label,
+  main = false,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  main?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <Pressable
+      accessibilityRole='button'
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.headerButton,
+        main
+          ? { backgroundColor: pressed ? P.primaryFillPressed : P.primaryFill }
+          : { backgroundColor: pressed ? P.pressed : P.input },
+        disabled && styles.off,
+      ]}
+    >
+      <Text style={styles.headerLabel}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -288,25 +328,17 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 16,
     paddingBottom: 8,
   },
-  undo: { width: 36, height: 36, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
+  space: { flex: 1 },
+  title: { flex: 1, color: P.foreground, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+  undo: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   off: { opacity: 0.4 },
-  save: { minHeight: 32, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  saveLabel: { color: P.foreground, fontSize: 14, fontWeight: '600' },
+  headerButton: { height: 44, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  headerLabel: { color: P.foreground, fontSize: 15, fontWeight: '600' },
   stage: { flex: 1 },
   page: { flex: 1, backgroundColor: P.background },
   wait: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
-  typing: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8 },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    backgroundColor: P.input,
-    color: P.foreground,
-    fontSize: 16,
-  },
+  // Takes the typing without being seen; the page draws the words (header comment).
+  input: { position: 'absolute', left: 0, bottom: 0, width: 1, height: 1, padding: 0, opacity: 0 },
   tools: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -321,6 +353,10 @@ const useStyles = themedStyles((P) => ({
   tool: { minWidth: 52, paddingHorizontal: 6, paddingVertical: 6, borderRadius: 8, alignItems: 'center', gap: 3 },
   toolLabel: { color: P.muted, fontSize: 11 },
   colors: { flexDirection: 'row' },
-  color: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  color: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center' },
+  ring: { padding: 2.5, borderWidth: 2, borderColor: 'transparent', borderRadius: 17 },
   dot: { width: 24, height: 24, borderRadius: 12, borderWidth: 1, borderColor: P.inputBorder },
+  typingTools: { justifyContent: 'center', minHeight: 52, paddingTop: 4, paddingBottom: 4 },
+  typingColors: { gap: 14 },
+  typingColor: { width: 44 },
 }));

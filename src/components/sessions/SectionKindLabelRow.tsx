@@ -7,6 +7,11 @@
  * never side by side with a gap; on section headers they sit at the far right in place of the
  * count while dots are showing (desktop swaps them for the count on hover; the phone has no hover,
  * so the count shows whenever no dots are showing and stays in the accessibility label).
+ *
+ * CDXC:Mobile 2026-12-24 DECISION:
+ * User picked "Headings stop shouting on all phone screens": a heading is written as a normal word (All files, Pinned),
+ * never in capital letters or spaced-out letters, on every phone screen, sheet and chat popup. The desktop sidebar
+ * still writes these in capitals.
  */
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -53,8 +58,8 @@ export function SectionStatusDots({ status, ringColor }: { status: SectionStatus
 }
 
 // ---------------------------------------------------------------------------
-// SESSION_KIND_LABEL (desktop native_sidebar/sections.rs): PINNED, SESSIONS,
-// DRAFTS, PARKED or BROWSER in 12px light caps at #D8D8D8 34%, 20px tall (25pt
+// SESSION_KIND_LABEL (desktop native_sidebar/sections.rs): Pinned, Sessions,
+// Drafts, Parked or Browser in 12px light text at #D8D8D8 34%, 20px tall (25pt
 // here), as wide as a session card with its 5px/6px side padding. At rest a
 // collapsed heading shows its overlapping status dots at the far right in place
 // of the count (or the count when idle), plus a hollow ring beside the title
@@ -96,7 +101,7 @@ export function SessionKindLabelRow({
       onLongPress={onMenu}
     >
       <Text style={kindLabelStyles.label} numberOfLines={1}>
-        {label.toUpperCase()}
+        {label}
       </Text>
       {collapsed && active ? <SectionActiveRing /> : null}
       <View style={kindLabelStyles.spacer} />
@@ -155,7 +160,6 @@ const kindLabelInkStyles = inkStyleSheets((ink) =>
       color: ink.sectionLabel,
       fontSize: ds(12),
       fontWeight: '300',
-      letterSpacing: ds(12) * 0.02,
       lineHeight: ds(16),
     },
   }),

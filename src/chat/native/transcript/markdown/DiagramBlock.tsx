@@ -85,7 +85,7 @@ export function DiagramBlock({
         <View style={styles.name}>
           <Glyph name='sitemap' size={13} color={theme.muted} />
           <Text numberOfLines={1} style={[styles.headerText, { color: theme.muted }]}>
-            mermaid
+            {DiagramCopy.title}
           </Text>
         </View>
         <View style={styles.actions}>

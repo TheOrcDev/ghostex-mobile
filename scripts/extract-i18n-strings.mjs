@@ -51,7 +51,8 @@ function looksLikeUi(text) {
   if (text.length < 2 || !/[A-Za-z]/.test(text)) return false;
   // An icon's path data, a rotation, or code quoted in a comment.
   if (/^M-?[\d.]+[ ,]?-?[\d.]+\s?[A-Za-z]/.test(text) || /^\d+deg$/.test(text) || /\w\[\w+\]/.test(text)) return false;
-  if (!/^[A-Z0-9(•+−…]/u.test(text)) return false;
+  // A sentence may start with what is filled in: "{names} didn't update".
+  if (!/^([A-Z0-9(•+−…]|\{\w+\} )/u.test(text)) return false;
   if (/^[A-Z0-9_]+$/.test(text) && /_/.test(text)) return false;
   if (/\/|\.svg$|\.png$|^https?:|\.json$|^#/.test(text)) return false;
   if (/^[A-Z][a-z]+[A-Z][A-Za-z]*$/.test(text)) return false;

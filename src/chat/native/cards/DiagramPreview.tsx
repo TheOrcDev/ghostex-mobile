@@ -1,6 +1,9 @@
 /**
- * The larger diagram over the chat: a full-screen "Diagram" sheet like the table preview (`TablePreview.tsx`), with the
- * finished drawing fitted to it, pinched and dragged like any page. Desktop's twin is `mermaid_diagram_modal.rs`.
+ * The larger diagram over the chat: a "Diagram" sheet with the finished drawing fitted to it, pinched and dragged like
+ * any page. Desktop's twin is `mermaid_diagram_modal.rs`.
+ *
+ * CDXC:SessionChat 2026-12-24 DECISION: User picked "Large diagram fills the screen": the sheet runs from side to side
+ * and down to the bottom edge, with no strip of the chat around it.
  */
 
 import * as Clipboard from 'expo-clipboard';
@@ -36,30 +39,28 @@ function Sheet({ svg, source }: { svg: string; source: string }) {
       <View
         style={[
           styles.backdrop,
-          { paddingTop: foldTop ?? safe.frame.paddingTop + 12, paddingBottom: safe.bottom + 12 },
+          { paddingTop: foldTop ?? safe.frame.paddingTop + 12 },
         ]}
       >
-        <View style={[styles.card, safe.sideMargins]}>
-          <View style={styles.header}>
+        <View style={styles.card}>
+          <View style={[styles.header, safe.sideMargins]}>
             <Text style={styles.title}>{DiagramCopy.title}</Text>
             <View style={styles.headerActions}>
               <Pressable
                 accessibilityRole='button'
                 accessibilityLabel={DiagramCopy.copyText}
-                hitSlop={6}
                 onPress={() => void Clipboard.setStringAsync(source).then(() => setCopied(true))}
                 style={styles.action}
               >
-                <Glyph name={copied ? 'check' : 'copy'} size={16} color={P.muted} />
+                <Glyph name={copied ? 'check' : 'copy'} size={18} color={P.muted} />
               </Pressable>
               <Pressable
                 accessibilityRole='button'
                 accessibilityLabel={DiagramCopy.close}
-                hitSlop={8}
                 onPress={close}
                 style={styles.action}
               >
-                <Glyph name='x' size={16} color={P.muted} />
+                <Glyph name='x' size={20} color={P.muted} />
               </Pressable>
             </View>
           </View>
@@ -78,12 +79,13 @@ function Sheet({ svg, source }: { svg: string; source: string }) {
 }
 
 const useStyles = themedStyles((P) => ({
-  backdrop: { flex: 1, paddingHorizontal: 12, backgroundColor: P.modalBackdrop },
+  backdrop: { flex: 1, backgroundColor: P.modalBackdrop },
   card: {
     flex: 1,
     overflow: 'hidden',
-    borderRadius: 12,
-    borderWidth: 1,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderTopWidth: 1,
     borderColor: P.border,
     backgroundColor: P.background,
   },
@@ -91,12 +93,12 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingLeft: 20,
-    paddingRight: 12,
-    paddingVertical: 12,
+    height: 56,
+    paddingLeft: 18,
+    paddingRight: 6,
   },
   title: { color: P.foreground, fontSize: 18, fontWeight: '600' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  action: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
+  action: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   page: { flex: 1, backgroundColor: P.background },
 }));

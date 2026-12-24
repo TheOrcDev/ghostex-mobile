@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { GbotGhost } from '../../components/sessions/GbotFace';
 import type { GbotPreset } from '../../contract/gbotTeam';
@@ -28,7 +28,7 @@ export type NewGbotSheetProps = {
 };
 
 export default function NewGbotSheet({ loadPresets, onCreate, onCancel }: NewGbotSheetProps): ReactElement {
-  const { appearance, styles } = useGbotFormStyles();
+  const { styles } = useGbotFormStyles();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +77,6 @@ export default function NewGbotSheet({ loadPresets, onCreate, onCancel }: NewGbo
           busy={busy}
           onCancel={onCancel}
           onPress={create}
-          spinner={<ActivityIndicator color={appearance.foreground} />}
         />
       }
     >

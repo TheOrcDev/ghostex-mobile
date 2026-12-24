@@ -196,6 +196,36 @@ const GLYPHS = {
   },
   /** "Back to open" on a For later row (desktop `titlebar/arrow-back-up.svg`). */
   /** Mark up's tools (desktop `capture/crop.svg`, `rectangle.svg` and `text.svg`). */
+  /** An app on the computer. */
+  window: {
+    paths: ['M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10', 'M6 8h.01', 'M9 8h.01'],
+  },
+  /** Opens a picture over the whole screen. */
+  maximize: {
+    paths: ['M4 8v-2a2 2 0 0 1 2 -2h2', 'M4 16v2a2 2 0 0 0 2 2h2', 'M16 4h2a2 2 0 0 1 2 2v2', 'M16 20h2a2 2 0 0 0 2 -2v-2'],
+  },
+  /** Uses the same words again. */
+  repeat: {
+    paths: ['M4 12v-3a3 3 0 0 1 3 -3h13m-3 -3l3 3l-3 3', 'M20 12v3a3 3 0 0 1 -3 3h-13m3 3l-3 -3l3 -3'],
+  },
+  'photo-edit': {
+    paths: [
+      'M15 8h.01',
+      'M11 20h-4a3 3 0 0 1 -3 -3v-10a3 3 0 0 1 3 -3h10a3 3 0 0 1 3 3v4',
+      'M4 15l4 -4c.928 -.893 2.072 -.893 3 0l3 3',
+      'M14 14l1 -1c.31 -.298 .644 -.497 .987 -.596',
+      'M18.42 15.61a2.1 2.1 0 0 1 2.97 2.97l-3.39 3.42h-3v-3l3.42 -3.39',
+    ],
+  },
+  wand: {
+    paths: [
+      'M6 21l15 -15l-3 -3l-15 15l3 3',
+      'M15 6l3 3',
+      'M9 3a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2',
+      'M19 13a2 2 0 0 0 2 2a2 2 0 0 0 -2 2a2 2 0 0 0 -2 -2a2 2 0 0 0 2 -2',
+    ],
+  },
+  'arrow-up': { paths: ['M12 5l0 14', 'M18 11l-6 -6', 'M6 11l6 -6'] },
   crop: { paths: ['M8 5v10a1 1 0 0 0 1 1h10', 'M5 8h10a1 1 0 0 1 1 1v10'] },
   rectangle: { paths: ['M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z'] },
   text: { paths: ['M6 4h12', 'M12 4v16'] },

@@ -20,7 +20,7 @@ import { measureInWindow } from '../components/common/measureInWindow';
 import type { MenuAnchor } from '../components/sessions/ContextMenu';
 import {
   BinaryGlyph,
-  CaretRightGlyph,
+  ChevronRightGlyph,
   FileCodeGlyph,
   FileGlyph,
   FolderGlyph,
@@ -31,12 +31,14 @@ import {
 } from '../components/sessions/icons';
 import { FILE_LIST_DETAIL_SIZE, FILE_LIST_NAME_SIZE } from '../docs/textSizes';
 
+import { GhostexStrokeWidth } from '../theme/palette';
 import type { BrowserFile, BrowserFolder } from './list';
 import { fileKind } from './preview';
+import { MATCH_CARD_RADIUS } from './TextMatchRow';
 
 const INDENT = 16;
-/** A file in the tree sits past its folders' caret, so its icon lines up with theirs. */
-const CARET_SPACE = 18;
+/** A file in the tree sits past its folders' arrow, so its icon lines up with theirs. */
+const ARROW_SPACE = 20;
 const ICON_SIZE = 16;
 const COPY_PATH_ACTION = 'copyPath';
 const ROW_ACTIONS = [{ name: COPY_PATH_ACTION, label: DocsCopy.copyFullPath }];
@@ -99,7 +101,10 @@ export function FileKindIcon({ name, size, color }: { name: string; size: number
       const Icon = REMOTE_SCREEN_ICONS.movie;
       return Icon !== undefined ? <Icon size={size} color={ink} strokeWidth={1.7} /> : <BinaryGlyph size={size} color={ink} />;
     }
-    case 'audio':
+    case 'audio': {
+      const Icon = REMOTE_SCREEN_ICONS.music;
+      return <Icon size={size} color={ink} strokeWidth={1.7} />;
+    }
     case 'binary':
       return <BinaryGlyph size={size} color={ink} />;
     case 'source':
@@ -127,7 +132,7 @@ export function FileRowContent({
   const shownName = useWasmMaskedText(file.name);
   const shownLocation = useWasmMaskedText(location ?? '');
   return (
-    <View style={[styles.row, { paddingLeft: 12 + depth * INDENT + (location === null ? CARET_SPACE : 0) }]}>
+    <View style={[styles.row, { paddingLeft: 12 + depth * INDENT + (location === null ? ARROW_SPACE : 0) }]}>
       <FileKindIcon name={file.name} size={ICON_SIZE} />
       <View style={styles.text}>
         <Text style={styles.fileName} numberOfLines={1}>
@@ -143,6 +148,30 @@ export function FileRowContent({
         <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={DocsCopy.opening} />
       ) : (
         <Text style={styles.meta}>{relativeTime(file.modifiedAt)}</Text>
+      )}
+    </View>
+  );
+}
+
+/** The top of a found file's card in a search for words: its icon, name, folder and how many of its lines matched. */
+function MatchedFileContent({ file, location, count, opening }: { file: BrowserFile; location: string; count: number; opening: boolean }) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const shownName = useWasmMaskedText(file.name);
+  const shownLocation = useWasmMaskedText(location);
+  return (
+    <View style={styles.cardRow}>
+      <View style={styles.tile}>
+        <FileKindIcon name={file.name} size={15} />
+      </View>
+      <Text style={styles.cardNames} numberOfLines={1}>
+        <Text style={styles.cardName}>{shownName}</Text>
+        <Text style={styles.cardFolder}>{`  ${shownLocation}`}</Text>
+      </Text>
+      {opening ? (
+        <ActivityIndicator size="small" color={appearance.muted} accessibilityLabel={DocsCopy.opening} />
+      ) : (
+        <Text style={styles.count}>{count}</Text>
       )}
     </View>
   );
@@ -171,7 +200,7 @@ export function FolderRowContent({
   const shownError = useWasmMaskedText(error ?? '');
   return (
     <View style={[styles.row, { paddingLeft: 12 + depth * INDENT }]}>
-      <CaretRightGlyph size={12} color={appearance.muted} rotated={expanded} />
+      <ChevronRightGlyph size={14} color={appearance.muted} rotated={expanded} />
       {expanded ? (
         <FolderOpenGlyph size={ICON_SIZE} color={appearance.muted} />
       ) : (
@@ -215,6 +244,7 @@ export const FileRow = memo(function FileRow({
   file,
   depth,
   location,
+  matchCount,
   opening,
   held,
   onOpen,
@@ -225,6 +255,8 @@ export const FileRow = memo(function FileRow({
   file: BrowserFile;
   depth: number;
   location: string | null;
+  /** In a search for words: how many of its lines matched. The row is then the top of the file's card (TextMatchRow.tsx). */
+  matchCount?: number;
   opening: boolean;
   /** Its menu is open: the row shows pressed underneath its lifted copy. */
   held: boolean;
@@ -260,9 +292,13 @@ export const FileRow = memo(function FileRow({
         const measure: MeasureAnchor = (onFrame) => measureInWindow(rowRef, onFrame);
         measure((frame) => onMenu(file, location, depth, frame, measure));
       }}
-      style={({ pressed }) => (pressed || held ? styles.pressed : null)}
+      style={({ pressed }) => [matchCount === undefined ? null : styles.cardTop, pressed || held ? styles.pressed : null]}
     >
-      <FileRowContent file={file} depth={depth} location={location} opening={opening} />
+      {matchCount === undefined ? (
+        <FileRowContent file={file} depth={depth} location={location} opening={opening} />
+      ) : (
+        <MatchedFileContent file={file} location={location ?? ''} count={matchCount} opening={opening} />
+      )}
     </Pressable>
   );
 });
@@ -333,6 +369,30 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingRight: 14, paddingVertical: 6 },
   pressed: { backgroundColor: appearance.cardActive },
   text: { flex: 1, minWidth: 0 },
+  cardTop: {
+    marginHorizontal: 12,
+    paddingHorizontal: 12,
+    borderWidth: GhostexStrokeWidth,
+    borderBottomWidth: 0,
+    borderColor: appearance.border,
+    borderTopLeftRadius: MATCH_CARD_RADIUS,
+    borderTopRightRadius: MATCH_CARD_RADIUS,
+    backgroundColor: appearance.card,
+    overflow: 'hidden',
+  },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  tile: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: appearance.neutralFill,
+  },
+  cardNames: { flex: 1, minWidth: 0 },
+  cardName: { color: appearance.foreground, fontSize: FILE_LIST_NAME_SIZE, fontWeight: '600' },
+  cardFolder: { color: appearance.muted, fontSize: 13 },
+  count: { color: appearance.muted, fontSize: 13, fontVariant: ['tabular-nums'] },
   folderName: { color: appearance.foreground, fontSize: FILE_LIST_NAME_SIZE, fontWeight: '500' },
   fileName: { color: appearance.foreground, fontSize: FILE_LIST_NAME_SIZE },
   location: { color: appearance.muted, fontSize: FILE_LIST_DETAIL_SIZE, marginTop: 1 },

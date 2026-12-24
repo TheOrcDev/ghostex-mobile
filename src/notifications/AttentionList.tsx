@@ -1117,12 +1117,10 @@ const styles = StyleSheet.create({
     borderRadius: GhostexRadii.card,
     borderWidth: GhostexStrokeWidth,
   },
-  // The desktop's UNREAD / READ headings: small, bold, capitals.
+  // The desktop's Unread / Read headings, without its capitals (SectionKindLabelRow.tsx).
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
     marginTop: 6,
     marginBottom: 9,
     paddingHorizontal: 4,

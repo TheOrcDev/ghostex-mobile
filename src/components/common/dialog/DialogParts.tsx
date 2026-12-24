@@ -3,20 +3,21 @@
  * Cancel under it, and choice rows for three or more choices. Shared by `showAlert()`, `ConfirmDialog`, `PromptDialog`
  * and `ActionSheet`, so every dialog in the app reads the same.
  *
- * CDXC:PhoneDialogs 2026-11-28 DECISION:
- * User, picking from the dialogs page: buttons always stacked, full width (never side by side), the main action one
- * step brighter than the neutral fill and never the accent colour.
+ * CDXC:PhoneDialogs 2026-12-24 DECISION:
+ * User, picking from the looks page: "White main button" in every phone box: a solid white fill with a near-black label
+ * (near-black with a light label on a light theme), never the accent colour. Supersedes the "one step brighter" fill of
+ * 2026-11-28; that pick's other half stays: a dialog's buttons are stacked, full width. A main button that can't be
+ * pressed yet is a faint neutral one, not a grey white one; a busy one keeps its white fill with a spinner.
  *
  * CDXC:PhoneDialogs 2026-12-01 DECISION:
  * Issue #969: in dark mode the red Close Session button was nearly unreadable (white on near white before the dialog
  * sheet, then a pink label on a red tint). User brief for the fix: "Buttons are never accent coloured, no coloured
  * tints." A destructive button is the neutral fill (as Cancel) with a red label, readable on that fill at rest and
- * pressed in every theme (`dialogDangerLabel`). Not the brighter main-action fill: no red reaches 4.5:1 on it in the
- * dark themes, so the label washed to grey. Supersedes the soft red tint of 2026-11-28.
+ * pressed in every theme (`dialogDangerLabel`), never the main button's white. Supersedes the soft red tint of 2026-11-28.
  */
 
-import { useMemo, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Children, cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { colorOver, colorWithOpacity, GhostexPalette, GhostexRadii, SidebarPalette } from '../../../theme/palette';
@@ -60,29 +61,69 @@ export function DialogButton({
   kind,
   onPress,
   disabled = false,
+  busy = false,
+  accessibilityHint,
+  style,
 }: {
   label: string;
   kind: DialogButtonKind;
   onPress: () => void;
   disabled?: boolean;
+  /** Its work is running: a spinner in place of the label, and it can't be pressed. */
+  busy?: boolean;
+  accessibilityHint?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
+  const appearance = useAppearance();
   const styles = useDialogStyles();
+  const main = kind === 'primary' && (busy || !disabled);
+  const off = disabled || busy;
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
+      accessibilityState={{ disabled: off, busy }}
+      {...(accessibilityHint === undefined ? {} : { accessibilityHint })}
+      disabled={off}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        kind === 'primary' && styles.buttonPrimary,
-        pressed && (kind === 'primary' ? styles.buttonPrimaryPressed : styles.buttonPressed),
-        disabled && styles.disabled,
+        main && styles.buttonMain,
+        pressed && (main ? styles.buttonMainPressed : styles.buttonPressed),
+        disabled && !busy && styles.disabled,
+        style,
       ]}
     >
-      <Text style={[styles.buttonLabel, kind === 'destructive' && styles.buttonLabelDestructive]}>{label}</Text>
+      {busy ? (
+        <ActivityIndicator size="small" color={main ? appearance.mainButtonText : appearance.foreground} />
+      ) : (
+        <Text
+          style={[
+            styles.buttonLabel,
+            main && styles.buttonLabelMain,
+            kind === 'destructive' && styles.buttonLabelDestructive,
+          ]}
+        >
+          {label}
+        </Text>
+      )}
     </Pressable>
+  );
+}
+
+/** The two buttons of a sheet that keeps them side by side, each half the width: pass Cancel first, the action last. */
+export function DialogButtonPair({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+  const styles = useDialogStyles();
+  return (
+    <View style={[styles.pair, style]}>
+      {Children.map(children, (child) =>
+        isValidElement<{ style?: StyleProp<ViewStyle> }>(child) ? (
+          <View style={styles.pairSlot}>
+            {cloneElement(child, { style: [styles.pairButton, child.props.style] })}
+          </View>
+        ) : null,
+      )}
+    </View>
   );
 }
 
@@ -221,9 +262,14 @@ const createDialogStyles = (appearance: Appearance) =>
       backgroundColor: appearance.neutralFill,
     },
     buttonPressed: { backgroundColor: appearance.neutralFillPressed },
-    buttonPrimary: { backgroundColor: appearance.primaryFill },
-    buttonPrimaryPressed: { backgroundColor: appearance.primaryFillPressed },
+    buttonMain: { backgroundColor: appearance.mainButton },
+    buttonMainPressed: { backgroundColor: appearance.mainButtonPressed },
+    pair: { flexDirection: 'row', gap: 8, marginTop: 16 },
+    pairSlot: { flex: 1, minWidth: 0 },
+    // Both buttons are as tall as the one whose words need two lines.
+    pairButton: { flexGrow: 1 },
     buttonLabel: { color: appearance.foreground, fontSize: 15, fontWeight: '600', textAlign: 'center' },
+    buttonLabelMain: { color: appearance.mainButtonText },
     buttonLabelDestructive: { color: dialogDangerLabel(appearance) },
     disabled: { opacity: 0.4 },
     rowsScroll: { flexGrow: 0, flexShrink: 1, marginTop: 14 },

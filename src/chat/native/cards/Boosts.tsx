@@ -207,7 +207,7 @@ export function BoostSheet({
               }}
             >
               <Text style={styles.section} accessibilityRole="header">
-                {section.label.toUpperCase()}
+                {section.label}
               </Text>
               {section.rows.map(rowView)}
             </View>
@@ -352,7 +352,7 @@ const useStyles = themedStyles((P) => ({
   tabLabelOn: { color: P.foreground },
   rows: { paddingHorizontal: 8, paddingBottom: 12 },
   scroll: { flexShrink: 1 },
-  section: { color: P.muted, fontSize: 11, fontWeight: '600', letterSpacing: 0.8, paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 },
+  section: { color: P.muted, fontSize: 11, fontWeight: '600', paddingHorizontal: 10, paddingTop: 10, paddingBottom: 4 },
   chips: {
     flexDirection: 'row',
     gap: 6,

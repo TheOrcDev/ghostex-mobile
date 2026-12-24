@@ -81,14 +81,14 @@ export function ContextEditorSheet({
                   >
                     <Glyph name={collapsed ? 'chevron-right' : 'chevron-down'} size={13} color={P.muted} />
                     <View style={styles.rowText}>
-                      <Text style={styles.groupLabel}>{str(group, 'label').toUpperCase()}</Text>
+                      <Text style={styles.groupLabel}>{str(group, 'label')}</Text>
                       {str(group, 'subtitle').length > 0 ? (
                         <Text style={styles.rowDescription}>{str(group, 'subtitle')}</Text>
                       ) : null}
                     </View>
                   </Pressable>
                 ) : (
-                  <Text style={styles.groupLabel}>{str(group, 'label').toUpperCase()}</Text>
+                  <Text style={styles.groupLabel}>{str(group, 'label')}</Text>
                 )}
                 {collapsed ? null : (
                   <ReorderList
@@ -348,7 +348,7 @@ const useStyles = themedStyles((P) => ({
   content: { paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
   description: { color: P.muted, fontSize: 13, lineHeight: 18 },
   group: { gap: 2 },
-  groupLabel: { color: P.mutedInk(0.75), fontSize: 11, fontWeight: '600', letterSpacing: 0.6, paddingVertical: 4 },
+  groupLabel: { color: P.mutedInk(0.75), fontSize: 11, fontWeight: '600', paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   foldHeader: {
     flexDirection: 'row',

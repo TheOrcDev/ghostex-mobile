@@ -22,6 +22,7 @@ import { GhostexStrokeWidth } from '../../theme/palette';
 import { Masked } from '../../broadcast/Masked';
 import { CoordinatorNotesCopy } from '../../copy';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
+import { DialogButton, DialogButtonPair } from '../../components/common/dialog/DialogParts';
 
 export type StandingRuleTrigger =
   | 'always'
@@ -326,12 +327,12 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                           disabled={ruleText.trim().length === 0}
                           style={({ pressed }) => [
                             styles.addButton,
-                            pressed && styles.cancelButtonPressed,
-                            ruleText.trim().length === 0 ? styles.buttonDisabled : null,
+                            pressed && styles.addButtonPressed,
+                            ruleText.trim().length === 0 ? styles.addButtonDisabled : null,
                           ]}
                           onPress={addRule}
                         >
-                          <Text style={styles.cancelLabel}>Add</Text>
+                          <Text style={styles.addLabel}>Add</Text>
                         </Pressable>
                       </View>
                       <Text style={styles.hint}>
@@ -379,12 +380,12 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                       disabled={note.trim().length === 0}
                       style={({ pressed }) => [
                         styles.addButton,
-                        pressed && styles.cancelButtonPressed,
-                        note.trim().length === 0 ? styles.buttonDisabled : null,
+                        pressed && styles.addButtonPressed,
+                        note.trim().length === 0 ? styles.addButtonDisabled : null,
                       ]}
                       onPress={addNote}
                     >
-                      <Text style={styles.cancelLabel}>Add</Text>
+                      <Text style={styles.addLabel}>Add</Text>
                     </Pressable>
                   </View>
                   <Text style={styles.hint}>{CoordinatorNotesCopy.passedOn}</Text>
@@ -395,27 +396,10 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                   <Masked text={error} />
                 </Text>
               ) : null}
-              <View style={styles.buttonRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.cancelButton, pressed && styles.cancelButtonPressed]}
-                  onPress={onCancel}
-                >
-                  <Text style={styles.cancelLabel}>Cancel</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!canSave}
-                  style={[styles.primaryButton, !canSave ? styles.buttonDisabled : null]}
-                  onPress={save}
-                >
-                  {busy ? (
-                    <ActivityIndicator color={appearance.foreground} />
-                  ) : (
-                    <Text style={styles.primaryLabel}>Save</Text>
-                  )}
-                </Pressable>
-              </View>
+              <DialogButtonPair>
+                <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
+                <DialogButton label="Save" kind="primary" busy={busy} disabled={!canSave} onPress={save} />
+              </DialogButtonPair>
             </KeyboardAwareScrollView>
           </View>
         </View>
@@ -571,6 +555,9 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   addInput: {
     flex: 1,
   },
+  addButtonPressed: { backgroundColor: appearance.neutralFillPressed },
+  addButtonDisabled: { opacity: 0.4 },
+  addLabel: { color: appearance.foreground, fontSize: 14 },
   addButton: {
     borderRadius: 8,
     borderWidth: GhostexStrokeWidth,
@@ -584,39 +571,5 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginTop: 14,
-  },
-  buttonRow: {
-    flexDirection: 'row',
-    marginTop: 16,
-    gap: 8,
-  },
-  primaryButton: {
-    flex: 1,
-    borderRadius: 8,
-    backgroundColor: appearance.primaryFill,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  buttonDisabled: {
-    opacity: 0.4,
-  },
-  primaryLabel: {
-    color: appearance.foreground,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  cancelButton: {
-    flex: 1,
-    borderRadius: 8,
-    backgroundColor: appearance.neutralFill,
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  cancelButtonPressed: {
-    backgroundColor: appearance.neutralFillPressed,
-  },
-  cancelLabel: {
-    color: appearance.foreground,
-    fontSize: 14,
   },
 });

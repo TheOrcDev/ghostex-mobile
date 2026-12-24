@@ -395,9 +395,8 @@ const useStyles = themedStyles((P) => ({
     paddingTop: 10,
     paddingBottom: 4,
     color: P.muted,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
-    textTransform: 'uppercase',
   },
   empty: { paddingHorizontal: 12, paddingVertical: 14, color: P.muted, fontSize: 14 },
 }));

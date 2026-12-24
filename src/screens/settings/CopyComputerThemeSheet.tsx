@@ -19,6 +19,7 @@ import { fetchComputerTheme, type ComputerThemePreview } from '../../theme/compu
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { ComputerNameText } from '../../broadcast/ComputerName';
+import { DialogButton } from '../../components/common/dialog/DialogParts';
 
 type FetchEntry =
   | { readonly status: 'loading' }
@@ -284,19 +285,7 @@ export function CopyComputerThemeSheet({ visible, onClose, onCopied }: CopyCompu
           </View>
         ) : null}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Copy to phone"
-          disabled={selectedPreview === null}
-          onPress={handleCopy}
-          style={({ pressed }) => [
-            styles.primaryBtn,
-            selectedPreview === null && styles.primaryBtnDisabled,
-            pressed && selectedPreview !== null && styles.primaryBtnPressed,
-          ]}
-        >
-          <Text style={styles.primaryBtnText}>Copy to phone</Text>
-        </Pressable>
+        <DialogButton label="Copy to phone" kind="primary" disabled={selectedPreview === null} onPress={handleCopy} />
 
         {copiedBanner !== null ? <Text style={styles.statusText}>{copiedBanner}</Text> : null}
       </View>
@@ -488,25 +477,6 @@ const createStyles = (appearance: Appearance) =>
       color: appearance.foreground,
       fontSize: 13,
       fontWeight: '500',
-    },
-    primaryBtn: {
-      backgroundColor: appearance.primaryFill,
-      borderRadius: 10,
-      minHeight: 44,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 16,
-    },
-    primaryBtnPressed: {
-      backgroundColor: appearance.primaryFillPressed,
-    },
-    primaryBtnDisabled: {
-      opacity: 0.4,
-    },
-    primaryBtnText: {
-      color: appearance.foreground,
-      fontSize: 14,
-      fontWeight: '600',
     },
     statusText: {
       color: appearance.accent,

@@ -16,7 +16,7 @@ import { type ImageStyle, Platform, StyleSheet, type TextStyle, type ViewStyle }
 import { useShallow } from 'zustand/react/shallow';
 
 import { useSettingsStore, type GhostexSettings } from '../../../settings/store';
-import { colorOver, colorWithOpacity, destructiveButtonFills, mixHexColors, neutralButtonFills, primaryButtonFills } from '../../../theme/palette';
+import { colorOver, colorWithOpacity, destructiveButtonFills, mainButtonColours, mixHexColors, neutralButtonFills, primaryButtonFills } from '../../../theme/palette';
 import {
   contentIsLight,
   isLightBackground,
@@ -120,6 +120,10 @@ export type TranscriptTheme = {
   neutralFillPressed: string;
   primaryFill: string;
   primaryFillPressed: string;
+  /** The main button of a chat popup or sheet (`mainButtonColours`). */
+  mainButton: string;
+  mainButtonPressed: string;
+  mainButtonText: string;
   destructiveFill: string;
   destructiveFillPressed: string;
   /** A selected choice's fill and border (`control_primary` at 10% / 30%). */
@@ -237,6 +241,9 @@ const DARK: ChatRoles = {
   neutralFillPressed: neutralButtonFills(false).pressed,
   primaryFill: primaryButtonFills(false).rest,
   primaryFillPressed: primaryButtonFills(false).pressed,
+  mainButton: mainButtonColours(false).rest,
+  mainButtonPressed: mainButtonColours(false).pressed,
+  mainButtonText: mainButtonColours(false).text,
   destructiveFill: destructiveButtonFills('#ef9999', false).rest,
   destructiveFillPressed: destructiveButtonFills('#ef9999', false).pressed,
   selectedFill: 'rgba(229,229,229,0.10)',
@@ -327,6 +334,9 @@ const LIGHT: ChatRoles = {
   neutralFillPressed: neutralButtonFills(true).pressed,
   primaryFill: primaryButtonFills(true).rest,
   primaryFillPressed: primaryButtonFills(true).pressed,
+  mainButton: mainButtonColours(true).rest,
+  mainButtonPressed: mainButtonColours(true).pressed,
+  mainButtonText: mainButtonColours(true).text,
   destructiveFill: destructiveButtonFills('#c53030', true).rest,
   destructiveFillPressed: destructiveButtonFills('#c53030', true).pressed,
   selectedFill: 'rgba(24,24,27,0.10)',
