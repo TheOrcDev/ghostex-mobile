@@ -16,6 +16,7 @@ import type { MenuRow } from '../composer/MenuSheet';
 import { toneColor } from './AgentMessageCards';
 import { chatTextSheet } from './chatText';
 import { useTranscriptEnv } from './context';
+import type { GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { highlightLabel, useRowFind } from './searchHighlight';
 import { SINGLE_LINE_CARD, SINGLE_LINE_TITLE, SingleLineTile, singleLineShell } from './singleLineCard';
@@ -26,10 +27,13 @@ export function CompactionRow({
   id,
   suppressed,
   compaction,
+  glyph = 'arrows-diagonal-minimize',
 }: {
   id: string;
   suppressed: JsonRecord;
+  /** Where the note, the menu and Undo are: `suppressed.compaction`, or `suppressed` itself for another row with a note. */
   compaction: JsonRecord;
+  glyph?: GlyphName;
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const find = useRowFind();
@@ -44,7 +48,7 @@ export function CompactionRow({
   return (
     <View style={styles.column}>
       <View style={[styles.head, singleLineShell(theme)]}>
-        <SingleLineTile glyph="arrows-diagonal-minimize" />
+        <SingleLineTile glyph={glyph} />
         <Text style={[SINGLE_LINE_TITLE, styles.label, { color: theme.foreground }]}>{highlightLabel(label, find, `compaction:${id}`)}</Text>
         {menu.length > 0 ? <CardMoreMenu rows={menu} dispatch={dispatch} color={theme.muted} size={16} /> : null}
       </View>
