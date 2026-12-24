@@ -89,14 +89,7 @@ export type RemoteScreenStopReason =
   | 'other';
 
 export type RemoteScreenLockStatus =
-  | 'notRequested'
-  | 'locked'
-  | 'alreadyLocked'
-  | 'unknown'
-  | 'failed'
-  | 'denied'
-  | 'skipped'
-  | 'other';
+  'notRequested' | 'locked' | 'alreadyLocked' | 'unknown' | 'failed' | 'denied' | 'skipped' | 'other';
 
 export type RemoteScreenNotificationTargetMode = 'windowOnly' | 'fullDisplayZoom';
 
@@ -181,6 +174,10 @@ export type RemoteScreenStatus = {
   /** The computer's macOS version (`27.3`); null elsewhere or from an older computer. */
   macosVersion: string | null;
   lastStopReason: RemoteScreenStopReason | null;
+  /** The screen helper there ended by itself: what failed, with its report. Undefined on minimal mocks. */
+  stopProblem?: RemoteScreenProblem | null;
+  /** When that was, by the computer's clock (as `startedAtMs`). */
+  stopProblemAtMs?: number | null;
   scope: RemoteScreenScope | null;
   windowId: number | null;
   windowScopeLocked: boolean;
@@ -489,6 +486,11 @@ export function parseRemoteScreenStatus(raw: unknown): RemoteScreenStatus {
     keepsScreenUnlocked: typeof result.keepsScreenUnlocked === 'boolean' ? result.keepsScreenUnlocked : null,
     macosVersion: readOptionalString(result.macosVersion),
     lastStopReason: parseStopReason(result.lastStopReason),
+    stopProblem:
+      typeof result.stopProblem === 'object' && result.stopProblem !== null
+        ? readRemoteScreenProblem(result.stopProblem as Record<string, unknown>)
+        : null,
+    stopProblemAtMs: readOptionalNumber(result.stopProblemAtMs),
     scope: parseScope(result.scope),
     windowId: readOptionalNumber(result.windowId),
     windowScopeLocked: result.windowScopeLocked === true,

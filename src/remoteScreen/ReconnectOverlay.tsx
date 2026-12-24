@@ -11,7 +11,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
+import { RemoteScreenCopy } from '../copy';
 import type { Appearance } from '../theme/useAppearance';
+import type { RemoteScreenProblem } from './api';
+import { localizedProblem } from './problemReport';
 import { RemoteScreenSecurityCopy, resolveStoppedStateCopy } from './securityCopy';
 import type { SecurityOverlayMode } from './sessionState';
 import {
@@ -42,6 +45,10 @@ export type ReconnectOverlayProps = {
   idleTimeoutSecs?: number | null;
   /** The computer said after this session that it will ask again; the end card then says so. */
   asksAgainNextTime?: boolean;
+  /** The screen helper there ended by itself: its own words and report on the end card. */
+  stopProblem?: RemoteScreenProblem | null;
+  reportCopied?: boolean;
+  onCopyReport?: (report: string) => void;
   /** The locked card names Keep the screen from locking (awayModel.ts `suggestsKeepScreenUnlocked`). */
   suggestKeepScreenUnlocked?: boolean;
   /** Override timeout duration (ms) for tests; defaults to 60 000 ms. */
@@ -60,6 +67,9 @@ export default function ReconnectOverlay({
   releaseSeconds = null,
   idleTimeoutSecs = null,
   asksAgainNextTime = false,
+  stopProblem = null,
+  reportCopied = false,
+  onCopyReport,
   suggestKeepScreenUnlocked = false,
   reconnectTimeoutMs = RECONNECT_TIMEOUT_MS,
   onRetry,
@@ -91,6 +101,7 @@ export default function ReconnectOverlay({
   // Full-screen stopped state
   if (mode.kind === 'stopped') {
     const copy = resolveStoppedStateCopy(mode.reason, computerName, { idleTimeoutSecs, asksAgainNextTime });
+    const problem = mode.reason === 'helperExited' && stopProblem !== null ? localizedProblem(stopProblem) : null;
     return (
       <View
         testID={testID ?? 'remote-screen-stopped-overlay'}
@@ -108,9 +119,9 @@ export default function ReconnectOverlay({
         <View style={styles.stoppedCenter}>
           <RemoteScreenIcon name="screen-share-off" size={42} color={fg74} strokeWidth={1.5} />
           <Text style={styles.stoppedTitle} accessibilityRole="header">
-            {copy.title}
+            {problem?.title ?? copy.title}
           </Text>
-          <Text style={styles.stoppedBody}>{copy.body}</Text>
+          <Text style={styles.stoppedBody}>{problem?.steps ?? copy.body}</Text>
         </View>
 
         <View style={styles.stoppedButtons}>
@@ -122,6 +133,16 @@ export default function ReconnectOverlay({
               onPress={onRetry}
               style={styles.stoppedButton}
               testID="remote-screen-stopped-primary"
+            />
+          ) : null}
+          {problem !== null && problem.fixSteps !== '' && onCopyReport !== undefined ? (
+            <DeckButton
+              label={reportCopied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyReport}
+              variant="neutral"
+              radius={14}
+              onPress={() => onCopyReport(problem.fixSteps)}
+              style={styles.stoppedButton}
+              testID="remote-screen-stopped-copy-report"
             />
           ) : null}
           <DeckButton

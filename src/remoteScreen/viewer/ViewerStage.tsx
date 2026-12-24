@@ -9,6 +9,7 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native
 import { WebView } from 'react-native-webview';
 
 import { RemoteScreenCopy } from '../../copy';
+import { t } from '../../i18n';
 import SourceSwitchOverlay from '../SourceSwitchOverlay';
 import { RemoteScreenIcon, viewerFg55, viewerFg74 } from '../ui';
 import type { ViewerRenderContext } from './types';
@@ -169,9 +170,9 @@ export function renderViewerStage(ctx: ViewerRenderContext) {
           pointerEvents="box-none"
         >
           <View style={cardStyle}>
-            <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{state.problem.title}</Text>
+            <Text style={[styles.cardTitle, { color: appearance.foreground }]}>{t(state.problem.title)}</Text>
             {state.problem.steps !== '' ? (
-              <Text style={[styles.cardBody, { color: appearance.muted }]}>{state.problem.steps}</Text>
+              <Text style={[styles.cardBody, { color: appearance.muted }]}>{t(state.problem.steps)}</Text>
             ) : null}
             <View style={styles.problemButtons}>
               {state.problem.fixSteps !== '' ? (
