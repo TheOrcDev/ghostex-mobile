@@ -156,13 +156,22 @@ export function OptionPills({
           onPress={() => onOpen('model')}
           style={({ pressed }) => [styles.pill, merged ? styles.pillMerged : null, pressed ? styles.pressed : null]}
         >
-          {/* CDXC:AgentProviders 2026-12-23 DECISION: User (the calmer accounts list, Q2389 A): the account's letters
-              sit beside the logo, not on top of it, as in the computer's chat box (option_pills.rs). */}
-          {AgentIcon !== undefined ? <AgentIcon size={14} color={agentAccent(agentIcon, P.light)} /> : null}
-          {AgentIcon !== undefined && indicator.length > 0 ? (
-            <Text style={[styles.accountIndicator, agentIcon === 'codex' ? styles.accountIndicatorCodex : null]}>
-              {indicator}
-            </Text>
+          {/* CDXC:AgentProviders 2026-12-24 DECISION: User: "we moved the number/letters outside of the icon and it's not
+              nice". The account's letters sit on a larger, faded logo, as in the computer's chat box (option_pills.rs).
+              Supersedes the letters beside the logo of 2026-12-23 (Q2389 A). */}
+          {AgentIcon !== undefined ? (
+            indicator.length > 0 ? (
+              <View style={styles.accountMark}>
+                <View style={styles.accountLogo}>
+                  <AgentIcon size={19} color={agentAccent(agentIcon, P.light)} />
+                </View>
+                <Text style={[styles.accountIndicator, agentIcon === 'codex' ? styles.accountIndicatorCodex : null]}>
+                  {indicator}
+                </Text>
+              </View>
+            ) : (
+              <AgentIcon size={14} color={agentAccent(agentIcon, P.light)} />
+            )
           ) : null}
           {loadingModel ? (
             <View style={[styles.skeleton, { width: 52 }]} />
@@ -273,6 +282,8 @@ const useStyles = themedStyles((P) => ({
   suffix: { color: P.mutedInk(0.8), marginLeft: 3, flexShrink: 0 },
   skeleton: { height: 10, borderRadius: 5, backgroundColor: P.mutedInk(0.24) },
   ring: { width: 30, height: 30, marginLeft: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: GhostexUiScale.textMark, fontWeight: '600', flexShrink: 0, marginRight: 2 },
+  accountMark: { width: 19, height: 19, marginRight: 2, alignItems: 'center', justifyContent: 'center' },
+  accountLogo: { ...StyleSheet.absoluteFill, opacity: 0.3, alignItems: 'center', justifyContent: 'center' },
+  accountIndicator: { color: P.muted, fontFamily: 'Menlo', fontSize: GhostexUiScale.textMark, fontWeight: '600' },
   accountIndicatorCodex: { color: '#7db8fb' },
 }));

@@ -53,8 +53,10 @@ import {
   engineProblem,
   languageLabel,
   phoneDictationNote,
+  setsUpHex,
   type DictateEngineId,
 } from '../../voice/dictateModel';
+import { openHexSetup, useHexSetupPercent } from '../../voice/hexSetup';
 import {
   changeDictate,
   chooseVoiceComputer,
@@ -263,6 +265,7 @@ function DictateSection({ machine }: { machine: MachineRecord }) {
   const failedChange = useDictateStore((state) => state.failedChange);
   const onPhone = usePhoneDictationStore((state) => state.enabled);
   const hexInstall = useHexInstall(machine);
+  const followedPercent = useHexSetupPercent(machine.id);
   const name = computerName(machine);
 
   if (overview === null) {
@@ -293,12 +296,22 @@ function DictateSection({ machine }: { machine: MachineRecord }) {
   // What the engine lacks is a warning on the engine row, with what fixes it as its buttons; its sentence is the
   // engine caption, shown on its own only while the engine is ready.
   const lacking = engineProblem(overview);
+  const setupPercent = followedPercent ?? hex?.setupPercent ?? null;
+  const setUp = () => void openHexSetup(machine);
+  // A computer whose Ghostex can't set Hex up by itself only installs it.
   const install =
-    hex?.state === 'notInstalled' && !hexInstall.installing
-      ? { label: hex.olderVersion ? 'Install Hex 3' : 'Install Hex', onPress: hexInstall.install }
-      : null;
+    setupPercent !== null
+      ? { label: 'Show progress', onPress: setUp }
+      : hex?.state === 'notInstalled' && !hexInstall.installing
+        ? {
+            label: hex.olderVersion ? 'Install Hex 3' : 'Install Hex',
+            onPress: setsUpHex(hex) ? setUp : hexInstall.install,
+          }
+        : hex?.problem?.code === 'hexNoModels' && setsUpHex(hex)
+          ? { label: 'Finish setup', onPress: setUp }
+          : null;
   const checkAgain =
-    settings.engine === 'hex' && !hexInstall.installing
+    settings.engine === 'hex' && !hexInstall.installing && setupPercent === null
       ? { label: 'Check again', onPress: () => void loadDictate(machine, true) }
       : null;
   const engineWarning: RowCardSpec | null =
@@ -306,8 +319,11 @@ function DictateSection({ machine }: { machine: MachineRecord }) {
       ? null
       : {
           tone: 'warning',
-          title: lacking.title,
-          detail: engineCaption(overview, name),
+          title: setupPercent !== null ? 'Setting up Hex' : lacking.title,
+          detail:
+            setupPercent !== null
+              ? `${setupPercent}% done on ${name}. It carries on if you close this page.`
+              : engineCaption(overview, name),
           action: install ?? checkAgain,
           secondaryAction: install !== null ? checkAgain : null,
           dismissKey: `dictate-engine:${machine.id}:${settings.engine}:${lacking.code}`,
@@ -366,7 +382,7 @@ function DictateSection({ machine }: { machine: MachineRecord }) {
 }
 
 /**
- * Installing Hex on the picked computer from the engine row's card (the Edit machine screen's install, only on a
+ * Installing Hex on a picked computer whose Ghostex predates its own setup (voice/hexSetup.ts), from the engine row's card (the Edit machine screen's install, only on a
  * tap): whether it runs, why it failed, and the install itself. When it ends, Hex is read again.
  */
 function useHexInstall(machine: MachineRecord): { installing: boolean; failed: string | null; install: () => void } {
