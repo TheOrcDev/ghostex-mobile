@@ -32,6 +32,13 @@ export type PersistedRemoteScreenPrefs = {
   pointerSpeed: number;
   /** Keep zoomed picture following the pointer (on at first). */
   followPointerWhenZoomed: boolean;
+  /**
+   * CDXC:RemoteScreen 2026-12-24 DECISION: User (Q2541): "just add setting to reverse scrolling on mouse cursor and
+   * also one to reverse scrolling on trackpad". For a mouse or trackpad connected to this phone; two-finger touch
+   * scrolling never changes. SEE-ALSO: apps/desktop/src/app/window/remote_screen/scroll_direction.rs in the main repo.
+   */
+  reverseMouseScroll: boolean;
+  reverseTrackpadScroll: boolean;
   /** Per-computer "Lock <computer> when I end the session" switch (off at first). */
   lockOnEndByMachine: Record<string, boolean>;
   /** Remembered sound preference across sessions (off at first). */
@@ -50,6 +57,8 @@ export const DEFAULT_REMOTE_SCREEN_PREFS: PersistedRemoteScreenPrefs = {
   saveData: false,
   pointerSpeed: 1.0,
   followPointerWhenZoomed: true,
+  reverseMouseScroll: false,
+  reverseTrackpadScroll: false,
   lockOnEndByMachine: {},
   soundOn: false,
   lastDisplayByMachine: {},
@@ -92,6 +101,8 @@ export function sanitizeRemoteScreenPrefs(raw: unknown): PersistedRemoteScreenPr
     saveData,
     pointerSpeed,
     followPointerWhenZoomed,
+    reverseMouseScroll: rec.reverseMouseScroll === true,
+    reverseTrackpadScroll: rec.reverseTrackpadScroll === true,
     lockOnEndByMachine,
     soundOn,
     lastDisplayByMachine: sanitizeLastDisplayByMachine(rec.lastDisplayByMachine),
@@ -106,6 +117,8 @@ type RemoteScreenPrefsStore = PersistedRemoteScreenPrefs & {
   setSaveData: (on: boolean) => void;
   setPointerSpeed: (speed: number) => void;
   setFollowPointerWhenZoomed: (on: boolean) => void;
+  setReverseMouseScroll: (on: boolean) => void;
+  setReverseTrackpadScroll: (on: boolean) => void;
   setLockOnEnd: (machineId: string, on: boolean) => void;
   setSoundOn: (on: boolean) => void;
   setLastDisplay: (machineId: string, displayId: number) => void;
@@ -121,6 +134,8 @@ function persist(state: PersistedRemoteScreenPrefs): void {
     saveData: state.saveData,
     pointerSpeed: state.pointerSpeed,
     followPointerWhenZoomed: state.followPointerWhenZoomed,
+    reverseMouseScroll: state.reverseMouseScroll,
+    reverseTrackpadScroll: state.reverseTrackpadScroll,
     lockOnEndByMachine: state.lockOnEndByMachine,
     soundOn: state.soundOn,
     lastDisplayByMachine: state.lastDisplayByMachine,
@@ -168,6 +183,18 @@ export const useRemoteScreenPrefs = create<RemoteScreenPrefsStore>((set, get) =>
   setFollowPointerWhenZoomed: (followPointerWhenZoomed) => {
     if (get().followPointerWhenZoomed === followPointerWhenZoomed) return;
     set({ followPointerWhenZoomed });
+    persist(get());
+  },
+
+  setReverseMouseScroll: (reverseMouseScroll) => {
+    if (get().reverseMouseScroll === reverseMouseScroll) return;
+    set({ reverseMouseScroll });
+    persist(get());
+  },
+
+  setReverseTrackpadScroll: (reverseTrackpadScroll) => {
+    if (get().reverseTrackpadScroll === reverseTrackpadScroll) return;
+    set({ reverseTrackpadScroll });
     persist(get());
   },
 

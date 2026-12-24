@@ -75,6 +75,8 @@ export function useViewerWebViewBridge(
     locked,
     pointerSpeed,
     followPointerWhenZoomed,
+    reverseMouseScroll,
+    reverseTrackpadScroll,
     soundOn,
     currentScope,
     bridgeMode,
@@ -175,6 +177,12 @@ export function useViewerWebViewBridge(
     followPointerWhenZoomed,
     sendCommand,
   ]);
+
+  useEffect(() => {
+    if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
+    // A computer with an older page ignores it.
+    sendCommand({ t: 'scrolling', reverseMouse: reverseMouseScroll, reverseTrackpad: reverseTrackpadScroll });
+  }, [state.kind, bridgeMode, bridgeReadySeq, reverseMouseScroll, reverseTrackpadScroll, sendCommand]);
 
   useEffect(() => {
     if (state.kind !== 'ready' || bridgeMode !== 'v2') return;
