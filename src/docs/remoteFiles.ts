@@ -113,7 +113,7 @@ export async function readRemoteFiles(
     READ_EXEC_TIMEOUT_MS,
   );
   const lines = exec.stdout.split(/\r?\n/u);
-  const start = lines.findIndex((line) => line.trim() === ANSWER_MARKER);
+  const start = lines.findIndex((line) => line.trim().endsWith(ANSWER_MARKER));
   if (start < 0) {
     const detail = exec.stderr.trim() || exec.stdout.trim();
     throw new Error(detail.length > 0 ? (detail.split('\n').slice(-1)[0] ?? detail) : 'The computer did not answer.');
