@@ -454,6 +454,24 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Unsend',
+    catalog: 'chatUnsend',
+    description: 'Every message you send waits a few seconds, so you can unsend it.',
+    keywords: ['undo', 'undo send', 'take back', 'recall', 'delay'],
+  },
+  {
+    page: 'chat',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Unsend for',
+    catalog: 'chatUnsendSeconds',
+    description: 'How many seconds a message waits before the agent gets it, from 1 to 60.',
+    keywords: ['undo send', 'seconds', 'delay'],
+  },
+  {
+    page: 'chat',
     section: 'settings:chat:keyboard',
     group: 'Hardware keyboard',
     title: 'Send with',
@@ -545,9 +563,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'chat',
     section: 'settings:chat:claude-code',
     group: 'Claude Code',
-    title: 'Compact workers before a coordinator returns to them',
+    title: 'Compact workers before giving them more work',
     description:
-      'Compacts a big worker that sat idle past its prompt cache before its coordinator messages it, to save tokens.',
+      'Compacts a big worker that has been idle for a while before its coordinator sends it something new, to save usage.',
     catalog: 'compactWorkersBeforeReturn',
   },
   {

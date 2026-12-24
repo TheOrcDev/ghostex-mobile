@@ -4,8 +4,9 @@
 
 import type { ReactNode } from 'react';
 import { RemoteScreenCopy } from '../../copy';
+import { t } from '../../i18n';
 import type { Appearance } from '../../theme/useAppearance';
-import type { RemoteScreenDisplay, RemoteScreenDisplays, RemoteScreenStart } from '../api';
+import type { RemoteScreenDisplay, RemoteScreenDisplays, RemoteScreenProblem, RemoteScreenStart } from '../api';
 import { mayAskScreenRecordingAgain } from '../awayModel';
 import type { RemoteClipboardBridge } from '../ClipboardSheet';
 import type { KeyChordController, KeyChordSnapshot } from '../keyboard/KeyChordController';
@@ -69,6 +70,8 @@ export type ViewerRenderContext = {
   onForeground: () => void;
   /** The computer said after this session that it will ask again (awayModel.ts `asksAgainFromEntry`). */
   asksAgainNextTime: boolean;
+  /** Why the screen that was open ended by itself, once the computer said. */
+  stopProblem: RemoteScreenProblem | null;
 };
 
 export type ViewerState = { kind: 'starting' } | RemoteScreenStart;
@@ -225,8 +228,8 @@ export function stateCard(
   }
   if (state.kind === 'failed' && state.problem !== null) {
     return {
-      title: state.problem.title,
-      body: state.problem.steps,
+      title: t(state.problem.title),
+      body: t(state.problem.steps),
       retry: true,
       retryLabel: null,
       fixSteps: state.problem.fixSteps,

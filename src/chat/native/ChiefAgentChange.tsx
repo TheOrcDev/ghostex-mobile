@@ -1,7 +1,7 @@
 /**
  * Another agent's model picked in Ghostex AI's own chat (the core's `changeChiefAgent`): the same change as Change Agent
  * on its row, asked the same way. Ghostex AI is one chat per computer, so it moves to the agent with its memory and
- * threads; it is not one of the chats whose agent changes in place.
+ * threads; a Handoff would start an ordinary chat beside it.
  * SEE-ALSO: apps/desktop/src/app/native_sidebar/chief_agents.rs (`change_chief_agent_from_chat`),
  * screens/SessionsScreen.tsx (`runChief`, the row's Change Agent).
  */

@@ -31,7 +31,7 @@ import { useInventoryStore } from '../inventory/store';
 import { machineName, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useRemoteScreenAndroidBack } from '../remoteScreen/android';
-import { SCREEN_RECORDING_PROBLEM_CODE } from '../remoteScreen/api';
+import { readRemoteScreenStatus, SCREEN_RECORDING_PROBLEM_CODE, type RemoteScreenProblem } from '../remoteScreen/api';
 import { asksAgainFromEntry, waitedForAnswer } from '../remoteScreen/awayModel';
 import { viewerPillPlace, type ViewerSidePanel } from '../remoteScreen/broadcastPill';
 import { createVoxlClipboardBridge } from '../remoteScreen/ClipboardSheet';
@@ -49,6 +49,7 @@ import { MicHoldBar, useMicShortcuts, useRemoteScreenMic } from '../remoteScreen
 import { shouldShowOnboardingHints } from '../remoteScreen/preferences';
 import type { ReconnectOverlayMode } from '../remoteScreen/security';
 import { resolveSecurityOverlayMode } from '../remoteScreen/sessionState';
+import { reportWithPhone } from '../remoteScreen/problemReport';
 import { SnapshotCopy } from '../remoteScreen/snapshotCopy';
 import {
   DEFAULT_DESKTOP_ASPECT,
@@ -136,6 +137,29 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       current = false;
     };
   }, [sessionEnded, waitedForApproval]);
+
+  // The computer's screen helper ended by itself: the end card shows its reason and report.
+  const [stopProblem, setStopProblem] = useState<RemoteScreenProblem | null>(null);
+  const helperExited = session.stoppedReason === 'helperExited';
+  const { setCopied } = core;
+  const startedAtMs = session.readySession?.startedAtMs ?? null;
+  const startedAtMsRef = useRef(startedAtMs);
+  if (startedAtMs !== null) startedAtMsRef.current = startedAtMs;
+  useEffect(() => {
+    setStopProblem(null);
+    const target = machineRef.current;
+    if (!helperExited || target === null) return;
+    setCopied(false);
+    let current = true;
+    void readRemoteScreenStatus(target).then((status) => {
+      if (!current || status?.stopProblem == null) return;
+      // An older stop's reason is not this screen's.
+      if ((status.stopProblemAtMs ?? 0) >= (startedAtMsRef.current ?? 0)) setStopProblem(status.stopProblem);
+    });
+    return () => {
+      current = false;
+    };
+  }, [helperExited, setCopied]);
 
   const desktopAspect =
     core.deskSize.w > 0 && core.deskSize.h > 0 ? core.deskSize.w / core.deskSize.h : DEFAULT_DESKTOP_ASPECT;
@@ -447,7 +471,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
   });
 
   const copyFixSteps = useCallback((text: string) => {
-    void Clipboard.setStringAsync(text).then(() => core.setCopied(true));
+    void Clipboard.setStringAsync(reportWithPhone(text)).then(() => core.setCopied(true));
   }, []);
 
   const transfersActive = useHasActiveRemoteTransfers(core.state.kind === 'ready' ? core.state.uri : null);
@@ -697,6 +721,7 @@ export default function RemoteScreenScreen({ navigation, route }: Props) {
       micRef.current.handleAppStateChange('active');
     },
     asksAgainNextTime,
+    stopProblem,
   };
 
   // Android's TalkBack ignores `accessibilityViewIsModal`, so what is behind a sheet or dialog is hidden from it here.

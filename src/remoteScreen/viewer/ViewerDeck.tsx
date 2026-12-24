@@ -8,6 +8,7 @@ import { Keyboard, Pressable, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import { RemoteScreenCopy } from '../../copy';
+import { t } from '../../i18n';
 import { HeldKeysRibbon, KeyboardAccessory, SpecialKeysDeck } from '../keyboard';
 import { MicLandscapeRail } from '../mic';
 import { StaleFrameDeck, WeakLinkSuggestionRow } from '../StaleFrameDeck';
@@ -110,7 +111,7 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
                   {card.fixSteps !== '' ? (
                     <DeckButton
                       testID="viewer-failed-copy-steps"
-                      label={copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyFixSteps}
+                      label={copied ? RemoteScreenCopy.copied : RemoteScreenCopy.copyReport}
                       variant="neutral"
                       onPress={() => copyFixSteps(card.fixSteps)}
                     />
@@ -147,9 +148,9 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
               }
             >
               <DeckCard style={styles.failedCard}>
-                <Text style={[styles.failedTitle, { color: appearance.foreground }]}>{state.problem.title}</Text>
+                <Text style={[styles.failedTitle, { color: appearance.foreground }]}>{t(state.problem.title)}</Text>
                 {state.problem.steps !== '' ? (
-                  <Text style={[styles.failedBody, { color: viewerFg74(appearance) }]}>{state.problem.steps}</Text>
+                  <Text style={[styles.failedBody, { color: viewerFg74(appearance) }]}>{t(state.problem.steps)}</Text>
                 ) : null}
                 {state.problem.fixSteps !== '' ? (
                   <View style={styles.failedActions}>
