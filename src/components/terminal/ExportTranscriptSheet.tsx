@@ -2,7 +2,9 @@
  * Result sheet for the Export Transcript agent action (plan 015 §6).
  *
  * The markdown file the daemon wrote lives on the MACHINE's filesystem, not on
- * the phone, so the sheet can only show its absolute path and copy it.
+ * the phone, so the sheet can only show its absolute path and offer the two
+ * things that path is good for: handing it to a fresh agent conversation on
+ * that same machine, or copying it so the user can mention it themselves.
  *
  * Presentation follows the app's other bottom sheets (ActionSheet/LogsSheet):
  * modal backdrop, sheet card, selectable monospace body, action rows. Half folded
@@ -29,6 +31,13 @@ export type ExportTranscriptSheetProps = {
   sessionTitle: string;
   /** Absolute path of the exported markdown file on the machine. */
   path: string;
+  /** Agent the follow-up conversation starts (empty hides that row). */
+  agentLabel: string;
+  /** True while the follow-up session is being created. */
+  starting: boolean;
+  /** Failure of the last in-sheet action, in the standard error copy. */
+  error: string | null;
+  onStartNewConversation: () => void;
   onClose: () => void;
 };
 
@@ -38,6 +47,10 @@ export default function ExportTranscriptSheet({
   visible,
   sessionTitle,
   path,
+  agentLabel,
+  starting,
+  error,
+  onStartNewConversation,
   onClose,
 }: ExportTranscriptSheetProps) {
   const appearance = useAppearance();
@@ -70,7 +83,7 @@ export default function ExportTranscriptSheet({
         <View
           style={[styles.sheet, safe.sheetFooter, foldMaxHeight !== undefined && { maxHeight: foldMaxHeight }]}
         >
-          <Text style={styles.title}>Saved as Markdown</Text>
+          <Text style={styles.title}>Transcript Exported</Text>
           <Text style={styles.subtitle} numberOfLines={2}>
             <Masked text={sessionTitle} />
           </Text>
@@ -79,7 +92,27 @@ export default function ExportTranscriptSheet({
               <MaskedPath path={path} />
             </Text>
           </ScrollView>
+          {error !== null && error.length > 0 ? <Text style={styles.error}>
+              <Masked text={error} />
+            </Text> : null}
           <View style={styles.rows}>
+            {agentLabel.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={starting}
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed ? styles.rowPressed : null,
+                  starting ? styles.rowDisabled : null,
+                ]}
+                onPress={onStartNewConversation}
+              >
+                <Text style={styles.rowLabel}>{starting ? 'Handing off…' : 'Handoff'}</Text>
+                <Text style={styles.rowDetail}>
+                  {`Opens a new ${agentLabel} session in this project with the transcript mentioned in its input, ready for your prompt. Nothing is sent for you.`}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               accessibilityRole="button"
               style={({ pressed }) => [styles.row, pressed ? styles.rowPressed : null]}
@@ -137,6 +170,12 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontFamily: 'monospace',
     fontSize: 12,
   },
+  error: {
+    color: appearance.danger,
+    fontSize: 12,
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
   rows: {
     marginTop: 10,
     gap: 6,
@@ -153,6 +192,9 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   rowPressed: {
     backgroundColor: appearance.cardActive,
+  },
+  rowDisabled: {
+    opacity: 0.4,
   },
   rowLabel: {
     color: appearance.foreground,

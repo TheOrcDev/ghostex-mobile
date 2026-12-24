@@ -1857,6 +1857,12 @@ export function NativeComposer({
                                 (hasDraft || draftCoordinatorMode || (document?.pendingAttachments ?? 0) > 0)
                               ) {
                                 submitDraft('send');
+                              } else if (!chatEnterSends && !hasDraft && (document?.unsending?.length ?? 0) > 0) {
+                                // Ctrl+Return (Cmd+Return on iPhone) in the empty box sends what still waits, as on the
+                                // computer (gx-chat-core composer/unsend.rs). Only while it is the key that sends: with
+                                // Return sending, the native view reports both keys alike, and a second Return must not
+                                // skip the wait.
+                                dispatch({ type: 'sendWaitingNow' });
                               }
                             }}
                           />

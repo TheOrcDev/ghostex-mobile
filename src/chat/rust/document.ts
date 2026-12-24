@@ -765,19 +765,24 @@ export type ChatDocument = {
   /** Ghostex's own prompt queue above the composer. Desktop: `queue.rs`, `send_control.rs`. */
   queue: Queue;
   /**
-   * The messages the agent itself queued that Back to composer is offered on, oldest first.
+   * The messages the agent itself queued that Unsend is offered on, oldest first.
    * Desktop: `message_actions.rs`; the core's `composer/queue_take_back.rs`.
    */
   queueTakeBackIds: string[];
-  /** The message a Back to composer is taking back right now, or null. */
+  /** The message an Unsend is taking back right now, or null. */
   queueTakeBackBusy: string | null;
   /**
    * Your messages still waiting for pictures on their way into them: a loading tile per picture,
-   * and once `status` the spinner and Back to composer beside the bubble (core
+   * and once `status` the spinner and Unsend beside the bubble (core
    * `composer/attaching.rs`). Absent when there are none.
    */
   attachingMessages?: { id: string; pictures: number; status: boolean }[];
-  /** The desktop composer's key for Back to composer, which its tooltip names. */
+  /**
+   * Your messages still waiting out their Unsend, oldest first (core `composer/unsend.rs`): when each leaves, how
+   * long it waits in all, and whether its picture still uploads. Absent when there are none.
+   */
+  unsending?: { id: string; dueMs: number; waitMs: number; attaching?: boolean }[];
+  /** The desktop composer's key for that Unsend, which its tooltip names. */
   queueTakeBackHotkey: string;
   /** The cross-client composer draft. Desktop: `composer.rs` (incoming draft bar). */
   draft: DraftState;
@@ -1292,9 +1297,6 @@ export type CompactBeforeSendOffer = {
   open: boolean;
   tokens: number;
   tokensLabel: string;
-  /** How full the chat is, e.g. "330K of 1M tokens (33%)". */
-  sizeLabel?: string | null;
-  idleLabel?: string | null;
   title: string;
   detail: string;
   /** What the countdown runs when it ends: the user's last pick (`send` before any). */
@@ -1467,8 +1469,6 @@ export type SentHistoryItem = {
   referenceLink?: string | null;
   /** Reference in chat's inline pill, for a numbered message of the main chat. */
   referencePill?: string | null;
-  /** From before the chat's agent, project or computer last changed: it can't be rewound to. */
-  beforeChange?: boolean;
 };
 
 export type SentHistoryState = {
@@ -1559,8 +1559,6 @@ export type WherePill = {
     rows: { [key: string]: unknown }[];
     create?: { from: string; command: { [key: string]: unknown } } | null;
   } | null;
-  /** The chat can go to another project or computer from here (gx-chat-core `extras/chat_move.rs`). */
-  movable?: boolean;
   ariaLabel: string;
   /** The details: the project and computer as the header, then one row per other fact. */
   card: { title: string; subtitle: string; rows: WherePillRow[]; icon?: 'folder' | 'mainHub' | string };
