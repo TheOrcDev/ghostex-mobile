@@ -9,8 +9,8 @@ import { create } from 'zustand';
 import type { MentionTarget } from './mentionedSession';
 
 /**
- * A message's own action, offered under the core's Copy row (Edit, Back to
- * composer, Rewind, Save prompt, Save to md...). `icon` is a glyph name `MenuSheet` can draw.
+ * A message's own action, offered under the core's Copy row (Edit, Unsend,
+ * Rewind, Save prompt, Save to md...). `icon` is a glyph name `MenuSheet` can draw.
  */
 export type MessageMenuAction = { label: string; icon: string; run: () => void };
 
@@ -73,6 +73,22 @@ export function openTranscriptMenu(request: {
       mention,
       message: request.message === true,
       ownPrompt: request.ownPrompt === true,
+    },
+  });
+}
+
+/** A menu of a message's own actions alone, with no Copy row (the three dots beside a message that waits). */
+export function openMessageActionsMenu(actions: MessageMenuAction[]): void {
+  useTranscriptMenuStore.setState({
+    request: {
+      href: null,
+      selection: '',
+      drawnSelection: null,
+      actions,
+      selectedWords: null,
+      mention: null,
+      message: true,
+      ownPrompt: true,
     },
   });
 }
