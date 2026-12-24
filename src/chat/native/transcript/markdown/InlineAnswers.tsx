@@ -109,10 +109,10 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   else if (phase === 'queued') status = { text: `Queued${words} ·`, link: 'Change' };
   else if (phase === 'answered') status = { text: `Sent${words} ·`, link: 'Change' };
 
+  const replyDraftText = useReplyDraft(replyDraftScopeOf(dispatch), SESSION_REPLY_ROW);
   if (covered) return null;
   const divider = StyleSheet.hairlineWidth * 2;
   const own = clickable ? '✎' : null;
-  const replyDraftText = useReplyDraft(replyDraftScopeOf(dispatch), SESSION_REPLY_ROW);
   const hasReplyDraft = own !== null && replyDraftText.trim().length > 0;
   // The words a segment shows, the same in the drawn pill and in the measured copy.
   const content = (choice: JsonRecord, index: number, wrap: boolean) => {
