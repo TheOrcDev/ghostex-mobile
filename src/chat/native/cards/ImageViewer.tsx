@@ -277,7 +277,7 @@ export function ImageViewerModal({
             <Text style={styles.counter}>{`${viewer.index + 1} / ${viewer.images.length}`}</Text>
           </View>
         ) : null}
-        {marking && uri !== null && draftReference !== undefined ? (
+        {chat !== null && marking && uri !== null && draftReference !== undefined ? (
           <PictureMarkup
             uri={uri}
             name={pictureName(image)}
