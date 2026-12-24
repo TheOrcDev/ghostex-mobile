@@ -77,8 +77,8 @@ export type Overlay =
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
   /** An orchestrator's playbook, read-only (./CoordinatorPlaybookSheet.tsx). */
   | { kind: 'coordinatorPlaybook'; ctx: SessionContext }
-  /** Handoff / Export's result: the exported path and the follow-up conversation. */
-  | { kind: 'exportedTranscript'; exported: ExportedTranscript; projectTitle: string }
+  /** Export's result: the exported path. */
+  | { kind: 'exportedTranscript'; exported: ExportedTranscript }
   | { kind: 'projectMenu'; ctx: ProjectContext; menuPath: readonly string[] }
   /** A long press on one of a project's folder rows (components/sessions/ProjectFolders.tsx): null is the main folder. */
   | { kind: 'projectFolderMenu'; ctx: ProjectContext; folder: string | null }

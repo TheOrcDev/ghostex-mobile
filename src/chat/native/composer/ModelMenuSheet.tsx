@@ -84,10 +84,11 @@ export function ModelMenuSheet({
   menu: JsonRecord | null;
   visible: boolean;
   /**
-   * `modelMenuContext.provider`: the agent a pick changes in place; any other agent's row hands off
-   * or switches a draft. Every tab shows: a started session's pick of another agent's model is the
-   * core's `handoffToModel`, which the chat screen performs with its Handoff / Export sheet
-   * (`HandoffSheet.tsx`).
+   * `modelMenuContext.provider`: the agent whose model a pick changes; any other agent's row
+   * switches the chat to that agent, a new chat and a started one alike (gx-chat-core
+   * `menus/chat_switch.rs`). On a computer that can't switch a started chat (14.1.0 and older) the
+   * other agents' tabs carry `handoff`, and a pick is the core's `handoffToModel`, which the chat
+   * screen performs with its Handoff sheet (`HandoffSheet.tsx`).
    */
   ownProvider: string;
   onClose: () => void;

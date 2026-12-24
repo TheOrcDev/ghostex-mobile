@@ -101,6 +101,9 @@ import {
 } from './cards/NativeChatCards';
 import { PrivatePasteProvider } from './cards/SecretRequestCard';
 import { NativeComposer } from './composer';
+import type { UserAction } from '../rust/actions';
+import { ChatMoveStopped, chatMoveRequest, moveChat } from './chatMove';
+import { ExportSheet } from './composer/ExportSheet';
 import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
 import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
 import { ModelMenuSheet } from './composer/ModelMenuSheet';
@@ -219,16 +222,24 @@ export default function NativeChatScreen({
   useSharedItemsDelivery(chat, attachSessionKey(machine.id, sessionId));
   const theme = useTranscriptTheme();
   const document = chat.state?.document ?? null;
+  const [exporting, setExporting] = useState(false);
+  const place = useMemo(() => ({ machineId: machine.id, projectId }), [machine.id, projectId]);
+  // More actions is still sliding away as this arrives, and iOS drops a modal presented during another's dismissal;
+  // Android's dialogs have no such wait.
+  const openExport = useCallback(() => {
+    if (Platform.OS === 'ios') setTimeout(() => setExporting(true), SHEET_OPEN_DELAY_MS);
+    else setExporting(true);
+  }, []);
+  // On a computer that can't switch or move a chat, the model menu and More open the Handoff sheet instead.
+  const handsOff = document?.handsOff === true;
   const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
-  // Both ways in (More actions, the model menu) arrive as their own sheet is still sliding away, and
-  // iOS drops a modal presented during another's dismissal; Android's dialogs have no such wait.
   const openHandoff = useCallback((next: HandoffRequest) => {
-    if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), HANDOFF_OPEN_DELAY_MS);
+    if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), SHEET_OPEN_DELAY_MS);
     else setHandoff(next);
   }, []);
   const [chiefPick, setChiefPick] = useState<ChiefAgentPick | null>(null);
   const openChiefAgentChange = useCallback((next: ChiefAgentPick) => {
-    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), HANDOFF_OPEN_DELAY_MS);
+    if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), SHEET_OPEN_DELAY_MS);
     else setChiefPick(next);
   }, []);
   // The published page a page card (or a link to one) opened, shown in the chat's page sheet.
@@ -371,7 +382,7 @@ export default function NativeChatScreen({
     (offer: NativeSwitchOffer, fromSheet = false, source: 'pill' | 'more_menu' = 'pill') => {
       setSwitchToNativeSource(source);
       if (fromSheet && Platform.OS === 'ios') {
-        setTimeout(() => setSwitchToNativeOffer(offer), HANDOFF_OPEN_DELAY_MS);
+        setTimeout(() => setSwitchToNativeOffer(offer), SHEET_OPEN_DELAY_MS);
       } else {
         setSwitchToNativeOffer(offer);
       }
@@ -541,7 +552,7 @@ export default function NativeChatScreen({
       if (switchingHostMode) return;
       // Regular offers no Switch to Terminal-based (src/settings/experience.ts); the core already drops its rows.
       if (!offersSwitchToTerminalBased(useSettingsStore.getState().settings)) return;
-      if (fromSheet && Platform.OS === 'ios') setTimeout(() => setSwitchToTerminalAsked(true), HANDOFF_OPEN_DELAY_MS);
+      if (fromSheet && Platform.OS === 'ios') setTimeout(() => setSwitchToTerminalAsked(true), SHEET_OPEN_DELAY_MS);
       else setSwitchToTerminalAsked(true);
     },
     [switchingHostMode],
@@ -574,7 +585,7 @@ export default function NativeChatScreen({
     else onSwitchToTerminal();
   }, [nativeNow, onSwitchToTerminal, openSwitchToTerminal]);
   coreSwitchToTerminal.current = askOrShowTerminal;
-  // More actions > Handoff / Export opens the chat's own dialog, the one the model menu's handoff opens.
+  // Every opening of the Handoff sheet needs its own id; the model menu's count up, More's count down.
   const exportCount = useRef(0);
   const hostAction = useCallback(
     (action: string, params: Record<string, unknown> = {}) => {
@@ -630,11 +641,13 @@ export default function NativeChatScreen({
         }
         voiceNavigation.navigate('Voice');
       } else if (action === 'exportTranscript') {
-        exportCount.current += 1;
-        openHandoff({ id: -exportCount.current, target: null });
+        if (handsOff) {
+          exportCount.current += 1;
+          openHandoff({ id: -exportCount.current, target: null });
+        } else openExport();
       } else if (action === 'stashedPrompts') {
         // Stash folded into More actions opens this from that sheet, which iOS must finish closing first.
-        if (Platform.OS === 'ios') setTimeout(() => setSavedPromptsOpen(true), HANDOFF_OPEN_DELAY_MS);
+        if (Platform.OS === 'ios') setTimeout(() => setSavedPromptsOpen(true), SHEET_OPEN_DELAY_MS);
         else setSavedPromptsOpen(true);
       } else if (action === 'switchToNative') {
         const offer: NativeSwitchOffer = document?.nativeSwitch ?? {
@@ -650,9 +663,9 @@ export default function NativeChatScreen({
         cancelSwitchToNative();
       } else if (hostActions.includes(action)) {
         // A dialog or an alert from a More actions row waits for that sheet to finish closing on iOS, which drops a
-        // presentation made during another's dismissal (the Handoff sheet's wait).
+        // presentation made during another's dismissal (Export's wait).
         if (Platform.OS === 'ios' && OPENS_OVER_SHEET.has(action))
-          setTimeout(() => onHostAction?.(action, params), HANDOFF_OPEN_DELAY_MS);
+          setTimeout(() => onHostAction?.(action, params), SHEET_OPEN_DELAY_MS);
         else onHostAction?.(action, params);
       }
     },
@@ -664,6 +677,8 @@ export default function NativeChatScreen({
       onHostAction,
       onSwitchToTerminal,
       askOrShowTerminal,
+      handsOff,
+      openExport,
       openHandoff,
       openSwitchToNative,
       openSwitchToTerminal,
@@ -773,6 +788,7 @@ export default function NativeChatScreen({
     if (!parked) return undefined;
     setDetailsOpen(false);
     setShownPage(null);
+    setExporting(false);
     setHandoff(null);
     setChiefPick(null);
     setGbotSettings(null);
@@ -1060,6 +1076,7 @@ export default function NativeChatScreen({
                                 onShowPage={showHiddenPage}
                                 onClosePage={closeHiddenPage}
                                 onSessionDetailsPress={openDetails}
+                                place={place}
                                 onRemoteScreen={() => voiceNavigation.navigate('RemoteScreen', { machineId: machine.id })}
                                 onSwitchToNative={(offer) => openSwitchToNative(offer, false, 'pill')}
                                 onCancelSwitchToNative={cancelSwitchToNative}
@@ -1119,6 +1136,13 @@ export default function NativeChatScreen({
                   working={document?.working === true}
                   onCancel={() => setSwitchToTerminalAsked(false)}
                   onConfirm={confirmSwitchToTerminal}
+                />
+                <ExportSheet
+                  visible={exporting}
+                  machine={machine}
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  onClose={() => setExporting(false)}
                 />
                 <HandoffSheet
                   request={handoff}
@@ -1543,16 +1567,26 @@ function useChatViewRequests(
               const text = (key: string): string =>
                 typeof params[key] === 'string' ? (params[key] as string).trim() : '';
               if (text('provider').length === 0 || text('model').length === 0) return;
+              const pick = { provider: text('provider'), model: text('model'), effort: text('effort') };
               if (request.action === 'changeChiefAgent') {
-                onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
+                onChangeChiefAgent(pick);
                 return;
               }
+              // Only from a computer that can't switch the chat in place (gx-chat-core `hands_off`).
               handoffs.current += 1;
-              const next: HandoffRequest = {
-                id: handoffs.current,
-                target: { provider: text('provider'), model: text('model'), effort: text('effort') },
-              };
-              onHandoff(next);
+              onHandoff({ id: handoffs.current, target: pick });
+            } else if (request.action === 'moveChat') {
+              // The where pill's project or computer list (chatMove.ts). The core says why when it did not go.
+              const go = chatMoveRequest(request.params);
+              if (go === null) return;
+              void moveChat(machine, { projectId, sessionId }, go).catch((error: unknown) =>
+                chat.dispatch({
+                  type: 'wherePill',
+                  do: 'moveStopped',
+                  code: error instanceof ChatMoveStopped ? error.code : '',
+                  message: error instanceof Error ? error.message : '',
+                } as unknown as UserAction),
+              );
             }
             return;
           }
@@ -1580,8 +1614,8 @@ function useChatViewRequests(
   return { toast, show, showUndo };
 }
 
-/** How long the Handoff sheet waits on iOS for the sheet it was opened from to finish going away. */
-const HANDOFF_OPEN_DELAY_MS = 450;
+/** How long a sheet waits on iOS for the sheet it was opened from to finish going away. */
+const SHEET_OPEN_DELAY_MS = 450;
 
 /** A GBot's name on a computer, from the sessions list it last read; "GBot" until it has one. */
 function gbotNameOn(machineId: string, botId: string): string {
