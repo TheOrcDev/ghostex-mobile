@@ -11,6 +11,7 @@
  * SEE-ALSO: server/src/resources/mod.rs, apps/desktop/src/app/window/titlebar_panels/resources.rs.
  */
 
+import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 
 import { lookupMachineTarget } from '../analytics/recordEvent';
@@ -142,6 +143,28 @@ export async function readComputerResources(
     return { ok: false, unsupported: false, error: 'Invalid resources response.' };
   }
   return { ok: true, snapshot: raw as ResourcesSnapshot };
+}
+
+/** Whether the computer has the Resources sheet's reading; asked once while the app runs. */
+const hasResources = new Set<string>();
+
+export function useHasComputerResources(machineId: string, active: boolean): boolean {
+  const [has, setHas] = useState(() => hasResources.has(machineId));
+  useEffect(() => {
+    if (!active || hasResources.has(machineId)) return undefined;
+    let live = true;
+    void readComputerResources(machineId)
+      .then((read) => {
+        if (!read.ok) return;
+        hasResources.add(machineId);
+        if (live) setHas(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [machineId, active]);
+  return has;
 }
 
 export async function runComputerResourcesAction(
