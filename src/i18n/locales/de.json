@@ -608,7 +608,7 @@
  "Every 20 minutes": "Alle 20 Minuten",
  "Every 30 minutes": "Alle 30 Minuten",
  "Every agent": "Jeder Agent",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "Jeder Agent verdichtet einen Chat selbst, wenn er zu voll wird. Automatisch fragt nahe dieser Größe.",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "Jeder Agent verdichtet einen Chat selbst bei seinem empfohlenen Verdichtungsziel. Automatisch fragt nahe dieser Größe.",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "Jeder jetzt geteilte Chat, wie viele ihn ansehen und wann sein Link endet, mit Teilen beenden für jeden und Alle stoppen.",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "Jeder Computer mit seiner Live-Route (Tailscale, Privates Relay, Globales Relay, Direkt) und seinem Status.",
  "Every computer's sessions of one repository under one header.": "Die Sitzungen eines Repositorys von jedem Computer unter einer Überschrift.",

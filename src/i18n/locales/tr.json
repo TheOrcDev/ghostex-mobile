@@ -631,7 +631,7 @@
  "Every 20 minutes": "20 dakikada bir",
  "Every 30 minutes": "30 dakikada bir",
  "Every agent": "Her ajan",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "Her ajan, sohbet fazla dolduğunda onu kendiliğinden sıkıştırır. Otomatik bu boyuta yakın sorar.",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "Her ajan, önerilen sıkıştırma hedefinde sohbeti kendiliğinden sıkıştırır. Otomatik bu boyuta yakın sorar.",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "Şu anda paylaşılan her sohbet, kaç kişinin izlediği ve bağlantısının ne zaman bittiği; her biri için Paylaşımı durdur ve Tümünü durdur ile.",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "Her bilgisayar, canlı yolu (Tailscale, Özel Aktarıcı, Genel Aktarıcı, Doğrudan) ve durumuyla.",
  "Every computer's sessions of one repository under one header.": "Bir deponun tüm bilgisayarlardaki oturumları tek bir başlık altında.",
