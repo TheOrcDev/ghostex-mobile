@@ -1,3 +1,4 @@
+import { PLAIN_COMPUTER } from '../../../machines/computerLook';
 import { useMemo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -6,7 +7,7 @@ import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyp
 import { agoText } from '../../../components/sessions/machineNotice';
 import { MachineNoticeCopy } from '../../../copy';
 import { useInventoryStore } from '../../../inventory/store';
-import { computerIconDrawing, useComputerIconsStore } from '../../../machines/computerIcons';
+import { computerLook, useComputerIconsStore } from '../../../machines/computerIcons';
 import { computerShortName } from '../../../machines/computerShortNames';
 import { isMachineEnabled, machineName, useMachinesStore } from '../../../machines/store';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -47,7 +48,7 @@ export function useProjectComputers(available: Computer[], includeSaved: boolean
       return {
         ...item,
         short: number && !base.endsWith(`(${suffix})`) ? `${base} ${number}` : base,
-        drawing: info ? computerIconDrawing(info) : 'desktop',
+        look: info ? computerLook(info) : PLAIN_COMPUTER,
         status: item.connected
           ? 'Online'
           : !inv || (!inv.hasLoaded && !inv.lastError && !inv.fromCache)
@@ -93,7 +94,7 @@ export function ProjectComputer({
         pressed && styles.pressed,
       ]}
     >
-      <ComputerIconGlyph drawing={item.drawing} size={19} color={P.muted} />
+      <ComputerIconGlyph look={item.look} size={19} color={P.muted} />
       <View style={styles.name}>
         <ComputerNameText machineId={item.machineId} style={styles.label}>
           {item.short}

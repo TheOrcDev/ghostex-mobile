@@ -40,6 +40,7 @@
  * new chat bar's own lists, and a pick moves the chat there (`../chatMove.ts`).
  */
 
+import type { ComputerLook } from '../../../machines/computerLook';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -47,7 +48,7 @@ import type { WherePill as WherePillState, WherePillButton } from '../../rust/do
 import type { UserAction } from '../../rust/actions';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
 import { FlowerGlyph } from '../../../components/sessions/icons';
-import { computerIconDrawing, useComputerIconsStore } from '../../../machines/computerIcons';
+import { computerLook, useComputerIconsStore } from '../../../machines/computerIcons';
 import type { UnifiedChoiceMachine } from '../../../contract/unified/choices';
 import { chatMoveComputers, chatMoveProjects } from '../chatMove';
 import { useServerMachineId } from '../transcript/mentionedSession';
@@ -105,12 +106,12 @@ function machineGlyph(pill: WherePillState): GlyphName {
   }
 }
 
-/** The computer's own icon: the drawing its tabs wear, or null while the phone has not read it. */
-function useMachineDrawing(pill: WherePillState): string | null {
+/** The computer's own icon with its letters, as its tabs wear it, or null while the phone has not read it. */
+function useMachineLook(pill: WherePillState): ComputerLook | null {
   const own = pill.machine.kind === 'this' || pill.machine.kind === 'remote';
   const machineId = useServerMachineId(own ? (pill.machine.serverId ?? '') : '');
   const facts = useComputerIconsStore((state) => (machineId.length > 0 ? state.facts[machineId] : undefined));
-  return facts !== undefined ? computerIconDrawing(facts) : null;
+  return facts !== undefined ? computerLook(facts) : null;
 }
 
 /** The pill at `tier` (defaults to `full`). */
@@ -134,15 +135,15 @@ export function WherePill({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const caps = CAPS[tier];
-  const drawing = useMachineDrawing(pill);
+  const look = useMachineLook(pill);
   const menu = pill.branchMenu ?? null;
   const place = (
     <>
       {pill.mainHub === true ? (
         // Main Hub's flower stands for the session's place; its sheet names the computer.
         <FlowerGlyph size={14} color={P.cardMuted} />
-      ) : drawing !== null ? (
-        <ComputerIconGlyph drawing={drawing} size={14} color={P.cardMuted} />
+      ) : look !== null ? (
+        <ComputerIconGlyph look={look} size={14} color={P.cardMuted} />
       ) : (
         <Glyph name={machineGlyph(pill)} size={14} color={P.cardMuted} />
       )}
