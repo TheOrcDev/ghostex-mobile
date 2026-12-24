@@ -630,7 +630,7 @@
  "Every 20 minutes": "20分ごと",
  "Every 30 minutes": "30分ごと",
  "Every agent": "すべてのエージェント",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "どのエージェントも、チャットがいっぱいになりすぎると自分で圧縮します。「自動」はそのサイズの近くでたずねます。",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "どのエージェントも、推奨の圧縮目安に達するとチャットを自分で圧縮します。「自動」はそのサイズの近くでたずねます。",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "現在共有中のすべてのチャットと、その視聴者数、リンクの終了時刻。それぞれに「共有を停止」、全体に「すべて停止」があります。",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "すべてのコンピューターと、そのライブの経路(Tailscale、プライベートリレー、グローバルリレー、ダイレクト)およびステータス。",
  "Every computer's sessions of one repository under one header.": "すべてのコンピューターの1つのリポジトリのセッションを、1つの見出しにまとめます。",

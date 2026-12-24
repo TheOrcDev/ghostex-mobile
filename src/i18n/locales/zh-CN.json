@@ -628,7 +628,7 @@
  "Every 20 minutes": "每 20 分钟",
  "Every 30 minutes": "每 30 分钟",
  "Every agent": "每个智能体",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.": "每个智能体都会在聊天过满时自行压缩。“自动”会在接近该大小时询问。",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.": "每个智能体都会在达到建议的压缩目标时自行压缩聊天。“自动”会在接近该大小时询问。",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.": "当前所有已分享的聊天、观看人数和链接到期时间，每项都有停止分享，另有全部停止。",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.": "每台电脑当前的线路（Tailscale、私有中继、全局中继、直连）和状态。",
  "Every computer's sessions of one repository under one header.": "每台电脑上同一仓库的会话归在同一个标题下。",

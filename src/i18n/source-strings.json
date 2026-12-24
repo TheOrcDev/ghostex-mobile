@@ -1151,7 +1151,7 @@
  "Every 20 minutes",
  "Every 30 minutes",
  "Every agent",
- "Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.",
+ "Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.",
  "Every app there closes. Unsaved work may be lost.",
  "Every chat shared right now, how many are watching it and when its link ends, with Stop sharing for each and Stop all.",
  "Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.",
