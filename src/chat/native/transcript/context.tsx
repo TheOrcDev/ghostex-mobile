@@ -13,6 +13,7 @@ import type { RustChat } from '../../rust/useRustChat';
 import { ChatShownContext } from '../chatShown';
 import type { ChatDocument, ChatLook, Json } from '../../rust/document';
 import { arr, obj, str, type JsonRecord } from './json';
+import { OPEN_STATUSES } from '../cards/questionAge';
 import { relayedByReport } from '../cards/relayedApprovals';
 import { withoutHeldCards } from './quietLines';
 import { workCardIndex, type WorkCardIndex } from '../cards/WorkCards';
@@ -634,10 +635,10 @@ export function transcriptFlags(document: ChatDocument | null): TranscriptFlags 
     withdrawnPages: obj(document.withdrawnPages) === null ? {} : (document.withdrawnPages ?? {}),
     pageOpenQuestions: obj(document.pageOpenQuestions) === null ? {} : (document.pageOpenQuestions ?? {}),
     unansweredQuestions: new Set(
-      (document.openQuestions?.sections ?? [])
-        .filter((section) => section.id === 'unanswered')
-        // The Unanswered group also lists the For later ones (marked `later`); only the waiting offer For later.
-        .flatMap((section) => section.rows.filter((row) => row.status !== 'later').map((row) => row.id)),
+      // By status, not by group: a page that asks nothing sits under Earlier and can still be put off.
+      (document.openQuestions?.sections ?? []).flatMap((section) =>
+        section.rows.filter((row) => OPEN_STATUSES.has(row.status ?? '')).map((row) => row.id),
+      ),
     ),
     laterQuestions: new Set(arr(document.laterQuestions).filter((id): id is string => typeof id === 'string')),
     starredPages: new Set(arr(document.starredPages).filter((id): id is string => typeof id === 'string')),
