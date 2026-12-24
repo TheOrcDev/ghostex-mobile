@@ -19,7 +19,7 @@ import { useSidebarInk } from '../../components/sessions/rows';
 import { InboxCopy, TriageCopy } from '../../copy';
 import type { InboxAnswer, InboxItem, InboxProject } from '../../inbox/list';
 import { inboxMark } from '../../inbox/mark';
-import { openInboxItem } from '../../inbox/open';
+import { openInboxChat, openInboxItem } from '../../inbox/open';
 import { answerInboxItem } from '../../inbox/store';
 import { machineNameById } from '../../machines/store';
 import { SidebarPalette } from '../../theme/palette';
@@ -85,8 +85,11 @@ export default function InboxItemCard({
   const title = masked(item.title);
   const place = [masked(item.chat), masked(computer)].filter((part) => part.length > 0).join(' · ');
   const age = item.at === null ? '' : ageLabel(nowMs, item.at);
-  const answer = (label: string, command: unknown): void => {
-    if (takes()) void answerInboxItem(project, item, command, `${label}: ${title}`);
+  const answer = ({ label, command, opensChat }: InboxAnswer): void => {
+    if (!takes()) return;
+    // An answer that goes on in its chat opens it, so there is no Undo to wait out.
+    void answerInboxItem(project, item, command, opensChat === true ? null : `${label}: ${title}`);
+    if (opensChat === true) openInboxChat(project, item);
   };
   const { review } = item;
   // What waits in Review leaves with Approve, never with Seen (CDXC:Coordinators 2026-12-24 in InboxStatuses.tsx).
@@ -206,7 +209,7 @@ export default function InboxItemCard({
               (review === null || review.opened || item.page === null)
             }
             disabled={item.busy}
-            onPress={() => answer(entry.label, entry.command)}
+            onPress={() => answer(entry)}
           />
         ))}
         {answers.length === 0 && item.page === null ? (
