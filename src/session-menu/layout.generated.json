@@ -121,7 +121,7 @@
     },
     "export": {
       "icon": "file-export",
-      "label": "Handoff / Export"
+      "label": "Export"
     },
     "files": {
       "icon": "folder",
