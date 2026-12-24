@@ -3545,5 +3545,12 @@
  "Search in": "搜索范围",
  "The phone can’t show this kind of picture.": "手机无法显示这种图片。",
  "Found {matches} matches in 1 file": "在 1 个文件中找到 {matches} 个匹配项",
- "Search sessions, messages and files...": "搜索会话、消息和文件..."
+ "Search sessions, messages and files...": "搜索会话、消息和文件...",
+ "Show diagram": "显示图表",
+ "Show diagram text": "显示图表文本",
+ "Close diagram": "关闭图表",
+ "Diagram": "图表",
+ "Open diagram larger": "放大打开图表",
+ "Drawing the diagram...": "正在绘制图表...",
+ "Copy diagram text": "复制图表文本"
 }

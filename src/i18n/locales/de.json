@@ -3543,5 +3543,12 @@
  "Search in": "Suchen in",
  "The phone can’t show this kind of picture.": "Das Smartphone kann diese Art von Bild nicht anzeigen.",
  "Found {matches} matches in 1 file": "{matches} Treffer in 1 Datei gefunden",
- "Search sessions, messages and files...": "Sitzungen, Nachrichten und Dateien durchsuchen..."
+ "Search sessions, messages and files...": "Sitzungen, Nachrichten und Dateien durchsuchen...",
+ "Show diagram": "Diagramm anzeigen",
+ "Show diagram text": "Diagrammtext anzeigen",
+ "Close diagram": "Diagramm schließen",
+ "Diagram": "Diagramm",
+ "Open diagram larger": "Diagramm größer öffnen",
+ "Drawing the diagram...": "Diagramm wird gezeichnet...",
+ "Copy diagram text": "Diagrammtext kopieren"
 }

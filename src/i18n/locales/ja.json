@@ -3545,5 +3545,12 @@
  "Search in": "検索対象",
  "The phone can’t show this kind of picture.": "スマートフォンではこの種類の画像を表示できません。",
  "Found {matches} matches in 1 file": "1 件のファイルに一致が {matches} 件",
- "Search sessions, messages and files...": "セッション、メッセージ、ファイルを検索..."
+ "Search sessions, messages and files...": "セッション、メッセージ、ファイルを検索...",
+ "Show diagram": "図を表示",
+ "Show diagram text": "図のテキストを表示",
+ "Close diagram": "図を閉じる",
+ "Diagram": "図",
+ "Open diagram larger": "図を大きく開く",
+ "Drawing the diagram...": "図を描いています...",
+ "Copy diagram text": "図のテキストをコピー"
 }

@@ -3545,5 +3545,12 @@
  "Search in": "Где искать",
  "The phone can’t show this kind of picture.": "Телефон не может показать изображение этого типа.",
  "Found {matches} matches in 1 file": "Совпадений в 1 файле: {matches}",
- "Search sessions, messages and files...": "Поиск сессий, сообщений и файлов..."
+ "Search sessions, messages and files...": "Поиск сессий, сообщений и файлов...",
+ "Show diagram": "Показать диаграмму",
+ "Show diagram text": "Показать текст диаграммы",
+ "Close diagram": "Закрыть диаграмму",
+ "Diagram": "Диаграмма",
+ "Open diagram larger": "Открыть диаграмму крупнее",
+ "Drawing the diagram...": "Диаграмма рисуется...",
+ "Copy diagram text": "Скопировать текст диаграммы"
 }

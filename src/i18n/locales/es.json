@@ -3544,5 +3544,12 @@
  "Search in": "Buscar en",
  "The phone can’t show this kind of picture.": "El teléfono no puede mostrar este tipo de imagen.",
  "Found {matches} matches in 1 file": "{matches} coincidencias en 1 archivo",
- "Search sessions, messages and files...": "Buscar sesiones, mensajes y archivos..."
+ "Search sessions, messages and files...": "Buscar sesiones, mensajes y archivos...",
+ "Show diagram": "Mostrar diagrama",
+ "Show diagram text": "Mostrar el texto del diagrama",
+ "Close diagram": "Cerrar diagrama",
+ "Diagram": "Diagrama",
+ "Open diagram larger": "Abrir el diagrama más grande",
+ "Drawing the diagram...": "Dibujando el diagrama...",
+ "Copy diagram text": "Copiar el texto del diagrama"
 }

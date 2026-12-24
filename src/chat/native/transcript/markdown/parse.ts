@@ -84,6 +84,8 @@ export type Block =
   | { t: 'quote'; c: Block[] }
   | { t: 'alert'; kind: string; c: Block[] }
   | { t: 'table'; head: Inline[][]; align: Align[]; rows: Inline[][][]; source: string }
+  /** A finished ```mermaid fence: the diagram's text, drawn by `DiagramBlock` (desktop `mermaid.rs`). */
+  | { t: 'mermaid'; source: string }
   /** A finished ```visual fence: the block's JSON, drawn by `VisualBlock` (desktop `visual.rs`). */
   | { t: 'visual'; source: string }
   /** A finished ```questions fence: the form's id and its lines, drawn by `QuestionForm` (desktop `question_form.rs`). */
@@ -360,10 +362,11 @@ class BlockParser {
         index = end + 1;
         continue;
       }
-      // A finished ```mermaid fence arrives between these marks for the desktop's diagram card; the
-      // phone does not draw diagrams yet, so the fence inside shows as the code block it is.
-      if (line === MERMAID_OPEN || line === MERMAID_CLOSE) {
-        index += 1;
+      if (line === MERMAID_OPEN) {
+        let end = index + 1;
+        while (end < lines.length && lines[end] !== MERMAID_CLOSE) end += 1;
+        out.push({ t: 'mermaid', source: fenceSource(lines.slice(index + 1, end)) });
+        index = end + 1;
         continue;
       }
       if (line.startsWith(QUESTIONS_OPEN)) {
