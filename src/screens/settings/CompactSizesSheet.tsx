@@ -68,7 +68,7 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
           <>
             <Text style={styles.text}>
               {t(
-                'Every agent compacts a chat by itself when it gets too full. Automatic asks close to that size.',
+                'Every agent compacts a chat by itself at its recommended compaction target. Automatic asks close to that size.',
               )}
             </Text>
             {choice(
@@ -92,7 +92,7 @@ export function CompactSizesSheet({ visible, onClose }: { visible: boolean; onCl
           <>
             <Text style={styles.text}>
               {t(
-                "It is Claude Code's own number, not one Ghostex picked. Claude's automatic size is 400K in a 1M chat, and it keeps 33K of that free. Claude has usually compacted by then, so you will seldom be asked.",
+                "It is Claude Code's own number, not one Ghostex picked. Claude has usually compacted by then, so you will seldom be asked.",
               )}
             </Text>
             <Text style={styles.text}>

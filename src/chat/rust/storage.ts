@@ -99,6 +99,8 @@ const STORES: readonly CatalogStore[] = [
   { id: 'statusLineDefault', prefix: 'ghostex.chat.statusLineDefault.v1', collection: false, backend: LOCAL },
   { id: 'returnedPrompts', prefix: 'ghostex.sessionChat.returnedPrompts.applied', collection: false, backend: LOCAL },
   { id: 'drafts', prefix: 'ghostex.sessionChat.draft.', collection: true, backend: protectedDisk() },
+  // The messages waiting out their Unsend (gx-chat-core `composer/unsend.rs`).
+  { id: 'unsend', prefix: 'ghostex.sessionChat.unsend.', collection: true, backend: protectedDisk() },
   { id: 'draftOutbox', prefix: 'ghostex.sessionChat.outbox.', collection: true, backend: protectedDisk() },
   {
     id: 'sentHistory',
