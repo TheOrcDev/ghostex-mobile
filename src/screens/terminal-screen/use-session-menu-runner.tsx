@@ -1,9 +1,9 @@
 /**
  * Runs the rows the chat's ⋯ and the terminal's ⋯ share with the long-press session menu (Coordinator, Mark Thread
- * Done, Copy, Tag As, Close After Done, Handoff / Export, Link to, Make Coordinator, Postpone By, Close), which
+ * Done, Copy, Tag As, Close After Done, Export, Link to, Make Coordinator, Postpone By, Close), which
  * screens/sessions-screen/sidebar-menus.ts builds for one session (`sessionMenuPlaces`). Each row carries the computer
  * and session it was built for, and acts on that session even when another tab is selected by then; the rows the
- * screen performs for its selected session (Edit Delayed Send, Handoff / Export, Close After Done) refuse when that
+ * screen performs for its selected session (Edit Delayed Send, Export, Close After Done) refuse when that
  * session is no longer the selected one. The words a row answers with are the long-press menu's
  * (../sessions-screen/session-menu-actions.ts), shown in this hook's own notice.
  *
@@ -72,7 +72,7 @@ export type SessionMenuRunnerDeps = {
   isSelected: (target: SessionMenuTarget) => boolean;
   /** Delayed Send's dialog for the selected session (Postpone By › Edit Delayed Send). */
   editDelayedSend: () => void;
-  /** Handoff / Export for the selected session. */
+  /** Export for the selected session. */
   exportTranscript: () => void;
   /** Close After Done for the selected session. */
   toggleCloseAfterDone: () => void;

@@ -125,7 +125,7 @@ export function NativeChatErrorCards({
     >
       <ComposerNotReadyCard chat={chat} document={document} onHostAction={onHostAction} />
       {/* Agent not responding (gx-chat-core `extras/composer_cards.rs`). */}
-      <ComposerCards chat={chat} document={document} warnings />
+      <ComposerCards chat={chat} document={document} warnings onHostAction={onHostAction} />
       {errorNotice ? (
         <NoticeCard
           chat={chat}
@@ -162,7 +162,7 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
           dialogs, pickers and approvals not in the dock stay here. */}
       {nonErrorNotice ? <NoticeCard chat={chat} document={document} onHostAction={onHostAction} /> : null}
       {/* Branch changed (gx-chat-core `extras/composer_cards.rs`). */}
-      <ComposerCards chat={chat} document={document} warnings={false} />
+      <ComposerCards chat={chat} document={document} warnings={false} onHostAction={onHostAction} />
       <SecretRequestCards chat={chat} document={document} />
       <AsyncQuestionsCard chat={chat} document={document} />
       {document.approvalInDock === 'prompt' ? null : <QuestionCard chat={chat} document={document} />}

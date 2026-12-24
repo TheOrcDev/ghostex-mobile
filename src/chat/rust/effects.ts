@@ -59,7 +59,7 @@ export type ChatViewRequest =
   /** A Save to Markdown finished on the machine: copy `path` and say "Saved to Markdown". */
   | { kind: 'markdownSaved'; path: string }
   /**
-   * An app-shell action (`switchToTerminal`, `composerReady`, `selectModel`, `handoffToModel`,
+   * An app-shell action (`switchToTerminal`, `composerReady`, `selectModel`, `moveChat`,
    * `selectForkBranch`, `draftHandoffToTerminalComplete`, ...). `action` is the core's name and
    * `params` its payload, the same pair desktop turns into a `sessionChatHostAction` message.
    */

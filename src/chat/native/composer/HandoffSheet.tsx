@@ -2,6 +2,8 @@
  * Handoff / Export, the phone form of desktop's dialog (`apps/desktop/src/app/window/
  * export_transcript_modal.rs`, opened by `gx_store/git/export_transcript.rs`): the same copy, the
  * two cards, "Continue with", the destination and Include, then the export and the new conversation the export hands over to.
+ * Only for a computer that can't switch or move a chat (14.1.0 and older; `handsOff` in chat/rust/document.ts); on every
+ * newer one the chat itself switches and moves, and More has Export (`ExportSheet.tsx`).
  * It opens from More actions > Handoff / Export, and from the model menu's pick of another agent's
  * model (`handoffToModel`), which selects that agent and launches the new conversation on the
  * picked model when the agent belongs to the model's family.
