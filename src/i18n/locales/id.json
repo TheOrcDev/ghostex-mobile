@@ -3474,5 +3474,11 @@
  "Screen sharing isn't included": "Berbagi layar tidak disertakan",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex di komputer itu tidak memiliki berbagi layar. Perbarui Ghostex di sana, lalu coba lagi.",
  "Copy report": "Salin laporan",
- "Copy fix steps": "Salin langkah perbaikan"
+ "Copy fix steps": "Salin langkah perbaikan",
+ "Could not rename the project": "Tidak dapat mengganti nama proyek",
+ "Enter a project name.": "Masukkan nama proyek.",
+ "Project name": "Nama proyek",
+ "Rename project": "Ganti nama proyek",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Ghostex di komputer itu terlalu lama untuk mengganti nama proyek. Perbarui, lalu coba lagi.",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Ini mengubah nama di Ghostex. Folder di komputer tetap memakai namanya."
 }

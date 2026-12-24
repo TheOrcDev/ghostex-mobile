@@ -49,7 +49,7 @@ import RecentProjectsSheet from './RecentProjectsSheet';
 import { machineSessionCounts, tileStatusLines, type TileStatusCounts } from '../../contract/grouping';
 import type { GhostexMobileSummary } from '../../contract/mobileSummary';
 import type { ProjectSessionOrder } from '../../contract/mobileSummary/session';
-import { ProgressCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
+import { ProgressCopy, ProjectRenameCopy, RenameCopy, SessionNoteCopy, StateCardCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import LinksSheet from '../../links/LinksSheet';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
@@ -307,6 +307,7 @@ export function SessionsScreenOverlays({
     runSessionCommand,
     runCreationFlow,
     submitRename,
+    submitProjectRename,
     submitSessionNote,
     restoreRecentProject,
   } = actions;
@@ -694,6 +695,20 @@ export function SessionsScreenOverlays({
             },
           ]}
           onClose={() => setOverlay(NONE)}
+        />
+      ) : null}
+
+      {overlay.kind === 'projectRename' ? (
+        <PromptDialog
+          visible
+          title={ProjectRenameCopy.title}
+          body={ProjectRenameCopy.body}
+          placeholder={ProjectRenameCopy.inputHint}
+          initialValue={overlay.ctx.header.title}
+          error={overlay.error}
+          confirmLabel="Rename"
+          onSubmit={(value) => void submitProjectRename(overlay.ctx, value)}
+          onCancel={() => setOverlay(NONE)}
         />
       ) : null}
 

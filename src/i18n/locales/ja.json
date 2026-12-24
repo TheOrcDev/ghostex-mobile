@@ -3474,5 +3474,11 @@
  "Screen sharing isn't included": "画面共有が含まれていません",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "そのコンピューターの Ghostex には画面共有がありません。Ghostex をアップデートしてから、もう一度お試しください。",
  "Copy report": "レポートをコピー",
- "Copy fix steps": "修正手順をコピー"
+ "Copy fix steps": "修正手順をコピー",
+ "Could not rename the project": "プロジェクト名を変更できませんでした",
+ "Enter a project name.": "プロジェクト名を入力してください。",
+ "Project name": "プロジェクト名",
+ "Rename project": "プロジェクト名を変更",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "そのコンピューターの Ghostex は古いため、プロジェクト名を変更できません。アップデートしてから、もう一度お試しください。",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Ghostex での名前が変わります。コンピューターのフォルダー名は変わりません。"
 }

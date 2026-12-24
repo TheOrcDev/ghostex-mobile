@@ -3474,5 +3474,11 @@
  "Screen sharing isn't included": "Ekran paylaşımı dahil değil",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "O bilgisayardaki Ghostex'te ekran paylaşımı yok. Orada Ghostex'i güncelleyin ve tekrar deneyin.",
  "Copy report": "Raporu kopyala",
- "Copy fix steps": "Düzeltme adımlarını kopyala"
+ "Copy fix steps": "Düzeltme adımlarını kopyala",
+ "Could not rename the project": "Proje yeniden adlandırılamadı",
+ "Enter a project name.": "Bir proje adı girin.",
+ "Project name": "Proje adı",
+ "Rename project": "Projeyi yeniden adlandır",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "O bilgisayardaki Ghostex, projeleri yeniden adlandırmak için çok eski. Güncelleyip tekrar deneyin.",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Bu, Ghostex'teki adı değiştirir. Bilgisayardaki klasörün adı aynı kalır."
 }

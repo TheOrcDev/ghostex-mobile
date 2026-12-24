@@ -3474,5 +3474,11 @@
  "Screen sharing isn't included": "Показ экрана не входит в эту версию",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "В Ghostex на том компьютере нет показа экрана. Обновите там Ghostex и повторите попытку.",
  "Copy report": "Копировать отчёт",
- "Copy fix steps": "Копировать шаги исправления"
+ "Copy fix steps": "Копировать шаги исправления",
+ "Could not rename the project": "Не удалось переименовать проект",
+ "Enter a project name.": "Введите имя проекта.",
+ "Project name": "Имя проекта",
+ "Rename project": "Переименовать проект",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Ghostex на том компьютере слишком старый, чтобы переименовывать проекты. Обновите его и повторите попытку.",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Имя изменится в Ghostex. Папка на компьютере сохранит своё имя."
 }

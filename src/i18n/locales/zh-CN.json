@@ -3474,5 +3474,11 @@
  "Screen sharing isn't included": "不包含屏幕共享",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "那台电脑上的 Ghostex 没有屏幕共享功能。请更新那里的 Ghostex，然后重试。",
  "Copy report": "复制报告",
- "Copy fix steps": "复制修复步骤"
+ "Copy fix steps": "复制修复步骤",
+ "Could not rename the project": "无法重命名项目",
+ "Enter a project name.": "请输入项目名称。",
+ "Project name": "项目名称",
+ "Rename project": "重命名项目",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "那台电脑上的 Ghostex 版本太旧，无法重命名项目。请更新后重试。",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "这会更改在 Ghostex 中的名称。电脑上的文件夹名称保持不变。"
 }

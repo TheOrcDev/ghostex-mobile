@@ -21,6 +21,7 @@ import type { QuickActionEntry } from '../../actions/quickActions';
 import {
   answerWorkCleanupCommand,
   renameCommandCommand,
+  renameProjectCommand,
   restoreRecentProjectCommand,
   sessionNoteSaveCommand,
 } from '../../commands/ghostexCli';
@@ -30,7 +31,7 @@ import type { WorkChipActions } from '../../components/sessions/WorkChips';
 import { claudeCloudPageUrl } from '../../contract/claudeCloud';
 import { projectKeyForSession, type ProjectHeaderItem } from '../../contract/grouping';
 import { resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
-import { ActionCopy, NewSessionCopy, ProgressCopy, RenameCopy, SessionCopy } from '../../copy';
+import { ActionCopy, NewSessionCopy, ProgressCopy, ProjectRenameCopy, RenameCopy, SessionCopy } from '../../copy';
 import { isDemoMachine } from '../../demo/identity';
 import type { OptimisticInventoryChange } from '../../inventory/optimistic';
 import { useInventoryStore } from '../../inventory/store';
@@ -59,6 +60,7 @@ import {
   sessionTitle,
   type BulkSessionAction,
   type Overlay,
+  type ProjectContext,
   type SessionContext,
 } from './session-actions';
 
@@ -618,6 +620,36 @@ export function useSessionsScreenActions({
     [setTransientStatus],
   );
 
+  /**
+   * Rename Project: the project's name in Ghostex, on the computer it is on (`ghostex rename-project`), as the
+   * desktop's Rename Project saves it. The list is read again after an error too, for the reason `closeProject` gives.
+   */
+  const submitProjectRename = useCallback(
+    async (ctx: ProjectContext, value: string): Promise<void> => {
+      const name = value.trim();
+      if (name.length === 0) {
+        setOverlay({ kind: 'projectRename', ctx, error: ProjectRenameCopy.emptyNameError });
+        return;
+      }
+      setOverlay(NONE);
+      if (name === ctx.header.title) return;
+      try {
+        await runGhostexCli(ctx.machine, renameProjectCommand(ctx.header.projectId, name));
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        // A Ghostex from before the command answers that it does not know it.
+        const raw = error instanceof GhostexCliFailure ? error.raw : reason;
+        const tooOld = /Unknown command: rename-project/u.test(raw);
+        setTransientStatus(tooOld ? ProjectRenameCopy.tooOld : reason, {
+          error: true,
+          title: ProjectRenameCopy.failed,
+        });
+      }
+      await useInventoryStore.getState().refreshMachineFresh(ctx.machine);
+    },
+    [setTransientStatus],
+  );
+
   const sessionsForProject = useCallback((target: MachineRecord, header: ProjectHeaderItem): GhostexSession[] => {
     const summary = useInventoryStore.getState().inventoriesByMachineId[target.id]?.summary;
     if (summary === null || summary === undefined) return [];
@@ -637,6 +669,7 @@ export function useSessionsScreenActions({
     runQuickAction,
     restoreRecentProject,
     closeProject,
+    submitProjectRename,
     sessionsForProject,
   };
 }

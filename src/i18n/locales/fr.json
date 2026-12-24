@@ -3471,5 +3471,11 @@
  "Screen sharing isn't included": "Partage d’écran non inclus",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Le Ghostex de cet ordinateur n’a pas le partage d’écran. Mettez Ghostex à jour sur cet ordinateur, puis réessayez.",
  "Copy report": "Copier le rapport",
- "Copy fix steps": "Copier les étapes de résolution"
+ "Copy fix steps": "Copier les étapes de résolution",
+ "Could not rename the project": "Impossible de renommer le projet",
+ "Enter a project name.": "Saisissez un nom de projet.",
+ "Project name": "Nom du projet",
+ "Rename project": "Renommer le projet",
+ "The Ghostex on that computer is too old to rename projects. Update it, then try again.": "Le Ghostex de cet ordinateur est trop ancien pour renommer des projets. Mettez-le à jour, puis réessayez.",
+ "This changes the name in Ghostex. The folder on the computer keeps its name.": "Cela change le nom dans Ghostex. Le dossier sur l'ordinateur garde son nom."
 }
