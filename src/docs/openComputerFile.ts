@@ -46,6 +46,11 @@ function openerForPath(path: string): Opener | null {
   return phoneAppKindFor(path);
 }
 
+/** Whether `path` is an Excalidraw drawing, which opens the computer's drawing page. */
+export function isDrawing(path: string): boolean {
+  return openerForPath(path) === 'drawing';
+}
+
 /** Whether the phone opens `path` at all, rather than only copying it. */
 export function phoneOpensFile(path: string): boolean {
   return previewKindForPath(path) !== null || openerForPath(path) !== null;
@@ -140,22 +145,29 @@ export function openComputerFile(
     else hand();
     return;
   }
-  const opened = (async () => {
-    const [linkPath, remotePort] = await Promise.all([
-      computerFileLinkPath(machine, target, project),
-      gxserverComputerPort(machine),
-    ]);
-    // gxserver binds `127.0.0.1`, so the preview shares the chat's forward to it.
-    navigation.navigate('WebPreview', {
-      machineId,
-      scheme: 'http',
-      remotePort,
-      host: '127.0.0.1',
-      path: linkPath,
-    });
-  })();
-  opened.catch((error: unknown) => {
+  openComputerDrawing(navigation, machine, target, project).catch((error: unknown) => {
     options.notify(error instanceof Error ? error.message : String(error), true, DocsCopy.openFailed);
+  });
+}
+
+/** Opens the computer's drawing page for `path` in the Web preview; throws with words for the person. */
+export async function openComputerDrawing(
+  navigation: FileNavigation,
+  machine: Parameters<typeof computerFileLinkPath>[0],
+  path: string,
+  project: Parameters<typeof computerFileLinkPath>[2],
+): Promise<void> {
+  const [linkPath, remotePort] = await Promise.all([
+    computerFileLinkPath(machine, path, project),
+    gxserverComputerPort(machine),
+  ]);
+  // gxserver binds `127.0.0.1`, so the preview shares the chat's forward to it.
+  navigation.navigate('WebPreview', {
+    machineId: machine.id,
+    scheme: 'http',
+    remotePort,
+    host: '127.0.0.1',
+    path: linkPath,
   });
 }
 

@@ -156,6 +156,8 @@ export type RootStackParamList = {
     size?: number | null;
     /** Opened from Files from an agent session: the session Reference in Session fills. */
     session?: ContextSession;
+    /** Opened from a line Files' text search found (1-based): the file as source, at that line. */
+    line?: number;
   };
   /**
    * Send Bug / Feedback; `machineId` is the computer the "Collect details with AI to help the developer" switch uses,
