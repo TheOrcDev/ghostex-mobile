@@ -13,6 +13,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { Glyph } from '../chat/native/transcript/icons';
 import { Masked } from '../broadcast/Masked';
+import MarkdownBox from '../components/common/MarkdownBox';
 import BottomSheet from '../components/common/BottomSheet';
 import { ChevronLeftGlyph } from '../components/sessions/icons';
 import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
@@ -280,9 +281,7 @@ export function AutomationDetailsBottomSheet({
           <View style={styles.section}>
             <Text style={styles.sectionLabel}>{AutomationsCopy.promptLabel}</Text>
             <View style={styles.card}>
-              <Text style={styles.promptBody} selectable>
-                <Masked text={automation.prompt} chat />
-              </Text>
+              <MarkdownBox text={automation.prompt} breaks maxHeight={320} />
             </View>
           </View>
         ) : null}
@@ -473,9 +472,7 @@ export function AutomationDetailsBottomSheet({
         <View style={styles.section}>
           <Text style={styles.sectionLabel}>{AutomationsCopy.resultLabel}</Text>
           <View style={styles.card}>
-            <Text style={styles.promptBody} selectable>
-              <Masked text={runSummary(run)} chat />
-            </Text>
+            <MarkdownBox text={runSummary(run)} breaks maxHeight={320} />
           </View>
         </View>
 
@@ -628,11 +625,6 @@ const createStyles = (appearance: Appearance) =>
       backgroundColor: appearance.card,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
-    },
-    promptBody: {
-      color: appearance.foreground,
-      fontSize: 13.5,
-      lineHeight: 20,
     },
     groupCard: {
       borderRadius: GhostexRadii.section,
