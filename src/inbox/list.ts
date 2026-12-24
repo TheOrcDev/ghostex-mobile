@@ -273,16 +273,21 @@ function withoutLeaving(
   asked: (machineId: string, pageId: string) => boolean,
 ): InboxProject {
   const stays = (row: { sessionId: string; id: string }): boolean => !leaving.has(inboxItemKey(project.machineId, row));
-  const pings = project.pings.filter(
-    (row) => stays(row) && !(row.page !== null && asked(project.machineId, row.page.id)),
-  );
-  if (leaving.size === 0 && pings.length === project.pings.length) return project;
+  const listed = (row: InboxItem): boolean =>
+    stays(row) && !(row.page !== null && asked(project.machineId, row.page.id));
+  const pings = project.pings.filter(listed);
+  const review = project.review.filter(listed);
+  const finished = project.finished.filter(listed);
+  const kept = pings.length + review.length + finished.length;
+  if (leaving.size === 0 && kept === project.pings.length + project.review.length + project.finished.length) {
+    return project;
+  }
   return {
     ...project,
     unread: Math.max(0, project.unread - (project.pings.length - pings.length)),
     pings,
-    review: project.review.filter(stays),
-    finished: project.finished.filter(stays),
+    review,
+    finished,
     snoozed: project.snoozed.filter(stays),
   };
 }
