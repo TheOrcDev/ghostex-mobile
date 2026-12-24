@@ -3,7 +3,7 @@
  * header + status line + flat drawer list built from
  * buildDrawerItems, with session/project context menus, creation flows,
  * recovery sheet, and focus-scoped 5s inventory polling. The sessions that wait
- * for the user stand on a card above the bottom bar (`triage/`).
+ * for the user stand on the Inbox card above the bottom bar (`triage/`).
  */
 
 import { Children, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -38,6 +38,7 @@ import { GhostexNative } from '../../modules/ghostex-native/src';
 import { reportMissingAgentError } from '../agents/missingAgent';
 import { logAppEvent } from '../app/appLog';
 import ConfirmDialog from '../components/common/ConfirmDialog';
+import { setToastLift } from '../components/common/appToast';
 import NoticeToast, { type Notice } from '../components/common/NoticeToast';
 import ProgressOverlay from '../components/common/ProgressOverlay';
 import { measureInWindow } from '../components/common/measureInWindow';
@@ -236,7 +237,6 @@ import { useWallPreviews } from './wall/useWallPreviews';
 import WallSwitch, { WALL_SWITCH_WIDTH } from './wall/WallSwitch';
 import { mergedTriageWaits, triageSessions, unifiedTriageWaits, type TriageWait } from './triage/model';
 import TriageDock from './triage/TriageDock';
-import InboxRow from '../inbox/InboxRow';
 import { sessionTagsOnIn } from '../sessions/sessionTagsSwitch';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Sessions'>;
@@ -964,8 +964,8 @@ export default function SessionsScreen({ navigation }: Props) {
   useWallPreviews(tilesShown && isFocused, unified.on ? unified.wallTargets : classicWallTargets);
 
   /*
-   * The triage: on every phone and in every pose of the iPhone Duo a card above the bottom bar holds the sessions
-   * that wait for the user, from the list's own scope: the shown workspace and Space as the Project list's tag filter leaves them (the
+   * The Inbox card above the bottom bar, on every phone and in every pose of the iPhone Duo, goes through the Inbox of
+   * every project (`inbox/`); after it come the sessions that wait for the user without anything in it, from the list's own scope: the shown workspace and Space as the Project list's tag filter leaves them (the
    * Autopilot list has no tag filter), of every computer while it is one list and of the selected one with a tab each,
    * or every computer of the Unified list as its filter and search leave them (`triage/model.ts`). Half folded as a
    * book the card keeps off the fold (`triage/layout.ts`). Only while the screen is in front: it holds the waiting
@@ -1568,9 +1568,9 @@ export default function SessionsScreen({ navigation }: Props) {
       </Text>
     </>
   );
-  const inboxRow = <InboxRow onOpen={() => navigation.navigate('Inbox')} />;
-  // The waiting card above the bar: the last row scrolls clear of it, and the toast stands above it.
+  // The Inbox card above the bar: the last row scrolls clear of it, and the toasts stand above it.
   const [triageHeight, setTriageHeight] = useState(0);
+  useEffect(() => setToastLift(triageHeight), [triageHeight]);
   // Over the classic and the Unified list alike, not over the GBots list or an extension's own mode; a card's head opens
   // its session through the row's own `attach`.
   const triageDock =
@@ -1582,6 +1582,7 @@ export default function SessionsScreen({ navigation }: Props) {
         onOpen={(target, session) => withMachine(target.id, (saved) => void attach(saved, session))}
         onNotice={showNotice}
         onHeight={setTriageHeight}
+        onSeeAll={() => navigation.navigate('Inbox')}
       />
     ) : null;
 
@@ -2179,7 +2180,6 @@ export default function SessionsScreen({ navigation }: Props) {
                     style: [styles.list, listEdges.scroll],
                     contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
                     refreshControl: listRefreshControl,
-                    ListHeaderComponent: inboxRow,
                     ListFooterComponent: listFooter,
                   }
                 : null
@@ -2191,12 +2191,7 @@ export default function SessionsScreen({ navigation }: Props) {
               style: [styles.list, listEdges.scroll],
               contentContainerStyle: [styles.listContent, listEdges.content, listBottom],
               refreshControl: listRefreshControl,
-              ListHeaderComponent: (
-                <>
-                  {inboxRow}
-                  {extensionPanels.sections('projectsTop')}
-                </>
-              ),
+              ListHeaderComponent: <>{extensionPanels.sections('projectsTop')}</>,
               ListFooterComponent: (
                 <>
                   {visibleEntries.emptyProjects > 0 ? (

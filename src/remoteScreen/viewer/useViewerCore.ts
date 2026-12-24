@@ -76,6 +76,10 @@ export function useViewerCore({
   const setPointerSpeed = useRemoteScreenPrefs((s) => s.setPointerSpeed);
   const followPointerWhenZoomed = useRemoteScreenPrefs((s) => s.followPointerWhenZoomed);
   const setFollowPointerWhenZoomed = useRemoteScreenPrefs((s) => s.setFollowPointerWhenZoomed);
+  const reverseMouseScroll = useRemoteScreenPrefs((s) => s.reverseMouseScroll);
+  const setReverseMouseScroll = useRemoteScreenPrefs((s) => s.setReverseMouseScroll);
+  const reverseTrackpadScroll = useRemoteScreenPrefs((s) => s.reverseTrackpadScroll);
+  const setReverseTrackpadScroll = useRemoteScreenPrefs((s) => s.setReverseTrackpadScroll);
   const lockOnEndByMachine = useRemoteScreenPrefs((s) => s.lockOnEndByMachine);
   const setLockOnEnd = useRemoteScreenPrefs((s) => s.setLockOnEnd);
   const soundOn = useRemoteScreenPrefs((s) => s.soundOn);
@@ -250,6 +254,10 @@ export function useViewerCore({
     setPointerSpeed,
     followPointerWhenZoomed,
     setFollowPointerWhenZoomed,
+    reverseMouseScroll,
+    setReverseMouseScroll,
+    reverseTrackpadScroll,
+    setReverseTrackpadScroll,
     lockOnEnd: lockOnEndByMachine[machineId] === true,
     setLockOnEnd,
     soundOn,

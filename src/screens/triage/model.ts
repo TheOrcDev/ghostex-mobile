@@ -34,10 +34,12 @@ import { TriageCopy } from '../../copy';
 import type { SessionOrigin } from '../../contract/mergedComputers';
 import {
   hasQuestion,
+  isCoordinatorWorker,
   type GhostexMobileSummary,
   type GhostexSession,
   type GhostexSummaryCapabilities,
 } from '../../contract/mobileSummary';
+import type { InboxList } from '../../inbox/list';
 import type { UnifiedView } from '../../contract/unified/build';
 import { rowsInTree } from '../../contract/unified/tree';
 
@@ -179,6 +181,36 @@ export function mergedTriageWaits<M extends { id: string }>(
     if (machine !== undefined) candidates.push({ machine, session, capabilities });
   }
   return longestWaitFirst(candidates);
+}
+
+/** The last wait of a session the Inbox had a ping for, by computer and session (`waitSignature`). */
+const inboxWaits = new Map<string, string>();
+
+/**
+ * The waits the Inbox does not speak for: of `waits`, those of a session with no ping in it, open or snoozed, in a
+ * project that is neither muted nor left out of it. What a coordinator's thread needs is in its coordinator's Inbox.
+ * What stays needs a written reply, or its computer's Ghostex has no Inbox. A wait the Inbox once had stays the Inbox's:
+ * an answer given there waits out its Undo while the session still says that it waits.
+ */
+export function withoutInbox<M extends { id: string }>(
+  waits: readonly TriageWait<M>[],
+  inbox: InboxList,
+): TriageWait<M>[] {
+  return waits.filter(({ machine, session, capabilities }) => {
+    if (isCoordinatorWorker(session) && inbox.machines.includes(machine.id)) return false;
+    const project = inbox.projects.find(
+      (entry) => entry.machineId === machine.id && entry.projectId === session.projectId,
+    );
+    if (project?.muted === true || project?.leftOut === true) return false;
+    const key = `${machine.id}:${session.sessionId}`;
+    const signature = waitSignature(session, capabilities);
+    const held = [...(project?.pings ?? []), ...(project?.snoozed ?? [])];
+    if (held.some(({ sessionId }) => sessionId === session.sessionId)) {
+      inboxWaits.set(key, signature);
+      return false;
+    }
+    return inboxWaits.get(key) !== signature;
+  });
 }
 
 /** A field's real words, only for telling requests apart: Broadcast mode masks the field and puts them beside it. */

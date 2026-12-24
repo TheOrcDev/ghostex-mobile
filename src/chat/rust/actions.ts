@@ -44,6 +44,10 @@ export type ActionFields = {
   pageSubmitPending: { pageId: string; seenOnly?: boolean; atMs?: number };
   pageSubmitSettled: { pageId: string; seenOnly?: boolean };
   pageSubmitFailed: { pageId: string; error?: string };
+  /** The same for a change asked for on the open page ("Ask for changes"). */
+  pageChangePending: { pageId: string; title: string; note: string; atMs?: number };
+  pageChangeSettled: { pageId: string };
+  pageChangeFailed: { pageId: string; error?: string };
   /** Run an allowlisted Ghostex command attached to an open Needs you card on the connected computer. */
   runNeedsYouCommand: { key: string; item: string; ask?: string };
   /** Stop an in-flight Needs you command running on the connected computer. */
@@ -179,6 +183,8 @@ export type ActionFields = {
   goToResource: { id: string };
   /** The ? pill's list shows what the filter picks: `all`, `html`, `qa` or `charts`. */
   questionListFilter: { filter: string };
+  /** The list's search field: only the rows that match stay (cleared by `questionListReset`). */
+  questionListSearch: { text: string };
   /** The list's "Show more" (and scrolling to its end after one): one more page of rows (gx-chat-core `questions/open_questions.rs`). */
   questionListMore: {};
   /** The list closed: back to its first page. */

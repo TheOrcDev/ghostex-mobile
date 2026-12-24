@@ -1,7 +1,7 @@
 /**
  * A Live page opened from the waiting card: the chat's own page sheet (`PageSheet.tsx`) over the Sessions screen,
- * without the chat. The session's chat core names the page's address and marks a page that only waits to be seen
- * (`jumpToQuestion`), and serves the sheet's menu; the page sends its answers to its computer itself.
+ * without the chat. The Inbox names the page's address, or the session's chat core does (`jumpToQuestion`), marking a
+ * page that only waits to be seen; the core serves the sheet's menu, and the page sends its answers to its computer itself.
  *
  * CDXC:Sessions 2026-12-24 DECISION: User, of the card's "Open Live page", which opened the session with the page over
  * it: "It doesn't need to take me to the chat, okay? ... a full-screen takeover that just shows me the live page directly
@@ -26,22 +26,24 @@ const show = (message: string, error: boolean, title?: string): void => {
   showToast(message, { error, ...(title !== undefined ? { title } : {}) });
 };
 
+/** The page's id in its chat, and its address when the Inbox named it. */
+export type OpenedPage = { id: string; url?: string };
+
 export type WaitingPageProps = {
   target: TriageTarget;
-  /** The page's id in the chat's list of questions. */
-  page: string;
+  page: OpenedPage;
   onClose: () => void;
 };
 
-export default function WaitingPage({ target, page: id, onClose }: WaitingPageProps) {
+export default function WaitingPage({ target, page: { id, url }, onClose }: WaitingPageProps) {
   const chat = useRustChat(target);
-  const [page, setPage] = useState<ComputerAddress | null>(null);
+  const [page, setPage] = useState<ComputerAddress | null>(() => (url === undefined ? null : visualPageAddress(url)));
   const latest = useRef({ target, onClose });
   latest.current = { target, onClose };
 
   useEffect(() => {
     const { host, release } = acquireRustChatHost(latest.current.target);
-    let opened = false;
+    let opened = url !== undefined;
     const giveBack = host.takeViewRequests((request: ChatViewRequest) => {
       if (request.kind === 'open' && request.target.kind === 'url') {
         const address = visualPageAddress(request.target.url);
@@ -72,12 +74,13 @@ export default function WaitingPage({ target, page: id, onClose }: WaitingPagePr
         );
       }
     });
-    host.dispatch({ type: 'jumpToQuestion', id });
+    // With its address the page is there before its chat has loaded.
+    if (url === undefined) host.dispatch({ type: 'jumpToQuestion', id });
     return () => {
       giveBack();
       release();
     };
-  }, [id]);
+  }, [id, url]);
 
   const change = useCallback((next: ComputerAddress | null): void => {
     if (next === null) latest.current.onClose();

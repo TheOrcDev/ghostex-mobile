@@ -799,6 +799,11 @@ export type ChatDocument = {
    * other devices (gx-chat-core `composer/draft_sync.rs`); a small note says so. Absent when false.
    */
   draftKeptOnDevice?: boolean;
+  /**
+   * The chat's computer can't switch its agent or move it (14.1.0 and older; gx-chat-core `menus/chat_switch.rs`
+   * `hands_off`): another agent's model and More's Handoff / Export open the Handoff sheet. Absent when false.
+   */
+  handsOff?: boolean;
   /** Why sending is blocked, or null. Send shows the `sendBlockedToast` query's text instead.
    * Desktop: `composer.rs`, `send_control.rs`. */
   sendWillQueue?: boolean;
@@ -1428,9 +1433,10 @@ export type QuestionListRow = {
   /**
    * Where it stands: `waiting`, `later` (put off For later, still unanswered), `answered`, `seen`
    * (a page that only waited to be seen, done with), `withdrawn`, `canceled` (removed by the reader
-   * without an answer), or `other` for a page or chart that asks nothing.
+   * without an answer), `unread` or `opened` (a page that asks nothing and is not marked Seen),
+   * or `other` for a chart or any other page.
    */
-  status?: 'waiting' | 'later' | 'answered' | 'seen' | 'withdrawn' | 'canceled' | 'other';
+  status?: 'waiting' | 'later' | 'answered' | 'seen' | 'withdrawn' | 'canceled' | 'unread' | 'opened' | 'other';
   /** The thread that posted this page, on a row of a coordinator's Thread pages group. */
   thread?: string;
   /** A page the reader starred: the row shows a yellow star (Resources' Starred filter lists it). */
@@ -1469,6 +1475,8 @@ export type SentHistoryItem = {
   referenceLink?: string | null;
   /** Reference in chat's inline pill, for a numbered message of the main chat. */
   referencePill?: string | null;
+  /** From before the chat's agent, project or computer last changed: it can't be rewound to. */
+  beforeChange?: boolean;
 };
 
 export type SentHistoryState = {
@@ -1559,6 +1567,8 @@ export type WherePill = {
     rows: { [key: string]: unknown }[];
     create?: { from: string; command: { [key: string]: unknown } } | null;
   } | null;
+  /** The chat can go to another project or computer from here (gx-chat-core `extras/chat_move.rs`). */
+  movable?: boolean;
   ariaLabel: string;
   /** The details: the project and computer as the header, then one row per other fact. */
   card: { title: string; subtitle: string; rows: WherePillRow[]; icon?: 'folder' | 'mainHub' | string };
