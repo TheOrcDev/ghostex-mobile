@@ -44,6 +44,8 @@ export type ComputerIconFacts = {
   shortName?: string | null;
   /** The letters on its icon; null when none are set, absent when its gxserver predates them. */
   letters?: string | null;
+  /** The id its sessions' refs start with (`S1u`); absent when its gxserver predates it. */
+  serverId?: string | null;
 };
 
 /** The icons a computer can wear: gx-core `COMPUTER_ICONS`' ids, which name `COMPUTER_ICON_DRAWINGS`. */
@@ -137,6 +139,14 @@ export function computerLook(facts: ComputerIconFacts): ComputerLook {
   return look;
 }
 
+/** The phone's machine whose gxserver said it is `serverId`, or '' when none did. */
+export function useMachineIdOfServer(serverId: string): string {
+  return useComputerIconsStore((state) => {
+    if (serverId.length === 0) return '';
+    return Object.keys(state.facts).find((machineId) => state.facts[machineId].serverId === serverId) ?? '';
+  });
+}
+
 /** How the computer `machineId` looks: its own icon with its letters, else the plain computer. */
 export function useComputerLook(machineId: string): ComputerLook {
   return useComputerIconsStore((state) => {
@@ -218,6 +228,7 @@ async function computerIconCall(
         logo: text(record.logo),
         shortName: text(record.shortName),
         ...('letters' in record ? { letters: text(record.letters) } : {}),
+        serverId: text(record.serverId),
       },
     };
   } catch {

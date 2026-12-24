@@ -13,7 +13,7 @@
 
 import { useInventoryStore } from '../../../inventory/store';
 import { machineDisplayLabel, useMachinesStore } from '../../../machines/store';
-import { useComputerLook } from '../../../machines/computerIcons';
+import { useComputerLook, useMachineIdOfServer } from '../../../machines/computerIcons';
 import type { ComputerLook } from '../../../machines/computerLook';
 import type { GhostexSession } from '../../../contract/mobileSummary/session';
 
@@ -153,9 +153,13 @@ export function useServerComputerLook(serverId: string): ComputerLook {
   return useComputerLook(useServerMachineId(serverId));
 }
 
-/** The phone's machine whose sessions run on the gxserver `serverId`, or '' when none does. */
+/**
+ * The phone's machine whose gxserver is `serverId`, or '' when none is: the one that said so with its icon, which
+ * holds with no session left on it, else (its Ghostex predates that) the one a listed session names.
+ */
 export function useServerMachineId(serverId: string): string {
-  return useInventoryStore((store) => {
+  const named = useMachineIdOfServer(serverId);
+  const listed = useInventoryStore((store) => {
     if (serverId.length === 0) return '';
     for (const [machineId, inventory] of Object.entries(store.inventoriesByMachineId)) {
       if ((inventory?.summary?.sessions ?? []).some((session) => serverOfRef(session.globalRef) === serverId)) {
@@ -164,4 +168,5 @@ export function useServerMachineId(serverId: string): string {
     }
     return '';
   });
+  return named.length > 0 ? named : listed;
 }
