@@ -157,6 +157,11 @@ export function agentFamilyIcon(icon: string): string {
   return icon === 'neon' || icon === 'neon-hub' ? 'opencode' : icon;
 }
 
+/** Whether an agent with this icon runs `model`: Neon Hub only the models of Neon's gateway, any other all of its own. */
+export function agentOffersModel(icon: string, model: string): boolean {
+  return (icon !== 'neon' && icon !== 'neon-hub') || model.startsWith('neon/');
+}
+
 /**
  * An Any ACP agent added with `ghostex acp-agents add` runs as `acp-<id>` and has no icon of its
  * own, so its sessions arrive with that id as their icon; it draws the robot, as on the desktop.

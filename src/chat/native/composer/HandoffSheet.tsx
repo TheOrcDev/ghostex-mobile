@@ -36,7 +36,7 @@ import { reportMissingAgentError } from '../../../agents/missingAgent';
 import { SwitchRow } from '../../../components/common/SwitchRow';
 import { SLIDER_THUMB_SIZE, SLIDER_TOUCH_HEIGHT, useSliderTouch } from '../../../components/common/useSliderTouch';
 import type { GhostexAgentLauncher } from '../../../contract/mobileSummary';
-import { resolveAgentArtId } from '../../../contract/mobileSummary';
+import { agentOffersModel, resolveAgentArtId } from '../../../contract/mobileSummary';
 import {
   HANDOFF_HISTORY_STOPS,
   branchDifferenceLine,
@@ -197,7 +197,10 @@ export function HandoffSheet({
     setSelected(
       target === null
         ? null
-        : (agents.find((agent) => modelPickerProvider(agent.icon) === target.provider)?.agentId ?? null),
+        : (agents.find(
+            (agent) =>
+              modelPickerProvider(agent.icon) === target.provider && agentOffersModel(agent.icon ?? '', target.model),
+          )?.agentId ?? null),
     );
     let current = true;
     void loadHandoffPrefs().then((prefs) => {

@@ -5,7 +5,14 @@
  */
 
 import { SESSION_CHAT_SUPPORTED_AGENT_IDS } from '../../chat/session-chat-agents.generated';
-import { agentFamilyIcon, agentIconTint, resolveAgentArtId, resolveAgentIconId, sessionAgentName } from './agentIcons';
+import {
+  agentFamilyIcon,
+  agentIconTint,
+  agentOffersModel,
+  resolveAgentArtId,
+  resolveAgentIconId,
+  sessionAgentName,
+} from './agentIcons';
 import { candidateFor } from '../../notifications/contentState';
 import { normalizeMobileSummary } from './parseSummary';
 
@@ -55,6 +62,12 @@ test('it runs as OpenCode where only the agent under it counts', () => {
   expect(agentFamilyIcon('neon')).toBe('opencode');
   expect(agentFamilyIcon('opencode')).toBe('opencode');
   expect(agentFamilyIcon('antigravity-cli')).toBe('antigravity-cli');
+});
+
+test('a model pick handed off goes to Neon Hub only with a model of the gateway', () => {
+  expect(agentOffersModel('neon', 'neon/kimi-k3')).toBe(true);
+  expect(agentOffersModel('neon', 'openai/gpt-6-luna')).toBe(false);
+  expect(agentOffersModel('opencode', 'openai/gpt-6-luna')).toBe(true);
 });
 
 test("a Live Activity row draws a mark the installed app has, under Neon Hub's name", () => {

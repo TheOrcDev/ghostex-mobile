@@ -260,6 +260,7 @@ export function modelPickerProvider(icon: string | undefined): string | null {
     case 'antigravity':
       return 'antigravity';
     case 'opencode':
+    case 'neon':
       return 'opencode';
     default:
       return null;

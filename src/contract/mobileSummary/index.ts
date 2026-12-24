@@ -48,6 +48,7 @@ export {
   AGENT_NAME_ALIASES,
   agentFamilyIcon,
   agentIconTint,
+  agentOffersModel,
   isCustomAgentId,
   resolveAgentArtId,
   resolveAgentIconId,
