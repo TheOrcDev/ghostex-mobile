@@ -1,6 +1,6 @@
 /**
  * One Machines card (`.mach` in docs/2026-09-03/mobile-setup/mobile-07-machines.html):
- * cloud icon tile, name + status badge (the only place its state is coloured), the one-line
+ * the computer's icon with its letters (a cloud while it is unknown), name + status badge (the only place its state is coloured), the one-line
  * "how / what's wrong" detail, and a chevron. Tap opens the computer's page; a left
  * swipe shrinks the card to reveal Remove at its right edge while the icon, name and
  * badge stay put (SwipeRevealRow). Tapping an open card closes it instead.
@@ -12,9 +12,11 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ComputerIconGlyph } from '../../components/sessions/ComputerIconGlyph';
 import { ChevronRightGlyph, CloudGlyph, DownloadGlyph, TrashGlyph } from '../../components/sessions/icons';
 import { MachinesCopy } from '../../copy/machines';
 import type { AppUpdateView } from '../../machines/appUpdate';
+import { useComputerTabIcon } from '../../machines/computerIcons';
 import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { MACHINE_STATUS_BADGE_LABEL, MACHINE_STATUS_COLOR, type MachineCardStatus } from './machineCardModel';
 import SwipeRevealRow, { SWIPE_REVEAL_WIDTH, type SwipeRevealRowMethods } from './SwipeRevealRow';
@@ -85,6 +87,7 @@ export default function MachineCard({
 }) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const look = useComputerTabIcon(machineId);
   const installLabel =
     update?.view.updateAvailable === true ? (update.view.action?.label ?? MachinesCopy.update) : null;
   const row = useRef<SwipeRevealRowMethods>(null);
@@ -118,7 +121,11 @@ export default function MachineCard({
           style={({ pressed }) => [styles.cardHeader, pressed ? styles.cardPressed : null]}
         >
           <View style={styles.iconTile}>
-            <CloudGlyph size={20} color={appearance.muted} />
+            {look === undefined ? (
+              <CloudGlyph size={20} color={appearance.muted} />
+            ) : (
+              <ComputerIconGlyph look={look} size={20} color={appearance.muted} />
+            )}
           </View>
           <View style={styles.text}>
             <View style={styles.titleRow}>

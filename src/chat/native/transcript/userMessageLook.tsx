@@ -101,7 +101,7 @@ export function LeftUserMessage({
       ) : (
         <View style={styles.bubbleRow}>
           {frame}
-          <DeliveryIndicator message={message} />
+          <DeliveryIndicator message={message} start />
         </View>
       )}
       {/* The not-sent note under the message, on its own side, as the desktop draws it. */}

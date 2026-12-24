@@ -13,7 +13,8 @@
 
 import { useInventoryStore } from '../../../inventory/store';
 import { machineDisplayLabel, useMachinesStore } from '../../../machines/store';
-import { computerIconDrawing, useComputerIconsStore } from '../../../machines/computerIcons';
+import { useComputerLook, useMachineIdOfServer } from '../../../machines/computerIcons';
+import type { ComputerLook } from '../../../machines/computerLook';
 import type { GhostexSession } from '../../../contract/mobileSummary/session';
 
 export type MentionState = 'Working' | 'Needs you' | 'Idle' | 'Sleeping';
@@ -145,16 +146,20 @@ export function mentionMeta(session: MentionedSession): string {
 }
 
 /**
- * The drawing of the computer whose gxserver is `serverId` (a Workers row's `serverId`): its own
- * icon (machines/computerIcons.ts), else the plain computer.
+ * How the computer whose gxserver is `serverId` looks: its own icon with its letters
+ * (machines/computerIcons.ts), else the plain computer.
  */
-export function useServerComputerDrawing(serverId: string): string {
-  return useComputerIconDrawing(useServerMachineId(serverId));
+export function useServerComputerLook(serverId: string): ComputerLook {
+  return useComputerLook(useServerMachineId(serverId));
 }
 
-/** The phone's machine whose sessions run on the gxserver `serverId`, or '' when none does. */
+/**
+ * The phone's machine whose gxserver is `serverId`, or '' when none is: the one that said so with its icon, which
+ * holds with no session left on it, else (its Ghostex predates that) the one a listed session names.
+ */
 export function useServerMachineId(serverId: string): string {
-  return useInventoryStore((store) => {
+  const named = useMachineIdOfServer(serverId);
+  const listed = useInventoryStore((store) => {
     if (serverId.length === 0) return '';
     for (const [machineId, inventory] of Object.entries(store.inventoriesByMachineId)) {
       if ((inventory?.summary?.sessions ?? []).some((session) => serverOfRef(session.globalRef) === serverId)) {
@@ -163,10 +168,5 @@ export function useServerMachineId(serverId: string): string {
     }
     return '';
   });
-}
-
-/** The drawing of the computer `machineId` names: its own icon, else the plain computer. */
-export function useComputerIconDrawing(machineId: string): string {
-  const facts = useComputerIconsStore((state) => (machineId.length > 0 ? state.facts[machineId] : undefined));
-  return facts !== undefined ? computerIconDrawing(facts) : 'desktop';
+  return named.length > 0 ? named : listed;
 }

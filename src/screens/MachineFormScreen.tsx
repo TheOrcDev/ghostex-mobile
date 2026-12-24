@@ -55,7 +55,7 @@ import {
   setSshKey,
 } from '../machines/credentials';
 import { runMachineWrites } from '../machines/machineWrites';
-import { saveComputerShortName, useComputerIconsStore } from '../machines/computerIcons';
+import { saveComputerLetters, saveComputerShortName, useComputerIconsStore } from '../machines/computerIcons';
 import { cleanComputerShortName, defaultComputerShortName } from '../machines/computerShortNames';
 import { showToast } from '../components/common/appToast';
 import {
@@ -74,6 +74,7 @@ import { readPairingCode } from '../machines/pairingCodes';
 import type { RootStackParamList } from '../navigation/types';
 import { useWebPreviewStore } from '../webPreview/store';
 
+import { LettersField } from './machine-form/LettersField';
 import AdvancedSection from './machine-form/AdvancedSection';
 import AppUpdateSection from './machine-form/AppUpdateSection';
 import ComputerPage from './machine-form/ComputerPage';
@@ -182,6 +183,15 @@ function MachineFormBody({ navigation, route }: Props) {
   useEffect(() => {
     if (!shortNameEdited.current) setShortName(pickedShortName);
   }, [pickedShortName]);
+  /** The letters on its icon (machines/computerLook.ts), kept there and saved the same way. */
+  const pickedLetters = useComputerIconsStore((state) =>
+    machineId === null ? '' : (state.facts[machineId]?.letters ?? ''),
+  );
+  const [letters, setLetters] = useState(pickedLetters);
+  const lettersEdited = useRef(false);
+  useEffect(() => {
+    if (!lettersEdited.current) setLetters(pickedLetters);
+  }, [pickedLetters]);
   // A tailcat machine's stored host is a synthetic identity, never a real one.
   const [address, setAddress] = useState(existing?.transport === 'tailcat' ? '' : (existing?.host ?? ''));
   const [username, setUsername] = useState(existing?.username ?? '');
@@ -539,6 +549,17 @@ function MachineFormBody({ navigation, route }: Props) {
         return;
       }
     }
+    if (shortNameShown && lettersEdited.current && letters.trim() !== pickedLetters) {
+      const saved = await saveComputerLetters(existing, letters);
+      if (saved !== 'saved') {
+        showToast(saved === 'older' ? EditMachineCopy.letters.older : EditMachineCopy.letters.failed, {
+          error: true,
+          title: EditMachineCopy.letters.notSaved,
+        });
+        setSaving(false);
+        return;
+      }
+    }
     leaving.current = true;
     navigation.goBack();
   };
@@ -550,7 +571,7 @@ function MachineFormBody({ navigation, route }: Props) {
   // A computer the phone reaches: read the Ghostex version it runs and whether an update is out.
   const reachable =
     existing !== null && isMachineEnabled(existing) && inventory?.lastError === null && inventory.summary !== null;
-  // The short name is kept on the computer, so it is offered while the phone reaches it.
+  // The short name and the letters are kept on the computer, so they are offered while the phone reaches it.
   const shortNameShown = existing !== null && section === 'name' && reachable;
   useEffect(() => {
     if (reachable && existing !== null) refreshAppUpdate(existing, { ifOlderThanMs: APP_UPDATE_FRESH_MS });
@@ -762,6 +783,16 @@ function MachineFormBody({ navigation, route }: Props) {
                     placeholder={defaultComputerShortName(name.trim().length > 0 ? name : machineName(existing))}
                     hint={EditMachineCopy.shortName.hint}
                     autoCapitalize="words"
+                  />
+                ) : null}
+                {shortNameShown ? (
+                  <LettersField
+                    machineId={existing.id}
+                    value={letters}
+                    onChangeText={(value) => {
+                      lettersEdited.current = true;
+                      setLetters(value);
+                    }}
                   />
                 ) : null}
                 {easyConnect ? null : tailscaleFields}

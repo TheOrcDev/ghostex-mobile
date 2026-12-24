@@ -43,7 +43,8 @@ import { Glyph } from '../cards/icons';
 import { useHomeMachineId, useTranscriptEnv, useTranscriptFlags } from './context';
 import { dottedUnderline } from './LinkWords';
 import { obj, str, type JsonRecord } from './json';
-import { useComputerIconDrawing, useMentionedSession, type MentionTarget } from './mentionedSession';
+import { useComputerLook } from '../../../machines/computerIcons';
+import { useMentionedSession, type MentionTarget } from './mentionedSession';
 import { steadyHold } from './steadyHold';
 import { openTranscriptMenu } from './transcriptMenuStore';
 import { chatTextSheet } from './chatText';
@@ -134,7 +135,7 @@ export function SessionPill({
   const homeMachineId = useHomeMachineId();
   const live = useMentionedSession(missing ? null : target, homeMachineId);
   // The computer's own icon, the plain computer while it is unknown.
-  const computerDrawing = useComputerIconDrawing(live?.machineId ?? '');
+  const computerIcon = useComputerLook(live?.machineId ?? '');
   const longPress =
     onLongPress ?? (target !== null && live !== null ? () => openTranscriptMenu({ mention: target }) : undefined);
   // The name's own colour, which its underline takes (the line's `textStyle`, else the theme's).
@@ -181,7 +182,7 @@ export function SessionPill({
   }
   if (!board) {
     const computerMark =
-      showMarks && computer ? <ComputerIconGlyph drawing={computerDrawing} size={11} color={theme.muted} /> : null;
+      showMarks && computer ? <ComputerIconGlyph look={computerIcon} size={11} color={theme.muted} /> : null;
     return (
       <Pressable
         disabled={!opens}

@@ -23,6 +23,7 @@
  * counts.
  */
 
+import type { ComputerLook } from '../../machines/computerLook';
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
@@ -69,7 +70,7 @@ export type MachineTabItem = {
    * The computer's icon (machines/computerIcons.ts), drawn in the cloud's place with the same colours and press;
    * absent while unknown, which keeps the cloud.
    */
-  iconDrawing?: string;
+  icon?: ComputerLook;
 };
 
 /** The trailing "+" tab; the strip's `items` always end with it. */
@@ -118,8 +119,8 @@ export function SpinningLoader({ color, size = GLYPH_SIZE }: { color: string; si
 
 /** The computer's icon when it is known, else the cloud. */
 function TabGlyph({ item, color }: { item: MachineTabItem; color: string }) {
-  return item.iconDrawing !== undefined ? (
-    <ComputerIconGlyph drawing={item.iconDrawing} size={GLYPH_SIZE} color={color} />
+  return item.icon !== undefined ? (
+    <ComputerIconGlyph look={item.icon} size={GLYPH_SIZE} color={color} />
   ) : (
     <CloudGlyph size={GLYPH_SIZE} color={color} />
   );
