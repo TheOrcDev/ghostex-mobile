@@ -104,6 +104,7 @@ import { NativeComposer } from './composer';
 import type { UserAction } from '../rust/actions';
 import { ChatMoveStopped, chatMoveRequest, moveChat } from './chatMove';
 import { ExportSheet } from './composer/ExportSheet';
+import { HandoffSheet, type HandoffRequest } from './composer/HandoffSheet';
 import { ChiefAgentChange, type ChiefAgentPick } from './ChiefAgentChange';
 import { ModelMenuSheet } from './composer/ModelMenuSheet';
 import type { MenuRow } from './composer/MenuSheet';
@@ -229,6 +230,13 @@ export default function NativeChatScreen({
     if (Platform.OS === 'ios') setTimeout(() => setExporting(true), SHEET_OPEN_DELAY_MS);
     else setExporting(true);
   }, []);
+  // On a computer that can't switch or move a chat, the model menu and More open the Handoff sheet instead.
+  const handsOff = document?.handsOff === true;
+  const [handoff, setHandoff] = useState<HandoffRequest | null>(null);
+  const openHandoff = useCallback((next: HandoffRequest) => {
+    if (Platform.OS === 'ios') setTimeout(() => setHandoff(next), SHEET_OPEN_DELAY_MS);
+    else setHandoff(next);
+  }, []);
   const [chiefPick, setChiefPick] = useState<ChiefAgentPick | null>(null);
   const openChiefAgentChange = useCallback((next: ChiefAgentPick) => {
     if (Platform.OS === 'ios') setTimeout(() => setChiefPick(next), SHEET_OPEN_DELAY_MS);
@@ -262,6 +270,7 @@ export default function NativeChatScreen({
     sessionId,
     onSwitchToTerminal,
     requestSwitchToTerminal,
+    openHandoff,
     openChiefAgentChange,
     setPage,
     setGbotSettings,
@@ -576,6 +585,8 @@ export default function NativeChatScreen({
     else onSwitchToTerminal();
   }, [nativeNow, onSwitchToTerminal, openSwitchToTerminal]);
   coreSwitchToTerminal.current = askOrShowTerminal;
+  // Every opening of the Handoff sheet needs its own id; the model menu's count up, More's count down.
+  const exportCount = useRef(0);
   const hostAction = useCallback(
     (action: string, params: Record<string, unknown> = {}) => {
       if (action === 'terminalView') onSwitchToTerminal();
@@ -630,7 +641,10 @@ export default function NativeChatScreen({
         }
         voiceNavigation.navigate('Voice');
       } else if (action === 'exportTranscript') {
-        openExport();
+        if (handsOff) {
+          exportCount.current += 1;
+          openHandoff({ id: -exportCount.current, target: null });
+        } else openExport();
       } else if (action === 'stashedPrompts') {
         // Stash folded into More actions opens this from that sheet, which iOS must finish closing first.
         if (Platform.OS === 'ios') setTimeout(() => setSavedPromptsOpen(true), SHEET_OPEN_DELAY_MS);
@@ -663,7 +677,9 @@ export default function NativeChatScreen({
       onHostAction,
       onSwitchToTerminal,
       askOrShowTerminal,
+      handsOff,
       openExport,
+      openHandoff,
       openSwitchToNative,
       openSwitchToTerminal,
       cancelSwitchToNative,
@@ -773,6 +789,7 @@ export default function NativeChatScreen({
     setDetailsOpen(false);
     setShownPage(null);
     setExporting(false);
+    setHandoff(null);
     setChiefPick(null);
     setGbotSettings(null);
     setSavedPromptsOpen(false);
@@ -1127,6 +1144,14 @@ export default function NativeChatScreen({
                   sessionId={sessionId}
                   onClose={() => setExporting(false)}
                 />
+                <HandoffSheet
+                  request={handoff}
+                  machine={machine}
+                  projectId={projectId}
+                  sessionId={sessionId}
+                  onClose={() => setHandoff(null)}
+                  onFailure={(failure, message) => show(message, true, failure)}
+                />
                 <ChiefAgentChange
                   pick={chiefPick}
                   machine={machine}
@@ -1267,6 +1292,7 @@ function useChatViewRequests(
   onSwitchToTerminal: () => void,
   /** The core's `switchToTerminal`: the switch, asked first, on a Native chat (`askOrShowTerminal`). */
   onCoreSwitchToTerminal: () => void,
+  onHandoff: (request: HandoffRequest) => void,
   onChangeChiefAgent: (pick: ChiefAgentPick) => void,
   onOpenPage: (page: ComputerAddress) => void,
   onOpenGbotSettings: (settings: { botId: string; tab?: GbotSettingsTab }) => void,
@@ -1277,6 +1303,7 @@ function useChatViewRequests(
 } {
   const machineId = machine.id;
   const openMachineLink = useOpenMachineLink();
+  const handoffs = useRef(0);
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const [toast, setToast] = useState<Toast>(null);
   const counter = useRef(0);
@@ -1533,14 +1560,21 @@ function useChatViewRequests(
                   'Could not run the command',
                 ),
               );
-            } else if (request.action === 'changeChiefAgent') {
+            } else if (request.action === 'handoffToModel' || request.action === 'changeChiefAgent') {
               const params = (
                 typeof request.params === 'object' && request.params !== null ? request.params : {}
               ) as Record<string, unknown>;
               const text = (key: string): string =>
                 typeof params[key] === 'string' ? (params[key] as string).trim() : '';
               if (text('provider').length === 0 || text('model').length === 0) return;
-              onChangeChiefAgent({ provider: text('provider'), model: text('model'), effort: text('effort') });
+              const pick = { provider: text('provider'), model: text('model'), effort: text('effort') };
+              if (request.action === 'changeChiefAgent') {
+                onChangeChiefAgent(pick);
+                return;
+              }
+              // Only from a computer that can't switch the chat in place (gx-chat-core `hands_off`).
+              handoffs.current += 1;
+              onHandoff({ id: handoffs.current, target: pick });
             } else if (request.action === 'moveChat') {
               // The where pill's project or computer list (chatMove.ts). The core says why when it did not go.
               const go = chatMoveRequest(request.params);
@@ -1566,6 +1600,7 @@ function useChatViewRequests(
       machineId,
       navigation,
       onChangeChiefAgent,
+      onHandoff,
       onOpenGbotSettings,
       onOpenPage,
       onCoreSwitchToTerminal,

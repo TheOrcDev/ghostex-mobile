@@ -794,6 +794,11 @@ export type ChatDocument = {
    * other devices (gx-chat-core `composer/draft_sync.rs`); a small note says so. Absent when false.
    */
   draftKeptOnDevice?: boolean;
+  /**
+   * The chat's computer can't switch its agent or move it (14.1.0 and older; gx-chat-core `menus/chat_switch.rs`
+   * `hands_off`): another agent's model and More's Handoff / Export open the Handoff sheet. Absent when false.
+   */
+  handsOff?: boolean;
   /** Why sending is blocked, or null. Send shows the `sendBlockedToast` query's text instead.
    * Desktop: `composer.rs`, `send_control.rs`. */
   sendWillQueue?: boolean;
