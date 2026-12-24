@@ -544,9 +544,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'chat',
     section: 'settings:chat:claude-code',
     group: 'Claude Code',
-    title: 'Compact workers before a coordinator returns to them',
+    title: 'Compact workers before giving them more work',
     description:
-      'Compacts a big worker that sat idle past its prompt cache before its coordinator messages it, to save tokens.',
+      'Compacts a big worker that has been idle for a while before its coordinator sends it something new, to save usage.',
     catalog: 'compactWorkersBeforeReturn',
   },
   {
