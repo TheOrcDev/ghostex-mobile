@@ -12,7 +12,7 @@
  * computer's Settings instead of opening on the phone.
  *
  * CDXC:Connectors 2026-12-11 WHY:
- * Connectors is a switch on each computer (Settings > Extensions > Experimental, off by default), and the
+ * Connectors is a switch on each computer (Settings > Extensions > Beta, off by default), and the
  * 2026-10-15 decision says a phone Connectors page follows the same gate. So the phone lists only computers whose
  * map answers: a computer with Connectors off refuses it, and one older than the map has no such endpoint, and both
  * stay off the page quietly.
