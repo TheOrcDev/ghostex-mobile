@@ -25,6 +25,7 @@
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
 import { execRemoteCommand } from '../../remote/commands';
+import { lastJsonObjectLine } from '../../remote/loginText';
 import { ensureConnected } from '../../inventory/client';
 import type { ChatRpcError } from './events';
 import { chatMachineLink, unreachableMessage, type ChatMachineLink, type ChatRoute } from './machine-link';
@@ -98,24 +99,6 @@ export function sessionChatRpcCommand(method: string, params: unknown): string {
   if (linkOnlyButton(method, params) !== null) throw new Error('This request needs a private chat link.');
   if (!METHOD_PATTERN.test(method)) throw new Error(`Invalid chat request method: ${method}`);
   return `ghostex session-chat-rpc ${method} --params-base64 ${btoa(utf8Binary(JSON.stringify(params ?? {})))}`;
-}
-
-/** The last line of stdout that parses as a JSON object: the verb prints exactly one. */
-function lastJsonLine(stdout: string): Record<string, unknown> | null {
-  const lines = stdout.split(/\r?\n/u);
-  for (let index = lines.length - 1; index >= 0; index -= 1) {
-    const line = lines[index]?.trim() ?? '';
-    if (!line.startsWith('{')) continue;
-    try {
-      const parsed = JSON.parse(line) as unknown;
-      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // A shell banner line; keep looking.
-    }
-  }
-  return null;
 }
 
 /**
@@ -233,7 +216,7 @@ async function sessionChatRpcOverSsh(
   try {
     await ensureConnected(machine);
     const exec = await execRemoteCommand(machine.id, sessionChatRpcCommand(method, params), timeoutMs);
-    const outcome = lastJsonLine(exec.stdout);
+    const outcome = lastJsonObjectLine(exec.stdout);
     if (outcome?.ok === true) {
       // The SSH command route puts params on argv. Hide the attachment option
       // even when the daemon itself supports saving a private file.
