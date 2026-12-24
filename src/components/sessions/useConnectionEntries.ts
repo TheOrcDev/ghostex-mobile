@@ -8,7 +8,8 @@ import { useMemo } from 'react';
 
 import { useInventoryStore } from '../../inventory/store';
 import { useConnectionHealth } from '../../machines/connectionHealth';
-import { computerIconDrawing, useComputerIconsStore } from '../../machines/computerIcons';
+import type { ComputerLook } from '../../machines/computerLook';
+import { computerLook, useComputerIconsStore } from '../../machines/computerIcons';
 import { useMachineRoutes } from '../../machines/easyConnectRoute';
 import { inventoryConnectionState, LINK_STATUS_ORDER, linkStatus, routeLine, type LinkStatus } from '../../machines/linkStatus';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
@@ -19,7 +20,7 @@ export type ConnectionEntry = {
   machine: MachineRecord;
   name: string;
   /** The computer's icon (machines/computerIcons.ts); absent while unknown. */
-  iconDrawing?: string;
+  icon?: ComputerLook;
   status: LinkStatus;
   route: string;
   /** Why it can't connect, as the list read summarized it; null otherwise. */
@@ -56,7 +57,7 @@ export function useConnectionEntries(
       return {
         machine,
         name: machineDisplayLabel(machine),
-        iconDrawing: facts !== undefined ? computerIconDrawing(facts) : undefined,
+        icon: facts !== undefined ? computerLook(facts) : undefined,
         status,
         route: routeLine(machine, routes[machine.id], paths[machine.id], machineHealth, status),
         reason: status === 'failed' ? (inventory?.lastError ?? null) : null,

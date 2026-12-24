@@ -13,7 +13,8 @@
 
 import { useInventoryStore } from '../../../inventory/store';
 import { machineDisplayLabel, useMachinesStore } from '../../../machines/store';
-import { computerIconDrawing, useComputerIconsStore } from '../../../machines/computerIcons';
+import { useComputerLook } from '../../../machines/computerIcons';
+import type { ComputerLook } from '../../../machines/computerLook';
 import type { GhostexSession } from '../../../contract/mobileSummary/session';
 
 export type MentionState = 'Working' | 'Needs you' | 'Idle' | 'Sleeping';
@@ -145,11 +146,11 @@ export function mentionMeta(session: MentionedSession): string {
 }
 
 /**
- * The drawing of the computer whose gxserver is `serverId` (a Workers row's `serverId`): its own
- * icon (machines/computerIcons.ts), else the plain computer.
+ * How the computer whose gxserver is `serverId` looks: its own icon with its letters
+ * (machines/computerIcons.ts), else the plain computer.
  */
-export function useServerComputerDrawing(serverId: string): string {
-  return useComputerIconDrawing(useServerMachineId(serverId));
+export function useServerComputerLook(serverId: string): ComputerLook {
+  return useComputerLook(useServerMachineId(serverId));
 }
 
 /** The phone's machine whose sessions run on the gxserver `serverId`, or '' when none does. */
@@ -163,10 +164,4 @@ export function useServerMachineId(serverId: string): string {
     }
     return '';
   });
-}
-
-/** The drawing of the computer `machineId` names: its own icon, else the plain computer. */
-export function useComputerIconDrawing(machineId: string): string {
-  const facts = useComputerIconsStore((state) => (machineId.length > 0 ? state.facts[machineId] : undefined));
-  return facts !== undefined ? computerIconDrawing(facts) : 'desktop';
 }

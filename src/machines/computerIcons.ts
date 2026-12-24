@@ -25,6 +25,7 @@
 import { create } from 'zustand';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { PLAIN_COMPUTER, type ComputerLook } from './computerLook';
 import { cleanComputerShortName, computerShortName } from './computerShortNames';
 import type { MachineConnectionTarget } from './credentials';
 import { machineName, useMachinesStore } from './store';
@@ -41,6 +42,8 @@ export type ComputerIconFacts = {
   logo?: string | null;
   /** The short name picked for it (machines/computerShortNames.ts); null when none is, or its gxserver predates it. */
   shortName?: string | null;
+  /** The letters on its icon; null when none are set, absent when its gxserver predates them. */
+  letters?: string | null;
 };
 
 /** The icons a computer can wear: gx-core `COMPUTER_ICONS`' ids, which name `COMPUTER_ICON_DRAWINGS`. */
@@ -121,6 +124,27 @@ export function computerIconDrawing(facts: ComputerIconFacts): string {
   return LOGO_DRAWINGS[id] ?? id;
 }
 
+/** One look per answer, so a store selector that returns it stays the same between answers. */
+const looks = new WeakMap<ComputerIconFacts, ComputerLook>();
+
+/** How a computer looks: its icon's drawing and its letters. */
+export function computerLook(facts: ComputerIconFacts): ComputerLook {
+  let look = looks.get(facts);
+  if (look === undefined) {
+    look = { drawing: computerIconDrawing(facts), letters: facts.letters ?? '' };
+    looks.set(facts, look);
+  }
+  return look;
+}
+
+/** How the computer `machineId` looks: its own icon with its letters, else the plain computer. */
+export function useComputerLook(machineId: string): ComputerLook {
+  return useComputerIconsStore((state) => {
+    const facts = machineId.length > 0 ? state.facts[machineId] : undefined;
+    return facts === undefined ? PLAIN_COMPUTER : computerLook(facts);
+  });
+}
+
 type ComputerIconsState = {
   /** By machine id: the computer's answer. Absent while unknown or when its Ghostex predates the icon. */
   facts: Readonly<Record<string, ComputerIconFacts>>;
@@ -151,7 +175,7 @@ type IconCallAnswer =
 /** Posts one call to a computer's `/api/<method>` and reads its icon answer. */
 async function computerIconCall(
   machine: MachineConnectionTarget,
-  method: 'computerIcon' | 'setComputerShortName',
+  method: 'computerIcon' | 'setComputerShortName' | 'setComputerLetters',
   params: Record<string, unknown>,
 ): Promise<IconCallAnswer> {
   try {
@@ -193,6 +217,7 @@ async function computerIconCall(
         platform: text(record.platform),
         logo: text(record.logo),
         shortName: text(record.shortName),
+        ...('letters' in record ? { letters: text(record.letters) } : {}),
       },
     };
   } catch {
@@ -230,6 +255,20 @@ export async function saveComputerShortName(
   return 'saved';
 }
 
+/**
+ * Saves the letters on a computer's icon on that computer (`/api/setComputerLetters`, which cuts them to what fits;
+ * empty clears them): `older` when its Ghostex predates the call, `failed` when they could not be saved.
+ */
+export async function saveComputerLetters(
+  machine: MachineConnectionTarget,
+  letters: string,
+): Promise<'saved' | 'older' | 'failed'> {
+  const answer = await computerIconCall(machine, 'setComputerLetters', { letters: letters.trim() });
+  if (answer.kind !== 'facts') return answer.kind === 'missing' ? 'older' : 'failed';
+  keepFacts(machine.id, answer.facts);
+  return 'saved';
+}
+
 /** A computer that dropped its connection is asked again when it is back (its icon may have changed meanwhile). */
 export function forgetComputerIcon(machineId: string): void {
   asked.delete(machineId);
@@ -243,20 +282,20 @@ export function setConnectedComputers(machineIds: readonly string[]): void {
   useComputerIconsStore.setState({ connected: next });
 }
 
-/** The drawing of a computer's tab, while its icon is known. */
-export function useComputerTabIcon(machineId: string): string | undefined {
+/** The look of a computer's tab, while its icon is known. */
+export function useComputerTabIcon(machineId: string): ComputerLook | undefined {
   return useComputerIconsStore((state) => {
     const facts = state.facts[machineId];
-    return facts === undefined ? undefined : computerIconDrawing(facts);
+    return facts === undefined ? undefined : computerLook(facts);
   });
 }
 
-/** The drawing at the end of a session row on that computer: only while more than one computer is connected. */
-export function useSessionComputerIcon(machineId: string | undefined): string | null {
+/** The look at the end of a session row on that computer: only while more than one computer is connected. */
+export function useSessionComputerIcon(machineId: string | undefined): ComputerLook | null {
   return useComputerIconsStore((state) => {
     if (machineId === undefined || state.connected.length < 2) return null;
     const facts = state.facts[machineId];
-    return facts === undefined ? null : computerIconDrawing(facts);
+    return facts === undefined ? null : computerLook(facts);
   });
 }
 

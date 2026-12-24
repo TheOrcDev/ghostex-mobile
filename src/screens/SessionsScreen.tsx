@@ -177,7 +177,7 @@ import {
   type MachineRecord,
 } from '../machines/store';
 import {
-  computerIconDrawing,
+  computerLook,
   forgetComputerIcon,
   readComputerIcon,
   setConnectedComputers,
@@ -811,7 +811,7 @@ export default function SessionsScreen({ navigation }: Props) {
         slow,
         onConnect: explained ? () => setOverlay({ kind: 'connections' }) : undefined,
         counts,
-        iconDrawing: iconFacts !== undefined ? computerIconDrawing(iconFacts) : undefined,
+        icon: iconFacts !== undefined ? computerLook(iconFacts) : undefined,
       };
     });
     return [...tabs, MACHINE_TAB_ADD];

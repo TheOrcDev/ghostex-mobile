@@ -22,7 +22,7 @@ import { CoordinatorGlyph } from '../../../components/sessions/icons';
 import { sidebarInk } from '../../../components/sessions/rows';
 import { SidebarPalette } from '../../../theme/palette';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
-import { useServerComputerDrawing } from '../transcript/mentionedSession';
+import { useServerComputerLook } from '../transcript/mentionedSession';
 
 /** A working session's state in the `+` list: the working amber of the chat's pills. */
 const WORKING_COLOR = '#f5a524';
@@ -221,10 +221,10 @@ function SuggestionList({
 /** A `+` row's computer: that computer's own icon, the plain computer while it is unknown. */
 function RowComputer({ serverId, name }: { serverId: string; name: string }) {
   const P = useTranscriptTheme();
-  const drawing = useServerComputerDrawing(serverId);
+  const look = useServerComputerLook(serverId);
   return (
     <View accessible={name.length > 0} accessibilityLabel={name} style={{ flexShrink: 0 }}>
-      <ComputerIconGlyph drawing={drawing} size={16} color={P.muted} />
+      <ComputerIconGlyph look={look} size={16} color={P.muted} />
     </View>
   );
 }

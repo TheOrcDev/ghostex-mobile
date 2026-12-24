@@ -639,7 +639,7 @@ function Network({
               })}
             >
               <SymbolIcon
-                kind={pc?.iconDrawing === 'laptop' ? 'laptop' : 'desktop'}
+                kind={pc?.icon?.drawing === 'laptop' ? 'laptop' : 'desktop'}
                 size={21}
                 color={current ? a.accent : a.foreground}
               />
