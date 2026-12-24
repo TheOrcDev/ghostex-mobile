@@ -38,7 +38,6 @@ type Config = {
   workerRules: string | null;
   customPrompt: string | null;
   extraRules: string | null;
-  freshChatRollover?: boolean | null;
 } & Record<Check, boolean | null>;
 export type CoordinatorDraft = {
   config: Config;
@@ -126,10 +125,6 @@ function diff(a: unknown, b: unknown, key = ''): string[] {
     );
   }
   const keyName = key.trim();
-  if (keyName === 'config freshChatRollover') {
-    const fmt = (v: unknown) => (v === true ? 'On' : v === false ? 'Off' : 'Off (default)');
-    return ['Fresh-chat rollover\n' + fmt(a) + ' → ' + fmt(b)];
-  }
   return [keyName + '\n' + String(a ?? 'Inherit') + ' → ' + String(b ?? 'Inherit')];
 }
 
@@ -691,33 +686,6 @@ export function CoordinatorControl({
                     )}
                   </View>
                 ))}
-                {typeof def.freshChatRollover === 'boolean' ? (
-                  <>
-                    <SectionHeader title="Experimental" />
-                    {menu(
-                      'Fresh-chat rollover (Experimental)',
-                      [
-                        { value: 'false', label: def.freshChatRollover ? 'Off' : 'Off (default)' },
-                        { value: 'true', label: 'On' },
-                      ],
-                      String(c.freshChatRollover ?? def.freshChatRollover),
-                      (v) => {
-                        const next = v === 'true';
-                        config({
-                          freshChatRollover: next === def.freshChatRollover ? null : next,
-                        });
-                      }
-                    )}
-                    {label(
-                      "When this coordinator's chat gets long, it starts a fresh one instead of compacting. The fresh chat gets your last 15 or so messages, the open work items and its rules. Your earlier chat stays above a thin line, so you can still scroll up to it.",
-                      true
-                    )}
-                    {label(
-                      "Why: compacting makes the agent read the whole chat again and write a summary of it. A fresh chat skips that, so it's faster, uses less of your plan and starts out small. If it can't start one, it compacts as usual. Off by default.",
-                      true
-                    )}
-                  </>
-                ) : null}
                 {data.changes?.length ? (
                   <>
                     <SectionHeader title="Recent changes" />
