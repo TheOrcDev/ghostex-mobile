@@ -2193,12 +2193,12 @@ export const InboxCopy = localized({
   /** On the card above the bottom bar. */
   seeAll: 'See all',
   seeAllLabel: 'See the whole Inbox',
-  summary: (pings: number, finished: number) =>
-    [pings > 0 ? plural(pings, 'needs you', 'need you') : '', finished > 0 ? `${finished} finished` : '']
+  summary: (pings: number, finished: number, review: number) =>
+    [pings > 0 ? plural(pings, 'needs you', 'need you') : '', review > 0 ? `${review} to review` : '', finished > 0 ? `${finished} finished` : '']
       .filter((part) => part.length > 0)
       .join(', '),
-  projectLabel: (name: string, pings: number, finished: number) =>
-    `${name}, ${plural(pings, 'needs you', 'need you')}, ${finished} finished`,
+  projectLabel: (name: string, pings: number, finished: number, review: number) =>
+    `${name}, ${plural(pings, 'needs you', 'need you')}, ${review > 0 ? `${review} to review, ` : ''}${finished} finished`,
   finished: (count: number) => `${count} finished`,
   snoozed: (count: number) => `${count} snoozed`,
   muted: (count: number) => plural(count, 'muted project', 'muted projects'),
@@ -2209,23 +2209,31 @@ export const InboxCopy = localized({
   muteNote: 'Stays out of the Inbox and its count.',
   unmute: 'Unmute',
   /** Beside a muted project. */
-  notCounted: (pings: number, finished: number) => {
-    const waits = [pings > 0 ? plural(pings, 'ping', 'pings') : '', finished > 0 ? `${finished} finished` : '']
-      .filter((part) => part.length > 0)
-      .join(' and ');
-    return waits.length > 0 ? `${waits}, not counted` : '';
+  notCounted: (pings: number, finished: number, review: number) => {
+    const parts = [
+      pings > 0 ? plural(pings, 'ping', 'pings') : '',
+      review > 0 ? `${review} to review` : '',
+      finished > 0 ? `${finished} finished` : '',
+    ].filter((part) => part.length > 0);
+    const last = parts.pop();
+    if (last === undefined) return '';
+    return `${parts.length > 0 ? `${parts.join(', ')} and ` : ''}${last}, not counted`;
   },
   catchUp: 'Catch up',
   caughtUp: "You're all caught up",
   /** What the next chat of a Catch up holds. */
-  waits: (pings: number, finished: number) =>
-    [pings > 0 ? plural(pings, 'ping', 'pings') : '', finished > 0 ? `${finished} finished` : '']
+  waits: (pings: number, finished: number, review: number) =>
+    [pings > 0 ? plural(pings, 'ping', 'pings') : '', review > 0 ? `${review} to review` : '', finished > 0 ? `${finished} finished` : '']
       .filter((part) => part.length > 0)
       .join(', '),
   openChat: 'Open Chat',
   markRead: 'Mark as Read',
   /** Before a finished item's title while it can be taken back. */
   read: 'Read',
+  approve: 'Approve',
+  whatToCheck: 'What to check',
+  /** Before a reviewed item's title while it can be taken back. */
+  approved: 'Approved',
   recommended: 'Recommended',
   bringBack: 'Bring back',
   sending: 'Sending…',
@@ -3013,6 +3021,10 @@ export const RemoteScreenCopy = localized({
     pointerHeading: 'Pointer',
     speedLabel: 'Speed',
     followPointerLabel: 'Follow the pointer when zoomed',
+    reverseMouseTitle: 'Reverse mouse scrolling',
+    reverseMouseDetail: 'Flips the wheel of a mouse connected to this phone.',
+    reverseTrackpadTitle: 'Reverse trackpad scrolling',
+    reverseTrackpadDetail: 'Flips scrolling on a trackpad connected to this phone. Two fingers on the screen stay as they are.',
     whenEndHeading: 'When I close the screen',
     lockComputerLabel: (computer: string) => `Lock ${computer === '' ? 'the computer' : computer}`,
     lockSetOnComputer: (computer: string) => `Set on ${computer === '' ? 'the computer' : computer}`,

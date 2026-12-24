@@ -1433,9 +1433,10 @@ export type QuestionListRow = {
   /**
    * Where it stands: `waiting`, `later` (put off For later, still unanswered), `answered`, `seen`
    * (a page that only waited to be seen, done with), `withdrawn`, `canceled` (removed by the reader
-   * without an answer), or `other` for a page or chart that asks nothing.
+   * without an answer), `unread` or `opened` (a page that asks nothing and is not marked Seen),
+   * or `other` for a chart or any other page.
    */
-  status?: 'waiting' | 'later' | 'answered' | 'seen' | 'withdrawn' | 'canceled' | 'other';
+  status?: 'waiting' | 'later' | 'answered' | 'seen' | 'withdrawn' | 'canceled' | 'unread' | 'opened' | 'other';
   /** The thread that posted this page, on a row of a coordinator's Thread pages group. */
   thread?: string;
   /** A page the reader starred: the row shows a yellow star (Resources' Starred filter lists it). */

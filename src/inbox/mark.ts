@@ -2,11 +2,13 @@
 
 import { answeredColor, askColor } from '../chat/native/cards/askCard';
 import type { GlyphName } from '../chat/native/cards/icons';
+import { reviewColor, reviewIcon } from '../chat/native/cards/InboxStatuses';
 import { SidebarPalette } from '../theme/palette';
 import type { InboxItem } from './list';
 
 export function inboxMark(item: InboxItem, light: boolean): { name: GlyphName; color: string } {
   const pink = askColor(light);
+  if (item.review !== null) return { name: reviewIcon(item.review), color: reviewColor(light) };
   if (item.finished) return { name: 'circle-check', color: answeredColor(light) };
   switch (item.kind) {
     case 'approval':

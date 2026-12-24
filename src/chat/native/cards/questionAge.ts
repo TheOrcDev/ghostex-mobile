@@ -20,8 +20,14 @@ export function rowAge(row: Pick<QuestionListRow, 'atMs' | 'age'>, nowMs: number
 }
 
 /**
+ * The statuses of a form or page that can be put off: one waiting for an answer, and a page that asks
+ * nothing (`unread` until it is opened, then `opened`: gx-chat-core `UNREAD_STATUS`, `OPENED_STATUS`).
+ */
+export const OPEN_STATUSES: ReadonlySet<string> = new Set(['waiting', 'unread', 'opened']);
+
+/**
  * The action a row's For later button sends (the question cards' own `questionForLater`, so cards
- * and list agree): "For later" on a waiting form or page, "Back to open" on one put off (the row's
+ * and list agree): "For later" on an open form or page (`OPEN_STATUSES`), "Back to open" on one put off (the row's
  * `status`, gx-chat-core `QuestionListRow`); none for any other row. Desktop: `questions_list.rs` `later_action`.
  */
 export function laterAction(
@@ -30,7 +36,7 @@ export function laterAction(
   id: string,
 ): { label: string; glyph: 'clock' | 'arrow-back-up'; action: { type: 'questionForLater'; id: string; later: boolean } } | null {
   if (kind === 'chart') return null;
-  if (status === 'waiting') {
+  if (status !== undefined && OPEN_STATUSES.has(status)) {
     return { label: 'For later', glyph: 'clock', action: { type: 'questionForLater', id, later: true } };
   }
   if (status === 'later') {
