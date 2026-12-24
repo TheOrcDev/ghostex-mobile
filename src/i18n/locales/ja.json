@@ -3366,6 +3366,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "エージェントの作業中は、「送信」といつもの送信ショートカットでメッセージを次のターン用に保存します。すぐに送るには、「送信」メニューの「今すぐ送信」を選んでください。",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "このスマートフォンの画面をミラーリングしている間、または Ghostex がコンピューターの画面を共有している間、ブロードキャストモードがオンになり、終わるとオフに戻ります。この Android バージョンは録画をアプリに知らせないため、録画の前には自分でオンにしてください。",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "このスマートフォンの画面を録画またはミラーリングしている間、または Ghostex がコンピューターの画面を共有している間、ブロードキャストモードがオンになります。終わるとオフに戻ります。",
+ "Close diagram": "図を閉じる",
+ "Copy diagram text": "図のテキストをコピー",
  "While you are away": "不在の間",
  "Whimsy": "Whimsy",
  "White": "ホワイト",
@@ -3474,5 +3476,10 @@
  "Screen sharing isn't included": "画面共有が含まれていません",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "そのコンピューターの Ghostex には画面共有がありません。Ghostex をアップデートしてから、もう一度お試しください。",
  "Copy report": "レポートをコピー",
- "Copy fix steps": "修正手順をコピー"
+ "Copy fix steps": "修正手順をコピー",
+ "Diagram": "図",
+ "Drawing the diagram...": "図を描いています...",
+ "Open diagram larger": "図を大きく開く",
+ "Show diagram": "図を表示",
+ "Show diagram text": "図のテキストを表示"
 }

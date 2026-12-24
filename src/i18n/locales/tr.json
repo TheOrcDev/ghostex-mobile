@@ -3366,6 +3366,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Ajan çalışırken Gönder ve her zamanki gönderme kısayolunuz mesajınızı sonraki tur için saklar. Hemen göndermek için Gönder menüsünden Şimdi gönder'i seçin.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "Broadcast modu, bu telefon ekranını yansıtırken ya da Ghostex bir bilgisayarın ekranını paylaşırken açılır ve bu bitince yeniden kapanır. Kayıttan önce kendiniz açın: bu Android sürümü kayıt yapıldığını uygulamalara bildirmez.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "Broadcast modu, bu telefon ekranını kaydederken veya yansıtırken ya da Ghostex bir bilgisayarın ekranını paylaşırken açılır. Bu bitince yeniden kapanır.",
+ "Close diagram": "Diyagramı kapat",
+ "Copy diagram text": "Diyagram metnini kopyala",
  "While you are away": "Siz uzaktayken",
  "Whimsy": "Whimsy",
  "White": "Beyaz",
@@ -3474,5 +3476,10 @@
  "Screen sharing isn't included": "Ekran paylaşımı dahil değil",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "O bilgisayardaki Ghostex'te ekran paylaşımı yok. Orada Ghostex'i güncelleyin ve tekrar deneyin.",
  "Copy report": "Raporu kopyala",
- "Copy fix steps": "Düzeltme adımlarını kopyala"
+ "Copy fix steps": "Düzeltme adımlarını kopyala",
+ "Diagram": "Diyagram",
+ "Drawing the diagram...": "Diyagram çiziliyor...",
+ "Open diagram larger": "Diyagramı daha büyük aç",
+ "Show diagram": "Diyagramı göster",
+ "Show diagram text": "Diyagram metnini göster"
 }

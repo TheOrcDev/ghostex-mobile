@@ -3366,6 +3366,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Selama agen bekerja, Kirim dan pintasan kirim Anda yang biasa menyimpan pesan untuk giliran berikutnya. Pilih Kirim sekarang dari menu Kirim untuk langsung mengirimnya.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "Mode Broadcast menyala selama ponsel ini mencerminkan layarnya, atau Ghostex membagikan layar komputer, dan mati lagi saat itu berhenti. Nyalakan sendiri sebelum Anda merekam: versi Android ini tidak memberi tahu aplikasi tentang perekaman.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "Mode Broadcast menyala selama ponsel ini merekam atau mencerminkan layarnya, atau Ghostex membagikan layar komputer. Mode ini mati lagi saat itu berhenti.",
+ "Close diagram": "Tutup diagram",
+ "Copy diagram text": "Salin teks diagram",
  "While you are away": "Selama Anda pergi",
  "Whimsy": "Whimsy",
  "White": "Putih",
@@ -3474,5 +3476,10 @@
  "Screen sharing isn't included": "Berbagi layar tidak disertakan",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex di komputer itu tidak memiliki berbagi layar. Perbarui Ghostex di sana, lalu coba lagi.",
  "Copy report": "Salin laporan",
- "Copy fix steps": "Salin langkah perbaikan"
+ "Copy fix steps": "Salin langkah perbaikan",
+ "Diagram": "Diagram",
+ "Drawing the diagram...": "Menggambar diagram...",
+ "Open diagram larger": "Buka diagram lebih besar",
+ "Show diagram": "Tampilkan diagram",
+ "Show diagram text": "Tampilkan teks diagram"
 }

@@ -3363,6 +3363,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Pendant que l'agent travaille, Envoyer et votre raccourci d'envoi habituel gardent votre message pour son prochain tour. Choisissez Envoyer maintenant dans le menu Envoyer pour l'envoyer tout de suite.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "Le mode Broadcast s'active pendant que ce téléphone duplique son écran, ou que Ghostex partage l'écran d'un ordinateur, puis se désactive. Activez-le vous-même avant d'enregistrer : cette version d'Android ne signale pas les enregistrements aux apps.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "Le mode Broadcast s'active pendant que ce téléphone enregistre ou duplique son écran, ou que Ghostex partage l'écran d'un ordinateur. Il se désactive ensuite.",
+ "Close diagram": "Fermer le diagramme",
+ "Copy diagram text": "Copier le texte du diagramme",
  "While you are away": "Pendant votre absence",
  "Whimsy": "Whimsy",
  "White": "Blanc",
@@ -3471,5 +3473,10 @@
  "Screen sharing isn't included": "Partage d’écran non inclus",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Le Ghostex de cet ordinateur n’a pas le partage d’écran. Mettez Ghostex à jour sur cet ordinateur, puis réessayez.",
  "Copy report": "Copier le rapport",
- "Copy fix steps": "Copier les étapes de résolution"
+ "Copy fix steps": "Copier les étapes de résolution",
+ "Diagram": "Diagramme",
+ "Drawing the diagram...": "Dessin du diagramme...",
+ "Open diagram larger": "Ouvrir le diagramme en plus grand",
+ "Show diagram": "Afficher le diagramme",
+ "Show diagram text": "Afficher le texte du diagramme"
 }

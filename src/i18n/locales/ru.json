@@ -3366,6 +3366,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Пока агент работает, «Отправить» и ваше обычное сочетание для отправки сохраняют сообщение до его следующего хода. Чтобы отправить сразу, выберите «Отправить сейчас» в меню отправки.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "Режим Broadcast включается, пока этот телефон транслирует свой экран или Ghostex показывает экран компьютера другим, и выключается, когда это заканчивается. Перед записью включите его сами: эта версия Android не сообщает приложениям о записи.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "Режим Broadcast включается, пока этот телефон записывает или транслирует свой экран или Ghostex показывает экран компьютера другим. Он выключается, когда это заканчивается.",
+ "Close diagram": "Закрыть диаграмму",
+ "Copy diagram text": "Скопировать текст диаграммы",
  "While you are away": "Пока вас нет",
  "Whimsy": "Whimsy",
  "White": "Белый",
@@ -3474,5 +3476,10 @@
  "Screen sharing isn't included": "Показ экрана не входит в эту версию",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "В Ghostex на том компьютере нет показа экрана. Обновите там Ghostex и повторите попытку.",
  "Copy report": "Копировать отчёт",
- "Copy fix steps": "Копировать шаги исправления"
+ "Copy fix steps": "Копировать шаги исправления",
+ "Diagram": "Диаграмма",
+ "Drawing the diagram...": "Диаграмма рисуется...",
+ "Open diagram larger": "Открыть диаграмму крупнее",
+ "Show diagram": "Показать диаграмму",
+ "Show diagram text": "Показать текст диаграммы"
 }

@@ -3365,6 +3365,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Mientras el agente trabaja, Enviar y tu atajo de envío habitual guardan tu mensaje para su próximo turno. Elige Enviar ahora en el menú Enviar para enviarlo de inmediato.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "El modo Broadcast se activa mientras este teléfono duplica su pantalla, o Ghostex comparte la pantalla de un equipo, y se desactiva cuando eso termina. Actívalo tú antes de grabar: esta versión de Android no avisa a las apps de una grabación.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "El modo Broadcast se activa mientras este teléfono graba o duplica su pantalla, o Ghostex comparte la pantalla de un equipo. Se desactiva cuando eso termina.",
+ "Close diagram": "Cerrar diagrama",
+ "Copy diagram text": "Copiar el texto del diagrama",
  "While you are away": "Mientras estás ausente",
  "Whimsy": "Whimsy",
  "White": "Blanco",
@@ -3473,5 +3475,10 @@
  "Screen sharing isn't included": "No incluye pantalla compartida",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "El Ghostex de ese equipo no puede compartir la pantalla. Actualiza Ghostex allí e inténtalo de nuevo.",
  "Copy report": "Copiar informe",
- "Copy fix steps": "Copiar pasos para arreglarlo"
+ "Copy fix steps": "Copiar pasos para arreglarlo",
+ "Diagram": "Diagrama",
+ "Drawing the diagram...": "Dibujando el diagrama...",
+ "Open diagram larger": "Abrir el diagrama más grande",
+ "Show diagram": "Mostrar diagrama",
+ "Show diagram text": "Mostrar el texto del diagrama"
 }

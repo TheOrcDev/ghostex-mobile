@@ -3364,6 +3364,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "Während der Agent arbeitet, speichern Senden und Ihr übliches Sende-Kürzel Ihre Nachricht für seinen nächsten Turn. Wählen Sie Jetzt senden im Senden-Menü, um sie sofort zu senden.",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "Der Broadcast-Modus schaltet sich ein, solange dieses Smartphone seinen Bildschirm spiegelt oder Ghostex den Bildschirm eines Computers teilt, und danach wieder aus. Schalten Sie ihn vor einer Aufnahme selbst ein: Diese Android-Version meldet Apps keine Aufnahme.",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "Der Broadcast-Modus schaltet sich ein, solange dieses Smartphone seinen Bildschirm aufnimmt oder spiegelt oder Ghostex den Bildschirm eines Computers teilt. Danach schaltet er sich wieder aus.",
+ "Close diagram": "Diagramm schließen",
+ "Copy diagram text": "Diagrammtext kopieren",
  "While you are away": "Während Sie weg sind",
  "Whimsy": "Verspielt",
  "White": "Weiß",
@@ -3472,5 +3474,10 @@
  "Screen sharing isn't included": "Bildschirmfreigabe nicht enthalten",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Das Ghostex auf dem anderen Computer hat keine Bildschirmfreigabe. Aktualisieren Sie Ghostex dort und versuchen Sie es erneut.",
  "Copy report": "Bericht kopieren",
- "Copy fix steps": "Lösungsschritte kopieren"
+ "Copy fix steps": "Lösungsschritte kopieren",
+ "Diagram": "Diagramm",
+ "Drawing the diagram...": "Diagramm wird gezeichnet...",
+ "Open diagram larger": "Diagramm größer öffnen",
+ "Show diagram": "Diagramm anzeigen",
+ "Show diagram text": "Diagrammtext anzeigen"
 }

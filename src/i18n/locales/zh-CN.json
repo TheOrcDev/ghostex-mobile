@@ -3366,6 +3366,8 @@
  "While the agent works, Send and your usual send shortcut save your message for its next turn. Choose Send now from the Send menu to send it right away.": "智能体工作时，“发送”和你常用的发送快捷键会保存消息，留到它的下一回合。从“发送”菜单中选择“立即发送”即可马上发送。",
  "Broadcast mode turns on while this phone mirrors its screen, or Ghostex shares a computer's screen, and off again when that stops. Turn it on yourself before you record: this Android version does not tell apps about a recording.": "当这台手机镜像其屏幕，或 Ghostex 共享电脑屏幕时，直播模式会开启，结束后自动关闭。录制前请自行开启：此 Android 版本不会将录制情况告知应用。",
  "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.": "当这台手机录制或镜像其屏幕，或 Ghostex 共享电脑屏幕时，直播模式会开启。结束后会自动关闭。",
+ "Close diagram": "关闭图表",
+ "Copy diagram text": "复制图表文本",
  "While you are away": "当你离开时",
  "Whimsy": "Whimsy",
  "White": "白色",
@@ -3474,5 +3476,10 @@
  "Screen sharing isn't included": "不包含屏幕共享",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "那台电脑上的 Ghostex 没有屏幕共享功能。请更新那里的 Ghostex，然后重试。",
  "Copy report": "复制报告",
- "Copy fix steps": "复制修复步骤"
+ "Copy fix steps": "复制修复步骤",
+ "Diagram": "图表",
+ "Drawing the diagram...": "正在绘制图表...",
+ "Open diagram larger": "放大打开图表",
+ "Show diagram": "显示图表",
+ "Show diagram text": "显示图表文本"
 }
