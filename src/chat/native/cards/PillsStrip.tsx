@@ -155,6 +155,7 @@ export function PillsStrip({
   links,
   onStashedPress,
   onSessionDetailsPress,
+  place = null,
   onOpenFolder,
   onRemoteScreen,
   menu,
@@ -176,6 +177,8 @@ export function PillsStrip({
   /** The new-chat "No project" and "Coordinator" toggle pills, placed at the strip's left end (Q4833 A, Q4834 C). */
   draftToggles?: DraftStripToggles | null;
   controlPanel?: ReactNode;
+  /** Where the chat is, for the where pill's lists that move it. */
+  place?: { machineId: string; projectId: string } | null;
   /** Opens the "Switch to Native?" confirm sheet (`Q4768`, `Q4769`). */
   onSwitchToNative?: (offer: NativeSwitchOffer) => void;
   /** Cancels a queued mid-reply Terminal -> Native switch (`Q4771`). */
@@ -491,6 +494,7 @@ export function PillsStrip({
         open={whereOpen}
         onClose={closeWhere}
         dispatch={chat.dispatch}
+        chat={place}
         {...(onOpenFolder !== undefined ? { onOpenFolder } : {})}
       />
       <BranchSheet pill={where} askedAt={branchAskedAt} onClose={closeBranches} dispatch={chat.dispatch} />

@@ -16,6 +16,7 @@ import { ErrorLine } from './ErrorLine';
 import type { GlyphName } from './icons';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import type { UserAction } from '../../rust/actions';
+import type { CardHostAction } from './types';
 import { ToneButton, ToneCard, ToneDismiss } from './ToneCard';
 import { themedStyles } from '../transcript/theme';
 
@@ -37,24 +38,40 @@ export function ComposerCards({
   chat,
   document,
   warnings,
+  onHostAction,
 }: {
   chat: RustChat;
   document: ChatDocument;
   warnings: boolean;
+  onHostAction?: CardHostAction | undefined;
 }) {
   const cards = cardsOf(document, warnings);
   if (cards.length === 0) return null;
   return (
     <>
       {cards.map((card) => (
-        <ComposerCard key={str(card, 'id')} chat={chat} card={card} />
+        <ComposerCard key={str(card, 'id')} chat={chat} card={card} {...(onHostAction !== undefined ? { onHostAction } : {})} />
       ))}
     </>
   );
 }
 
-function ComposerCard({ chat, card }: { chat: RustChat; card: JsonRecord }) {
+function ComposerCard({
+  chat,
+  card,
+  onHostAction,
+}: {
+  chat: RustChat;
+  card: JsonRecord;
+  onHostAction?: CardHostAction;
+}) {
   const styles = useStyles();
+  const press = (command: JsonRecord | null) => {
+    // The settings pages are the screen's to open, on this chat's computer.
+    const type = command === null ? '' : str(command, 'type');
+    if (type === 'openAccountsSettings' || type === 'openAgentSettings') onHostAction?.(type);
+    else chat.dispatch(command as UserAction);
+  };
   const busy = isTrue(card, 'busy');
   const error = str(card, 'error');
   const icon = str(card, 'icon');
@@ -88,7 +105,7 @@ function ComposerCard({ chat, card }: { chat: RustChat; card: JsonRecord }) {
           kind={isTrue(action, 'primary') ? 'primary' : isTrue(action, 'danger') ? 'danger' : 'secondary'}
           label={str(action, 'label')}
           disabled={busy}
-          onPress={() => chat.dispatch(action.command as UserAction)}
+          onPress={() => press(obj(action.command))}
         />
       ))}
     />

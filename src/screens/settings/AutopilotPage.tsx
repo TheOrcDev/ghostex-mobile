@@ -626,7 +626,7 @@ function AutopilotBody({
             </Caption>
             <LinkRow
               title="Permissions"
-              description="What agents may do without asking is set per computer in Settings › Permissions."
+              description="What agents may do without asking is set per computer in Settings › Agent Permissions."
               onPress={() => {
                 if (navigationRef.isReady()) navigationRef.navigate('SettingsPage', { page: 'permissions' });
               }}
