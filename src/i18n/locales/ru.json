@@ -791,6 +791,7 @@
  "Couldn't open Claude's page for this session": "Не удалось открыть страницу Claude для этой сессии",
  "Couldn't open Claude's page. Try again.": "Не удалось открыть страницу Claude. Попробуйте ещё раз.",
  "Couldn't open it": "Не удалось открыть",
+ "Couldn't open the docs": "Не удалось открыть документацию",
  "Couldn't open the picture": "Не удалось открыть картинку",
  "Couldn't open the screen": "Не удалось открыть экран",
  "Couldn't open the store": "Не удалось открыть магазин",
@@ -3474,6 +3475,10 @@
  "Your choice was not saved": "Ваш выбор не сохранён",
  "Your computer": "Ваш компьютер",
  "Your computer did not send it. Try again in a moment.": "Компьютер её не отправил. Повторите через мгновение.",
+ "Your computer didn't answer. Try again.": "Компьютер не ответил. Попробуйте ещё раз.",
+ "Your computer didn't save it. Try again.": "Компьютер это не сохранил. Попробуйте ещё раз.",
+ "Your computer didn't start the updates. Try again.": "Компьютер не начал обновление. Попробуйте ещё раз.",
+ "Your computer didn't stop the links. Try again.": "Компьютер не отключил ссылки. Попробуйте ещё раз.",
  "Your computers": "Ваши компьютеры",
  "Your computers are still loading. Try again in a moment.": "Ваши компьютеры ещё загружаются. Повторите через мгновение.",
  "Your computers, their routes, reconnecting, memory and logs.": "Ваши компьютеры, их маршруты, переподключение, память и логи.",
@@ -3527,5 +3532,6 @@
  "Screen sharing isn't included": "Показ экрана не входит в эту версию",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "В Ghostex на том компьютере нет показа экрана. Обновите там Ghostex и повторите попытку.",
  "Copy report": "Копировать отчёт",
- "Copy fix steps": "Копировать шаги исправления"
+ "Copy fix steps": "Копировать шаги исправления",
+ "Open ghostex.dev in your browser.": "Откройте ghostex.dev в браузере."
 }

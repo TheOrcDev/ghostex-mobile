@@ -791,6 +791,7 @@
  "Couldn't open Claude's page for this session": "无法打开此会话的 Claude 页面",
  "Couldn't open Claude's page. Try again.": "无法打开 Claude 的页面。请重试。",
  "Couldn't open it": "无法打开",
+ "Couldn't open the docs": "无法打开文档",
  "Couldn't open the picture": "无法打开图片",
  "Couldn't open the screen": "无法打开屏幕",
  "Couldn't open the store": "无法打开商店",
@@ -3474,6 +3475,10 @@
  "Your choice was not saved": "你的选择未保存",
  "Your computer": "你的电脑",
  "Your computer did not send it. Try again in a moment.": "你的电脑没有发送这张图片。请稍后重试。",
+ "Your computer didn't answer. Try again.": "你的电脑没有响应。请重试。",
+ "Your computer didn't save it. Try again.": "你的电脑没有保存。请重试。",
+ "Your computer didn't start the updates. Try again.": "你的电脑没有开始更新。请重试。",
+ "Your computer didn't stop the links. Try again.": "你的电脑没有停止这些链接。请重试。",
  "Your computers": "你的电脑",
  "Your computers are still loading. Try again in a moment.": "你的电脑仍在加载。稍后再试。",
  "Your computers, their routes, reconnecting, memory and logs.": "你的电脑、它们的路由、重新连接、内存和日志。",
@@ -3527,5 +3532,6 @@
  "Screen sharing isn't included": "不包含屏幕共享",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "那台电脑上的 Ghostex 没有屏幕共享功能。请更新那里的 Ghostex，然后重试。",
  "Copy report": "复制报告",
- "Copy fix steps": "复制修复步骤"
+ "Copy fix steps": "复制修复步骤",
+ "Open ghostex.dev in your browser.": "请在浏览器中打开 ghostex.dev。"
 }

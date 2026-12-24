@@ -791,6 +791,7 @@
  "Couldn't open Claude's page for this session": "Bu oturum için Claude'un sayfası açılamadı",
  "Couldn't open Claude's page. Try again.": "Claude'un sayfası açılamadı. Tekrar deneyin.",
  "Couldn't open it": "Açılamadı",
+ "Couldn't open the docs": "Belgeler açılamadı",
  "Couldn't open the picture": "Görüntü açılamadı",
  "Couldn't open the screen": "Ekran açılamadı",
  "Couldn't open the store": "Mağaza açılamadı",
@@ -3474,6 +3475,10 @@
  "Your choice was not saved": "Seçiminiz kaydedilmedi",
  "Your computer": "Bilgisayarınız",
  "Your computer did not send it. Try again in a moment.": "Bilgisayarınız görüntüyü göndermedi. Biraz sonra tekrar deneyin.",
+ "Your computer didn't answer. Try again.": "Bilgisayarınız yanıt vermedi. Tekrar deneyin.",
+ "Your computer didn't save it. Try again.": "Bilgisayarınız kaydetmedi. Tekrar deneyin.",
+ "Your computer didn't start the updates. Try again.": "Bilgisayarınız güncellemeleri başlatmadı. Tekrar deneyin.",
+ "Your computer didn't stop the links. Try again.": "Bilgisayarınız bağlantıları durdurmadı. Tekrar deneyin.",
  "Your computers": "Bilgisayarlarınız",
  "Your computers are still loading. Try again in a moment.": "Bilgisayarlarınız hâlâ yükleniyor. Biraz sonra tekrar deneyin.",
  "Your computers, their routes, reconnecting, memory and logs.": "Bilgisayarlarınız, yolları, yeniden bağlanma, bellek ve günlükler.",
@@ -3527,5 +3532,6 @@
  "Screen sharing isn't included": "Ekran paylaşımı dahil değil",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "O bilgisayardaki Ghostex'te ekran paylaşımı yok. Orada Ghostex'i güncelleyin ve tekrar deneyin.",
  "Copy report": "Raporu kopyala",
- "Copy fix steps": "Düzeltme adımlarını kopyala"
+ "Copy fix steps": "Düzeltme adımlarını kopyala",
+ "Open ghostex.dev in your browser.": "ghostex.dev adresini tarayıcınızda açın."
 }

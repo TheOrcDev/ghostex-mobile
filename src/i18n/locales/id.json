@@ -791,6 +791,7 @@
  "Couldn't open Claude's page for this session": "Tidak dapat membuka halaman Claude untuk sesi ini",
  "Couldn't open Claude's page. Try again.": "Tidak dapat membuka halaman Claude. Coba lagi.",
  "Couldn't open it": "Tidak dapat membukanya",
+ "Couldn't open the docs": "Dokumentasi tidak dapat dibuka",
  "Couldn't open the picture": "Gambar tidak dapat dibuka",
  "Couldn't open the screen": "Tidak dapat membuka layar",
  "Couldn't open the store": "Tidak dapat membuka toko",
@@ -3474,6 +3475,10 @@
  "Your choice was not saved": "Pilihan Anda tidak tersimpan",
  "Your computer": "Komputer Anda",
  "Your computer did not send it. Try again in a moment.": "Komputer Anda tidak mengirimnya. Coba lagi sebentar lagi.",
+ "Your computer didn't answer. Try again.": "Komputer Anda tidak menjawab. Coba lagi.",
+ "Your computer didn't save it. Try again.": "Komputer Anda tidak menyimpannya. Coba lagi.",
+ "Your computer didn't start the updates. Try again.": "Komputer Anda tidak memulai pembaruan. Coba lagi.",
+ "Your computer didn't stop the links. Try again.": "Komputer Anda tidak menghentikan tautannya. Coba lagi.",
  "Your computers": "Komputer Anda",
  "Your computers are still loading. Try again in a moment.": "Komputer Anda masih dimuat. Coba lagi sebentar lagi.",
  "Your computers, their routes, reconnecting, memory and logs.": "Komputer Anda, rutenya, sambung ulang, memori, dan log.",
@@ -3527,5 +3532,6 @@
  "Screen sharing isn't included": "Berbagi layar tidak disertakan",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex di komputer itu tidak memiliki berbagi layar. Perbarui Ghostex di sana, lalu coba lagi.",
  "Copy report": "Salin laporan",
- "Copy fix steps": "Salin langkah perbaikan"
+ "Copy fix steps": "Salin langkah perbaikan",
+ "Open ghostex.dev in your browser.": "Buka ghostex.dev di browser Anda."
 }

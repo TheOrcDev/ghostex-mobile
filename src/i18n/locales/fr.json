@@ -790,6 +790,7 @@
  "Couldn't open Claude's page for this session": "Impossible d'ouvrir la page de Claude pour cette session",
  "Couldn't open Claude's page. Try again.": "Impossible d'ouvrir la page de Claude. Réessayez.",
  "Couldn't open it": "Impossible de l'ouvrir",
+ "Couldn't open the docs": "Impossible d'ouvrir la documentation",
  "Couldn't open the picture": "Impossible d'ouvrir l'image",
  "Couldn't open the screen": "Impossible d'ouvrir l'écran",
  "Couldn't open the store": "Impossible d'ouvrir le store",
@@ -3471,6 +3472,10 @@
  "Your choice was not saved": "Votre choix n'a pas été enregistré",
  "Your computer": "Votre ordinateur",
  "Your computer did not send it. Try again in a moment.": "Votre ordinateur ne l'a pas envoyée. Réessayez dans un instant.",
+ "Your computer didn't answer. Try again.": "Votre ordinateur n'a pas répondu. Réessayez.",
+ "Your computer didn't save it. Try again.": "Votre ordinateur ne l'a pas enregistré. Réessayez.",
+ "Your computer didn't start the updates. Try again.": "Votre ordinateur n'a pas lancé les mises à jour. Réessayez.",
+ "Your computer didn't stop the links. Try again.": "Votre ordinateur n'a pas arrêté les liens. Réessayez.",
  "Your computers": "Vos ordinateurs",
  "Your computers are still loading. Try again in a moment.": "Vos ordinateurs sont encore en cours de chargement. Réessayez dans un instant.",
  "Your computers, their routes, reconnecting, memory and logs.": "Vos ordinateurs, leurs routes, la reconnexion, la mémoire et les journaux.",
@@ -3524,5 +3529,6 @@
  "Screen sharing isn't included": "Partage d’écran non inclus",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Le Ghostex de cet ordinateur n’a pas le partage d’écran. Mettez Ghostex à jour sur cet ordinateur, puis réessayez.",
  "Copy report": "Copier le rapport",
- "Copy fix steps": "Copier les étapes de résolution"
+ "Copy fix steps": "Copier les étapes de résolution",
+ "Open ghostex.dev in your browser.": "Ouvrez ghostex.dev dans votre navigateur."
 }

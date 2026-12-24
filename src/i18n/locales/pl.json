@@ -791,6 +791,7 @@
  "Couldn't open Claude's page for this session": "Nie udało się otworzyć strony Claude dla tej sesji",
  "Couldn't open Claude's page. Try again.": "Nie udało się otworzyć strony Claude. Spróbuj ponownie.",
  "Couldn't open it": "Nie udało się tego otworzyć",
+ "Couldn't open the docs": "Nie udało się otworzyć dokumentacji",
  "Couldn't open the picture": "Nie udało się otworzyć obrazu",
  "Couldn't open the screen": "Nie udało się otworzyć ekranu",
  "Couldn't open the store": "Nie udało się otworzyć sklepu",
@@ -3474,6 +3475,10 @@
  "Your choice was not saved": "Twój wybór nie został zapisany",
  "Your computer": "Twój komputer",
  "Your computer did not send it. Try again in a moment.": "Komputer go nie wysłał. Spróbuj ponownie za chwilę.",
+ "Your computer didn't answer. Try again.": "Komputer nie odpowiedział. Spróbuj ponownie.",
+ "Your computer didn't save it. Try again.": "Komputer tego nie zapisał. Spróbuj ponownie.",
+ "Your computer didn't start the updates. Try again.": "Komputer nie rozpoczął aktualizacji. Spróbuj ponownie.",
+ "Your computer didn't stop the links. Try again.": "Komputer nie zatrzymał linków. Spróbuj ponownie.",
  "Your computers": "Twoje komputery",
  "Your computers are still loading. Try again in a moment.": "Komputery nadal się ładują. Spróbuj ponownie za chwilę.",
  "Your computers, their routes, reconnecting, memory and logs.": "Komputery, ich trasy, ponowne łączenie, pamięć i logi.",
@@ -3527,5 +3532,6 @@
  "Screen sharing isn't included": "Brak udostępniania ekranu",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex na tamtym komputerze nie ma udostępniania ekranu. Zaktualizuj tam Ghostex i spróbuj ponownie.",
  "Copy report": "Kopiuj raport",
- "Copy fix steps": "Kopiuj kroki naprawy"
+ "Copy fix steps": "Kopiuj kroki naprawy",
+ "Open ghostex.dev in your browser.": "Otwórz ghostex.dev w przeglądarce."
 }

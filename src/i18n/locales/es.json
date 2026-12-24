@@ -790,6 +790,7 @@
  "Couldn't open Claude's page for this session": "No se pudo abrir la página de Claude para esta sesión",
  "Couldn't open Claude's page. Try again.": "No se pudo abrir la página de Claude. Inténtalo de nuevo.",
  "Couldn't open it": "No se pudo abrir",
+ "Couldn't open the docs": "No se pudo abrir la documentación",
  "Couldn't open the picture": "No se pudo abrir la imagen",
  "Couldn't open the screen": "No se pudo abrir la pantalla",
  "Couldn't open the store": "No se pudo abrir la tienda",
@@ -3473,6 +3474,10 @@
  "Your choice was not saved": "No se guardó tu elección",
  "Your computer": "Tu equipo",
  "Your computer did not send it. Try again in a moment.": "Tu equipo no la envió. Inténtalo de nuevo en un momento.",
+ "Your computer didn't answer. Try again.": "Tu equipo no respondió. Inténtalo de nuevo.",
+ "Your computer didn't save it. Try again.": "Tu equipo no lo guardó. Inténtalo de nuevo.",
+ "Your computer didn't start the updates. Try again.": "Tu equipo no inició las actualizaciones. Inténtalo de nuevo.",
+ "Your computer didn't stop the links. Try again.": "Tu equipo no detuvo los enlaces. Inténtalo de nuevo.",
  "Your computers": "Tus equipos",
  "Your computers are still loading. Try again in a moment.": "Tus equipos aún se están cargando. Inténtalo de nuevo en un momento.",
  "Your computers, their routes, reconnecting, memory and logs.": "Tus equipos, sus rutas, reconexión, memoria y registros.",
@@ -3526,5 +3531,6 @@
  "Screen sharing isn't included": "No incluye pantalla compartida",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "El Ghostex de ese equipo no puede compartir la pantalla. Actualiza Ghostex allí e inténtalo de nuevo.",
  "Copy report": "Copiar informe",
- "Copy fix steps": "Copiar pasos para arreglarlo"
+ "Copy fix steps": "Copiar pasos para arreglarlo",
+ "Open ghostex.dev in your browser.": "Abre ghostex.dev en tu navegador."
 }

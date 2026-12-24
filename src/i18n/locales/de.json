@@ -790,6 +790,7 @@
  "Couldn't open Claude's page for this session": "Die Seite von Claude für diese Sitzung konnte nicht geöffnet werden",
  "Couldn't open Claude's page. Try again.": "Die Seite von Claude konnte nicht geöffnet werden. Versuchen Sie es erneut.",
  "Couldn't open it": "Konnte nicht geöffnet werden",
+ "Couldn't open the docs": "Dokumentation konnte nicht geöffnet werden",
  "Couldn't open the picture": "Bild konnte nicht geöffnet werden",
  "Couldn't open the screen": "Der Bildschirm konnte nicht geöffnet werden",
  "Couldn't open the store": "Der Store konnte nicht geöffnet werden",
@@ -3472,6 +3473,10 @@
  "Your choice was not saved": "Ihre Wahl wurde nicht gespeichert",
  "Your computer": "Ihr Computer",
  "Your computer did not send it. Try again in a moment.": "Ihr Computer hat es nicht gesendet. Versuchen Sie es gleich noch einmal.",
+ "Your computer didn't answer. Try again.": "Ihr Computer hat nicht geantwortet. Versuchen Sie es erneut.",
+ "Your computer didn't save it. Try again.": "Ihr Computer hat es nicht gespeichert. Versuchen Sie es erneut.",
+ "Your computer didn't start the updates. Try again.": "Ihr Computer hat die Updates nicht gestartet. Versuchen Sie es erneut.",
+ "Your computer didn't stop the links. Try again.": "Ihr Computer hat die Links nicht beendet. Versuchen Sie es erneut.",
  "Your computers": "Ihre Computer",
  "Your computers are still loading. Try again in a moment.": "Ihre Computer werden noch geladen. Versuchen Sie es gleich noch einmal.",
  "Your computers, their routes, reconnecting, memory and logs.": "Ihre Computer, ihre Routen, Wiederverbinden, Speicher und Logs.",
@@ -3525,5 +3530,6 @@
  "Screen sharing isn't included": "Bildschirmfreigabe nicht enthalten",
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Das Ghostex auf dem anderen Computer hat keine Bildschirmfreigabe. Aktualisieren Sie Ghostex dort und versuchen Sie es erneut.",
  "Copy report": "Bericht kopieren",
- "Copy fix steps": "Lösungsschritte kopieren"
+ "Copy fix steps": "Lösungsschritte kopieren",
+ "Open ghostex.dev in your browser.": "Öffnen Sie ghostex.dev in Ihrem Browser."
 }
