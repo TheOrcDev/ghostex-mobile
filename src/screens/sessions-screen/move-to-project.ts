@@ -4,9 +4,9 @@
  *
  * CDXC:Projects 2026-11-27 DECISION:
  * User (Q5262 B, Q5263 A, Q5284 A): the phone lists, starts and moves chats without a project like the desktop. The
- * chat moves at once with no confirm and stays the same chat under a new ref (2026-12-23: also for an agent that can't
- * resume its conversation in another folder, which starts there and is given the conversation; it used to start a second
- * chat). Its files stay where they are. The phone's project sheet stands in for the desktop's project submenu, listing only that
+ * chat moves at once with no confirm: a Claude or Codex chat resumes in the project's folder under a new ref, any
+ * other agent starts there from a handover of the chat (the user's messages and the agent's final replies). Its files
+ * stay where they are. The phone's project sheet stands in for the desktop's project submenu, listing only that
  * computer's own projects, since the chat moves on its own computer.
  * SEE-ALSO: apps/desktop/src/app/native_sidebar/move_to_project.rs, packages/gx-core/src/sidebar_menu/menus.rs
  * (`no_project_moves`, the same targets).

@@ -42,7 +42,7 @@ export function sentCardActions(item: SentHistoryItem, context: Pick<SentCardCon
   // A message that only answered a page has no words of its own to put back.
   if (item.draft.length > 0)
     actions.push({ key: 'putBack', label: 'Put back in the chat box', icon: 'pencil', group: 1, keepOpen: false });
-  if (context.canRewind && !item.beforeChange)
+  if (context.canRewind)
     actions.push({ key: 'rewind', label: 'Rewind to here', icon: 'arrow-back-up', group: 2, keepOpen: false });
   if (context.canFork)
     actions.push({ key: 'fork', label: 'Fork from here', icon: 'git-branch', group: 2, keepOpen: false });
