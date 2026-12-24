@@ -122,6 +122,7 @@ import SwitchRequestToast from './src/components/common/SwitchRequestToast';
 import BroadcastIndicator from './src/components/common/BroadcastIndicator';
 import { ToastHost } from './src/components/common/appToast';
 import { AlertHost } from './src/components/common/dialog/AlertHost';
+import { HexSetupSheet } from './src/components/machines/HexSetupSheet';
 import { ComputerResourcesSheet } from './src/components/sessions/ComputerResourcesSheet';
 import TestFlightNotice from './src/components/common/TestFlightNotice';
 import { useWebPreviewStore } from './src/webPreview/store';
@@ -583,6 +584,8 @@ export default function App() {
         <TestFlightNotice />
         {/* Live computer memory breakdown and relief actions (src/components/sessions/ComputerResourcesSheet.tsx). */}
         <ComputerResourcesSheet />
+        {/* Setting up Hex on a computer (src/voice/hexSetup.ts). */}
+        <HexSetupSheet />
         {/* Always-visible indicator while Broadcast mode is active (never masked). */}
         <BroadcastIndicator />
         {/* Short notices (src/components/common/appToast.tsx). */}
