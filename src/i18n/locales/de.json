@@ -1298,7 +1298,6 @@
  "Hide places": "Orte ausblenden",
  "Hide project names in notifications": "Projektnamen in Benachrichtigungen ausblenden",
  "Hide projects without sessions": "Projekte ohne Sitzungen ausblenden",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "Ausblenden legt es beiseite. Um es wieder zu sehen, öffnen Sie Rechner und tippen Sie auf den Computer.",
  "Hide sessions and projects from computers that aren't connected": "Sitzungen und Projekte von nicht verbundenen Computern ausblenden",
  "Hide tag": "Tag ausblenden",
  "Hide test files": "Testdateien ausblenden",
@@ -3172,7 +3171,6 @@
  "Turn on Broadcast mode automatically": "Broadcast-Modus automatisch einschalten",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "Schalten Sie dort Zwischenablage ein, unter\nEinstellungen › Geräte › Remote-Bildschirm.\nDiese Seite öffnet sich von selbst, sobald sie an ist.",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "Schalten Sie Konnektoren auf einem Computer unter Einstellungen › Erweiterungen › Beta ein, um sie hier zu sehen.",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "Schalten Sie Konnektoren auf einem Computer unter Einstellungen › Erweiterungen › Experimentell ein, um sie hier zu sehen.",
  "Turn on Never stop for approvals": "Nie für Freigaben anhalten einschalten",
  "Turn on Phone microphone": "Smartphone-Mikrofon einschalten",
  "Turn on Remote Login.": "Remote-Anmeldung einschalten.",
@@ -3531,5 +3529,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Das Ghostex auf dem anderen Computer hat keine Bildschirmfreigabe. Aktualisieren Sie Ghostex dort und versuchen Sie es erneut.",
  "Copy report": "Bericht kopieren",
  "Copy fix steps": "Lösungsschritte kopieren",
- "Open ghostex.dev in your browser.": "Öffnen Sie ghostex.dev in Ihrem Browser."
+ "Open ghostex.dev in your browser.": "Öffnen Sie ghostex.dev in Ihrem Browser.",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "Ausblenden legt es beiseite. Um es wieder zu sehen, öffnen Sie Geräte und tippen Sie auf den Computer."
 }

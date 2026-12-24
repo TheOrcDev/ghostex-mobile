@@ -1298,7 +1298,6 @@
  "Hide places": "Ocultar lugares",
  "Hide project names in notifications": "Ocultar nombres de proyecto en las notificaciones",
  "Hide projects without sessions": "Ocultar proyectos sin sesiones",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "Ocultar lo guarda. Para volver a verlo, abre Máquinas y toca el equipo.",
  "Hide sessions and projects from computers that aren't connected": "Ocultar sesiones y proyectos de equipos que no están conectados",
  "Hide tag": "Ocultar etiqueta",
  "Hide test files": "Ocultar archivos de prueba",
@@ -3172,7 +3171,6 @@
  "Turn on Broadcast mode automatically": "Activar el modo Broadcast automáticamente",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "Activa allí Portapapeles, en\nAjustes › Dispositivos › Pantalla remota.\nEsta página se abre sola cuando esté activado.",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "Activa Conectores en un equipo, en Ajustes › Extensiones › Beta, para verlo aquí.",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "Activa Conectores en un equipo, en Ajustes › Extensiones › Experimental, para verlo aquí.",
  "Turn on Never stop for approvals": "Activar No detenerse nunca por aprobaciones",
  "Turn on Phone microphone": "Activar Micrófono del teléfono",
  "Turn on Remote Login.": "Activa la Sesión remota.",
@@ -3532,5 +3530,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "El Ghostex de ese equipo no puede compartir la pantalla. Actualiza Ghostex allí e inténtalo de nuevo.",
  "Copy report": "Copiar informe",
  "Copy fix steps": "Copiar pasos para arreglarlo",
- "Open ghostex.dev in your browser.": "Abre ghostex.dev en tu navegador."
+ "Open ghostex.dev in your browser.": "Abre ghostex.dev en tu navegador.",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "Ocultar lo guarda. Para volver a verlo, abre Dispositivos y toca el equipo."
 }

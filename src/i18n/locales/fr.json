@@ -1298,7 +1298,6 @@
  "Hide places": "Masquer les emplacements",
  "Hide project names in notifications": "Masquer les noms de projet dans les notifications",
  "Hide projects without sessions": "Masquer les projets sans session",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "Masquer le retire d'ici. Pour le revoir, ouvrez Machines et appuyez sur l'ordinateur.",
  "Hide sessions and projects from computers that aren't connected": "Masquer les sessions et projets des ordinateurs non connectés",
  "Hide tag": "Masquer l'étiquette",
  "Hide test files": "Masquer les fichiers de test",
@@ -3171,7 +3170,6 @@
  "Turn on Broadcast mode automatically": "Activer le mode Broadcast automatiquement",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "Activez Presse-papiers là-bas, dans\nParamètres › Appareils › Écran à distance.\nCette page s'ouvre toute seule une fois que c'est activé.",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "Activez Connecteurs sur un ordinateur, dans Paramètres › Extensions › Bêta, pour les voir ici.",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "Activez Connecteurs sur un ordinateur, dans Paramètres › Extensions › Expérimental, pour les voir ici.",
  "Turn on Never stop for approvals": "Activer Ne jamais s'arrêter pour des approbations",
  "Turn on Phone microphone": "Activer Micro du téléphone",
  "Turn on Remote Login.": "Activez Session à distance.",
@@ -3530,5 +3528,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Le Ghostex de cet ordinateur n’a pas le partage d’écran. Mettez Ghostex à jour sur cet ordinateur, puis réessayez.",
  "Copy report": "Copier le rapport",
  "Copy fix steps": "Copier les étapes de résolution",
- "Open ghostex.dev in your browser.": "Ouvrez ghostex.dev dans votre navigateur."
+ "Open ghostex.dev in your browser.": "Ouvrez ghostex.dev dans votre navigateur.",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "Masquer le retire d'ici. Pour le revoir, ouvrez Appareils et appuyez sur l'ordinateur."
 }

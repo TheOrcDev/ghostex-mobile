@@ -1298,7 +1298,6 @@
  "Hide places": "Ocultar lugares",
  "Hide project names in notifications": "Ocultar nomes de projeto nas notificações",
  "Hide projects without sessions": "Ocultar projetos sem sessões",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "Ocultar guarda isto. Para vê-lo de novo, abra Máquinas e toque no computador.",
  "Hide sessions and projects from computers that aren't connected": "Ocultar sessões e projetos de computadores que não estão conectados",
  "Hide tag": "Ocultar tag",
  "Hide test files": "Ocultar arquivos de teste",
@@ -3172,7 +3171,6 @@
  "Turn on Broadcast mode automatically": "Ativar o modo Broadcast automaticamente",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "Ative a Área de transferência lá, em\nConfigurações › Dispositivos › Tela remota.\nEsta página abre sozinha quando ela estiver ativada.",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "Ative os Conectores em um computador, em Configurações › Extensões › Beta, para vê-lo aqui.",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "Ative os Conectores em um computador, em Configurações › Extensões › Experimental, para vê-lo aqui.",
  "Turn on Never stop for approvals": "Ativar Nunca parar para aprovações",
  "Turn on Phone microphone": "Ativar Microfone do celular",
  "Turn on Remote Login.": "Ative o Login remoto.",
@@ -3532,5 +3530,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "O Ghostex desse computador não tem compartilhamento de tela. Atualize o Ghostex lá e tente de novo.",
  "Copy report": "Copiar relatório",
  "Copy fix steps": "Copiar etapas de correção",
- "Open ghostex.dev in your browser.": "Abra ghostex.dev no navegador."
+ "Open ghostex.dev in your browser.": "Abra ghostex.dev no navegador.",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "Ocultar guarda isto. Para vê-lo de novo, abra Dispositivos e toque no computador."
 }

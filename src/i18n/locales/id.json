@@ -1299,7 +1299,6 @@
  "Hide places": "Sembunyikan tempat",
  "Hide project names in notifications": "Sembunyikan nama proyek di notifikasi",
  "Hide projects without sessions": "Sembunyikan proyek tanpa sesi",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "Sembunyikan akan menyingkirkannya. Untuk melihatnya lagi, buka Mesin dan ketuk komputer.",
  "Hide sessions and projects from computers that aren't connected": "Sembunyikan sesi dan proyek dari komputer yang tidak terhubung",
  "Hide tag": "Sembunyikan tag",
  "Hide test files": "Sembunyikan file tes",
@@ -3173,7 +3172,6 @@
  "Turn on Broadcast mode automatically": "Nyalakan mode Broadcast secara otomatis",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "Nyalakan Clipboard di sana, di\nPengaturan › Perangkat › Layar jarak jauh.\nHalaman ini terbuka sendiri setelah aktif.",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "Nyalakan Konektor di sebuah komputer, di Pengaturan › Ekstensi › Beta, untuk melihatnya di sini.",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "Nyalakan Konektor di sebuah komputer, di Pengaturan › Ekstensi › Eksperimental, untuk melihatnya di sini.",
  "Turn on Never stop for approvals": "Nyalakan Jangan pernah berhenti untuk persetujuan",
  "Turn on Phone microphone": "Nyalakan Mikrofon ponsel",
  "Turn on Remote Login.": "Nyalakan Login Jarak Jauh.",
@@ -3533,5 +3531,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "Ghostex di komputer itu tidak memiliki berbagi layar. Perbarui Ghostex di sana, lalu coba lagi.",
  "Copy report": "Salin laporan",
  "Copy fix steps": "Salin langkah perbaikan",
- "Open ghostex.dev in your browser.": "Buka ghostex.dev di browser Anda."
+ "Open ghostex.dev in your browser.": "Buka ghostex.dev di browser Anda.",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "Sembunyikan akan menyingkirkannya. Untuk melihatnya lagi, buka Perangkat dan ketuk komputer."
 }

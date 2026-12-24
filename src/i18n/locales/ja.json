@@ -1299,7 +1299,6 @@
  "Hide places": "場所を非表示",
  "Hide project names in notifications": "通知でプロジェクト名を非表示",
  "Hide projects without sessions": "セッションのないプロジェクトを非表示",
- "Hide puts this away. To see it again, open Machines and tap the computer.": "「非表示」でしまわれます。再び表示するには、マシンを開いてコンピューターをタップします。",
  "Hide sessions and projects from computers that aren't connected": "接続されていないコンピューターのセッションとプロジェクトを非表示",
  "Hide tag": "タグを非表示",
  "Hide test files": "テストファイルを非表示",
@@ -3173,7 +3172,6 @@
  "Turn on Broadcast mode automatically": "ブロードキャストモードを自動でオンにする",
  "Turn on Clipboard there, in\nSettings › Devices › Remote screen.\nThis page opens by itself once it is on.": "そこで「クリップボード」をオンにしてください:\n設定 › デバイス › リモート画面。\nオンになると、このページは自動で開きます。",
  "Turn on Connectors on a computer, in Settings › Extensions › Beta, to see it here.": "ここに表示するには、コンピューターの「設定 › 拡張機能 › ベータ」でコネクターをオンにしてください。",
- "Turn on Connectors on a computer, in Settings › Extensions › Experimental, to see it here.": "ここに表示するには、コンピューターの「設定 › 拡張機能 › 試験的」でコネクターをオンにしてください。",
  "Turn on Never stop for approvals": "「承認で停止しない」をオンにする",
  "Turn on Phone microphone": "「スマートフォンのマイク」をオンにする",
  "Turn on Remote Login.": "リモートログインをオンにしてください。",
@@ -3533,5 +3531,6 @@
  "The Ghostex on that computer has no screen sharing. Update Ghostex there and try again.": "そのコンピューターの Ghostex には画面共有がありません。Ghostex をアップデートしてから、もう一度お試しください。",
  "Copy report": "レポートをコピー",
  "Copy fix steps": "修正手順をコピー",
- "Open ghostex.dev in your browser.": "ブラウザーで ghostex.dev を開いてください。"
+ "Open ghostex.dev in your browser.": "ブラウザーで ghostex.dev を開いてください。",
+ "Hide puts this away. To see it again, open Devices and tap the computer.": "「非表示」でしまわれます。再び表示するには、「デバイス」を開いてコンピューターをタップします。"
 }
