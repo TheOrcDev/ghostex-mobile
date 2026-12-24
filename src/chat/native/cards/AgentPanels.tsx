@@ -20,9 +20,9 @@ import { arr, asJson, isTrue, num, obj, str } from './json';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { PulseDot, Spinner } from './primitives';
 import { remoteWorkerComputer, remoteWorkerNotice } from './remoteWorker';
-import { useComputerIconsStore, useComputerLook } from '../../../machines/computerIcons';
+import { useComputerLook } from '../../../machines/computerIcons';
 import type { ComputerLook } from '../../../machines/computerLook';
-import { machineNameById } from '../../../machines/store';
+import { machineNameById, useMachinesStore } from '../../../machines/store';
 import { ComputerIconGlyph } from '../../../components/sessions/ComputerIconGlyph';
 import { useServerMachineId } from '../transcript/mentionedSession';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -343,7 +343,7 @@ function useWorkerComputer(
   const serverMachineId = useServerMachineId(remote !== null ? str(row, 'serverId') : '');
   const machineId = remote !== null ? serverMachineId : homeMachineId;
   const look = useComputerLook(machineId);
-  const several = useComputerIconsStore((state) => state.connected.length > 1);
+  const several = useMachinesStore((state) => state.machines.length > 1);
   if (remote !== null) return { look, name: remote };
   return several && machineId.length > 0 ? { look, name: machineNameById(machineId) } : null;
 }

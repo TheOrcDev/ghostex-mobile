@@ -22,6 +22,7 @@
  * again on the next sessions update instead of leaving that computer without its icon until it reconnects.
  */
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 
 import { chatMachineLink } from '../chat/rust/machine-link';
@@ -236,8 +237,26 @@ async function computerIconCall(
   }
 }
 
+const FACTS_STORAGE_KEY = 'ghostex.computerIcons.v1';
+
+/** Keeps an answer, on the phone too: a computer that is away still wears its icon and letters. */
 function keepFacts(machineId: string, facts: ComputerIconFacts): void {
   useComputerIconsStore.setState((state) => ({ facts: { ...state.facts, [machineId]: facts } }));
+  const saved = new Set(useMachinesStore.getState().machines.map((machine) => machine.id));
+  const kept = Object.entries(useComputerIconsStore.getState().facts).filter(([id]) => saved.has(id));
+  void AsyncStorage.setItem(FACTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(kept))).catch(() => undefined);
+}
+
+/** Puts back what the computers answered in earlier runs, under anything answered in this one. */
+export async function restoreComputerIcons(): Promise<void> {
+  try {
+    const saved: unknown = JSON.parse((await AsyncStorage.getItem(FACTS_STORAGE_KEY)) ?? 'null');
+    if (typeof saved !== 'object' || saved === null) return;
+    const facts = saved as Record<string, ComputerIconFacts>;
+    useComputerIconsStore.setState((state) => ({ facts: { ...facts, ...state.facts } }));
+  } catch {
+    // Unreadable: the computers are asked again anyway.
+  }
 }
 
 /** Asks that computer for its icon once a run; a computer that can't answer keeps today's look. */
