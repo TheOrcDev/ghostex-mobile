@@ -12,6 +12,8 @@ export type InboxAnswer = {
   label: string;
   description?: string;
   recommended?: boolean;
+  /** It goes on in the chat (a prepared message waits there), so the chat opens on it. */
+  opensChat?: boolean;
   command: unknown;
 };
 
@@ -107,6 +109,7 @@ function itemOf(row: Fields): InboxItem {
           label: text(answer.label),
           description: text(answer.description),
           recommended: answer.recommended === true,
+          opensChat: answer.opensChat === true,
           command: answer.command,
         }))
       : null;

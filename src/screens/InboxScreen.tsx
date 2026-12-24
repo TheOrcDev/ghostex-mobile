@@ -214,6 +214,11 @@ function HeldRow({
   );
 }
 
+/** The chat on its own, not aimed at one of its questions. */
+function openChat({ machineId }: InboxProject, { sessionId }: InboxItem): void {
+  openDeepLink(sessionDeepLink({ machineId, sessionId }));
+}
+
 function openInChat(project: InboxProject, item: InboxItem): void {
   const { machineId } = project;
   const { sessionId } = item;
@@ -351,7 +356,11 @@ export default function InboxScreen({ navigation }: Props) {
           row(
             `answer-${index}`,
             answer.label,
-            () => void answerInboxItem(project, item, answer.command, words),
+            () => {
+              // An answer that goes on in its chat opens it, so there is no Undo to wait out.
+              void answerInboxItem(project, item, answer.command, answer.opensChat === true ? null : words);
+              if (answer.opensChat === true) openChat(project, item);
+            },
             answer.recommended === true ? { suffix: InboxCopy.recommended } : {},
           ),
         );
