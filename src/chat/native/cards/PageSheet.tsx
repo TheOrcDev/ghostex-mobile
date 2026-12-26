@@ -59,10 +59,12 @@ import { describeForwardFailure, type WebPreviewFailure } from '../../../webPrev
 import {
   holdComputerForward,
   openComputerForward,
+  passiveVisualPageForward,
   releaseComputerForward,
   withPageTheme,
   type ComputerAddress,
 } from '../../../webPreview/machineLinks';
+import { invalidatePreparedPage } from '../../../inbox/pagesAhead';
 import { LOOPBACK_HOST, localPreviewUrl, parseHttpUrl } from '../../../webPreview/urls';
 import { chatMachineLink } from '../../rust/machine-link';
 import type { RustChat } from '../../rust/useRustChat';
@@ -78,22 +80,25 @@ import { useHeldLinkMenu } from '../../../webPreview/HeldLinkMenu';
 import { LINK_LONG_PRESS_SCRIPT } from '../../../webPreview/linkLongPress';
 import { queuePageAnswers, queuePageChange, type PageSentFrom, type PageTyped } from './pageAnswers';
 import { PageChangeBox, answersOf, pageChangePlace, type PageChangeAnswers, type PageChangePlace } from './PageChangeBox';
-import { forgetUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
+import { forgetUnsavedDraft, hasUnsavedDraft, keepUnsavedDraft, sendUnsavedDraft } from './pageDrafts';
 import { PAGE_DICTATION_SCRIPT, usePageDictation } from './pageDictation';
 import { SHEET_BAR_MIN_HEIGHT, SHEET_BAR_PADDING_LEFT, SHEET_TITLE_SIZE } from './pageSheetSize';
 import { PageArtBackdropView } from './PageArtBackdropView';
 import { usePageArtBackdrop, type PageOrigin, type SheetSize } from './pageArtBackdrop';
 import {
+  PAGE_LAID_OUT_SCRIPT,
   PAGE_SCRIPT,
   PAINTED_SCRIPT,
   PENDING_DRAFT_SCRIPT,
   RELOAD_SCRIPT,
+  pageSleepGuardScript,
   reloadShowingScript,
   changeBoxScript,
   pageIdOfPath,
   readPageMessage,
   resendScript,
   setThemeScript,
+  setWaitingScript,
 } from './pageSheetScript';
 import { AlertOutlet, closeOrCancelAlert } from '../../../components/common/dialog/AlertHost';
 import { showAlert } from '../../../components/common/dialog/alert';
@@ -274,6 +279,14 @@ export type PageSheetProps = {
   /** Draws the page in its parent's room instead of over the whole screen. */
   inside?: PagePlace;
   inline?: InlinePage;
+  /**
+   * Preloaded or parked out of sight (`inbox/pagesAhead.ts`): silent, animations paused, blocks
+   * submits/navigation/dialogs/dictation, skips source polling, and resolves forwards passively without
+   * dialing offline computers or waking sleeping Cloud Boxes. Flips to `false` in place on promotion.
+   */
+  waiting?: boolean;
+  /** Reports preload readiness or failure while `waiting` is true. */
+  onWaitingState?: (state: 'ready' | 'failed') => void;
 };
 
 /**
@@ -302,11 +315,25 @@ export function PageSheet({
   starredPages,
   inside,
   inline,
+  waiting = false,
+  onWaitingState,
   onClose,
   onHide,
   onOpenLink,
 }: PageSheetProps) {
-  useHoldAutoReload(page !== null, 'live-page');
+  useHoldAutoReload(page !== null && !waiting, 'live-page');
+  const waitingRef = useRef(waiting);
+  waitingRef.current = waiting;
+  const onWaitingStateRef = useRef(onWaitingState);
+  onWaitingStateRef.current = onWaitingState;
+  const waitingReportedRef = useRef<'ready' | 'failed' | null>(null);
+  const reportWaiting = useCallback((state: 'ready' | 'failed') => {
+    if (waitingReportedRef.current === state) return;
+    // Once a waiting load failed, ignore any later ready signal for the same load.
+    if (waitingReportedRef.current === 'failed') return;
+    waitingReportedRef.current = state;
+    onWaitingStateRef.current?.(state);
+  }, []);
   const styles = useStyles();
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();
@@ -347,6 +374,8 @@ export function PageSheet({
   const [pageLoaded, setPageLoaded] = useState(false);
   /** The page itself is on screen, not only loaded: until then the sheet's own surface covers it. */
   const [painted, setPainted] = useState(false);
+  /** True once `PAGE_LAID_OUT_SCRIPT` confirmed the waiting page finished laying out. */
+  const [laidOut, setLaidOut] = useState(false);
   const [loadEnds, setLoadEnds] = useState(0);
   const [blurWaitExpired, setBlurWaitExpired] = useState(false);
   const [title, setTitle] = useState('');
@@ -410,25 +439,51 @@ export function PageSheet({
     if (uri === null) return;
     webviewRef.current?.injectJavaScript(artBackdrop.glassScript);
   }, [uri, artBackdrop.glassKey, artBackdrop.glassScript]);
+  // Sync waiting/waking state in place when promoted (`true -> false`) or parked for Undo (`false -> true`).
+  useEffect(() => {
+    if (waiting) {
+      setChangeBox(null);
+      setPictures(null);
+      setShareOpen(false);
+    }
+    if (uri === null || !pageLoaded) return;
+    webviewRef.current?.injectJavaScript(setWaitingScript(waiting));
+  }, [uri, pageLoaded, waiting]);
+  // Waiting pages check full layout without relying on `requestAnimationFrame` (which is paused while hidden).
+  useEffect(() => {
+    if (!waiting || !pageLoaded || !artReady || laidOut) return undefined;
+    webviewRef.current?.injectJavaScript(PAGE_LAID_OUT_SCRIPT);
+    return undefined;
+  }, [waiting, pageLoaded, artReady, laidOut, loadEnds]);
   // Asked after the artwork went into the page (the effect above), so that it is part of what is painted.
   useEffect(() => {
-    if (!pageLoaded || !artReady || painted) return undefined;
+    if (waiting || !pageLoaded || !artReady || painted) return undefined;
     webviewRef.current?.injectJavaScript(PAINTED_SCRIPT);
     const timer = setTimeout(() => setPainted(true), PAINTED_WAIT_MS);
     return () => clearTimeout(timer);
-  }, [pageLoaded, artReady, painted, loadEnds]);
+  }, [waiting, pageLoaded, artReady, painted, loadEnds]);
   // The page's text boxes dictate only while the reader sees the page (`pageDictation.ts`).
-  const dictation = usePageDictation(machine, webviewRef, page !== null && uri !== null && appActive && pictures === null);
+  const dictation = usePageDictation(
+    machine,
+    webviewRef,
+    !waiting && page !== null && uri !== null && appActive && pictures === null,
+  );
   const askDictation = dictation.asked;
   const beforeContentScript = useMemo(
     () =>
-      [PAGE_SCRIPT, dictation.available ? PAGE_DICTATION_SCRIPT : null, artBackdrop.glassScript]
+      [
+        pageSleepGuardScript(waiting),
+        PAGE_SCRIPT,
+        dictation.available ? PAGE_DICTATION_SCRIPT : null,
+        artBackdrop.glassScript,
+      ]
         .filter((part): part is string => part !== null)
         .join('\n'),
-    [dictation.available, artBackdrop.glassScript],
+    [waiting, dictation.available, artBackdrop.glassScript],
   );
   const afterContentScript = useMemo(
-    () => `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}`,
+    () =>
+      `${PAGE_SCRIPT}\n${artBackdrop.glassScript}\n${LINK_LONG_PRESS_SCRIPT}\n${askMenuScript(canAskForChanges)}\nif(window.__gxWaiting){if(window.__gxSetWaiting)window.__gxSetWaiting(true);${PAGE_LAID_OUT_SCRIPT}}\ntrue;`,
     [artBackdrop.glassScript, canAskForChanges],
   );
   useEffect(() => {
@@ -441,8 +496,12 @@ export function PageSheet({
   const keptFromPageRef = useRef(false);
   /** The answers the page is sending, until it closes or gxserver refused them ({@link resendScript}). */
   const sendingRef = useRef<string | null>(null);
+  /** Tracks whether active forward resolution has already been started for the current `(attempt, page, pageId)`. */
+  const activeForwardStartedRef = useRef(false);
+  const heldForwardRef = useRef<{ machineId: string; remotePort: number } | null>(null);
 
-  // Opening (or reopening) a page: the forward first, then the page through it.
+  // Opening (or reopening) a page: passive forward when waiting (never dials or wakes Cloud Boxes),
+  // full `openComputerForward` when active. Preserves `uri` across `waiting` flips!
   useEffect(() => {
     setUri(null);
     uriRef.current = null;
@@ -450,48 +509,109 @@ export function PageSheet({
     setFailure(null);
     setPageLoaded(false);
     setPainted(false);
+    setLaidOut(false);
     setBlurWaitExpired(false);
     setTitle('');
     setPictures(null);
     setArmed(false);
     sendingRef.current = null;
     keptFromPageRef.current = false;
+    waitingReportedRef.current = null;
+    activeForwardStartedRef.current = false;
     if (page === null) {
       setMeasuredSheetSize(null);
       setMeasuredPageOrigin(null);
       return undefined;
     }
     let live = true;
-    let held = false;
+    const target = machineRef.current;
+    const finishForward = async (localPort: number, gxserver: boolean) => {
+      if (!live || uriRef.current !== null) return;
+      if (!gxserver) {
+        holdComputerForward(target.id, page.remotePort);
+        if (!live || uriRef.current !== null) {
+          void releaseComputerForward(target.id, page.remotePort);
+          return;
+        }
+        heldForwardRef.current = { machineId: target.id, remotePort: page.remotePort };
+      }
+      if (!live || uriRef.current !== null) return;
+      if (!waitingRef.current && pageId !== null) await sendUnsavedDraft(target.id, pageId);
+      if (!live || uriRef.current !== null) return;
+      const next = sheetUri(page, localPort);
+      localPortRef.current = localPort;
+      uriRef.current = next;
+      setUri(next);
+    };
+    if (waitingRef.current) {
+      void (async () => {
+        // Never mutate/flush a pending unsaved draft or dial during background prefetch.
+        if (pageId !== null && (await hasUnsavedDraft(target.id, pageId))) {
+          if (live && waitingRef.current) reportWaiting('failed');
+          return;
+        }
+        const passive = await passiveVisualPageForward(target, page);
+        if (!live) return;
+        if (passive === null) {
+          if (waitingRef.current) reportWaiting('failed');
+          return;
+        }
+        await finishForward(passive.localPort, passive.gxserver);
+      })().catch(() => {
+        if (live && waitingRef.current) reportWaiting('failed');
+      });
+    } else {
+      activeForwardStartedRef.current = true;
+      openComputerForward(target, page)
+        .then(({ localPort, gxserver }) => finishForward(localPort, gxserver))
+        .catch((error: unknown) => {
+          if (live) setFailure(describeForwardFailure(page.remotePort, error, false));
+        });
+    }
+    return () => {
+      live = false;
+      const held = heldForwardRef.current;
+      heldForwardRef.current = null;
+      if (held !== null) void releaseComputerForward(held.machineId, held.remotePort);
+    };
+  }, [attempt, page, pageId, reportWaiting]);
+
+  // If a waiting page was promoted to active before its passive forward resolved (or after passive
+  // returned null), seamlessly run the normal active forward opener without resetting a loaded URI.
+  useEffect(() => {
+    if (waiting || page === null || uriRef.current !== null || activeForwardStartedRef.current) return undefined;
+    activeForwardStartedRef.current = true;
+    let live = true;
     const target = machineRef.current;
     openComputerForward(target, page)
       .then(async ({ localPort, gxserver }) => {
-        // The computer's gxserver rides the chat's own forward, which nothing here may close.
         if (!gxserver) {
           holdComputerForward(target.id, page.remotePort);
           if (!live) {
             void releaseComputerForward(target.id, page.remotePort);
             return;
           }
-          held = true;
+          heldForwardRef.current = { machineId: target.id, remotePort: page.remotePort };
         }
-        if (!live) return;
-        // What this page typed but could not save when it last closed goes first, so it opens with it.
+        if (!live || uriRef.current !== null) return;
         if (pageId !== null) await sendUnsavedDraft(target.id, pageId);
-        if (!live) return;
+        if (!live || uriRef.current !== null) return;
         const next = sheetUri(page, localPort);
         localPortRef.current = localPort;
         uriRef.current = next;
         setUri(next);
       })
       .catch((error: unknown) => {
-        if (live) setFailure(describeForwardFailure(page.remotePort, error, false));
+        if (live && uriRef.current === null) {
+          activeForwardStartedRef.current = false;
+          setFailure(describeForwardFailure(page.remotePort, error, false));
+        }
       });
     return () => {
       live = false;
-      if (held) void releaseComputerForward(target.id, page.remotePort);
+      if (uriRef.current === null) activeForwardStartedRef.current = false;
     };
-  }, [attempt, page, pageId]);
+  }, [waiting, page, pageId]);
 
   // Reset source flags only when switching pages, not on background/foreground transitions.
   useEffect(() => {
@@ -501,9 +621,9 @@ export function PageSheet({
     setCanWithdraw(false);
   }, [page, pageId]);
 
-  // Asks the page's gxserver whether the file it was published from changed, only while the app is active.
+  // Asks the page's gxserver whether the file it was published from changed, only while active and on screen.
   useEffect(() => {
-    if (page === null || pageId === null || !appActive) return undefined;
+    if (page === null || pageId === null || !appActive || waiting) return undefined;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let unchangedChecks = 0;
@@ -545,6 +665,7 @@ export function PageSheet({
           const now = status.answerState === 'sent' || status.answerState === 'takenBack' ? status.answerState : null;
           // Taken back or put back, here or on another device: the page shows it at once.
           if (answerRef.current !== null && now !== null && answerRef.current !== now) {
+            invalidatePreparedPage(machineRef.current.id, pageId);
             webviewRef.current?.injectJavaScript(reloadShowingScript(now === 'takenBack'));
           }
           answerRef.current = now;
@@ -562,7 +683,7 @@ export function PageSheet({
       live = false;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [page, pageId, appActive, sourceCheckEpoch]);
+  }, [page, pageId, appActive, waiting, sourceCheckEpoch]);
 
   /**
    * Keeps what the page typed but has not saved on its computer yet (pageDrafts.ts), asking the page
@@ -599,8 +720,8 @@ export function PageSheet({
    * not saved yet is kept on the phone (pageDrafts.ts) and sent when the link or the page is back.
    */
   useEffect(() => {
-    if (!appActive) void keepPendingDraft();
-  }, [appActive, keepPendingDraft]);
+    if (!appActive && !waiting) void keepPendingDraft();
+  }, [appActive, waiting, keepPendingDraft]);
 
   /**
    * The link to the computer came back. The page's forward is opened again (nothing else may have yet)
@@ -609,7 +730,7 @@ export function PageSheet({
    * page moves to the new one, taking along what it had typed but not saved.
    */
   useEffect(() => {
-    if (page === null || pageId === null) return undefined;
+    if (page === null || pageId === null || waiting) return undefined;
     let live = true;
     const target = machineRef.current;
     const subscription = GhostexNative.addListener('onConnectionState', (event) => {
@@ -630,7 +751,7 @@ export function PageSheet({
       live = false;
       subscription.remove();
     };
-  }, [page, pageId, keepPendingDraft]);
+  }, [page, pageId, waiting, keepPendingDraft]);
 
   useEffect(() => {
     if (!armed) return undefined;
@@ -746,9 +867,9 @@ export function PageSheet({
   askNow.current = changeBoxAsked;
   const asks = inline?.asks === true;
   useEffect(() => {
-    if (asks && pageId !== null)
+    if (asks && !waiting && pageId !== null)
       askNow.current({ type: 'askChanges', path: `/visual/${pageId}`, toggle: false, answers: {} });
-  }, [asks, pageId]);
+  }, [asks, waiting, pageId]);
 
   /** Android's back: the first one arms, a second within `CLOSE_ARMED_FOR_MS` closes. */
   const backPressed = useCallback(() => {
@@ -779,6 +900,8 @@ export function PageSheet({
       if (!isTopNavigation(request)) return true;
       const current = uriRef.current;
       if (current !== null && withoutFragment(request.url) === withoutFragment(current)) return true;
+      // Waiting pages never open links, external apps, or linked pages before the reader reaches them.
+      if (waitingRef.current) return /^about:/iu.test(request.url);
       const parsed = parseHttpUrl(request.url);
       if (parsed === null) {
         if (/^(about|data|blob|javascript):/iu.test(request.url)) return true;
@@ -807,6 +930,7 @@ export function PageSheet({
    */
   const followLinkedPage = useCallback(
     (url: string) => {
+      if (waitingRef.current) return;
       const parsed = parseHttpUrl(url);
       if (page === null || parsed === null || PAGE_LINK_PATH.test(parsed.pathAndQuery)) return;
       if (parsed.host !== LOOPBACK_HOST || parsed.port !== localPortRef.current) return;
@@ -821,9 +945,36 @@ export function PageSheet({
   const heldLinkMenu = useHeldLinkMenu();
   const received = useCallback(
     (event: WebViewMessageEvent) => {
-      if (heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
+      if (!waitingRef.current && heldLinkMenu.takeMessage(event.nativeEvent.data)) return;
       const message = readPageMessage(event.nativeEvent.data);
       if (message === null) return;
+      if (message.type === 'laidOut') {
+        if (message.status === 'ready') {
+          setLaidOut(true);
+          setPainted(true);
+          if (waitingRef.current) reportWaiting('ready');
+        } else if (waitingRef.current) {
+          reportWaiting('failed');
+        }
+        return;
+      }
+      if (message.type === 'waitingBlocked') {
+        if (waitingRef.current) reportWaiting('failed');
+        return;
+      }
+      if (waitingRef.current) {
+        // Only passive metadata and draft flushes are accepted while hidden; any submit/change/sending
+        // attempt from an unseen page evicts it and leaves it out of background preload.
+        if (message.type === 'blurredArt') receiveBlurredArt(message);
+        else if (message.type === 'theme') setPageTheme(message.switchable ? message.theme : null);
+        else if (message.type === 'askPlace') setAskInPage(message.inBar);
+        else if (message.type === 'painted') setPainted(true);
+        else if (message.type === 'draft') draftReplyRef.current?.({ draft: message.draft, editedAt: message.editedAt });
+        else if (message.type === 'submit' || message.type === 'change' || message.type === 'sending') {
+          reportWaiting('failed');
+        }
+        return;
+      }
       if (message.type === 'liveVideo') {
         // Keep the sheet (and its private forward) alive while the reader switches apps.
         const uri = uriRef.current;
@@ -877,12 +1028,12 @@ export function PageSheet({
         close();
       }
     },
-    [askDictation, changeBoxAsked, close, handOff, heldLinkMenu, receiveBlurredArt],
+    [askDictation, changeBoxAsked, close, handOff, heldLinkMenu, receiveBlurredArt, reportWaiting],
   );
 
   const leaving = inside?.leaving;
   useEffect(() => {
-    if (leaving === undefined) return undefined;
+    if (leaving === undefined || waiting) return undefined;
     const target = machineRef.current;
     const leave = async () => {
       await keepPendingDraft();
@@ -892,7 +1043,9 @@ export function PageSheet({
     return () => {
       if (leaving.current === leave) leaving.current = null;
     };
-  }, [leaving, keepPendingDraft, pageId]);
+  }, [leaving, waiting, keepPendingDraft, pageId]);
+
+  const webViewSource = useMemo(() => (uri === null ? undefined : { uri }), [uri]);
 
   if (page === null) return null;
   const retry = () => setAttempt((current) => current + 1);
@@ -955,7 +1108,10 @@ export function PageSheet({
           }}
           onDismissed={close}
           // Its computer says where the answer is a moment later.
-          onAnswerMoved={() => setTimeout(() => setSourceCheckEpoch((epoch) => epoch + 1), ANSWER_MOVES_MS)}
+          onAnswerMoved={() => {
+            invalidatePreparedPage(machineRef.current.id, pageId);
+            setTimeout(() => setSourceCheckEpoch((epoch) => epoch + 1), ANSWER_MOVES_MS);
+          }}
           dispatch={(action) =>
             inline?.rows.some((row) => row.command === action) ? inline.onRow(action) : chat.dispatch(action)
           }
@@ -977,15 +1133,15 @@ export function PageSheet({
       }}
     >
       <View testID="page-area" style={[styles.page, pageInset > 0 && { marginBottom: pageInset }]}>
-        {uri !== null ? (
+        {webViewSource !== undefined ? (
           <WebView<object>
             ref={webviewRef}
-            source={{ uri }}
+            source={webViewSource}
             originWhitelist={['http://*', 'https://*']}
             style={[
               styles.webview,
               artBackdrop.active && styles.transparent,
-              artBackdrop.active && loading && styles.webviewLoading,
+              artBackdrop.active && loading && !waiting && styles.webviewLoading,
             ]}
             injectedJavaScriptBeforeContentLoaded={beforeContentScript}
             injectedJavaScript={afterContentScript}
@@ -996,13 +1152,17 @@ export function PageSheet({
               // A page loaded anew did not hand over the draft that is kept: that it has nothing open says nothing.
               keptFromPageRef.current = false;
             }}
-            onLoadEnd={() => {
+            onLoadEnd={(event) => {
+              const loadedUrl = event.nativeEvent.url ?? '';
+              if (loadedUrl.length > 0 && /^about:/iu.test(loadedUrl)) return;
               setPageLoaded(true);
               setLoadEnds((count) => count + 1);
+              // Re-apply waiting/waking state in case `waiting` flipped while the document was loading.
+              webviewRef.current?.injectJavaScript(setWaitingScript(waitingRef.current));
               // A Send still on its way when the page reloaded goes again, so the sheet closes
               // once the computer has the answers.
               const sending = sendingRef.current;
-              if (sending !== null) webviewRef.current?.injectJavaScript(resendScript(sending));
+              if (!waitingRef.current && sending !== null) webviewRef.current?.injectJavaScript(resendScript(sending));
             }}
             onNavigationStateChange={(state) => {
               // Until the page has said its title, it is the page's address (Android leaves the `http://` off).
@@ -1010,11 +1170,42 @@ export function PageSheet({
               setTitle(pageTitle.includes(state.url.replace(/^https?:\/\/|[?#].*$/gu, '')) ? '' : pageTitle);
               followLinkedPage(state.url);
             }}
+            onHttpError={(event) => {
+              const { statusCode, url } = event.nativeEvent;
+              if (statusCode < 400) return;
+              const current = uriRef.current;
+              if (current !== null && withoutFragment(url) !== withoutFragment(current)) return;
+              if (waitingRef.current) reportWaiting('failed');
+            }}
             onError={(event) => {
               event.preventDefault();
               // A link this sheet sent elsewhere comes back as a cancelled load, not a failure.
               const { code, description } = event.nativeEvent;
               if (code === -999 || description.includes('ERR_ABORTED')) return;
+              if (waitingRef.current) {
+                reportWaiting('failed');
+                return;
+              }
+              setFailure({
+                message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
+                hint: WebPreviewCopy.connectionLostHint,
+              });
+            }}
+            onRenderProcessGone={() => {
+              if (waitingRef.current) {
+                reportWaiting('failed');
+                return;
+              }
+              setFailure({
+                message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
+                hint: WebPreviewCopy.connectionLostHint,
+              });
+            }}
+            onContentProcessDidTerminate={() => {
+              if (waitingRef.current) {
+                reportWaiting('failed');
+                return;
+              }
               setFailure({
                 message: WebPreviewCopy.forwardedPageFailed(page.remotePort),
                 hint: WebPreviewCopy.connectionLostHint,
@@ -1024,6 +1215,7 @@ export function PageSheet({
             // CDXC:SessionChat 2026-12-12 DECISION: User (Live pages Q1413): a Live page's videos play inside the page on the phone, as on the computer; without these iOS opens its fullscreen player on Play and Android's fullscreen button does nothing.
             allowsInlineMediaPlayback
             allowsFullscreenVideo
+            mediaPlaybackRequiresUserAction
             // CDXC:SessionChat 2026-12-26 WHY: Android's web view otherwise zooms a page out until everything on it fits. A page whose viewport line lacks `initial-scale`, with a wide table the page kit has not fitted yet, stood as a thin column on the left for seconds and then jumped to full width. gxserver completes that line too (server/src/visual_pages/fit.rs); this keeps pages right from a computer without that.
             scalesPageToFit={false}
             // Links the page opens leave through `onOpenLink`, never as a window of their own.
@@ -1050,7 +1242,7 @@ export function PageSheet({
               <Text style={styles.retryText}>{WebPreviewCopy.retryButton}</Text>
             </Pressable>
           </View>
-        ) : loading ? (
+        ) : loading && !waiting ? (
           <View style={[styles.state, artBackdrop.active && styles.transparent]} pointerEvents="none">
             <ActivityIndicator color={P.muted} />
           </View>

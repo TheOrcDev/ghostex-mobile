@@ -8,7 +8,17 @@
  * apps/desktop/src/app/native_chat/inbox_catch_up/look.rs, which draws the same cards.
  */
 
-import { type ReactNode, type RefObject, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -22,6 +32,10 @@ import { PageHostContext, PageSheet, type InlinePage, type PagePlace } from './P
 
 const ARRIVE_MS = 280;
 const GROW_MS = 520;
+/** A page whose card stands at full size from the start fades in over its title this fast (matching desktop `PAGE_SHOWS`). */
+const PAGE_SHOWS_MS = 160;
+/** A page taking longer than this shows "Opening the page…" under its title (matching desktop `CARD_SEEN_FOR`). */
+const LATE_MS = 480;
 /** A page that is slow to come does not hold its card small for longer than this. */
 const GROW_ANYWAY_MS = 2_500;
 const EASE = Easing.bezier(0.22, 1, 0.36, 1);
@@ -59,6 +73,49 @@ export function CatchUpBackdrop({ open, onSize }: { open: boolean; onSize: (size
   );
 }
 
+/**
+ * Opaque deck-aligned backdrop placed at `zIndex: 1` between hidden preloaded WebViews (`zIndex: 0`)
+ * and the active Catch-up item (`zIndex: 2`). Keeping hidden WebViews inside the viewport behind this
+ * cover avoids off-screen tile eviction on Android Chromium and iOS WKWebView so promoted pages paint
+ * all tiles on frame 1 with zero visual bleed-through on both solid and blurred-art themes.
+ */
+export function CatchUpDeckCover({
+  sheetSize,
+  origin,
+}: {
+  sheetSize: SheetSize | null;
+  origin: { x: number; y: number };
+}) {
+  const P = useTranscriptTheme();
+  const window = useWindowDimensions();
+  const sheet = sheetSize ?? window;
+  const art = usePageArtBackdrop({
+    open: true,
+    light: P.light,
+    baseColor: P.background,
+    sheetSize: sheet,
+    pageOrigin: { x: 0, y: 0 },
+  });
+  return (
+    <View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { backgroundColor: P.background, zIndex: 1, overflow: 'hidden' }]}
+    >
+      <View
+        style={{
+          position: 'absolute',
+          left: -origin.x,
+          top: -origin.y,
+          width: sheet.width,
+          height: sheet.height,
+        }}
+      >
+        <PageArtBackdropView art={art} />
+      </View>
+    </View>
+  );
+}
+
 /** The blank cards' edges under a card, for as many as are `left` after it. */
 function Behind({ left }: { left: number }) {
   const styles = useStyles();
@@ -70,12 +127,20 @@ function Behind({ left }: { left: number }) {
   );
 }
 
-function useArrive() {
+function useArrive(skip = false) {
   const still = useReducedMotion();
-  const came = useSharedValue(still ? 1 : 0);
-  useEffect(() => {
-    came.value = still ? 1 : withTiming(1, { duration: ARRIVE_MS, easing: EASE });
-  }, [came, still]);
+  const immediate = still || skip;
+  const came = useSharedValue(immediate ? 1 : 0);
+  const wasSkipped = useRef(immediate);
+  useLayoutEffect(() => {
+    if (immediate) {
+      came.value = 1;
+    } else {
+      if (wasSkipped.current) came.value = 0;
+      came.value = withTiming(1, { duration: ARRIVE_MS, easing: EASE });
+    }
+    wasSkipped.current = immediate;
+  }, [came, immediate]);
   return useAnimatedStyle(() => ({
     opacity: came.value,
     transform: [{ translateY: (1 - came.value) * 22 }, { scale: 0.97 + came.value * 0.03 }],
@@ -97,15 +162,20 @@ export function DeckCard({ left, children }: { left: number; children: ReactNode
   );
 }
 
-/** A Live page's card: its title, then the page in its place, growing to the whole room once the page is laid out. */
+/** A Live page's card: its title, then the page in its place, growing to the whole room once the page is laid out (or standing at full size at once when preloaded or stepping page-to-page). */
 export function DeckPageCard({
   url,
   title,
   meta,
   above,
   sheetSize,
+  roomSize,
   origin,
   leaving,
+  atOnce = false,
+  preloaded = false,
+  waiting = false,
+  onReady: notifyReady,
   onOpenFull,
   draw,
 }: {
@@ -115,9 +185,19 @@ export function DeckPageCard({
   /** Lines between the title and the page: a notice, "You asked for this". */
   above: ReactNode;
   sheetSize: SheetSize | null;
+  /** Optional already-measured deck room size so the WebView mounts without an extra layout pass. */
+  roomSize?: SheetSize | null;
   /** The deck's corner in the sheet. */
   origin: { x: number; y: number };
   leaving: RefObject<(() => Promise<void>) | null>;
+  /** Stands at full card size from frame 1 (first page, picked from list, or following another Live page). */
+  atOnce?: boolean;
+  /** Already laid out ahead of time before becoming visible: reveals on frame 1 with zero wait or grow. */
+  preloaded?: boolean;
+  /** Mounted hidden in the preload pool: laid out at full size with no arrival/grow animation yet. */
+  waiting?: boolean;
+  /** Notifies the caller once the page is ready (or failed to load). */
+  onReady?: () => void;
   onOpenFull?: () => void;
   /**
    * Draws the page itself where this chat's page would be drawn, for a Catch up outside a chat (`screens/inbox/`):
@@ -130,19 +210,73 @@ export function DeckPageCard({
   const host = useContext(PageHostContext);
   const page = useMemo(() => visualPageAddress(url), [url]);
   const still = useReducedMotion();
-  const arrive = useArrive();
-  const [room, setRoom] = useState<SheetSize | null>(null);
+  const skipArrive = waiting || atOnce;
+  const arrive = useArrive(skipArrive);
+  const [measuredRoom, setMeasuredRoom] = useState<SheetSize | null>(null);
+  const room = roomSize !== undefined && roomSize !== null ? roomSize : measuredRoom;
   const [head, setHead] = useState(HEAD_HEIGHT);
-  const [ready, setReady] = useState(false);
-  const grown = useSharedValue(0);
-  const onReady = useCallback(() => setReady(true), []);
+  const [ready, setReady] = useState(preloaded);
+  const [late, setLate] = useState(false);
+  const fullNow = waiting || atOnce || still;
+  const grown = useSharedValue(fullNow ? 1 : 0);
+  const revealed = useSharedValue(preloaded ? 1 : 0);
+
+  const onReady = useCallback(() => {
+    setReady(true);
+    notifyReady?.();
+  }, [notifyReady]);
+
+  // If promoted from waiting already ready (`preloaded`), mark ready synchronously before paint.
+  useLayoutEffect(() => {
+    if (preloaded) setReady(true);
+  }, [preloaded]);
+
+  // Only arm the grow-anyway and "Opening the page…" timers while the page is actually on screen.
   useEffect(() => {
-    const timer = setTimeout(onReady, GROW_ANYWAY_MS);
-    return () => clearTimeout(timer);
-  }, [onReady]);
-  useEffect(() => {
-    if (ready) grown.value = still ? 1 : withTiming(1, { duration: GROW_MS, easing: EASE });
-  }, [ready, grown, still]);
+    if (waiting || ready) {
+      setLate(false);
+      return undefined;
+    }
+    const lateTimer = setTimeout(() => setLate(true), LATE_MS);
+    const giveUpTimer = setTimeout(onReady, GROW_ANYWAY_MS);
+    return () => {
+      clearTimeout(lateTimer);
+      clearTimeout(giveUpTimer);
+    };
+  }, [waiting, ready, onReady]);
+
+  const wasWaitingRef = useRef(waiting);
+  useLayoutEffect(() => {
+    const wasWaiting = wasWaitingRef.current;
+    wasWaitingRef.current = waiting;
+    const isReady = ready || preloaded;
+    if (waiting) {
+      grown.value = 1;
+      revealed.value = isReady ? 1 : 0;
+      return;
+    }
+    if (atOnce || still) {
+      grown.value = 1;
+      if (preloaded || (isReady && still)) {
+        revealed.value = 1;
+      } else if (isReady) {
+        revealed.value = withTiming(1, { duration: PAGE_SHOWS_MS, easing: EASE });
+      } else {
+        revealed.value = 0;
+      }
+      return;
+    }
+    // Growing from a non-page card: start growing before frame 1 paints (zero wait/flash if preloaded).
+    if (wasWaiting) grown.value = 0;
+    if (isReady) {
+      revealed.value = 1;
+      grown.value = withTiming(1, { duration: GROW_MS, easing: EASE });
+    } else {
+      grown.value = 0;
+      revealed.value = 0;
+    }
+  }, [waiting, atOnce, preloaded, ready, grown, revealed, still]);
+
   const width = room?.width ?? 0;
   const height = room?.height ?? 0;
   // The page keeps its full size from the start, so growing its card never lays it out again.
@@ -158,7 +292,12 @@ export function DeckPageCard({
       height: between(small, full.height),
     };
   }, [width, full.x, full.y, full.width, full.height, small]);
-  const shown = useAnimatedStyle(() => ({ opacity: Math.min(1, grown.value * 2) }));
+  const shown = useAnimatedStyle(
+    () => ({
+      opacity: waiting || (atOnce && preloaded) ? 1 : atOnce ? revealed.value : Math.min(1, grown.value * 2),
+    }),
+    [waiting, atOnce, preloaded],
+  );
   const headWidth = useAnimatedStyle(() => ({ width: width - 30 + (full.width + 28 - width) * grown.value }), [
     width,
     full.width,
@@ -174,7 +313,12 @@ export function DeckPageCard({
       {above}
     </Animated.View>
   );
-  const waiting = useAnimatedStyle(() => ({ opacity: 1 - Math.min(1, grown.value * 3) }));
+  const titleOverlay = useAnimatedStyle(
+    () => ({
+      opacity: atOnce && preloaded ? 0 : atOnce ? 1 - revealed.value : 1 - Math.min(1, grown.value * 3),
+    }),
+    [atOnce, preloaded],
+  );
   const place: PagePlace | null =
     sheetSize === null
       ? null
@@ -189,7 +333,13 @@ export function DeckPageCard({
   return (
     <Animated.View
       style={[styles.deck, arrive]}
-      onLayout={({ nativeEvent: { layout } }) => setRoom({ width: layout.width, height: layout.height })}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setMeasuredRoom((prev) =>
+          prev?.width === layout.width && prev.height === layout.height
+            ? prev
+            : { width: layout.width, height: layout.height },
+        )
+      }
     >
       {room !== null && (host !== null || draw !== undefined) ? (
         <Animated.View style={[styles.pageCard, { backgroundColor: pageWash(P.light) }, card]}>
@@ -237,11 +387,14 @@ export function DeckPageCard({
               </Animated.View>
             </>
           )}
-          <Animated.View pointerEvents="none" style={[styles.waiting, { top: head }, waiting]}>
-            <Text style={styles.pageTitle} numberOfLines={3}>
-              {title}
-            </Text>
-          </Animated.View>
+          {waiting ? null : (
+            <Animated.View pointerEvents="none" style={[styles.waiting, { top: head }, titleOverlay]}>
+              <Text style={styles.pageTitle} numberOfLines={3}>
+                {title}
+              </Text>
+              {atOnce && late && !ready ? <Text style={styles.pageOpening}>Opening the page…</Text> : null}
+            </Animated.View>
+          )}
         </Animated.View>
       ) : null}
     </Animated.View>
@@ -278,6 +431,7 @@ const useStyles = themedStyles((P) => ({
   pageHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: HEAD_HEIGHT, paddingLeft: 16, paddingRight: 8 },
   // As a card's title (InboxCatchUp.tsx `askTitle`): it gives way to the page's own.
   pageTitle: { fontSize: 18, lineHeight: 25, fontWeight: '600', color: P.foreground },
+  pageOpening: { marginTop: 8, fontSize: PROSE_SIZE, lineHeight: 20, color: P.cardMuted },
   pageMeta: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, color: P.cardMuted },
   pageOpen: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   waiting: { position: 'absolute', left: 0, right: 0, paddingHorizontal: 17, paddingTop: 4 },

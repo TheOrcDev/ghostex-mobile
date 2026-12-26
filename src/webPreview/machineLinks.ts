@@ -15,7 +15,10 @@
  */
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
+import { chatMachineLink } from '../chat/rust/machine-link';
 import { GXSERVER_FORWARD_HOST, knownGxserverPort, readServerEndpoint } from '../chat/rust/serverEndpoint';
+import { isCloudBoxMachineId } from '../cloudBoxes/types';
+import { isDemoMachine } from '../demo/identity';
 import { remotePathFromFileUrl } from '../docs/openDoc';
 import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
@@ -104,6 +107,34 @@ export type ComputerForward = {
 };
 
 /**
+ * Passive, non-dialing forward lookup for a published Live page (`/visual/<id>`), used by background
+ * Inbox preloading. Reuses an already-open gxserver forward (including reachable Cloud Boxes and
+ * older `gxserver` `v11.2.1+` computers whose SSH connection already holds the forward) and returns
+ * `null` without ever dialing an offline computer, opening new SSH channels, or waking a sleeping
+ * Cloud Box.
+ */
+export async function passiveVisualPageForward(
+  machine: MachineConnectionTarget,
+  address: Pick<ComputerAddress, 'remotePort' | 'path'>,
+): Promise<ComputerForward | null> {
+  if (isDemoMachine(machine) || !VISUAL_PAGE_PATH.test(address.path)) return null;
+  const linkPort = await chatMachineLink(machine).passiveGxserverLocalPort();
+  if (linkPort !== null) return { localPort: linkPort, gxserver: true };
+  // Never dial or probe a Cloud Box that isn't already live on its warm link.
+  if (isCloudBoxMachineId(machine.id)) return null;
+  // Backward compatibility for older `gxserver` (`v11.2.1+`) or legacy routes: reuse an existing
+  // forward only if the SSH connection is already up and already listening on that port.
+  if (!(await GhostexNative.isConnected(machine.id).catch(() => false))) return null;
+  const forwards = await GhostexNative.listPortForwards(machine.id).catch(() => []);
+  const targetPort = knownGxserverPort(machine.id) ?? address.remotePort;
+  const existing = forwards.find((forward) => forward.remotePort === targetPort);
+  if (existing === undefined) return null;
+  // Passive lookup only handles published Live pages (`/visual/<id>`) and only borrows an
+  // already-open forward it did not create, so callers must never tear it down on unmount.
+  return { localPort: existing.localPort, gxserver: true };
+}
+
+/**
  * Opens (or reuses) the phone's forward to an address on the computer. gxserver's port dials
  * `127.0.0.1`, the only address it binds and the forward the chat link already holds (a forward for
  * the same port that dials another host replaces it, under the chat's socket); every other port
@@ -117,6 +148,13 @@ export async function openComputerForward(
   machine: MachineConnectionTarget,
   address: Pick<ComputerAddress, 'remotePort' | 'host' | 'path'>,
 ): Promise<ComputerForward> {
+  if (isCloudBoxMachineId(machine.id) && VISUAL_PAGE_PATH.test(address.path)) {
+    // Cloud Boxes reach gxserver through `boxLink.ts` (tailcat or home-machine direct tunnel), never
+    // SSH on `machine` itself. `boxHandshake` returns null for sleeping boxes without waking them.
+    const link = await chatMachineLink(machine).gxserverLink();
+    if (link === null) throw new Error('This Cloud Box is not reachable right now.');
+    return { localPort: link.localPort, gxserver: true };
+  }
   await ensureConnected(machine, { dialNow: true, reason: 'opening a web preview link' });
   if (VISUAL_PAGE_PATH.test(address.path)) {
     const port = await gxserverComputerPort(machine);

@@ -231,6 +231,19 @@ function CatchUpBody({
   const item = phase === 'status' ? obj(value.card) : phase === 'ask' ? obj(value.ask) : null;
   const url = str(obj(obj(item?.open)?.page), 'url');
   const key = str(item, 'seq') || str(item, 'key') || phase;
+  const stepMeta = useRef<{ key: string; wasPage: boolean; atOnce: boolean } | null>(null);
+  const isPage = url.length > 0;
+  let atOnce: boolean;
+  if (stepMeta.current === null) {
+    atOnce = isPage;
+  } else if (stepMeta.current.key === key) {
+    atOnce = stepMeta.current.atOnce;
+  } else {
+    atOnce = isPage && stepMeta.current.wasPage;
+  }
+  useEffect(() => {
+    stepMeta.current = { key, wasPage: isPage, atOnce };
+  }, [key, isPage, atOnce]);
   return (
     <View
       style={[styles.body, solo ? { maxHeight: Math.round(height * share) } : { height: Math.round(height * share) }]}
@@ -263,6 +276,7 @@ function CatchUpBody({
               sheetSize={sheetSize}
               origin={{ x: 0, y: bodyY + deckY }}
               leaving={leaving}
+              atOnce={atOnce}
               onOpenFull={() => dispatch(obj(item?.open) as never)}
             />
           ) : (

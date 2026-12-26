@@ -44,16 +44,28 @@ export type WaitingPageProps = {
   /** Shows it in a card of its opener's screen: Catch up through the Inbox (`screens/inbox/`). */
   inside?: PagePlace;
   inline?: InlinePage;
+  /** Preloaded or parked out of sight: skips acquiring the chat host until the reader reaches it. */
+  waiting?: boolean;
+  onWaitingState?: (state: 'ready' | 'failed') => void;
   onClose: () => void;
 };
 
-export default function WaitingPage({ target, page: { id, url }, inside, inline, onClose }: WaitingPageProps) {
-  const chat = useRustChat(target);
+export default function WaitingPage({
+  target,
+  page: { id, url },
+  inside,
+  inline,
+  waiting = false,
+  onWaitingState,
+  onClose,
+}: WaitingPageProps) {
+  const chat = useRustChat(waiting ? null : target);
   const [page, setPage] = useState<ComputerAddress | null>(() => (url === undefined ? null : visualPageAddress(url)));
   const latest = useRef({ target, onClose, inline });
   latest.current = { target, onClose, inline };
 
   useEffect(() => {
+    if (waiting) return undefined;
     const { host, release } = acquireRustChatHost(latest.current.target);
     let opened = url !== undefined;
     const giveBack = host.takeViewRequests((request: ChatViewRequest) => {
@@ -92,7 +104,7 @@ export default function WaitingPage({ target, page: { id, url }, inside, inline,
       giveBack();
       release();
     };
-  }, [id, url]);
+  }, [id, url, waiting]);
 
   const change = useCallback((next: ComputerAddress | null): void => {
     if (next !== null) setPage(next);
@@ -109,6 +121,8 @@ export default function WaitingPage({ target, page: { id, url }, inside, inline,
       starredPages={chat.state?.document?.starredPages ?? []}
       inside={inside}
       inline={inline}
+      waiting={waiting}
+      onWaitingState={onWaitingState}
       onClose={onClose}
       onOpenLink={openLink}
     />

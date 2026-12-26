@@ -49,6 +49,10 @@ export const PAGE_SCRIPT = `(() => {
   const offer = (name, limit, take) =>
     Object.defineProperty(window, name, {
       value: (message) => {
+        if (window.__gxWaiting) {
+          send({ type: 'waitingBlocked' });
+          return false;
+        }
         try {
           const parsed = JSON.parse(message);
           if (!parsed || typeof parsed.body !== 'string' || new Blob([parsed.body]).size > limit) return false;
@@ -112,7 +116,9 @@ export const PAGE_SCRIPT = `(() => {
   const pageFetch = window.fetch && window.fetch.bind(window);
   if (pageFetch) {
     window.fetch = (input, init) => {
-      const url = String(typeof input === 'string' ? input : (input && input.url) || '').split(/[?#]/)[0];
+      if (window.__gxWaiting) return pageFetch(input, init);
+      const raw = typeof input === 'string' ? input : (input && (input.href || input.url)) || '';
+      const url = String(raw).split(/[?#]/)[0];
       const posting = init && String(init.method || '').toUpperCase() === 'POST' && typeof init.body === 'string';
       if (!posting || !/\\/visual\\/[0-9a-f]{32}\\/answers$/.test(url)) return pageFetch(input, init);
       send({ type: 'sending', body: init.body });
@@ -186,7 +192,7 @@ export const PAGE_SCRIPT = `(() => {
   const saveScroll = (leaving) => {
     clearTimeout(saveTimer);
     saveTimer = 0;
-    if (restoring) return;
+    if (restoring || window.__gxWaiting) return;
     const y = Math.round(scrollY);
     if (y === savedY) return;
     savedY = y;
@@ -241,6 +247,10 @@ export type PageMessage =
   | { type: 'images'; images: ChatImage[]; index: number }
   /** The page as it stands was painted ({@link PAINTED_SCRIPT}). */
   | { type: 'painted' }
+  /** A waiting preloaded page finished laying out or hit an HTTP error ({@link PAGE_LAID_OUT_SCRIPT}). */
+  | { type: 'laidOut'; status: 'ready' | 'failed' }
+  /** A waiting preloaded page tried to submit or mutate before the reader reached it. */
+  | { type: 'waitingBlocked' }
   /** The page asked to close (`window.close()`). */
   | { type: 'close' }
   /** The page handed over its answers (`__ghostexHostSubmit`): `body` is what it would post to `/answers`. */
@@ -468,8 +478,368 @@ export function readPageMessage(payload: string): PageMessage | null {
     };
   }
   if (message.type === 'painted') return { type: 'painted' };
+  if (message.type === 'laidOut') {
+    return message.status === 'ready' || message.status === 'failed'
+      ? { type: 'laidOut', status: message.status }
+      : null;
+  }
+  if (message.type === 'waitingBlocked') return { type: 'waitingBlocked' };
   return message.type === 'close' ? { type: 'close' } : null;
 }
+
+/**
+ * Installed before content loads so a preloaded or parked page stays silent, still, and inert while
+ * `window.__gxWaiting` is true: blocks audio/video playback, Web Audio, speech synthesis, CSS/Web
+ * Animations, requestAnimationFrame loops, dialogs/popups, and mutation network calls (/answers,
+ * /request-changes, /draft, /scroll, beacons). `setWaitingScript(false)` wakes everything cleanly
+ * and refreshes cross-device drafts (`ghostex.__refresh()`) the frame the reader reaches the page.
+ */
+export function pageSleepGuardScript(initialWaiting: boolean): string {
+  const initial = initialWaiting ? 'true' : 'false';
+  return `(() => {
+  if (window.top !== window || window.__gxSleepGuardInstalled) return;
+  Object.defineProperty(window, '__gxSleepGuardInstalled', { value: true });
+  window.__gxWaiting = ${initial};
+  const CSS =
+    'html[data-gx-sleeping],html[data-gx-sleeping] *,html[data-gx-sleeping] *::before,html[data-gx-sleeping] *::after{' +
+    'animation-play-state:paused!important;transition-duration:0s!important;scroll-behavior:auto!important}';
+  const ensureStyle = () => {
+    const root = document.documentElement;
+    if (!root) return false;
+    if (window.__gxWaiting) root.setAttribute('data-gx-sleeping', '');
+    else root.removeAttribute('data-gx-sleeping');
+    if (!document.getElementById('__gx-sleep-style')) {
+      const style = document.createElement('style');
+      style.id = '__gx-sleep-style';
+      style.textContent = CSS;
+      (document.head || root).appendChild(style);
+    }
+    return true;
+  };
+  if (!ensureStyle()) {
+    try {
+      new MutationObserver((_, observer) => {
+        if (ensureStyle()) observer.disconnect();
+      }).observe(document, { childList: true });
+    } catch (_) {}
+  }
+  try {
+    const proto = Document.prototype;
+    const hiddenDesc = Object.getOwnPropertyDescriptor(proto, 'hidden');
+    const visDesc = Object.getOwnPropertyDescriptor(proto, 'visibilityState');
+    if (hiddenDesc && hiddenDesc.get) {
+      Object.defineProperty(document, 'hidden', {
+        configurable: true,
+        get() { return window.__gxWaiting ? true : hiddenDesc.get.call(this); },
+      });
+    }
+    if (visDesc && visDesc.get) {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get() { return window.__gxWaiting ? 'hidden' : visDesc.get.call(this); },
+      });
+    }
+  } catch (_) {}
+  const post = (msg) => {
+    try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (_) {}
+  };
+  const origPlay = typeof HTMLMediaElement === 'function' ? HTMLMediaElement.prototype.play : null;
+  const parkMedia = (el, shouldResume) => {
+    if (!(el instanceof HTMLMediaElement)) return;
+    if (el.dataset.gxWasMuted === undefined) el.dataset.gxWasMuted = el.muted ? '1' : '0';
+    el.muted = true;
+    try { el.pause(); } catch (_) {}
+    if (shouldResume || el.autoplay) el.dataset.gxRests = '1';
+  };
+  if (origPlay) {
+    HTMLMediaElement.prototype.play = function () {
+      if (window.__gxWaiting) {
+        parkMedia(this, true);
+        return Promise.resolve();
+      }
+      return origPlay.apply(this, arguments);
+    };
+  }
+  const onMediaEvent = (event) => {
+    if (!window.__gxWaiting) return;
+    const target = event.target;
+    if (target instanceof HTMLMediaElement) {
+      parkMedia(target, true);
+      try { if (target.currentTime > 0 && target.autoplay) target.currentTime = 0; } catch (_) {}
+    }
+  };
+  document.addEventListener('play', onMediaEvent, true);
+  document.addEventListener('playing', onMediaEvent, true);
+  const audioContexts = new Set();
+  for (const name of ['AudioContext', 'webkitAudioContext']) {
+    const Orig = window[name];
+    if (typeof Orig !== 'function') continue;
+    const Wrapped = function (...args) {
+      const ctx = new Orig(...args);
+      audioContexts.add(ctx);
+      if (window.__gxWaiting) {
+        try { ctx.suspend().catch(() => {}); } catch (_) {}
+      }
+      return ctx;
+    };
+    Wrapped.prototype = Orig.prototype;
+    try { Object.setPrototypeOf(Wrapped, Orig); } catch (_) {}
+    try { window[name] = Wrapped; } catch (_) {}
+    const origResume = Orig.prototype && Orig.prototype.resume;
+    if (typeof origResume === 'function') {
+      Orig.prototype.resume = function () {
+        if (window.__gxWaiting) {
+          this.__gxWantsResume = true;
+          return Promise.resolve();
+        }
+        return origResume.apply(this, arguments);
+      };
+    }
+  }
+  try {
+    if (window.speechSynthesis && typeof window.speechSynthesis.speak === 'function') {
+      const origSpeak = window.speechSynthesis.speak.bind(window.speechSynthesis);
+      window.speechSynthesis.speak = function (u) {
+        if (window.__gxWaiting) return;
+        return origSpeak(u);
+      };
+    }
+  } catch (_) {}
+  const origFocus = typeof HTMLElement === 'function' ? HTMLElement.prototype.focus : null;
+  if (origFocus) {
+    HTMLElement.prototype.focus = function () {
+      if (window.__gxWaiting) return;
+      return origFocus.apply(this, arguments);
+    };
+  }
+  document.addEventListener(
+    'focusin',
+    (event) => {
+      if (!window.__gxWaiting) return;
+      const target = event.target;
+      if (target instanceof HTMLElement) {
+        try { target.blur(); } catch (_) {}
+      }
+    },
+    true,
+  );
+  for (const [fn, ret] of [['alert', undefined], ['confirm', false], ['prompt', null], ['open', null], ['print', undefined]]) {
+    const orig = window[fn];
+    if (typeof orig !== 'function') continue;
+    window[fn] = function (...args) {
+      if (window.__gxWaiting) return ret;
+      return orig.apply(this, args);
+    };
+  }
+  const origRaf = window.requestAnimationFrame.bind(window);
+  const origCancelRaf = window.cancelAnimationFrame.bind(window);
+  let nextFakeId = 1;
+  const queuedRafs = new Map();
+  window.requestAnimationFrame = (cb) => {
+    if (!window.__gxWaiting) return origRaf(cb);
+    const id = -(nextFakeId++);
+    queuedRafs.set(id, cb);
+    return id;
+  };
+  window.cancelAnimationFrame = (id) => {
+    if (id < 0) {
+      queuedRafs.delete(id);
+      return;
+    }
+    origCancelRaf(id);
+  };
+  const urlOf = (input) =>
+    typeof input === 'string'
+      ? input
+      : input && typeof input.href === 'string'
+        ? input.href
+        : input && typeof input.url === 'string'
+          ? input.url
+          : String(input || '');
+  const isSubmitPath = (raw) => /\\/visual\\/[0-9a-f]{32}\\/(?:answers|request-changes)(?:$|[?#])/i.test(String(raw || ''));
+  const isMutationPath = (raw) => /\\/visual\\/[0-9a-f]{32}\\/(?:answers|request-changes|draft|scroll|image|notice)(?:$|[?#])/i.test(String(raw || ''));
+  if (typeof window.fetch === 'function') {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (window.__gxWaiting) {
+        const rawUrl = urlOf(input);
+        const method = String((init && init.method) || (typeof input !== 'string' && input && input.method) || 'GET').toUpperCase();
+        if (method !== 'GET' && method !== 'HEAD' && isMutationPath(rawUrl)) {
+          if (isSubmitPath(rawUrl)) post({ type: 'waitingBlocked' });
+          return Promise.reject(new Error('Page is waiting'));
+        }
+      }
+      return origFetch(input, init);
+    };
+  }
+  if (typeof XMLHttpRequest === 'function') {
+    const origOpen = XMLHttpRequest.prototype.open;
+    const origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) {
+      this.__gxMethod = String(method || 'GET').toUpperCase();
+      this.__gxUrl = urlOf(url);
+      return origOpen.apply(this, arguments);
+    };
+    XMLHttpRequest.prototype.send = function () {
+      if (window.__gxWaiting && this.__gxMethod !== 'GET' && this.__gxMethod !== 'HEAD' && isMutationPath(this.__gxUrl)) {
+        if (isSubmitPath(this.__gxUrl)) post({ type: 'waitingBlocked' });
+        try { this.abort(); } catch (_) {}
+        return;
+      }
+      return origSend.apply(this, arguments);
+    };
+  }
+  if (navigator && typeof navigator.sendBeacon === 'function') {
+    const origBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (url, data) => {
+      if (window.__gxWaiting) {
+        if (isSubmitPath(urlOf(url))) post({ type: 'waitingBlocked' });
+        return false;
+      }
+      return origBeacon(url, data);
+    };
+  }
+  const pausedAnims = new Set();
+  const parkExisting = () => {
+    if (!window.__gxWaiting) return;
+    ensureStyle();
+    if (document.activeElement instanceof HTMLElement) {
+      try { document.activeElement.blur(); } catch (_) {}
+    }
+    document.querySelectorAll('audio,video').forEach((el) => {
+      if (!el.paused) parkMedia(el, true);
+      else if (el.autoplay) parkMedia(el, false);
+    });
+    audioContexts.forEach((ctx) => {
+      try {
+        if (ctx.state === 'running') {
+          ctx.__gxWantsResume = true;
+          ctx.suspend().catch(() => {});
+        }
+      } catch (_) {}
+    });
+    try {
+      if (window.speechSynthesis) {
+        if (typeof window.speechSynthesis.cancel === 'function') window.speechSynthesis.cancel();
+        if (typeof window.speechSynthesis.pause === 'function') window.speechSynthesis.pause();
+      }
+    } catch (_) {}
+    try {
+      if (typeof document.getAnimations === 'function') {
+        document.getAnimations().forEach((anim) => {
+          if (anim.playState === 'running') {
+            anim.pause();
+            pausedAnims.add(anim);
+          }
+        });
+      }
+    } catch (_) {}
+  };
+  if (window.__gxWaiting) {
+    parkExisting();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', parkExisting, { once: true });
+    window.addEventListener('load', parkExisting, { once: true });
+  }
+  window.__gxSetWaiting = (waiting) => {
+    const next = !!waiting;
+    const was = !!window.__gxWaiting;
+    window.__gxWaiting = next;
+    ensureStyle();
+    if (next) {
+      if (document.activeElement instanceof HTMLElement) {
+        try { document.activeElement.blur(); } catch (_) {}
+      }
+      parkExisting();
+      if (!was) {
+        try { document.dispatchEvent(new Event('visibilitychange')); } catch (_) {}
+      }
+    } else {
+      try {
+        const live = typeof document.getAnimations === 'function' ? new Set(document.getAnimations()) : null;
+        pausedAnims.forEach((anim) => {
+          if (!live || live.has(anim)) {
+            try { anim.play(); } catch (_) {}
+          }
+        });
+        pausedAnims.clear();
+      } catch (_) {}
+      document.querySelectorAll('audio,video').forEach((el) => {
+        if (el.dataset.gxWasMuted !== undefined) {
+          el.muted = el.dataset.gxWasMuted === '1';
+          delete el.dataset.gxWasMuted;
+        }
+        if (el.dataset.gxRests !== undefined) {
+          delete el.dataset.gxRests;
+          try { el.play().catch(() => {}); } catch (_) {}
+        }
+      });
+      audioContexts.forEach((ctx) => {
+        if (ctx.__gxWantsResume) {
+          delete ctx.__gxWantsResume;
+          try { ctx.resume().catch(() => {}); } catch (_) {}
+        }
+      });
+      const pending = Array.from(queuedRafs.values());
+      queuedRafs.clear();
+      for (const cb of pending) origRaf(cb);
+      if (was) {
+        try {
+          if (window.ghostex && typeof ghostex.__refresh === 'function') ghostex.__refresh();
+        } catch (_) {}
+        try { document.dispatchEvent(new Event('visibilitychange')); } catch (_) {}
+      }
+    }
+  };
+})();
+true;`;
+}
+
+/** Puts a live page to rest (`true`) or wakes it (`false`) in place without reloading. */
+export function setWaitingScript(waiting: boolean): string {
+  return `window.__gxSetWaiting&&window.__gxSetWaiting(${waiting ? 'true' : 'false'});true;`;
+}
+
+/**
+ * Answers once a waiting preloaded page is laid out with its fonts, images, and blurred backdrop
+ * decoded (capped at 1.2s), or `failed` on HTTP >= 400. Does not depend on `requestAnimationFrame`
+ * so it finishes reliably even while hidden and paused. Twin of desktop `PAGE_LAID_OUT_SCRIPT`.
+ */
+export const PAGE_LAID_OUT_SCRIPT = `(async () => {
+  if (location.protocol === 'about:' || window.__gxLaidOutStarted) return;
+  window.__gxLaidOutStarted = true;
+  const post = (status) => { try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'laidOut', status })); } catch (_) {} };
+  try {
+    const nav = performance.getEntriesByType('navigation')[0];
+    if (nav && typeof nav.responseStatus === 'number' && nav.responseStatus >= 400) {
+      post('failed');
+      return;
+    }
+  } catch (_) {}
+  const late = new Promise((done) => setTimeout(done, 1200));
+  const loaded = (async () => {
+    if (document.readyState !== 'complete') await new Promise((done) => addEventListener('load', done, { once: true }));
+    if (document.fonts && document.fonts.ready) await document.fonts.ready.catch(() => {});
+    await Promise.all(
+      Array.from(document.images, (img) =>
+        img.complete
+          ? img.decode().catch(() => {})
+          : new Promise((done) => {
+              img.addEventListener('load', () => img.decode().catch(() => {}).finally(done), { once: true });
+              img.addEventListener('error', done, { once: true });
+            }),
+      ),
+    );
+    const art = /url\\("(.+)"\\)/.exec(document.documentElement.style.getPropertyValue('--gx-glass-picture'));
+    if (art) {
+      const picture = new Image();
+      picture.src = art[1];
+      await picture.decode().catch(() => {});
+    }
+  })();
+  await Promise.race([loaded, late]);
+  post('ready');
+})();
+true;`;
 
 /**
  * Answers once the loaded page is painted. A load ends before that (Android even says so as it starts), and each changed

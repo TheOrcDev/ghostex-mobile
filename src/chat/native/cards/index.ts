@@ -10,7 +10,7 @@
 
 export { NativeChatCards, type NativeChatCardsProps } from './NativeChatCards';
 export { NativeChatOverlays, type NativeChatOverlaysProps } from './NativeChatOverlays';
-export { DeckCard, DeckPageCard, CatchUpBackdrop } from './CatchUpDeck';
+export { DeckCard, DeckPageCard, CatchUpBackdrop, CatchUpDeckCover } from './CatchUpDeck';
 export {
   PageHostContext,
   PageSheet,

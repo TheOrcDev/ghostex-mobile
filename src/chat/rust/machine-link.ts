@@ -977,6 +977,41 @@ class ChatMachineLink {
   }
 
   /**
+   * Already-established loopback port to this computer's gxserver for passive background work
+   * (such as preloading upcoming Inbox Live pages), or null if not currently live.
+   * Never calls `ensureConnected`, `startPortForward`, `boxHandshake`, `boxForward`, or `repair()`,
+   * so background prefetch cannot dial offline computers, open new SSH channels, or wake sleeping
+   * Cloud Boxes.
+   */
+  async passiveGxserverLocalPort(): Promise<number | null> {
+    const state = this.state;
+    if (state.kind !== 'socket') return null;
+    const { port, localPort, box } = state.endpoint;
+    if (!localPort) return null;
+    if (box !== undefined) {
+      const entry = cloudBoxEntryOfMachine(this.machine.id);
+      if (entry === null || !isReachable(entry.box.state)) return null;
+      if (box.info.transport === 'direct') {
+        const home = homeMachineOf(box.info.boxId);
+        if (home === null || !(await GhostexNative.isConnected(home.id).catch(() => false))) return null;
+        const forwards = await GhostexNative.listPortForwards(home.id).catch(() => []);
+        if (!forwards.some((f) => f.localPort === localPort)) return null;
+      }
+      return state === this.state && state.endpoint.localPort === localPort ? localPort : null;
+    }
+    if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return null;
+    const forwards = await GhostexNative.listPortForwards(this.machine.id).catch(() => []);
+    if (
+      state !== this.state ||
+      state.endpoint.localPort !== localPort ||
+      !forwards.some((f) => f.remotePort === port && f.localPort === localPort)
+    ) {
+      return null;
+    }
+    return localPort;
+  }
+
+  /**
    * Passive, non-dialing, non-repairing HTTP request over an already-established forward.
    * Never calls `ensureConnected`, `startPortForward`, `boxForward`, or `repair()`, so background
    * prefetches cannot dial offline computers, open new forwards, trigger reconnect storms, or

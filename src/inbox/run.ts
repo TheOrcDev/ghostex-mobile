@@ -803,4 +803,47 @@ export class InboxRun {
     const at = all.indexOf(first);
     return at < 0 ? null : { at: at + 1, of: all.length };
   }
+
+  /**
+   * The items with a Live page that come after the one on screen, in the order `take` goes on to them;
+   * before the start, from the first on. Twin of `InboxRun::pages_to_come` in `packages/gx-core/src/inbox_run.rs`.
+   */
+  pagesToCome(most: number): InboxRunEntry[] {
+    const FAR = 8;
+    const run = this.copy();
+    // A done item that is only looked at is not where the run goes on from.
+    let onScreen = !run.looking();
+    run.lookBack();
+    if (run.phase === 'start') {
+      onScreen = false;
+      run.begin(null);
+    }
+    const pages: InboxRunEntry[] = [];
+    for (let step = 0; step < FAR; step += 1) {
+      if (pages.length >= most || run.phase !== 'item') break;
+      const on = run.current;
+      if (on === null) break;
+      const entry = run.entry(on.item);
+      if (entry === undefined) break;
+      const skip = onScreen;
+      onScreen = false;
+      if (!skip && entry.item.page !== null) pages.push({ ...entry });
+      entry.mark ??= 'later';
+      run.advance();
+    }
+    return pages;
+  }
+
+  /** The pages a run over `list` starts with. Twin of `InboxRun::first_pages` in `packages/gx-core/src/inbox_run.rs`. */
+  static firstPages(
+    list: InboxList,
+    most: number,
+    kind: InboxRunKind = 'main',
+  ): { run: InboxRun; pages: InboxRunEntry[] } {
+    const run = new InboxRun(kind);
+    run.sync(list);
+    run.phase = 'start';
+    const pages = run.pagesToCome(most);
+    return { run, pages };
+  }
 }

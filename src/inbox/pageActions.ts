@@ -12,6 +12,7 @@ import { InboxCopy } from '../copy';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { openPageShare } from '../sharing/pageShare';
 import type { InboxPageMenu } from './list';
+import { invalidatePreparedPage } from './pagesAhead';
 import { refreshInbox } from './store';
 
 const CALL_TIMEOUT_MS = 20_000;
@@ -56,6 +57,7 @@ export async function changePageAnswer(
     failed(putBack ? InboxCopy.notPutBack : InboxCopy.notTakenBack, answer.refused);
     return false;
   }
+  invalidatePreparedPage(machineId, pageId);
   void refreshInbox(machineId, true);
   if (!putBack) {
     showToast(InboxCopy.takenBackWords, {
