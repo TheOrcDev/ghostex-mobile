@@ -14,11 +14,12 @@ import type { ChatDocument } from '../../rust/document';
 import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
 import { RECONNECTING_NOTE, questionOptionAnswer } from './answers';
+import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasApprovalSpans, hasShortApprovalDisplay } from './ApprovalText';
 import { AddPicturesButton, AnswerPictureTiles, useAnswerPictures } from '../composer/answerPictures';
 import { answerWords, withWords, wordsOffset } from '../composer/answerText';
 import { Glyph } from './icons';
-import { arr, isTrue, obj, str } from './json';
+import { arr, isTrue, obj, realOf, realStr, str } from './json';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { AskCard, AskHead, AskOption, PrimaryButton, ProgressDots } from './askCard';
 import { SingleLineTile } from '../transcript/singleLineCard';
@@ -84,9 +85,17 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
   const multi = isTrue(question, 'multiSelect');
   const header = str(question, 'header');
   const promptKey = useMemo(() => JSON.stringify(prompt), [prompt]);
+  const options = arr(obj(question)?.options);
+  const realPrompt = useMemo(() => JSON.stringify(realOf(prompt)), [prompt]);
   const [collapsedKey, setCollapsedKey] = useState<string | null>(null);
   const [questionExpanded, setQuestionExpanded] = useState(false);
   const collapsed = collapsedKey === promptKey;
+  // Folded, the options are out of sight, so the answers wait from the moment the card is opened.
+  const guard = useAnswerGuard(
+    `${realPrompt}:${index}:${collapsed}`,
+    options.map((option) => realStr(option, 'label')),
+  );
+  const next = guard.press(() => dispatch({ type: 'questionNext' }));
 
   const reportText = useCallback((text: string) => dispatch({ type: 'questionText', text }), [dispatch]);
   const [other, setOther] = useEchoedText(`${promptKey}:${index}`, draft.other ?? '', reportText);
@@ -152,7 +161,7 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
               multiline
               submitBehavior="submit"
               returnKeyType="send"
-              onSubmitEditing={() => dispatch({ type: 'questionNext' })}
+              onSubmitEditing={next}
               placeholder={draft.indices.length > 0 ? 'Add a note (optional)' : 'Or type your own answer'}
               placeholderTextColor={P.placeholder}
             />
@@ -168,11 +177,15 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
       ) : (
         <View style={styles.spacer} />
       )}
-      <CardButton label="Cancel" disabled={busy} onPress={() => dispatch({ type: 'questionCancel' })} />
+      <CardButton
+        label="Cancel"
+        disabled={busy}
+        onPress={guard.press(() => dispatch({ type: 'questionCancel' }))}
+      />
       <PrimaryButton
         label={card.controls.label}
         disabled={busy || card.controls.disabled}
-        onPress={() => dispatch({ type: 'questionNext' })}
+        onPress={next}
       />
     </>
   );
@@ -207,7 +220,7 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
             contentContainerStyle={styles.options}
             nestedScrollEnabled
           >
-            {arr(obj(question)?.options).map((option, optionIndex) => {
+            {options.map((option, optionIndex) => {
               // A multi-select note is sent beside the picks, so they stay visible while it is typed.
               const selected = (multi || draft.other.trim().length === 0) && draft.indices.includes(optionIndex);
               const preview = str(option, 'preview');
@@ -219,7 +232,7 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
                     picked={selected}
                     multiple={multi}
                     enabled={!busy}
-                    onPress={() => dispatch(questionOptionAnswer(optionIndex))}
+                    onPress={guard.press(() => dispatch(questionOptionAnswer(optionIndex)))}
                   />
                   {/* The mockup Claude shows beside the option, under the row that picks it (desktop question.rs):
                       its lines kept as written, up to ten tall, then its own scroll; long lines scroll sideways
@@ -246,7 +259,10 @@ function QuestionPromptCard({ chat, document }: { chat: RustChat; document: Chat
         </View>
       )}
       {pictures.error === null || collapsed ? null : <ErrorLine message={pictures.error} />}
-      <AutopilotLine line={card.autopilot} dispatch={dispatch} />
+      <AutopilotLine
+        line={card.autopilot}
+        dispatch={(action) => guard.press(() => dispatch(action))()}
+      />
     </AskCard>
   );
 }

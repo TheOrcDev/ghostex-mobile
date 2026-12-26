@@ -12,6 +12,7 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { ANSWER_TOUCH, useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { resolveGitHostProvider, type GitHostProvider } from '../../contract/gitProvider';
 import { SessionCopy } from '../../copy';
 import { SidebarPalette } from '../../theme/palette';
@@ -52,9 +53,12 @@ export default function MergedPrSheet({
   const shownBranch = useWasmMaskedText(branch);
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const provider = resolveGitHostProvider({ provider: prProvider, prUrl });
+  // Keep and Clean up answer the offer; the quiet one only opens its page, so it goes at once.
+  const guard = useAnswerGuard(`${prUrl}:${prNumber}`, [branch], visible);
   const button = (label: string, onPress: () => void, look: 'quiet' | 'neutral') => (
     <Pressable
-      onPress={onPress}
+      {...ANSWER_TOUCH}
+      onPress={look === 'quiet' ? onPress : guard.press(onPress)}
       accessibilityRole="button"
       accessibilityLabel={label}
       style={({ pressed }) => [

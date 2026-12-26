@@ -23,6 +23,7 @@ import type { UserAction } from '../../rust/actions';
 import type { ChatDocument } from '../../rust/document';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import type { RustChat } from '../../rust/useRustChat';
+import { useAnswerGuard } from './AnswerGuard';
 import { Glyph } from './icons';
 import { ErrorLine } from './ErrorLine';
 import { arr, isTrue, str, type JsonRecord, obj } from './json';
@@ -212,6 +213,8 @@ function SecretRequestCard({
     setOnScreen((count) => count + 1);
     return () => setOnScreen((count) => count - 1);
   }, [open, setOnScreen]);
+  const declineLabel = str(card, 'declineLabel');
+  const guard = useAnswerGuard(`${id}:${open}`, [declineLabel]);
   useEffect(() => {
     if (!paste) return;
     if (open && !busy) {
@@ -260,9 +263,10 @@ function SecretRequestCard({
     );
   }
   const canSave = !busy && secret.trim().length > 0;
-  const save = () => {
+  // Waits too: the field may still hold a value from before the card came back in sight.
+  const save = guard.press(() => {
     if (canSave) chat.dispatch({ type: 'answerSecretRequest', requestId: id, secret, name });
-  };
+  });
   const error = str(card, 'error');
   const reply = replyInBar ? null : obj(card.reply);
   const replied = str(card, 'replied');
@@ -402,9 +406,9 @@ function SecretRequestCard({
         <ToneButton
           key='decline'
           kind='secondary'
-          label={str(card, 'declineLabel')}
+          label={declineLabel}
           disabled={busy}
-          onPress={() => chat.dispatch({ type: 'answerSecretRequest', requestId: id, decline: true })}
+          onPress={guard.press(() => chat.dispatch({ type: 'answerSecretRequest', requestId: id, decline: true }))}
         />,
         <ToneButton
           key='save'

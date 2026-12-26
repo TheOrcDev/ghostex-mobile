@@ -12,6 +12,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph } from './icons';
 import {
   SINGLE_LINE_CARD,
@@ -242,6 +243,7 @@ export function AskOption({
   const showDetail = detail !== undefined && detail.length > 0 && detail !== label;
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityLabel={label}
       accessibilityState={{ checked: picked, disabled: !enabled }}
@@ -323,6 +325,7 @@ export function PrimaryButton({
   const styles = useStyles();
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled === true }}

@@ -19,6 +19,7 @@
 import { Children, cloneElement, isValidElement, useMemo, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { ANSWER_TOUCH } from '../../../chat/native/cards/AnswerGuard';
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { colorOver, colorWithOpacity, GhostexPalette, GhostexRadii, SidebarPalette } from '../../../theme/palette';
 import { readableSecondaryText } from '../../../theme/sidebarAppearance';
@@ -80,6 +81,7 @@ export function DialogButton({
   const off = disabled || busy;
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: off, busy }}

@@ -30,6 +30,7 @@ export default function EasyConnectFallbackAsk() {
       confirmLabel={EasyConnectFallbackCopy.yes}
       cancelLabel={EasyConnectFallbackCopy.no}
       equalButtons
+      asksAbout={machine.id}
       onConfirm={() => answerFallbackAsk(machine.id, true)}
       onCancel={() => answerFallbackAsk(machine.id, false)}
       onDismiss={() => dismissFallbackAsk(machine.id)}

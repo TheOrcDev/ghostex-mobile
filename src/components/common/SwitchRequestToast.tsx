@@ -23,6 +23,7 @@ import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
 import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { ANSWER_TOUCH, useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { openAgentPage } from '../../notifications/agentPages';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
@@ -57,6 +58,9 @@ export default function SwitchRequestToast() {
 
   const shownTitle = useWasmMaskedText(active?.request.title ?? '');
   const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
+  // Always answers for every later page too, so it waits; Open opens this one alone and goes at once. The toast is over
+  // every screen while it shows.
+  const always = useAnswerGuard(active === null ? '' : `${active.machineId}:${active.request.id}`, ['Always'], true);
   if (active === null) return null;
 
   const { machineId, request } = active;
@@ -202,9 +206,10 @@ export default function SwitchRequestToast() {
           </Pressable>
           {pageOpen && record !== undefined ? (
             <Pressable
+              {...ANSWER_TOUCH}
               accessibilityRole="button"
               accessibilityHint="Opens it, and opens this computer's agent pages without asking from now on"
-              onPress={alwaysAccept}
+              onPress={always.press(alwaysAccept)}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
               testID="switch-request-always"
             >

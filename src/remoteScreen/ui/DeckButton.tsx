@@ -8,6 +8,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native';
 
+import { ANSWER_TOUCH } from '../../chat/native/cards/AnswerGuard';
 import type { Appearance } from '../../theme/useAppearance';
 import { RemoteScreenIcon, type RemoteScreenIconName } from './icons';
 import {
@@ -60,6 +61,7 @@ export function DeckButton({
 
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

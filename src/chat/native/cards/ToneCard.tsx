@@ -9,6 +9,7 @@
 import { isValidElement, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans } from './ApprovalText';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
@@ -256,6 +257,7 @@ export function ToneButton({
   const border = kind === 'primary' ? P.controlPrimary : 'transparent';
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       disabled={disabled === true}
@@ -288,6 +290,7 @@ export function ToneDismiss({ onPress }: { onPress: () => void }) {
   const P = useTranscriptTheme();
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel="Dismiss"
       hitSlop={8}

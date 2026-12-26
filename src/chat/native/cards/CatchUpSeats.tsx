@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { GhostexRadii } from '../../../theme/palette';
 
 export type CatchUpSeat = {
@@ -50,6 +51,7 @@ export function CatchUpSeats({
         const off = seat.onPress === undefined;
         return (
           <Pressable
+            {...ANSWER_TOUCH}
             key={place}
             accessibilityRole="button"
             accessibilityLabel={seat.says ?? seat.label}

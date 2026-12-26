@@ -83,6 +83,7 @@ import type { MachineRecord } from '../../machines/store';
 import { runSessionCommand } from '../../sessions/sessionCommands';
 import { useSettingsStore } from '../../settings/store';
 import { SidebarPalette } from '../../theme/palette';
+import { ANSWER_TOUCH, useAnswerGuard } from './cards/AnswerGuard';
 import { Glyph } from './composer/icons';
 import { Sheet } from './composer/Sheet';
 import { stageComposerInsert } from './sessionShell';
@@ -245,6 +246,11 @@ export default function SessionLinksSheet({
       link.label,
     ]),
   );
+  // The heading's Clean up and Keep answer for every worktree, so one more is another question. Folded, a worktree's
+  // own two are out of sight.
+  const worktrees = merged.items.map((item) => `${item.projectId}:${item.sessionId}:${item.branch}`);
+  const allGuard = useAnswerGuard('worktrees', worktrees, visible);
+  const rowGuard = useAnswerGuard('worktrees', worktrees, visible && !folded.includes('mergedWorktrees'));
   if (linksHidden || published === undefined) return null;
   const links = sessionLinksWithoutRemoved(published, removing);
 
@@ -873,11 +879,13 @@ export default function SessionLinksSheet({
               mergedCount > 0 ? (
                 <View style={styles.sectionActions}>
                   <Pressable
+                    {...ANSWER_TOUCH}
+                    key="cleanUp"
                     accessibilityRole="button"
                     accessibilityLabel="Clean up"
                     accessibilityHint={SessionCopy.cleanUpAllHint(mergedCount)}
                     hitSlop={4}
-                    onPress={() => answerCleanupThreads('cleanUp')}
+                    onPress={allGuard.press(() => answerCleanupThreads('cleanUp'))}
                     style={({ pressed }) => [
                       styles.mergedActionButton,
                       pressed && { backgroundColor: P.neutralFillPressed },
@@ -886,11 +894,13 @@ export default function SessionLinksSheet({
                     <Text style={styles.mergedActionText}>Clean up</Text>
                   </Pressable>
                   <Pressable
+                    {...ANSWER_TOUCH}
+                    key="keep"
                     accessibilityRole="button"
                     accessibilityLabel="Keep"
                     accessibilityHint={SessionCopy.keepWorktreesHint}
                     hitSlop={4}
-                    onPress={() => answerCleanupThreads('keep')}
+                    onPress={allGuard.press(() => answerCleanupThreads('keep'))}
                     style={({ pressed }) => [
                       styles.mergedGhostButton,
                       pressed && { backgroundColor: P.neutralFillPressed },
@@ -917,10 +927,12 @@ export default function SessionLinksSheet({
                     </View>
                     <View style={styles.rowActions}>
                       <Pressable
+                        {...ANSWER_TOUCH}
+                        key="cleanUp"
                         accessibilityRole="button"
                         accessibilityLabel={`Clean up ${item.branch}`}
                         hitSlop={ROW_BUTTON_HIT_SLOP}
-                        onPress={() => answerCleanupWorktree(item, 'cleanUp')}
+                        onPress={rowGuard.press(() => answerCleanupWorktree(item, 'cleanUp'))}
                         style={({ pressed }) => [
                           styles.worktreeIconButton,
                           pressed && { backgroundColor: P.neutralFillPressed },
@@ -929,10 +941,12 @@ export default function SessionLinksSheet({
                         <ChipGlyph glyph="cleanUp" color={P.foreground} size={13} />
                       </Pressable>
                       <Pressable
+                        {...ANSWER_TOUCH}
+                        key="keep"
                         accessibilityRole="button"
                         accessibilityLabel={`Keep ${item.branch}`}
                         hitSlop={ROW_BUTTON_HIT_SLOP}
-                        onPress={() => answerCleanupWorktree(item, 'keep')}
+                        onPress={rowGuard.press(() => answerCleanupWorktree(item, 'keep'))}
                         style={({ pressed }) => [
                           styles.worktreeIconButton,
                           pressed && { backgroundColor: P.neutralFillPressed },

@@ -7,11 +7,13 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
 import PairingCode from '../components/security/PairingCode';
@@ -165,30 +167,11 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
             <PairingCode pin={pin} words={words} size="card" />
             {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
-            {/* Deny, then Approve, as on the computer (the approval cards page). */}
             <View style={styles.buttons}>
-              <SetupButton
-                small
-                label={ApprovalsCopy.deny}
-                disabled={busy !== null}
-                onPress={() => void decide(request, false)}
-              />
-              {(request.choices ?? []).map((choice) => (
-                <SetupButton
-                  key={choice.id}
-                  small
-                  label={choice.label}
-                  disabled={busy !== null || !hasApproverKey()}
-                  onPress={() => void decide(request, true, choice.id)}
-                />
-              ))}
-              <SetupButton
-                small
-                variant="primary"
-                label={request.approveLabel ?? ApprovalsCopy.approve}
-                busy={busy === request.id}
-                disabled={busy !== null || !hasApproverKey()}
-                onPress={() => void decide(request, true)}
+              <RequestAnswers
+                request={request}
+                busy={busy}
+                onDecide={(approve, choice) => void decide(request, approve, choice)}
               />
             </View>
           </View>
@@ -196,6 +179,55 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
         })}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * Deny, then the request's own choices and Approve, as on the computer (the approval cards page). `busy`: the request
+ * being answered, which locks all.
+ */
+function RequestAnswers({
+  request,
+  busy,
+  onDecide,
+}: {
+  request: ApprovalRequest;
+  busy: string | null;
+  onDecide: (approve: boolean, choice?: string) => void;
+}) {
+  const choices = request.choices ?? [];
+  const approveLabel = request.approveLabel ?? ApprovalsCopy.approve;
+  const guard = useAnswerGuard(
+    request.id,
+    [ApprovalsCopy.deny, ...choices.flatMap((choice) => [choice.id, choice.label]), approveLabel],
+    useIsFocused(),
+  );
+  return (
+    <>
+      <SetupButton
+        small
+        label={ApprovalsCopy.deny}
+        disabled={busy !== null}
+        onPress={guard.press(() => onDecide(false))}
+      />
+      {choices.map((choice) => (
+        <SetupButton
+          key={choice.id}
+          small
+          label={choice.label}
+          disabled={busy !== null || !hasApproverKey()}
+          onPress={guard.press(() => onDecide(true, choice.id))}
+        />
+      ))}
+      <SetupButton
+        small
+        variant="primary"
+        label={approveLabel}
+        busy={busy === request.id}
+        disabled={busy !== null || !hasApproverKey()}
+        onPress={guard.press(() => onDecide(true))}
+      />
+    </>
   );
 }
 

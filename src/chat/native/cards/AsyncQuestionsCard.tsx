@@ -12,8 +12,10 @@ import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
 import { AddPicturesButton, AnswerPictureTiles, useAnswerPictures } from '../composer/answerPictures';
 import { answerWords, withWords, wordsOffset } from '../composer/answerText';
+import { useAnswerGuard } from './AnswerGuard';
 import { Glyph } from './icons';
 import { ErrorLine } from './ErrorLine';
+import { arr, obj } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { CardButton, ChoiceRow, Spinner } from './primitives';
 import { useEchoedText } from './useEchoedText';
@@ -27,6 +29,10 @@ export function AsyncQuestionsCard({ chat, document }: { chat: RustChat; documen
   const state = document.asyncQuestions;
   const question = state?.question;
   const key = question?.key ?? '';
+  const options = question?.options ?? [];
+  // Folded, the answers are out of sight, so they wait from the moment the card is opened.
+  const guard = useAnswerGuard(`${key}:${state?.collapsed}`, arr(obj(question)?.realOptions ?? options).map(String));
+  const send = guard.press(() => dispatch({ type: 'asyncQuestionSend' }));
   const report = useCallback((text: string) => dispatch({ type: 'asyncQuestionText', key, text }), [dispatch, key]);
   const [answer, setAnswer] = useEchoedText(key, state?.draft?.other ?? '', report);
   const answerRef = useRef(answer);
@@ -55,7 +61,6 @@ export function AsyncQuestionsCard({ chat, document }: { chat: RustChat; documen
   const collapsed = state.collapsed;
   const count = state.count || 1;
   const busy = state.disabled;
-  const options = question.options ?? [];
   const inputLocked = state.submitting || state.loading;
 
   const header = (
@@ -97,11 +102,11 @@ export function AsyncQuestionsCard({ chat, document }: { chat: RustChat; documen
             <View style={styles.options}>
               {options.map((option, optionIndex) => (
                 <ChoiceRow
-                  key={optionIndex}
+                  key={`${optionIndex}`}
                   label={option}
                   selected={state.selected.includes(optionIndex)}
                   disabled={busy}
-                  onPress={() => dispatch({ type: 'asyncQuestionOption', key, index: optionIndex })}
+                  onPress={guard.press(() => dispatch({ type: 'asyncQuestionOption', key, index: optionIndex }))}
                 />
               ))}
             </View>
@@ -119,7 +124,7 @@ export function AsyncQuestionsCard({ chat, document }: { chat: RustChat; documen
               multiline
               submitBehavior="submit"
               returnKeyType="send"
-              onSubmitEditing={() => dispatch({ type: 'asyncQuestionSend' })}
+              onSubmitEditing={send}
               placeholder={
                 options.length > 0
                   ? state.selected.length > 0
@@ -165,15 +170,17 @@ export function AsyncQuestionsCard({ chat, document }: { chat: RustChat; documen
             ) : null}
             <View style={styles.spacer} />
             <CardButton
+              key="skip"
               label="Skip"
               tint={P.primary}
               disabled={busy}
-              onPress={() => dispatch({ type: 'asyncQuestionSkip' })}
+              onPress={guard.press(() => dispatch({ type: 'asyncQuestionSkip' }))}
             />
             <CardButton
+              key="send"
               label={state.submitting ? 'Sending…' : 'Send answer'}
               disabled={busy || state.answer.trim().length === 0}
-              onPress={() => dispatch({ type: 'asyncQuestionSend' })}
+              onPress={send}
             />
           </View>
         </ScrollView>

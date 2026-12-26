@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Pressable, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { FoldChevron } from '../transcript/foldChevron';
@@ -154,7 +155,12 @@ export function ChoiceRow({
       accessibilityState={{ selected, disabled: disabled === true }}
       disabled={disabled === true || onPress === undefined}
       onPress={onPress}
-      {...(singleLine === true ? { onLongPress: () => setRevealed(true), onPressOut: () => setRevealed(false) } : {})}
+      {...ANSWER_TOUCH}
+      onLongPress={singleLine === true ? () => setRevealed(true) : undefined}
+      onPressOut={(event) => {
+        ANSWER_TOUCH.onPressOut(event);
+        setRevealed(false);
+      }}
       style={({ pressed }) => [
         styles.choice,
         dense && styles.choiceDense,
@@ -224,6 +230,7 @@ export function CardButton({
   const P = useTranscriptTheme();
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled === true }}

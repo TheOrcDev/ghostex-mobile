@@ -38,6 +38,7 @@
 
 import { coreText } from '../i18n/coreText';
 import { PLAIN_COMPUTER } from '../machines/computerLook';
+import { useIsFocused } from '@react-navigation/native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
@@ -55,6 +56,7 @@ import { accountsDeepLink } from '../app/deepLinkHandler';
 import { navigationRef, openDeepLink } from '../app/deepLinks';
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { ANSWER_TOUCH, useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import BottomSheet from '../components/common/BottomSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
@@ -403,6 +405,7 @@ const Row = memo(function Row({
   appearance,
   ink,
   held,
+  place,
   onOpen,
   onCheck,
   onMenu,
@@ -413,6 +416,8 @@ const Row = memo(function Row({
   appearance: Appearance;
   ink: RowInk;
   held: boolean;
+  /** Where the card stands in the list, for one with Remove while the list is in sight; null for every other. */
+  place: string | null;
   onOpen: (row: PanelRow) => void;
   onCheck: (row: PanelRow) => void;
   onMenu: (row: PanelRow, frame: MenuAnchor) => void;
@@ -427,6 +432,8 @@ const Row = memo(function Row({
     [row],
   );
   const maskText = useWasmMaskedTexts(labelInputs, { chat: true });
+  // With its place: once the list has moved, another card may stand under the finger.
+  const guard = useAnswerGuard(row.key, [row.removeDevice?.id ?? '', place ?? ''], place !== null);
   return (
     <Pressable
       ref={ref}
@@ -469,6 +476,7 @@ const Row = memo(function Row({
           <View style={styles.cardButtons}>
             {row.removeDevice !== undefined ? (
               <Pressable
+                {...ANSWER_TOUCH}
                 accessibilityRole="button"
                 accessibilityLabel={NotificationsCopy.feed.removeDeviceLabel(
                   maskText(row.removeDevice.name),
@@ -476,7 +484,7 @@ const Row = memo(function Row({
                 )}
                 testID={`attention-row-remove-${row.id}`}
                 hitSlop={6}
-                onPress={() => onRemove(row)}
+                onPress={guard.press(() => onRemove(row))}
                 style={({ pressed }) => [
                   styles.cardTextButton,
                   { backgroundColor: colorWithOpacity(appearance.foreground, pressed ? 20 : 10) },
@@ -947,21 +955,30 @@ export default function AttentionList({
   ].filter((section) => section.data.length > 0);
 
   const heldKey = menu?.row.key ?? null;
+  const inSight = useIsFocused();
+  // What stands above the unread and above the read cards; a change of it moves them.
+  const aboveUnread = [notices.length, panel.offlineNotice, failed].join(':');
+  const aboveRead = `${aboveUnread}:${panel.unread.length}`;
   const renderItem = useCallback(
-    ({ item }: SectionListRenderItemInfo<PanelRow, Section>) => (
+    ({ item, index, section }: SectionListRenderItemInfo<PanelRow, Section>) => (
       <Row
         row={item}
         now={now}
         appearance={appearance}
         ink={item.read ? inks.plain : inks.emphasis}
         held={heldKey === item.key}
+        place={
+          item.removeDevice !== undefined && inSight
+            ? `${index}:${section.key === 'read' ? aboveRead : aboveUnread}`
+            : null
+        }
         onOpen={open}
         onCheck={check}
         onMenu={showMenu}
         onRemove={remove}
       />
     ),
-    [now, appearance, inks, heldKey, open, check, showMenu, remove],
+    [now, appearance, inks, heldKey, inSight, aboveUnread, aboveRead, open, check, showMenu, remove],
   );
   const renderSectionHeader = useCallback(
     ({ section }: { section: SectionListData<PanelRow, Section> }) => (

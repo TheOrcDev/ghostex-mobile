@@ -7,10 +7,12 @@
  * (Ghostex repo); apps/desktop/src/app/voice_agent/panel_confirm_card.rs draws the same card on the computer.
  */
 
+import { useIsFocused } from '@react-navigation/native';
 import { useMemo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../broadcast/Masked';
+import { ANSWER_TOUCH, useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { VoiceStopCardCopy } from '../copy/voiceStopCard';
 import { GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -21,6 +23,9 @@ export function VoiceStopCard() {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const card = useVoiceStore((state) => (state.phase === 'live' ? state.stopCard : null));
+  // A newer card puts other chats in the same place, and what a Stop sends names only its chat.
+  const chats = card?.choices.map((choice) => choice.session) ?? [];
+  const guard = useAnswerGuard(card?.id ?? '', chats, useIsFocused());
   if (card === null) return null;
   const one = card.choices.length === 1;
   const busy = card.stopping !== null;
@@ -39,23 +44,27 @@ export function VoiceStopCard() {
   );
   const stop = (choice: VoiceStopChoice) => (
     <Pressable
+      {...ANSWER_TOUCH}
+      key="stop"
       accessibilityRole="button"
       accessibilityLabel={one ? VoiceStopCardCopy.stop : `${VoiceStopCardCopy.stop} ${choice.title}`}
       accessibilityState={{ disabled: busy, busy: card.stopping === choice.session }}
       disabled={busy}
       style={({ pressed }) => [styles.button, one && styles.wide, styles.stop, (pressed || busy) && styles.dimmed]}
-      onPress={() => void answerStopCard(choice)}
+      onPress={guard.press(() => void answerStopCard(choice))}
     >
       <Text style={[styles.buttonText, styles.stopText]}>{VoiceStopCardCopy.stop}</Text>
     </Pressable>
   );
   const cancel = (
     <Pressable
+      {...ANSWER_TOUCH}
+      key="cancel"
       accessibilityRole="button"
       accessibilityState={{ disabled: busy }}
       disabled={busy}
       style={({ pressed }) => [styles.button, styles.wide, (pressed || busy) && styles.dimmed]}
-      onPress={() => void answerStopCard(null)}
+      onPress={guard.press(() => void answerStopCard(null))}
     >
       <Text style={styles.buttonText}>{VoiceStopCardCopy.cancel}</Text>
     </Pressable>

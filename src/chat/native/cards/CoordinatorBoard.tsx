@@ -30,12 +30,13 @@ import type { ChatDocument } from '../../rust/document';
 import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
 import { SidebarPalette } from '../../../theme/palette';
+import { ANSWER_TOUCH, useAnswerGuard } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import type { TablerIconComponent } from '../../../assets/tablerIcons.generated';
 import { TagGlyph } from '../../../components/sessions/icons';
 import { gitHostTerms, resolveGitHostProvider } from '../../../contract/gitProvider';
 import { customSessionTagIcon, sessionTagIcon } from '../../../contract/sessionTags';
-import { arr, asJson, isTrue, num, obj, str } from './json';
+import { arr, asJson, isTrue, num, obj, realStr, str } from './json';
 import { animateNextFold } from '../transcript/foldMotion';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
@@ -52,6 +53,7 @@ import {
   TextArea,
   WorkAnswerLine,
   WorkDescription,
+  askIdentity,
   openWorkReply,
   snoozeChoiceSpoken,
   type WorkMenuRow,
@@ -414,6 +416,7 @@ function segmentWidth(label: string, marks: number, fontScale: number): number {
  * (`onChoose`), so none is cut; once one is given only that one shows. `room` is the line's width.
  */
 function ClosedAnswers({
+  card,
   answers,
   reply,
   replied,
@@ -424,6 +427,8 @@ function ClosedAnswers({
   room,
   lead,
 }: {
+  /** The question these answers belong to (`askIdentity`). */
+  card: string;
   answers: Record<string, unknown>[];
   reply: Record<string, unknown> | null;
   replied: string;
@@ -438,6 +443,10 @@ function ClosedAnswers({
   const styles = useStyles();
   const P = useTranscriptTheme();
   const { fontScale } = useWindowDimensions();
+  const guard = useAnswerGuard(
+    card,
+    answers.map((answer) => realStr(answer, 'label')),
+  );
   const given = answers.some((answer) => isTrue(answer, 'picked'));
   const locked = answers.some((answer) => isTrue(answer, 'locked') || isTrue(answer, 'picked'));
   const replyWords = replied.length > 32 ? `${replied.slice(0, 31).trimEnd()}…` : replied;
@@ -510,6 +519,7 @@ function ClosedAnswers({
   );
   const answerSegment = (answer: Record<string, unknown>, answerIndex: number) => (
     <Pressable
+      {...ANSWER_TOUCH}
       key={`answer:${answerIndex}`}
       accessibilityRole="button"
       accessibilityLabel={
@@ -519,10 +529,10 @@ function ClosedAnswers({
       }
       disabled={isTrue(answer, 'locked')}
       hitSlop={{ top: 10, bottom: 10 }}
-      onPress={() => {
+      onPress={guard.press(() => {
         const answerCommand = obj(answer.command);
         if (answerCommand !== null) dispatch(asJson(answerCommand) as unknown as UserAction);
-      }}
+      })}
       style={[
         styles.answer,
         answerIndex > 0 && styles.answerDivider,
@@ -1056,6 +1066,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                   const answerRecords = answers
                     .map(obj)
                     .filter((answer): answer is Record<string, unknown> => answer !== null);
+                  const ask = askIdentity(key, realStr(row, 'title'), answerRecords);
                   // A thread waiting on a relayed approval shows that card's buttons in place of its
                   // chips (desktop `board_relay_buttons`; the user's Q1297). Also match a thread-wait
                   // dock row's target thread (`dock.open.sessionId`) and `row.sessionId`.
@@ -1317,6 +1328,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                             ) : inlineAnswerLine ? (
                               <View style={styles.flex}>
                                 <WorkAnswerLine
+                                  card={ask}
                                   answers={answerRecords}
                                   reply={reply}
                                   replied={str(row, 'replied')}
@@ -1341,6 +1353,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                               <>
                                 {/* A Work panel ask names the work it belongs to before its answers (gx-chat-core work_panel.rs). */}
                                 <ClosedAnswers
+                                  card={ask}
                                   lead={str(row, 'lead')}
                                   answers={answerRecords}
                                   reply={reply}
@@ -1413,8 +1426,21 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                               </View>
                             ) : null}
                           </View>
-                          {expanded || inlineAnswerLine || closedAnswerLine ? null : (
+                          {expanded || inlineAnswerLine || closedAnswerLine ? null : relayed === null ? (
                             <Text style={styles.age}>{rowAge}</Text>
+                          ) : (
+                            // The room of the longest age, so an age that grows by itself never changes the answers'
+                            // shape (`BoardRelayButtons`) just as a finger lands on one.
+                            <View style={styles.ageRoom}>
+                              <Text
+                                style={[styles.age, styles.ageLongest]}
+                                accessibilityElementsHidden
+                                importantForAccessibility="no-hide-descendants"
+                              >
+                                yesterday
+                              </Text>
+                              <Text style={styles.age}>{rowAge}</Text>
+                            </View>
                           )}
                         </ChipArea>
                       )}
@@ -1430,6 +1456,7 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                           {/* Its answers with Reply after a divider, or Reply or Open alone, drawn by
                               the dock's own code (desktop `board_card_buttons`). */}
                           <WorkAnswerLine
+                            card={ask}
                             answers={answerRecords}
                             reply={reply}
                             replied={str(row, 'replied')}
@@ -1666,6 +1693,9 @@ const useStyles = themedStyles((P) => ({
     fontSize: PROSE_SIZE - 2,
     fontVariant: ['tabular-nums'],
   },
+  ageRoom: { alignItems: 'flex-end' },
+  // Takes its width only, never seen (the chat core's `age_label` has no longer word).
+  ageLongest: { height: 0, opacity: 0 },
   agentButton: {
     width: 26,
     height: 26,
