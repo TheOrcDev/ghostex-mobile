@@ -266,8 +266,9 @@ async function plannedReset(
 }
 
 /**
- * An upload the phone gave up on (`uploadOverLink`'s deadline) still runs natively and holds its slot until its
- * connection ends: the same planned reset as a stuck close, under the same rules, not counting that upload as running.
+ * An upload the phone gave up on (`uploadOverLink`'s deadline, `posixUpload.ts` without progress) still runs natively
+ * and holds its slot until its connection ends: the same planned reset as a stuck close, under the same rules, not
+ * counting that upload as running.
  */
 export async function resetAfterAbandonedUpload(machineId: string, now = Date.now()): Promise<void> {
   const active = handlers;

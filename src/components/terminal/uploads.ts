@@ -1,7 +1,10 @@
 import {
   execRemoteScript,
+  localFileSize,
   OwnUploadError,
+  remoteEnvironment,
   remoteUploadPath,
+  reprobeEnvironment,
   uploadOverLink,
   type RemoteScript,
 } from '../../remote/commands';
@@ -9,18 +12,31 @@ import { windowsAttachmentPath } from '../../remote/files';
 import { afterMarker, FULL_PATH, REMOTE_PATH_MARKER } from '../../remote/loginText';
 /**
  * File attach & send flow (terminal-screen.md §5):
- * document picker (Files) or image picker (photo library) → remote temp path
- * via `GhostexNative.exec` (exact script from the spec, sanitized filename) →
- * SFTP upload → insert `[<title>](<remotePath>)` into the terminal, where
+ * document picker (Files) or image picker (photo library) → the file in the
+ * computer's temp folder under its sanitized name (`sendFileToComputer`) →
+ * insert `[<title>](<remotePath>)` into the terminal, where
  * title = "Image #N" / "File #N" with module-scoped per-kind counters. Both
  * pickers share the same post-pick pipeline; only the source differs.
  */
 
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import { Platform } from 'react-native';
 
 import { logAppEvent } from '../../app/appLog';
+import { keepScreenOn } from '../../app/keepScreenOn';
 import { UploadFailedCopy } from '../../copy/terminal';
+import { isDemoMachineId } from '../../demo/identity';
+import { pairingEpoch, samePairing } from '../../machines/pairingEpoch';
+import { RECEIVE_EXIT, type ReceiveFolder } from '../../remote/posixReceive';
+import {
+  connectionGone,
+  IN_PIECES_ABOVE_BYTES,
+  NoRoomError,
+  NotReceivedError,
+  sendFileInPieces,
+  uploadRefused,
+} from '../../remote/posixUpload';
 import { sendNamedText } from '../../terminal/notSentText';
 
 const REMOTE_PATH_EXEC_TIMEOUT_MS = 20000;
@@ -59,7 +75,7 @@ export function remoteAttachmentPathScript(sanitizedFilename: string): string {
  * over HTTP, so their chat attachments are written by saveSessionChatImage /
  * saveSessionChatAttachment into the resolved Ghostex data directory's `i`
  * and `f` folders on the machine that runs the session. The phone has no HTTP
- * path to gxserver and SFTPs the bytes itself, so it stages
+ * path to gxserver and sends the bytes itself, so it stages
  * the same two directories with the same naming instead of dropping chat
  * attachments in the terminal flow's temp directory — the reference the agent
  * receives has to name a stable Ghostex path, not a file the OS may reap.
@@ -141,7 +157,7 @@ export function remoteSessionChatUploadPathScript(directory: 'i' | 'f', prefix: 
   ].join('\n');
 }
 
-/** file:// URI → local filesystem path for the native SFTP upload. */
+/** file:// URI → local filesystem path. */
 export function localPathFromUri(uri: string): string {
   const withoutScheme = uri.startsWith('file://') ? uri.slice('file://'.length) : uri;
   try {
@@ -179,7 +195,7 @@ async function inStep<T>(step: UploadStep, run: () => Promise<T>): Promise<T> {
 }
 
 /** Runs the path script on the computer and answers the path it printed; any failure is the path step's. */
-export async function makeRemoteUploadPath(machineId: string, script: RemoteScript): Promise<string> {
+async function makeRemoteUploadPath(machineId: string, script: RemoteScript): Promise<string> {
   const exec = await inStep('path', () => execRemoteScript(machineId, script, REMOTE_PATH_EXEC_TIMEOUT_MS));
   const remotePath = afterMarker(exec.stdout, REMOTE_PATH_MARKER, FULL_PATH) ?? '';
   if (exec.exitCode !== 0 || remotePath.length === 0) {
@@ -193,10 +209,83 @@ export async function makeRemoteUploadPath(machineId: string, script: RemoteScri
 }
 
 /** Sends the phone file at `localUri` to `remotePath` on the computer; any failure is the send step's. */
-export function sendUploadBytes(machineId: string, localUri: string, remotePath: string): Promise<void> {
+function sendUploadBytes(machineId: string, localUri: string, remotePath: string): Promise<void> {
   return inStep('send', async () =>
     uploadOverLink(machineId, localPathFromUri(localUri), await remoteUploadPath(machineId, remotePath)),
   );
+}
+
+/** Where a picked file goes on the computer, for both ways there. */
+export type UploadTarget = {
+  /** A large file from the iPhone to a Mac or Linux computer: its folder, and its name as `<head><tail>`. */
+  readonly folder: ReceiveFolder;
+  readonly head: string;
+  readonly tail: string;
+  /** Everywhere else: makes the file's path, the same folder and name, before its bytes are sent there. */
+  readonly pathScript: RemoteScript;
+};
+
+/** The step's failure when the computer was paired again since the user picked the file. */
+export function assertPairedSince(machineId: string, epoch: number): void {
+  if (!samePairing(machineId, epoch)) throw new UploadStepError('send', connectionGone(machineId));
+}
+
+/**
+ * Sends the phone file at `localUri` to the computer and answers its path there; a failed step throws an
+ * `UploadStepError`. `epoch` is the entry's pairing when the user picked the file: a file picked for one computer never
+ * goes to another one paired since. The path joins `fileNames` once known. The iPhone's screen stays on while a large
+ * file goes: once it locks, iOS stops the app and the upload with it.
+ */
+export async function sendFileToComputer(
+  machineId: string,
+  epoch: number,
+  localUri: string,
+  target: UploadTarget,
+  fileNames: string[],
+): Promise<string> {
+  const large = Platform.OS === 'ios' && (localFileSize(localPathFromUri(localUri)) ?? 0) > IN_PIECES_ABOVE_BYTES;
+  if (large) keepScreenOn(target, true);
+  try {
+    let remotePath = large ? await sendInPieces(machineId, epoch, localUri, target) : null;
+    if (remotePath === null) {
+      assertPairedSince(machineId, epoch);
+      remotePath = await makeRemoteUploadPath(machineId, target.pathScript);
+      fileNames.push(remotePath);
+      assertPairedSince(machineId, epoch);
+      await sendUploadBytes(machineId, localUri, remotePath);
+    } else {
+      fileNames.push(remotePath);
+    }
+    // Its reference is for the computer the file was picked for.
+    assertPairedSince(machineId, epoch);
+    return remotePath;
+  } finally {
+    if (large) keepScreenOn(target, false);
+  }
+}
+
+/** A large file's way from the iPhone to a Mac or Linux computer (`posixUpload.ts`); null where it goes another way. */
+async function sendInPieces(
+  machineId: string,
+  epoch: number,
+  localUri: string,
+  { folder, head, tail }: UploadTarget,
+): Promise<string | null> {
+  if (isDemoMachineId(machineId)) return null;
+  const computer = await inStep('path', () => remoteEnvironment(machineId));
+  if (computer.kind !== 'posix') return null;
+  try {
+    return await sendFileInPieces({ machineId, epoch, localPath: localPathFromUri(localUri), folder, head, tail });
+  } catch (error) {
+    if (error instanceof NoRoomError) {
+      throw new UploadStepError('path', error, { exitCode: RECEIVE_EXIT.noRoom, stderr: error.stderr });
+    }
+    if (!(error instanceof NotReceivedError)) throw new UploadStepError('send', error);
+    // The kind of computer is remembered over connections; this one may run Windows by now.
+    const now = await reprobeEnvironment(machineId).catch(() => computer);
+    if (now.kind !== 'posix') return null;
+    throw new UploadStepError('send', uploadRefused(error.exitCode));
+  }
 }
 
 /** Where a failed upload started, as its app log entry says. */
@@ -321,8 +410,8 @@ export type AttachmentUploadResult = 'sent' | 'linkNotSent' | 'cancelled';
 export type AttachmentReferenceSink = (reference: string) => Promise<void>;
 
 /**
- * Everything after a picker hands back one local asset: stage the remote path,
- * upload the bytes, and deliver the markdown-style reference. Shared by the
+ * Everything after a picker hands back one local asset: send it to the
+ * computer and deliver the markdown-style reference. Shared by the
  * document-picker and photo-library entry points so both produce identical
  * references and share the per-kind title counters. A failed step is logged
  * once and thrown as an `UploadStepError`.
@@ -333,16 +422,19 @@ async function sendPickedAttachment(
   picked: { localUri: string; name: string; isImage: boolean },
   deliver?: AttachmentReferenceSink,
 ): Promise<AttachmentUploadResult> {
+  const epoch = pairingEpoch(machineId);
   const sanitized = sanitizeAttachmentFilename(picked.name);
   // This upload's own names, kept out of its log entry (`logUploadFailure`); its path on the computer once known.
   const fileNames = [picked.name, sanitized, picked.localUri, localPathFromUri(picked.localUri)];
   try {
-    const remotePath = await makeRemoteUploadPath(machineId, {
-      posix: remoteAttachmentPathScript(sanitized),
-      powershell: windowsAttachmentPath(sanitized),
-    });
-    fileNames.push(remotePath);
-    await sendUploadBytes(machineId, picked.localUri, remotePath);
+    const target: UploadTarget = {
+      folder: 't',
+      // Six random characters, as the path script's mktemp puts there.
+      head: `upload-${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}-`,
+      tail: sanitized,
+      pathScript: { posix: remoteAttachmentPathScript(sanitized), powershell: windowsAttachmentPath(sanitized) },
+    };
+    const remotePath = await sendFileToComputer(machineId, epoch, picked.localUri, target, fileNames);
 
     const title = picked.isImage ? `Image #${++imageCounter}` : `File #${++fileCounter}`;
     const reference = `[${title}](${remotePath})`;

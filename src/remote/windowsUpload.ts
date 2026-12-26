@@ -12,8 +12,8 @@
  * (`stdinBase64Bytes`: the `[Console]::In` read hangs when the bytes come late); each piece is bounded by that
  * command's own deadline and checked against the length the computer reports. Android uses it too, so both phones
  * send the same way to Windows.
- * SEE-ALSO: src/remote/linuxUpload.ts (Android to Linux, the same pieces); modules/ghostex-native/ios/SSH/SSHUpload.swift
- * (the native upload the iPhone keeps for macOS and Linux).
+ * SEE-ALSO: src/remote/linuxUpload.ts (Android to Linux, the same pieces), src/remote/posixUpload.ts (the iPhone's
+ * uploads to macOS and Linux, in pieces as well), modules/ghostex-native/ios/SSH/SSHUpload.swift (the native upload).
  */
 
 import { powershellCommand, powershellPrelude, powershellQuote, stdinBase64Bytes, windowsProcess } from './powershell';

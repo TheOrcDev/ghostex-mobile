@@ -8,12 +8,12 @@ import { File } from 'expo-file-system';
 
 import { logAppEvent } from '../app/appLog';
 import {
+  assertPairedSince,
   localPathFromUri,
   logUploadFailure,
-  makeRemoteUploadPath,
   remoteSessionChatUploadPathScript,
   sanitizeSessionChatAttachmentName,
-  sendUploadBytes,
+  sendFileToComputer,
   sessionChatImageExtension,
   uploadSizeText,
   UploadStepError,
@@ -21,6 +21,7 @@ import {
 } from '../components/terminal/uploads';
 import { ensureConnected } from '../inventory/client';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { samePairing } from '../machines/pairingEpoch';
 import { cachedRemoteEnvironment, type RemoteEnvironment } from '../remote/commands';
 import { windowsChatUploadPath } from '../remote/files';
 import { SESSION_CHAT_SUPPORTED_AGENT_IDS } from './session-chat-agents.generated';
@@ -50,39 +51,43 @@ export function isSessionChatSupportedAgent(agentId: string): boolean {
 const ATTACHMENT_FALLBACK_NAME = 'attachment.bin';
 
 /**
- * Stages a machine-side path in the Ghostex `i` or `f` folder and SFTPs a local file into it. Connecting first is part
- * of the path step; a failed step throws an `UploadStepError`. The staged path joins `fileNames` once known.
+ * Sends a local file to the Ghostex `i` or `f` folder on the machine. Connecting first is part of the path step; a
+ * failed step throws an `UploadStepError`. The file's path joins `fileNames` once known.
  */
 async function uploadStagedChatFile(
   machine: MachineConnectionTarget,
+  epoch: number,
   localUri: string,
   kind: 'image' | 'file',
   prefix: string,
   tail: string,
   fileNames: string[],
 ): Promise<string> {
+  assertPairedSince(machine.id, epoch);
   try {
     await ensureConnected(machine, { dialNow: true, reason: 'sending a file' });
   } catch (error) {
     throw new UploadStepError('path', error);
   }
-  const remotePath = await makeRemoteUploadPath(machine.id, {
-    posix: remoteSessionChatUploadPathScript(kind === 'image' ? 'i' : 'f', prefix, tail),
-    powershell: windowsChatUploadPath(kind === 'image' ? 'i' : 'f', prefix, tail),
-  });
-  fileNames.push(remotePath);
-  await sendUploadBytes(machine.id, localUri, remotePath);
-  return remotePath;
+  assertPairedSince(machine.id, epoch);
+  const folder = kind === 'image' ? 'i' : 'f';
+  const pathScript = {
+    posix: remoteSessionChatUploadPathScript(folder, prefix, tail),
+    powershell: windowsChatUploadPath(folder, prefix, tail),
+  };
+  return sendFileToComputer(machine.id, epoch, localUri, { folder, head: prefix, tail, pathScript }, fileNames);
 }
 
 /**
  * A file already on the phone (a picker or camera result) uploaded as a chat attachment; answers the
  * machine path. gxserver's image and attachment save endpoints have no CLI verb (base64 bytes on an
- * SSH command line would blow past ARG_MAX), so the file takes the terminal attach flow's route: stage
- * a path in the machine's Ghostex data directory (`i` for images, `f` for everything else, the
- * folders those endpoints use) and SFTP the file there. Used by the Rust chat host for the core's
+ * SSH command line would blow past ARG_MAX), so the file takes the terminal attach flow's route
+ * (`sendFileToComputer`) into the machine's Ghostex data directory (`i` for images, `f` for everything
+ * else, the folders those endpoints use). Used by the Rust chat host for the core's
  * `importNativeAttachments` request, which carries local paths. A failed attempt is logged once (`log`:
  * where it started, and whether it is tried again or was the retry) and thrown as an `UploadStepError`.
+ * `epoch` is the entry's pairing when the user picked the file. It has no default: read here, it would be the pairing
+ * at the time of the upload, and a file could go to a computer paired meanwhile.
  */
 export async function uploadSessionChatLocalFile(
   machine: MachineConnectionTarget,
@@ -90,6 +95,7 @@ export async function uploadSessionChatLocalFile(
   suggestedName: string | undefined,
   kind: 'image' | 'file',
   log: { origin: UploadOrigin; retry?: 'retried' | 'retry' } = { origin: 'chat' },
+  epoch: number,
 ): Promise<string> {
   const prefix = String(Date.now());
   const tail =
@@ -107,11 +113,13 @@ export async function uploadSessionChatLocalFile(
   const startedAt = Date.now();
   logAppEvent(`Upload: ${machine.id}: ${log.origin}: started (${uploadStartDetail(machine.id, localUri, kind)})`);
   try {
-    const remotePath = await uploadStagedChatFile(machine, localUri, kind, prefix, tail, fileNames);
+    const remotePath = await uploadStagedChatFile(machine, epoch, localUri, kind, prefix, tail, fileNames);
     logAppEvent(`Upload: ${machine.id}: ${log.origin}: sent in ${Math.round((Date.now() - startedAt) / 1000)} s`);
     return remotePath;
   } catch (error) {
-    if (error instanceof UploadStepError) logUploadFailure(machine.id, log.origin, error, fileNames, log.retry);
+    // Paired again since: no second try follows.
+    const retry = samePairing(machine.id, epoch) ? log.retry : undefined;
+    if (error instanceof UploadStepError) logUploadFailure(machine.id, log.origin, error, fileNames, retry);
     throw error;
   }
 }

@@ -42,6 +42,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
+import { keepScreenOn } from '../app/keepScreenOn';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
@@ -570,9 +571,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // Keep the display awake only while this terminal screen is active.
   useEffect(() => {
     const keepAwake = isFocused && settings.keepScreenOn;
-    void GhostexNative.setKeepScreenOn(keepAwake).catch(() => undefined);
+    keepScreenOn('terminal screen', keepAwake);
     return () => {
-      if (keepAwake) void GhostexNative.setKeepScreenOn(false).catch(() => undefined);
+      if (keepAwake) keepScreenOn('terminal screen', false);
     };
   }, [isFocused, settings.keepScreenOn]);
 

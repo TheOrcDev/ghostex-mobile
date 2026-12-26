@@ -27,6 +27,7 @@ import {
 } from './core-types';
 
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { pairingEpoch, samePairing } from '../../machines/pairingEpoch';
 import { uploadSessionChatLocalFile } from '../session-chat-helpers';
 import type { UploadOrigin } from '../../components/terminal/uploads';
 import type { UserAction } from './actions';
@@ -1168,11 +1169,19 @@ export class RustChatHost {
   /**
    * Files the phone picked (image picker, document picker, camera), pasted, dropped or got from the keyboard: each
    * one's reference goes in at the caret at once as a stand-in (`uploadTokens.ts`, `ComposerModel.placeUploads`),
-   * then `attachmentsStarted`, the SFTP upload, and the stand-in becomes the reference to the machine path in place.
+   * then `attachmentsStarted`, the upload, and the stand-in becomes the reference to the machine path in place.
    * A failed picture's retry (`token`) lands in the stand-in it already has.
    */
   async attachFiles(files: readonly { uri: string; name?: string; token?: number }[]): Promise<void> {
     if (files.length === 0) return;
+    // All of them are for the computer as it is paired now, the ones that go up later too.
+    const machineId = this.target.machine.id;
+    const epoch = pairingEpoch(machineId);
+    // Send can move the chat to another computer meanwhile; the files still to go up are then for that one.
+    const epochNow = () => {
+      const now = this.target.machine.id;
+      return now === machineId ? epoch : pairingEpoch(now);
+    };
     // A retried picture whose stand-in is no longer in the text (deleted, or the text came back from a failed send
     // without it) gets a new one, as a new picture does.
     const present = new Set(findUploadTokens(this.composer.state.text).map((entry) => entry.token));
@@ -1194,7 +1203,7 @@ export class RustChatHost {
     this.uploadsUnderway += started.length;
     for (const { id, file, token } of started) {
       try {
-        await this.attachOne(id, file, token);
+        await this.attachOne(id, file, token, epochNow);
       } finally {
         this.uploadsUnderway -= 1;
       }
@@ -1307,14 +1316,23 @@ export class RustChatHost {
    * that waited for it ends as a refused send does, its words back in the chat box with the error card saying why.
    * CDXC:Clipboard 2026-11-15 DECISION (issue #618, Q3274 A).
    */
-  private async attachOne(id: number, file: { uri: string; name?: string }, token: number | undefined): Promise<void> {
+  private async attachOne(
+    id: number,
+    file: { uri: string; name?: string },
+    token: number | undefined,
+    epochNow: () => number,
+  ): Promise<void> {
     let failure: unknown = null;
     for (let attempt = 0; attempt < UPLOAD_ATTEMPTS; attempt += 1) {
-      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, UPLOAD_RETRY_DELAY_MS));
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, UPLOAD_RETRY_DELAY_MS));
+        // Paired again since: whether the file goes to that computer too is the user's to say, with Send.
+        if (!samePairing(this.target.machine.id, epochNow())) break;
+      }
       try {
         // Each failed attempt is one app log entry; one that is tried again says so (`uploadSessionChatLocalFile`).
         const retry = attempt + 1 < UPLOAD_ATTEMPTS ? 'retried' : attempt > 0 ? 'retry' : undefined;
-        const paths = await this.uploadLocalFiles([file], { origin: 'chat box', ...(retry ? { retry } : {}) });
+        const paths = await this.uploadLocalFiles([file], { origin: 'chat box', ...(retry ? { retry } : {}) }, epochNow());
         if (token === undefined) {
           this.composer.uploadFinished(id, paths.length > 0);
           this.dispatch({ type: 'attachmentsFinished', id, paths });
@@ -1384,7 +1402,7 @@ export class RustChatHost {
    * note box writes the references itself (`QuestionForm.tsx`).
    */
   uploadFiles(files: readonly { uri: string; name?: string }[]): Promise<string[]> {
-    return this.uploadLocalFiles(files);
+    return this.uploadLocalFiles(files, undefined, pairingEpoch(this.target.machine.id));
   }
 
   // ---- the drive loop ----------------------------------------------------------------------------
@@ -1996,7 +2014,9 @@ export class RustChatHost {
       const paths = Array.isArray(fields.paths)
         ? fields.paths.filter((path): path is string => typeof path === 'string')
         : [];
-      void this.uploadLocalFiles(paths.map((uri) => ({ uri })))
+      const files = paths.map((uri) => ({ uri }));
+      const epoch = pairingEpoch(this.target.machine.id);
+      void this.uploadLocalFiles(files, undefined, epoch)
         .then((uploaded): RpcAnswer => ({ result: uploaded, error: null }))
         .catch((error: unknown): RpcAnswer => ({
           error: {
@@ -2083,6 +2103,7 @@ export class RustChatHost {
   private async uploadLocalFiles(
     files: readonly { uri: string; name?: string }[],
     log: { origin: UploadOrigin; retry?: 'retried' | 'retry' } = { origin: 'chat' },
+    epoch: number,
   ): Promise<string[]> {
     const uploaded: string[] = [];
     for (const file of files) {
@@ -2094,6 +2115,7 @@ export class RustChatHost {
           name,
           isImagePath(name) ? 'image' : 'file',
           log,
+          epoch,
         ),
       );
     }
