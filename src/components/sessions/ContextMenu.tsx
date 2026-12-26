@@ -32,6 +32,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { ANSWER_TOUCH } from '../../chat/native/cards/AnswerGuard';
 import { ContextMenuCopy } from '../../copy';
 
 import Modal from '../common/AppModal';
@@ -483,6 +484,7 @@ export default function ContextMenu({
             const shownTrailingHint = item.trailingIconLabel !== undefined ? maskText(item.trailingIconLabel) : undefined;
             const command = (
               <Pressable
+                {...ANSWER_TOUCH}
                 accessibilityHint={shownHint ?? shownTrailingHint}
                 accessibilityRole={COMMAND_ROLE}
                 accessibilityState={{

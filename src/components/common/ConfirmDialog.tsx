@@ -11,6 +11,7 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { HostedDialogSheet } from './dialog/AlertHost';
 import { DialogButton, DialogButtons, DialogMessage, DialogTitle } from './dialog/DialogParts';
 
@@ -34,6 +35,8 @@ export type ConfirmDialogProps = {
   children?: ReactNode;
   /** Both buttons drawn alike, for a question with no answer suggested (the cancel button is the other answer). */
   equalButtons?: boolean;
+  /** What a dialog that comes by itself asks about: its buttons then stay with that and wait (`useAnswerGuard`). */
+  asksAbout?: string;
   onConfirm: () => void;
   onCancel: () => void;
   /** A tap outside or the back gesture; `onCancel` when omitted. */
@@ -52,6 +55,7 @@ export default function ConfirmDialog({
   checkbox,
   children,
   equalButtons = false,
+  asksAbout,
   onConfirm,
   onCancel,
   onDismiss = onCancel,
@@ -60,6 +64,8 @@ export default function ConfirmDialog({
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   // Confirmations name sessions, projects, accounts and paths: masked in Broadcast mode for every caller.
   const masked = useWasmMaskedTexts([title, body ?? '', targetLine ?? '', checkbox?.label ?? '', confirmLabel]);
+  const guard = useAnswerGuard(asksAbout ?? '', [], visible);
+  const answer = (send: () => void) => (asksAbout === undefined ? send : guard.press(send));
   return (
     <HostedDialogSheet visible={visible} onDismiss={onDismiss} accessibilityLabel={masked(title)}>
       <DialogTitle>{masked(title)}</DialogTitle>
@@ -91,9 +97,11 @@ export default function ConfirmDialog({
         <DialogButton
           label={masked(confirmLabel)}
           kind={equalButtons ? 'neutral' : destructive ? 'destructive' : 'primary'}
-          onPress={onConfirm}
+          onPress={answer(onConfirm)}
         />
-        {cancelLabel !== null ? <DialogButton label={cancelLabel} kind="neutral" onPress={onCancel} /> : null}
+        {cancelLabel !== null ? (
+          <DialogButton label={cancelLabel} kind="neutral" onPress={answer(onCancel)} />
+        ) : null}
       </DialogButtons>
     </HostedDialogSheet>
   );

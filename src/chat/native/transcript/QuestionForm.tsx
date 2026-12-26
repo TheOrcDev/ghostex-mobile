@@ -36,6 +36,7 @@ import {
 import type { Json } from '../../rust/document';
 import { useChatSessionId, useOptionalNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { useRevealFocusedField } from './fieldReveal';
+import { useAnswerGuard } from '../cards/AnswerGuard';
 import { useEchoedText } from '../cards/useEchoedText';
 import { ErrorLine } from '../cards/ErrorLine';
 import { CardMoreMenu, referenceRows, snoozeRow } from '../cards/CardMoreMenu';
@@ -139,6 +140,8 @@ export function QuestionFormCard({
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const form = obj(useContext(FormsContext)[id]);
+  // What an open form sends. Send's own words are left out: they change with what is picked, under a finger too.
+  const guard = useAnswerGuard(JSON.stringify([id, str(form, 'core')]), str(form, 'state') === 'open' ? ['Send'] : []);
   // Send waits for a picture still being saved, so the answers never go without it.
   const picturesSaving = useFormPicturesSaving(id);
   if (form === null) {
@@ -338,7 +341,7 @@ export function QuestionFormCard({
           tight
           label={sendLabel}
           disabled={!canSend || picturesSaving}
-          onPress={() => dispatch({ type: 'formSend', form: id })}
+          onPress={guard.press(() => dispatch({ type: 'formSend', form: id }))}
         />
       )}
     </>

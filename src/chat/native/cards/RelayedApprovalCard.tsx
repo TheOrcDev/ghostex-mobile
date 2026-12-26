@@ -19,9 +19,10 @@ import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { noticeOfCard, relayedCards } from './relayedApprovals';
 import { ApprovalAnswers } from './ApprovalAnswers';
+import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from './ApprovalText';
 import { CARD_TEXT_SIZE } from './primitives';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, dimPending } from './ToneCard';
@@ -41,6 +42,19 @@ import {
 
 type Dispatch = RustChat['dispatch'];
 
+function relayedChoices(card: JsonRecord): JsonRecord[] {
+  return arr(card.choices)
+    .map(obj)
+    .filter((choice): choice is JsonRecord => choice !== null);
+}
+
+function useRelayedGuard(card: JsonRecord, choices: JsonRecord[]): AnswerGuard {
+  return useAnswerGuard(
+    str(card, 'key'),
+    choices.map((choice) => realStr(choice, 'label')),
+  );
+}
+
 /** One relayed card: open with the thread's own buttons, or one line saying how it ended. */
 export function RelayedApprovalCard({
   card,
@@ -54,7 +68,15 @@ export function RelayedApprovalCard({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const choices = relayedChoices(card);
+  const guard = useRelayedGuard(card, choices);
+  // Another card or list starts at its first answer, and so does this one when it comes back.
   const [picked, setPicked] = useState(0);
+  const [pickedIn, setPickedIn] = useState(guard.asked);
+  if (pickedIn !== guard.asked) {
+    setPickedIn(guard.asked);
+    setPicked(0);
+  }
   if (!isTrue(card, 'open')) return <RelayedSettledRow card={card} />;
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
@@ -67,33 +89,30 @@ export function RelayedApprovalCard({
   const detail = [str(card, 'header'), str(card, 'threadTitle'), pickList ? '' : source]
     .filter((part) => part.length > 0)
     .join(' · ');
-  const choices = arr(card.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
   const pick = picked < choices.length ? picked : 0;
   const lasting = rows ? [] : choices.map((choice) => str(choice, 'tooltip')).filter((tip) => tip.length > 0);
   const buttons = rows
     ? []
     : pickList
     ? [
-      <ToneButton
-        key="continue"
-        kind="secondary"
-        label="Continue"
-        accessibilityLabel={`Continue: ${str(choices[pick] ?? {}, 'label')}`}
-        disabled={busy}
-        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: pick })}
-      />,
-    ]
+        <ToneButton
+          key="continue"
+          kind="secondary"
+          label="Continue"
+          accessibilityLabel={`Continue: ${str(choices[pick] ?? {}, 'label')}`}
+          disabled={busy}
+          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: pick }))}
+        />,
+      ]
     : choices.map((choice, index) => (
-      <ToneButton
-        key={`choice:${index}`}
-        kind="secondary"
-        label={str(choice, 'label')}
-        disabled={busy}
-        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
-      />
-    ));
+        <ToneButton
+          key={`choice:${index}`}
+          kind="secondary"
+          label={str(choice, 'label')}
+          disabled={busy}
+          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
+        />
+      ));
   // Autopilot's line, as on the thread's own card, takes the card's buttons on its row (`AutopilotLine`), pinned at
   // the card's bottom as the buttons were.
   const autopilot = hasAutopilotLine(card.autopilot);
@@ -123,7 +142,15 @@ export function RelayedApprovalCard({
           <RelayedAskEnd key="end" card={card} />,
           rows ? <ApprovalAnswers key="answers" card={card} dispatch={dispatch} /> : null,
           pickList ? (
-            <PickList key="picks" choices={choices} picked={pick} busy={busy} onPick={setPicked} />
+            <PickList
+              key="picks"
+              choices={choices}
+              picked={pick}
+              busy={busy}
+              onPick={(index) => {
+                if (guard.armed()) setPicked(index);
+              }}
+            />
           ) : null,
         ].filter(Boolean),
         busy,
@@ -154,7 +181,14 @@ export function RelayedApprovalCard({
                 </Text>
               </Pressable>,
             ]),
-        autopilot ? <AutopilotLine key="autopilot" line={card.autopilot} dispatch={dispatch} buttons={buttons} /> : null,
+        autopilot ? (
+          <AutopilotLine
+            key="autopilot"
+            line={card.autopilot}
+            dispatch={(action) => guard.press(() => dispatch(action))()}
+            buttons={buttons}
+          />
+        ) : null,
       ]}
       footerEnd={autopilot ? [] : buttons}
     />
@@ -235,6 +269,7 @@ function PickList({
         const hint = str(choice, 'hint');
         return (
           <Pressable
+            {...ANSWER_TOUCH}
             key={`pick:${index}`}
             accessibilityRole="radio"
             accessibilityState={{ checked: on, disabled: busy }}
@@ -405,18 +440,18 @@ export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispat
   const styles = useStyles();
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
-  const choices = arr(card.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
+  const choices = relayedChoices(card);
+  const guard = useRelayedGuard(card, choices);
   const buttons = (
     <View style={styles.segmented}>
       {choices.map((choice, index) => (
         <Pressable
+          {...ANSWER_TOUCH}
           key={`relay:${index}`}
           accessibilityRole="button"
           accessibilityLabel={`${str(choice, 'label')}: ${str(card, 'title')}`}
           disabled={busy}
-          onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
+          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
           style={({ pressed }) => [
             styles.segment,
             index > 0 && styles.segmentDivider,

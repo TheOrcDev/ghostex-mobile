@@ -53,9 +53,10 @@ import { useMachinesStore } from '../../../machines/store';
 import { SidebarPalette, GhostexUiScale } from '../../../theme/palette';
 import { ApprovalCommand } from './ApprovalCommand';
 import { Glyph, type GlyphName } from './icons';
+import { useAnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasApprovalSpans, omittedApprovalChars } from './ApprovalText';
 import { ASKS_GROUP_NAME, ASKS_GROUP_PLURAL, ASKS_GROUP_SINGULAR, INBOX_NAME, asksCountWords } from './inboxLabels';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { nextOptimisticToggle, reconcileOptimisticToggle, type OptimisticToggle } from './optimisticToggle';
 import { usePageCountRefresh } from './pageCounts';
 import { ToneButton } from './ToneCard';
@@ -95,6 +96,7 @@ import {
   WorkDescription,
   SnoozeLine,
   WorkMenuList,
+  askIdentity,
   snoozeChoiceSpoken,
   isClearLabel,
   openWorkReply,
@@ -1792,18 +1794,22 @@ function DockRow({
   // footer's Details, Q1636).
   const [agentsShown, setAgentsShown] = useState(false);
   const hasAgentsText = opened && str(row, 'detailsBody').trim().length > 0;
-  // An approval row's answers take no tap for a moment after it appears, so a tap meant for the row
-  // that was there before lands on nothing (desktop `approval_armed`).
-  const shownAt = useRef<{ key: string; at: number }>({ key: '', at: 0 });
-  if (shownAt.current.key !== str(row, 'key')) shownAt.current = { key: str(row, 'key'), at: Date.now() };
-  // A Collab message's row too: a guest chooses when it arrives (security review N5).
-  const armed = () => !['approval', 'collab'].includes(kind) || Date.now() - shownAt.current.at >= APPROVAL_ARM_MS;
+  const rawButtons = arr(row.buttons)
+    .map(obj)
+    .filter((button): button is JsonRecord => button !== null);
+  // Nothing an approval row sends goes out for a moment after it or its answers appear, so a tap meant for what was
+  // there before lands on nothing. A Collab message's row too: a guest chooses when it arrives (security review N5).
+  // Other rows hold back only their answers (`WorkAnswerLine`).
+  const words = rawButtons.map((button) => realStr(button, 'label'));
+  const guard = useAnswerGuard(str(row, 'key'), words);
   // In the sheet, whatever a row's buttons send closes it first.
   const dispatch: RustChat['dispatch'] = ((action: never) => {
-    if (!armed()) return;
+    if (['approval', 'collab'].includes(kind) && !guard.armed()) return;
     if (onClose !== undefined) onClose();
     chat.dispatch(action);
   }) as RustChat['dispatch'];
+  // Keeping Autopilot off a question decides about it too.
+  const leaveIt: RustChat['dispatch'] = (action) => guard.press(() => dispatch(action))();
   const busy = isTrue(row, 'busy');
   // An answered approval says so quietly for its few seconds, then leaves (gx-chat-core
   // extras/dock_approvals.rs); there is nothing to open.
@@ -1816,9 +1822,6 @@ function DockRow({
   const note = obj(row.note);
   // `note` is a key the chat core keeps real: its words are masked where drawn.
   const noteText = useWasmMaskedText(note === null ? '' : str(note, 'text'), { chat: true });
-  const rawButtons = arr(row.buttons)
-    .map(obj)
-    .filter((button): button is JsonRecord => button !== null);
   // A thread-wait row shows its single direct action button (Open approval / Open thread), never a
   // bare Done button (gx-chat-core `thread_wait_dock_row`, Q4477).
   const answers = isThreadWait
@@ -1910,6 +1913,7 @@ function DockRow({
     ) : answers.length > 0 || (needs && (reply !== null || obj(row.open) !== null)) ? (
       <WorkAnswerLine
         key="answers"
+        card={askIdentity(str(row, 'key'), realStr(row, 'title'), answers)}
         fit={autopilot !== undefined}
         leadingBeside={autopilot == null && statusAction === null && snoozedAge.length > 0}
         leading={
@@ -1952,6 +1956,7 @@ function DockRow({
   const answerLine =
     suggestion !== null ? (
       <SuggestionFoot
+        card={str(row, 'key')}
         actions={suggestion}
         busy={busy}
         dispatch={dispatch}
@@ -2206,12 +2211,12 @@ function DockRow({
               answers fold, so they place it themselves and count it. */}
           <AutopilotLine
             line={row.autopilot}
-            dispatch={dispatch}
+            dispatch={leaveIt}
             buttons={relayed !== null ? [answerButtons] : (leave) => answerButtonsFor(leave)}
           />
         </View>
       ) : (
-        <AutopilotLine line={row.autopilot} dispatch={dispatch} />
+        <AutopilotLine line={row.autopilot} dispatch={leaveIt} />
       )}
       {dupesOpen && duplicates.length > 0 ? (
         <View style={styles.subRowsWrap}>
@@ -2529,9 +2534,6 @@ function CommandChip({ command, copy, inline = false }: { command: string; copy?
   return inline ? chip : <View style={styles.commandChipLine}>{chip}</View>;
 }
 
-/** How long a new approval row's answers wait before they take a tap. */
-const APPROVAL_ARM_MS = 400;
-
 /** A thread's logo button: 28 points square, like the buttons beside it. */
 const THREAD_LOGO = 28;
 
@@ -2776,6 +2778,11 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
   const buttons = arr(card.buttons)
     .map(obj)
     .filter((button): button is JsonRecord => button !== null);
+  const ask = askIdentity(str(card, 'key'), realStr(card, 'title'), buttons);
+  const guard = useAnswerGuard(
+    ask,
+    buttons.map((button) => realStr(button, 'label')),
+  );
   const busy = isTrue(card, 'busy');
   const body = useBodyColor();
   return (
@@ -2836,6 +2843,7 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
           {buttons.some((button) => isTrue(button, 'multiple')) ? (
             <View style={styles.buttons}>
               <WorkAnswerLine
+                card={ask}
                 answers={buttons}
                 reply={null}
                 replied=""
@@ -2865,7 +2873,7 @@ function WorkCard({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) 
                   }
                   icon={isTrue(button, 'picked') ? 'check' : undefined}
                   disabled={busy}
-                  onPress={() => dispatch(button.command as never)}
+                  onPress={guard.press(() => dispatch(button.command as never))}
                 />
               ))}
             </View>

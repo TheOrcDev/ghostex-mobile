@@ -5,24 +5,23 @@
  * holds the user's decision). Desktop: `native_chat/relayed_answers.rs`; the phone has no number keys, so no numbers.
  */
 
-import { useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import type { RustChat } from '../../rust/useRustChat';
 import { SidebarPalette } from '../../../theme/palette';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
-
-/** An answer takes no tap for this long after its card appeared, so a tap meant for what stood there lands on nothing. */
-const ARM_MS = 400;
+import { ANSWER_TOUCH, useAnswerGuard } from './AnswerGuard';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 
 export function ApprovalAnswers({ card, dispatch }: { card: JsonRecord; dispatch: RustChat['dispatch'] }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
-  const shown = useRef<{ key: string; at: number }>({ key: '', at: 0 });
-  if (shown.current.key !== key) shown.current = { key, at: Date.now() };
+  const guard = useAnswerGuard(
+    key,
+    arr(card.choices).map((choice) => realStr(choice, 'label')),
+  );
   return (
     <View style={styles.rows}>
       {arr(card.choices)
@@ -33,15 +32,13 @@ export function ApprovalAnswers({ card, dispatch }: { card: JsonRecord; dispatch
           const hint = str(choice, 'hint') || str(choice, 'tooltip');
           return (
             <Pressable
+              {...ANSWER_TOUCH}
               key={`answer:${index}`}
               accessibilityRole="button"
               accessibilityLabel={hint.length > 0 ? `${label}. ${hint}` : label}
               accessibilityState={{ disabled: busy }}
               disabled={busy}
-              onPress={() => {
-                if (Date.now() - shown.current.at < ARM_MS) return;
-                dispatch({ type: 'answerRelayedApproval', key, choice: index });
-              }}
+              onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
               style={({ pressed }) => [
                 styles.row,
                 pressed && { backgroundColor: P.ink(0.12) },

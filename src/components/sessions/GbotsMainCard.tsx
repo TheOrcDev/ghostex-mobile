@@ -9,9 +9,11 @@
  * pill and card (apps/desktop/src/app/native_sidebar/gbots_main_card.rs).
  */
 
+import { useIsFocused } from '@react-navigation/native';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
+import { ANSWER_TOUCH, useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import type { MachineRecord } from '../../machines/store';
 import { gbotsOp } from '../../screens/sessions-screen/gbotLook';
 import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
@@ -267,6 +269,7 @@ function CardButton({
   const styles = mainInkStyles(ink);
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => [styles.button, primary ? styles.buttonPrimary : null, pressed ? styles.pressed : null]}
@@ -274,6 +277,17 @@ function CardButton({
       <Text style={[styles.buttonText, primary ? styles.buttonPrimaryText : null]}>{label}</Text>
     </Pressable>
   );
+}
+
+/** What the card asks, for its answers' guard. Without a move's progress: every GBot belongs to the same move. */
+function asked(status: GbotsMainStatus | null): string[] {
+  if (status === null) return [];
+  const { needsPick, suggested, move, done } = status;
+  if (needsPick) return ['pick', suggested];
+  if (move !== null) return [move.state === 'failed' ? 'failed' : 'moving', move.from];
+  if (done !== null) return ['done', done.from];
+  const away = status.away[0];
+  return away === undefined || status.main === null ? [] : ['away', away.serverId, String(away.bots)];
 }
 
 /** The card above the GBots list: pick once, move, a move's progress, or its result. Null when there is nothing. */
@@ -287,6 +301,10 @@ export function GbotsMainCard({
   const ink = useSidebarInk();
   const styles = mainInkStyles(ink);
   const [menu, setMenu] = useState<{ title: string; items: ContextMenuItem[] } | null>(null);
+  const asks = asked(status);
+  const guard = useAnswerGuard(status?.main?.serverId ?? '', asks, useIsFocused());
+  // The list stays as it was opened when the card under it changes; it goes and comes back only with the card.
+  const menuGuard = useAnswerGuard('menu', [], menu !== null && asks.length > 0);
   if (status === null) return null;
   const close = (): void => setMenu(null);
   const mainName = status.main?.name ?? '';
@@ -306,31 +324,49 @@ export function GbotsMainCard({
         </View>
       ))}
       <View style={styles.buttons}>{buttons}</View>
-      {menu !== null ? <ContextMenu visible title={menu.title} items={menu.items} onClose={close} /> : null}
+      {menu !== null ? (
+        <ContextMenu
+          visible
+          title={menu.title}
+          items={menu.items.map((item) =>
+            item.kind === 'item' ? { ...item, onPress: menuGuard.press(item.onPress) } : item,
+          )}
+          onClose={close}
+        />
+      ) : null}
     </View>
   );
 
   if (status.needsPick) {
     const suggested = status.computers.find((computer) => computer.serverId === status.suggested);
     const line = `Your GBots live and run there. You have ${plural(status.computers.length, 'computer')}.`;
-    return card('Pick your main computer', line, [], [
-      ...(suggested === undefined
-        ? []
-        : [
-            <CardButton
-              key="use"
-              primary
-              label={`Use ${suggested.name}`}
-              onPress={() => void run({ op: 'mainPick', serverId: suggested.serverId })}
-            />,
-          ]),
-      <CardButton
-        key="choose"
-        label="Choose…"
-        onPress={() => setMenu({ title: 'Main computer', items: computerItems(status, run, close) })}
-      />,
-      <CardButton key="later" label="Not now" onPress={() => void run({ op: 'mainPickLater' })} />,
-    ]);
+    return card(
+      'Pick your main computer',
+      line,
+      [],
+      [
+        ...(suggested === undefined
+          ? []
+          : [
+              <CardButton
+                key="use"
+                primary
+                label={`Use ${suggested.name}`}
+                onPress={guard.press(() => void run({ op: 'mainPick', serverId: suggested.serverId }))}
+              />,
+            ]),
+        <CardButton
+          key="choose"
+          label="Choose…"
+          onPress={() => setMenu({ title: 'Main computer', items: computerItems(status, run, close) })}
+        />,
+        <CardButton
+          key="later"
+          label="Not now"
+          onPress={guard.press(() => void run({ op: 'mainPickLater' }))}
+        />,
+      ],
+    );
   }
 
   if (status.move !== null) {
@@ -364,7 +400,7 @@ export function GbotsMainCard({
         key="stop"
         primary={failed}
         label={failed ? 'Try Again' : 'Cancel Move'}
-        onPress={() => void run(failed ? { op: 'mainMove', from: move.from } : { op: 'mainMoveCancel' })}
+        onPress={guard.press(() => void run(failed ? { op: 'mainMove', from: move.from } : { op: 'mainMoveCancel' }))}
       />,
     ]);
   }
@@ -377,7 +413,7 @@ export function GbotsMainCard({
       `Your GBots moved to ${mainName}`,
       `${plural(status.done.progress.length, 'GBot')} now live and run on ${mainName}.`,
       rows,
-      [<CardButton key="ok" label="OK" onPress={() => void run({ op: 'mainMoveSeen' })} />],
+      [<CardButton key="ok" label="OK" onPress={guard.press(() => void run({ op: 'mainMoveSeen' }))} />],
     );
   }
 
@@ -392,7 +428,7 @@ export function GbotsMainCard({
         key="move"
         primary
         label={`Move ${plural(away.bots, 'GBot')}`}
-        onPress={() => void run({ op: 'mainMove', from: away.serverId })}
+        onPress={guard.press(() => void run({ op: 'mainMove', from: away.serverId }))}
       />,
       <CardButton
         key="choose"
@@ -412,7 +448,11 @@ export function GbotsMainCard({
           })
         }
       />,
-      <CardButton key="later" label="Not now" onPress={() => void run({ op: 'mainMoveLater', from: away.serverId })} />,
+      <CardButton
+        key="later"
+        label="Not now"
+        onPress={guard.press(() => void run({ op: 'mainMoveLater', from: away.serverId }))}
+      />,
     ],
   );
 }

@@ -51,6 +51,7 @@ import { SidebarPalette } from '../../../theme/palette';
 import { forgetRecording, saveAndTranscribe, startRecording, stopRecording } from '../../../voice/dictation';
 import type { RustChat } from '../../rust/useRustChat';
 import { AgentMark } from '../cards/agentMark';
+import { ANSWER_TOUCH, useAnswerGuard } from '../cards/AnswerGuard';
 import { pickAttachments, type PickedFile } from '../composer/attachments';
 import { Glyph } from '../composer/icons';
 import { imagesFromIntake } from '../composer/imageIntake';
@@ -395,6 +396,8 @@ export function ReplySheet({
   // Masked whole, then cut (`cutReplyName`), so a cut never splits a value before the mask sees it.
   const shownQuestion =
     question === undefined ? question : cutReplyName(!broadcastMode ? question : masksHeld ? '' : maskedQuestion);
+  // For Send answer: the sheet can open with a draft of earlier, which the next tap would send.
+  const guard = useAnswerGuard(question ?? '', [], quote !== null);
   const saving = pictures.some((picture) => picture.path === null);
   const button = (label: string, action: ReplyAction, primary: boolean) => (
     <Pressable
@@ -421,20 +424,22 @@ export function ReplySheet({
   const answerButton = (label: string, action: ReplyAction) => {
     const send = action === 'send';
     const off = saving || voice !== 'idle';
+    const press = () => {
+      if (off || quote === null) return;
+      const refused = refuse?.(text) ?? null;
+      if (refused !== null) setStatus({ text: refused, error: true });
+      else onReply(quote, withPictures(text, pictures), action);
+    };
     return (
       <Pressable
+        {...ANSWER_TOUCH}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ disabled: off }}
         // Not `disabled`: a dimmed button still tells its name on a hold; only the tap waits.
         delayLongPress={400}
         onLongPress={() => showHoldHint(action)}
-        onPress={() => {
-          if (off || quote === null) return;
-          const refused = refuse?.(text) ?? null;
-          if (refused !== null) setStatus({ text: refused, error: true });
-          else onReply(quote, withPictures(text, pictures), action);
-        }}
+        onPress={send ? guard.press(press) : press}
         style={({ pressed }) => [
           styles.icon,
           send ? { backgroundColor: P.send.fill } : null,

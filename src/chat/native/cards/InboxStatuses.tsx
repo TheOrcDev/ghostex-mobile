@@ -20,9 +20,10 @@ import { InboxCopy } from '../../../copy';
 import type { ChatDocument } from '../../rust/document';
 import { animateNextFold } from '../transcript/foldMotion';
 import { PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { ANSWER_TOUCH, AT_ONCE, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import { VISUAL as WORKING_VISUAL } from './WorkingStrip';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
 import { workActions } from './workActions';
 import { ClearButton, DOCK_HEADER_PAD_R, DockHeaderEnd, HeaderMenu, HeaderMore } from './InboxPings';
 import { InboxRowIcon, inboxRow } from './InboxRow';
@@ -186,6 +187,8 @@ export function StatusesSection({
     .map(obj)
     .filter((row): row is JsonRecord => row !== null)
     .slice(0, shown);
+  const waiting = review && open && part !== 'header' ? [markAllCommand, rows.map((row) => str(row, 'key'))] : [];
+  const listGuard = useAnswerGuard(JSON.stringify(waiting), []);
   const toggleSection = () => {
     if (onToggle !== undefined) return onToggle();
     if (toggle === null) return;
@@ -279,6 +282,7 @@ export function StatusesSection({
               return (
                 <ReviewRow
                   key={str(row, 'key')}
+                  list={listGuard}
                   row={row}
                   dispatch={dispatch}
                   onShow={onShow}
@@ -431,11 +435,14 @@ export function StatusesSection({
  * packages/gx-chat-core/src/extras/inbox_review.rs.
  */
 function ReviewRow({
+  list,
   row,
   dispatch,
   onShow,
   onMenu,
 }: {
+  /** What Approve belongs to: all that waits in Review and the rows as they stand, which move when one comes or goes. */
+  list: AnswerGuard;
   row: JsonRecord;
   dispatch: (action: never) => void;
   onShow: (key: string) => void;
@@ -455,6 +462,10 @@ function ReviewRow({
     const onOpen = obj(review.onOpen);
     if (onOpen !== null) dispatch(onOpen as never);
   };
+  // Approve takes Open's place as soon as that was tapped, so a second quick tap would approve what nobody has seen yet.
+  const waits = useAnswerGuard(str(row, 'key'), [realStr(button, 'label')]);
+  const opens = isTrue(review, 'opens');
+  const guard: AnswerGuard = opens ? AT_ONCE : { ...waits, press: (send) => list.press(waits.press(send)) };
   return (
     <View>
       <Pressable
@@ -490,11 +501,11 @@ function ReviewRow({
             label={str(button, 'label')}
             accessibilityLabel={`${str(button, 'label')}: ${title}`}
             hitSlop={7}
-            onPress={() => {
+            onPress={guard.press(() => {
               const command = obj(button.command);
-              if (isTrue(review, 'opens')) openWith(command);
+              if (opens) openWith(command);
               else if (command !== null) dispatch(command as never);
-            }}
+            })}
           />
         </View>
       ) : null}
@@ -533,6 +544,7 @@ export function SuggestionFoundBy({ row }: { row: JsonRecord }) {
  * desktop draws the same foot (apps/desktop/src/app/native_chat/suggestion_card.rs).
  */
 export function SuggestionFoot({
+  card,
   actions,
   busy,
   dispatch,
@@ -540,6 +552,8 @@ export function SuggestionFoot({
   before,
   afterSheet,
 }: {
+  /** The suggestion's row key (`useAnswerGuard`). */
+  card: string;
   actions: JsonRecord;
   busy: boolean;
   dispatch: (action: never) => void;
@@ -555,6 +569,7 @@ export function SuggestionFoot({
   const quiet = [obj(actions.notNow), obj(actions.later)].filter((action): action is JsonRecord => action !== null);
   const reply = obj(actions.reply);
   const doIt = obj(actions.doIt);
+  const guard = useAnswerGuard(card, [...quiet, doIt].map((action) => realStr(action, 'label')));
   const draft = useReplyDraft(scope, reply !== null ? SESSION_REPLY_ROW : null);
   const openReply = () => {
     if (reply === null) return;
@@ -567,11 +582,12 @@ export function SuggestionFoot({
     <View style={styles.suggestionFoot}>
       {quiet.map((action) => (
         <Pressable
+          {...ANSWER_TOUCH}
           key={str(action, 'label')}
           accessibilityRole="button"
           disabled={busy}
           hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }}
-          onPress={() => dispatch(action.command as never)}
+          onPress={guard.press(() => dispatch(action.command as never))}
         >
           <Text style={styles.notNow}>{coreText(str(action, 'label'))}</Text>
         </Pressable>
@@ -591,7 +607,7 @@ export function SuggestionFoot({
           <WorkButton
             label={coreText(str(doIt, 'label'))}
             disabled={busy}
-            onPress={() => dispatch(doIt.command as never)}
+            onPress={guard.press(() => dispatch(doIt.command as never))}
           />
         ) : null}
       </View>
@@ -701,6 +717,7 @@ export function StatusActionButton({
   return (
     <>
       <Pressable
+        {...ANSWER_TOUCH}
         accessibilityRole="link"
         {...workActions(held ? () => setMenu(true) : undefined)}
         hitSlop={8}

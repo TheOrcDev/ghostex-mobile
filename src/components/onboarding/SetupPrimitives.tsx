@@ -8,6 +8,7 @@
  */
 
 import { useMemo, type ReactNode } from 'react';
+import { ANSWER_TOUCH } from '../../chat/native/cards/AnswerGuard';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import {
@@ -63,6 +64,7 @@ export function SetupButton({
   const labelColor = appearance.foreground;
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: disabled || busy, busy }}

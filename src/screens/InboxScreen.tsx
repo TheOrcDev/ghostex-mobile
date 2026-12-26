@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
 import { useComputerLook } from '../machines/computerIcons';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { useScreenGlassFills } from '../chat/native/transcript/glassFills';
 import { answeredColor } from '../chat/native/cards/askCard';
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
@@ -548,6 +549,12 @@ export default function InboxScreen({ navigation }: Props) {
     if (item.removable) items.push(row('remove', InboxCopy.removeAnswer, () => removeAnswers([{ project, item }])));
     return items;
   }, [flipped, machines, menu, more, inbox, masked, muted, navigation, severalComputers]);
+  // Approve and a ping's answers wait from when they show in the open menu, also again; its other rows answer nothing.
+  const answers = (entry: ContextMenuItem) => menu?.kind === 'item' && /^(approve$|answer-)/u.test(entry.key);
+  const guard = useAnswerGuard(JSON.stringify(menuItems.filter(answers).map((one) => one.key)), [], menu !== null);
+  const guardedItems = menuItems.map((entry) =>
+    entry.kind === 'item' && answers(entry) ? { ...entry, onPress: guard.press(entry.onPress) } : entry,
+  );
 
   const menuTitle =
     menu === null || menu.kind === 'projects'
@@ -893,7 +900,7 @@ export default function InboxScreen({ navigation }: Props) {
         visible={menu !== null}
         title={menuTitle}
         subtitle={menuSubtitle}
-        items={menuItems}
+        items={guardedItems}
         onClose={() => {
           setMenu(null);
           setMore(null);

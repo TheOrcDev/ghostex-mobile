@@ -15,6 +15,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import type { UserAction } from '../../rust/actions';
 import { useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
@@ -73,6 +74,7 @@ export function AutopilotLine({
       />
     ) : (
       <Pressable
+        {...ANSWER_TOUCH}
         key="autopilot-leave"
         accessibilityRole="button"
         accessibilityLabel={label}
