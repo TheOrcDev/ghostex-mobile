@@ -1426,8 +1426,21 @@ function CoordinatorBoardList({ chat, document, onDone, afterSheet, focus = null
                               </View>
                             ) : null}
                           </View>
-                          {expanded || inlineAnswerLine || closedAnswerLine ? null : (
+                          {expanded || inlineAnswerLine || closedAnswerLine ? null : relayed === null ? (
                             <Text style={styles.age}>{rowAge}</Text>
+                          ) : (
+                            // The room of the longest age, so an age that grows by itself never changes the answers'
+                            // shape (`BoardRelayButtons`) just as a finger lands on one.
+                            <View style={styles.ageRoom}>
+                              <Text
+                                style={[styles.age, styles.ageLongest]}
+                                accessibilityElementsHidden
+                                importantForAccessibility="no-hide-descendants"
+                              >
+                                yesterday
+                              </Text>
+                              <Text style={styles.age}>{rowAge}</Text>
+                            </View>
                           )}
                         </ChipArea>
                       )}
@@ -1680,6 +1693,9 @@ const useStyles = themedStyles((P) => ({
     fontSize: PROSE_SIZE - 2,
     fontVariant: ['tabular-nums'],
   },
+  ageRoom: { alignItems: 'flex-end' },
+  // Takes its width only, never seen (the chat core's `age_label` has no longer word).
+  ageLongest: { height: 0, opacity: 0 },
   agentButton: {
     width: 26,
     height: 26,

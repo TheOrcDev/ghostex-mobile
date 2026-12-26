@@ -12,8 +12,8 @@
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
-import { useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
@@ -431,52 +431,94 @@ export function RelayedApprovalsMenu({
 }
 
 /**
- * The board row's buttons for its thread's open card: one segmented pill, the thread card's own
- * choices, and the question on the line under it (the phone has no tooltip). While Autopilot decides, its words
+ * The thread card's own choices as the buttons of its board card or Inbox row; the board has the question on the line
+ * under them (the phone has no tooltip). Where all of them fit on the line they are one segmented pill as wide as its
+ * words. Where they do not, each is a button of its own: the buttons wrap onto more lines and a long choice wraps in
+ * its button, so none is cut off. Both grow with the text size. While Autopilot decides, its words
  * stand to the right of the buttons, as on the desktop (`board_relay_buttons` in native_chat/relayed_approval.rs,
  * which holds the user's decision, Q2707).
+ *
+ * WHY: The phone has no tooltip for words that are cut, so it wraps them where desktop `board_relay_buttons` cuts.
+ * 28 points is the least a finger needs; 44 would make the line much taller than the rows around it.
  */
 export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) {
   const styles = useStyles();
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
   const choices = relayedChoices(card);
-  const guard = useRelayedGuard(card, choices);
-  const buttons = (
-    <View style={styles.segmented}>
-      {choices.map((choice, index) => (
-        <Pressable
-          {...ANSWER_TOUCH}
-          key={`relay:${index}`}
-          accessibilityRole="button"
-          accessibilityLabel={`${str(choice, 'label')}: ${str(card, 'title')}`}
-          disabled={busy}
-          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
-          style={({ pressed }) => [
-            styles.segment,
-            index > 0 && styles.segmentDivider,
-            pressed && styles.segmentPressed,
-            busy && styles.segmentBusy,
-          ]}
-        >
-          <Text
-            style={[styles.segmentText, str(choice, 'tone') === 'deny' && { color: SidebarPalette.ROW_APPROVAL }]}
-            numberOfLines={1}
-          >
-            {str(choice, 'label')}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+  // Under answers that wrap, Autopilot's words take a line of their own. In the Inbox that moves the answers, and
+  // another one can come under the finger. So the answers wait again when the words come or go.
+  const guard = useRelayedGuard({ ...card, key: `${key}:${isTrue(card.autopilot, 'deciding')}` }, choices);
+  const line = useRef<ViewInstance>(null);
+  const whole = useRef<ViewInstance>(null);
+  // Single buttons until measured: they show every choice at any width.
+  const [fits, setFits] = useState(false);
+  const measure = () => {
+    line.current?.measure((_x, _y, room) => {
+      whole.current?.measure((_left, _top, width) => {
+        // Beside other buttons the line is only as wide as what it shows, and the same width can round to one pixel
+        // more in another place: without that pixel the two shapes would take turns forever. The hundredth is for the
+        // sizes' single precision.
+        setFits(width > 0 && width - room < StyleSheet.hairlineWidth + 0.01);
+      });
+    });
+  };
+  // Before the line shows, so no frame has the other shape first. `onLayout` hears a width or text size that changes
+  // while nothing draws the line again.
+  useLayoutEffect(measure);
   const autopilot = obj(card.autopilot);
-  if (autopilot === null || !isTrue(autopilot, 'deciding')) return buttons;
+  const words = (choice: JsonRecord, lines?: number) => (
+    <Text
+      style={[styles.segmentText, str(choice, 'tone') === 'deny' && { color: SidebarPalette.ROW_APPROVAL }]}
+      numberOfLines={lines}
+    >
+      {str(choice, 'label')}
+    </Text>
+  );
   return (
-    <View style={styles.relayLine}>
-      {buttons}
-      <Text style={styles.relayAutopilot} numberOfLines={1}>
-        {str(autopilot, 'text')}
-      </Text>
+    <View ref={line} style={styles.relayLine} onLayout={measure}>
+      {/* The pill at its whole width, never seen: what decides whether it fits. */}
+      <View
+        style={styles.relayMeasure}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <View ref={whole} style={styles.segmented} onLayout={measure}>
+          {choices.map((choice, index) => (
+            <View key={`whole:${index}`} style={[styles.segment, index > 0 && styles.segmentDivider]}>
+              {words(choice, 1)}
+            </View>
+          ))}
+        </View>
+      </View>
+      {/* One view for both shapes, which native never leaves out: a button keeps its place and its press when the shape
+          changes under a finger. */}
+      <View collapsable={false} style={fits ? styles.segmented : styles.singles}>
+        {choices.map((choice, index) => (
+          <Pressable
+            {...ANSWER_TOUCH}
+            key={`relay:${index}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${str(choice, 'label')}: ${str(card, 'title')}`}
+            disabled={busy}
+            onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
+            style={({ pressed }) => [
+              styles.segment,
+              fits ? index > 0 && styles.segmentDivider : styles.single,
+              pressed && styles.segmentPressed,
+              busy && styles.segmentBusy,
+            ]}
+          >
+            {words(choice, fits ? 1 : undefined)}
+          </Pressable>
+        ))}
+      </View>
+      {autopilot !== null && isTrue(autopilot, 'deciding') ? (
+        <Text style={styles.relayAutopilot} numberOfLines={1}>
+          {str(autopilot, 'text')}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -597,6 +639,7 @@ const useStyles = themedStyles((P) => ({
   noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 10 },
   noticeWords: { flex: 1, minWidth: 0 },
   noticeTitle: { color: P.foreground, fontSize: CARD_TEXT_SIZE, fontWeight: '500' },
+  // Takes the room its line has, whatever shape the choices are in.
   relayLine: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -604,6 +647,8 @@ const useStyles = themedStyles((P) => ({
     columnGap: 8,
     rowGap: 4,
     maxWidth: '100%',
+    flexGrow: 1,
+    flexShrink: 1,
     minWidth: 0,
   },
   relayAutopilot: {
@@ -613,18 +658,34 @@ const useStyles = themedStyles((P) => ({
     flexShrink: 1,
     minWidth: 0,
   },
+  // Out of the flow, and wide enough for any pill.
+  relayMeasure: { position: 'absolute', left: 0, top: 0, width: 20000, opacity: 0, alignItems: 'flex-start' },
   segmented: {
     flexDirection: 'row',
-    height: 24,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: P.ink(0.14),
     overflow: 'hidden',
-    flexShrink: 1,
   },
   segment: {
     justifyContent: 'center',
+    minHeight: 28,
     paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  singles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  // As high as the pill with its border.
+  single: {
+    minHeight: 30,
+    maxWidth: '100%',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: P.ink(0.14),
   },
   segmentDivider: {
     borderLeftWidth: 1,
