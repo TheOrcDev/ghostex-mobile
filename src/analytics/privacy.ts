@@ -1,5 +1,5 @@
 /**
- * Privacy & Analytics settings sync, local mobile telemetry gating, and live `/api/telemetryPreview`
+ * Usage analytics settings sync, local mobile telemetry gating, and live `/api/telemetryPreview`
  * inspection over the warm `gxserverLink` HTTP forward.
  *
  * Strictly JS-only (zero native module changes) and backwards-compatible with older `gxserver` builds.
@@ -159,7 +159,7 @@ export type SaveAnalyticsSettingResult =
 
 /**
  * Writes `analyticsEnabled` to the picked computer via `updateSettingsPatch`, matching
- * `AgentSessionModeRows`, `ClaudeCompactionRows`, and `MemoryGuardRows`.
+ * the other settings pages.
  */
 export async function saveComputerAnalyticsSetting(
   machine: MachineConnectionTarget,

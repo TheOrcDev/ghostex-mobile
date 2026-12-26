@@ -17,10 +17,7 @@ export function DetailsToggle({ lines }: { lines: ReadonlyArray<unknown> }) {
   const P = useTranscriptTheme();
   const styles = useStyles();
   const [open, setOpen] = useState(false);
-  const text = lines
-    .flatMap((line) => (typeof line === 'string' && line.trim() !== '' ? [line.trim()] : []))
-    .join('\n');
-  if (text === '') return null;
+  if (detailsText(lines) === '') return null;
   return (
     <View style={styles.column}>
       <Pressable
@@ -34,13 +31,25 @@ export function DetailsToggle({ lines }: { lines: ReadonlyArray<unknown> }) {
         <FoldChevron open={open} size={12} color={P.muted} />
       </Pressable>
       {open ? (
-        <ScrollView style={styles.box} nestedScrollEnabled>
-          <Text style={styles.mono} selectable>
-            {text}
-          </Text>
-        </ScrollView>
+        <DetailsBox lines={lines} />
       ) : null}
     </View>
+  );
+}
+
+function detailsText(lines: ReadonlyArray<unknown>): string {
+  return lines.flatMap((line) => (typeof line === 'string' && line.trim() !== '' ? [line.trim()] : [])).join('\n');
+}
+
+/** The mono box itself, also under a line that opens onto it (`ApiErrorCard.tsx`). */
+export function DetailsBox({ lines }: { lines: ReadonlyArray<unknown> }) {
+  const styles = useStyles();
+  return (
+    <ScrollView style={styles.box} nestedScrollEnabled>
+      <Text style={styles.mono} selectable>
+        {detailsText(lines)}
+      </Text>
+    </ScrollView>
   );
 }
 

@@ -21,7 +21,8 @@ mock.module('../../remote/connectionTrace', () => ({
 }));
 mock.module('../../remote/inflate', () => ({ FrameInflater: class {} }));
 mock.module('../../cloudBoxes/boxLink', () => ({ boxForward() {}, boxHandshake() {}, closeBoxForward() {} }));
-mock.module('../../cloudBoxes/types', () => ({ isCloudBoxMachineId: () => false }));
+mock.module('../../cloudBoxes/store', () => ({ cloudBoxEntryOfMachine: () => null, homeMachineOf: () => null }));
+mock.module('../../cloudBoxes/types', () => ({ isCloudBoxMachineId: () => false, isReachable: () => true }));
 mock.module('../../demo/identity', () => ({ isDemoMachine: () => false }));
 mock.module('./serverEndpoint', () => ({
   ENDPOINT_TIMEOUT_MS: 20000,

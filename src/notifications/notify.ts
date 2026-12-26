@@ -54,6 +54,8 @@ export type NotificationData = {
   url: string;
   /** The feed row the tap marks read ('' when the event came without one). */
   notificationId: string;
+  /** The line of the Inbox a push's tap opens (`FeedRow.inboxItem`). */
+  inboxItem?: string;
   /** Optional waiting-window target attached by newer computers. */
   screenTarget?: PushScreenTarget | ScreenTarget;
 };
@@ -165,6 +167,7 @@ export function notificationRequestFor(
           machineId: event.machineId,
           sessionId: targetSessionId,
           ...(event.kind === 'question' ? { view: 'question' as const } : {}),
+          ...(event.inboxItem !== undefined ? { item: event.inboxItem } : {}),
         }),
       notificationId: event.eventId,
       ...(event.screenTarget !== undefined ? { screenTarget: event.screenTarget } : {}),

@@ -8,17 +8,19 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
+import Modal from '../common/AppModal';
 import type { DelayedSendTrigger } from '../../commands/ghostexCli';
-import { agentIconTint, resolveAgentArtId } from '../../contract/mobileSummary';
+import { agentIconColor, resolveAgentArtId } from '../../contract/mobileSummary';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import DateTimeWheelSheet from '../common/dialog/DateTimeWheelSheet';
 import { useFoldCardPlacement } from '../common/foldAvoidance';
 import KeyboardAvoidingContainer from '../common/keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from '../common/keyboard/KeyboardAwareScrollView';
+import { AppSwitch } from '../common/AppSwitch';
 import { SwitchRow } from '../common/SwitchRow';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { formatDeadlineCountdown, remainingMsUntil, useNowTick } from './timerCountdown';
@@ -210,7 +212,7 @@ export default function DelayedSendDialog({
               <Text style={styles.title}>Session Automations</Text>
               <Text style={styles.body}>Configure automations for this agent session.</Text>
               <View style={styles.sessionTarget}>
-                <TargetIcon size={14} color={agentIconTint(targetIconId)} />
+                <TargetIcon size={14} color={agentIconColor(targetIconId, appearance.light, appearance.foreground)} />
                 <Text numberOfLines={1} style={styles.sessionTargetTitle}>
                   <Masked text={sessionTargetLabel} />
                 </Text>
@@ -237,12 +239,10 @@ export default function DelayedSendDialog({
                                 : 'Press Enter later using the selected trigger.'}
                       </Text>
                     </View>
-                    <Switch
+                    <AppSwitch
                       accessibilityLabel="Send Enter automation"
                       value={sendEnterEnabled}
                       onValueChange={setSendEnterEnabled}
-                      trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-                      thumbColor={appearance.foreground}
                     />
                   </SwitchRow>
                   {sendEnterEnabled ? (
@@ -365,12 +365,10 @@ export default function DelayedSendDialog({
                           Closes this terminal 3 minutes after Done.
                         </Text>
                       </View>
-                      <Switch
+                      <AppSwitch
                         accessibilityLabel="Close session after Done"
                         value={closeAfterDoneEnabled}
                         onValueChange={setCloseAfterDoneEnabled}
-                        trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-                        thumbColor={appearance.foreground}
                       />
                     </SwitchRow>
                   </View>

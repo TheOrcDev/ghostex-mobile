@@ -12,15 +12,17 @@
 
 import { Masked } from '../../../broadcast/Masked';
 import { useWasmMaskedText } from '../../../broadcast/wasmMask';
-import { useState } from 'react';
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
 import { GhostexUiScale, SidebarPalette } from '../../../theme/palette';
 import { Glyph, type GlyphName } from './icons';
-import { arr, isTrue, obj, str, type JsonRecord } from './json';
-import { relayedCards } from './relayedApprovals';
+import { arr, isTrue, obj, realStr, str, type JsonRecord } from './json';
+import { noticeOfCard, relayedCards } from './relayedApprovals';
+import { ApprovalAnswers } from './ApprovalAnswers';
+import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from './ApprovalText';
 import { CARD_TEXT_SIZE } from './primitives';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, dimPending } from './ToneCard';
@@ -40,6 +42,19 @@ import {
 
 type Dispatch = RustChat['dispatch'];
 
+function relayedChoices(card: JsonRecord): JsonRecord[] {
+  return arr(card.choices)
+    .map(obj)
+    .filter((choice): choice is JsonRecord => choice !== null);
+}
+
+function useRelayedGuard(card: JsonRecord, choices: JsonRecord[]): AnswerGuard {
+  return useAnswerGuard(
+    str(card, 'key'),
+    choices.map((choice) => realStr(choice, 'label')),
+  );
+}
+
 /** One relayed card: open with the thread's own buttons, or one line saying how it ended. */
 export function RelayedApprovalCard({
   card,
@@ -53,42 +68,51 @@ export function RelayedApprovalCard({
 }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
+  const choices = relayedChoices(card);
+  const guard = useRelayedGuard(card, choices);
+  // Another card or list starts at its first answer, and so does this one when it comes back.
   const [picked, setPicked] = useState(0);
+  const [pickedIn, setPickedIn] = useState(guard.asked);
+  if (pickedIn !== guard.asked) {
+    setPickedIn(guard.asked);
+    setPicked(0);
+  }
   if (!isTrue(card, 'open')) return <RelayedSettledRow card={card} />;
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
   // A usage limit's pick list (the chat core's `pick_list`) says why in its own wrapped line under
   // the title, not cut off at the end of this one.
-  const pickList = isTrue(card, 'pickList');
+  // Every answer as a row with what it covers; the footer then has none.
+  const rows = isTrue(card, 'answerRows');
+  const pickList = !rows && (isTrue(card, 'pickList'));
   const source = str(card, 'source');
   const detail = [str(card, 'header'), str(card, 'threadTitle'), pickList ? '' : source]
     .filter((part) => part.length > 0)
     .join(' · ');
-  const choices = arr(card.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
   const pick = picked < choices.length ? picked : 0;
-  const lasting = choices.map((choice) => str(choice, 'tooltip')).filter((tip) => tip.length > 0);
-  const buttons = pickList
+  const lasting = rows ? [] : choices.map((choice) => str(choice, 'tooltip')).filter((tip) => tip.length > 0);
+  const buttons = rows
+    ? []
+    : pickList
     ? [
-      <ToneButton
-        key="continue"
-        kind="secondary"
-        label="Continue"
-        accessibilityLabel={`Continue: ${str(choices[pick] ?? {}, 'label')}`}
-        disabled={busy}
-        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: pick })}
-      />,
-    ]
+        <ToneButton
+          key="continue"
+          kind="secondary"
+          label="Continue"
+          accessibilityLabel={`Continue: ${str(choices[pick] ?? {}, 'label')}`}
+          disabled={busy}
+          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: pick }))}
+        />,
+      ]
     : choices.map((choice, index) => (
-      <ToneButton
-        key={`choice:${index}`}
-        kind="secondary"
-        label={str(choice, 'label')}
-        disabled={busy}
-        onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
-      />
-    ));
+        <ToneButton
+          key={`choice:${index}`}
+          kind="secondary"
+          label={str(choice, 'label')}
+          disabled={busy}
+          onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
+        />
+      ));
   // Autopilot's line, as on the thread's own card, takes the card's buttons on its row (`AutopilotLine`), pinned at
   // the card's bottom as the buttons were.
   const autopilot = hasAutopilotLine(card.autopilot);
@@ -116,8 +140,17 @@ export function RelayedApprovalCard({
             </Text>
           )),
           <RelayedAskEnd key="end" card={card} />,
+          rows ? <ApprovalAnswers key="answers" card={card} dispatch={dispatch} /> : null,
           pickList ? (
-            <PickList key="picks" choices={choices} picked={pick} busy={busy} onPick={setPicked} />
+            <PickList
+              key="picks"
+              choices={choices}
+              picked={pick}
+              busy={busy}
+              onPick={(index) => {
+                if (guard.armed()) setPicked(index);
+              }}
+            />
           ) : null,
         ].filter(Boolean),
         busy,
@@ -148,7 +181,14 @@ export function RelayedApprovalCard({
                 </Text>
               </Pressable>,
             ]),
-        autopilot ? <AutopilotLine key="autopilot" line={card.autopilot} dispatch={dispatch} buttons={buttons} /> : null,
+        autopilot ? (
+          <AutopilotLine
+            key="autopilot"
+            line={card.autopilot}
+            dispatch={(action) => guard.press(() => dispatch(action))()}
+            buttons={buttons}
+          />
+        ) : null,
       ]}
       footerEnd={autopilot ? [] : buttons}
     />
@@ -229,6 +269,7 @@ function PickList({
         const hint = str(choice, 'hint');
         return (
           <Pressable
+            {...ANSWER_TOUCH}
             key={`pick:${index}`}
             accessibilityRole="radio"
             accessibilityState={{ checked: on, disabled: busy }}
@@ -332,8 +373,20 @@ function RelayedSettledRow({ card }: { card: JsonRecord }) {
 }
 
 /** The Approvals pill's sheet: every card that waits on the user. */
-export function RelayedApprovalsMenu({ chat, document }: { chat: RustChat; document: ChatDocument }) {
+export function RelayedApprovalsMenu({
+  chat,
+  document,
+  onDone,
+  afterSheet,
+}: {
+  chat: RustChat;
+  document: ChatDocument;
+  onDone: () => void;
+  /** Runs once this sheet has gone: the floating card is a sheet of its own. */
+  afterSheet: (open: () => void) => void;
+}) {
   const styles = useStyles();
+  const P = useTranscriptTheme();
   const { height } = useWindowDimensions();
   const open = relayedCards(document).filter((card) => isTrue(card, 'open'));
   // CDXC:SessionChat 2026-11-16 DECISION: User: a card's Yes / No stay pinned at its bottom and
@@ -343,62 +396,129 @@ export function RelayedApprovalsMenu({ chat, document }: { chat: RustChat; docum
   const cardMax = Math.max(240, Math.round(height * 0.55));
   return (
     <ScrollView style={styles.menu} contentContainerStyle={styles.menuList} nestedScrollEnabled>
-      {open.map((card) => (
-        <View key={str(card, 'key')} style={{ maxHeight: cardMax }}>
-          <RelayedApprovalCard card={card} dispatch={chat.dispatch} pinned />
-        </View>
-      ))}
+      {open.map((card) => {
+        // One line that opens its card, as in the Inbox (`plainNotice` in WorkCards.tsx); whole only while the Inbox has
+        // no row for it (a snoozed one).
+        const notice = noticeOfCard(document, card);
+        return notice !== null ? (
+          <Pressable
+            key={str(card, 'key')}
+            accessibilityRole="button"
+            onPress={() => {
+              onDone();
+              afterSheet(() => chat.dispatch(notice.open as never));
+            }}
+            style={({ pressed }) => [styles.noticeRow, pressed && { backgroundColor: P.ink(0.06) }]}
+          >
+            <Glyph name="shield-alert" size={16} color={SidebarPalette.ROW_APPROVAL} />
+            <View style={styles.noticeWords}>
+              <Text style={styles.noticeTitle} numberOfLines={1}>
+                {str(notice, 'title')}
+              </Text>
+              <Text style={styles.tip} numberOfLines={1}>
+                {str(card, 'threadTitle')}
+              </Text>
+            </View>
+          </Pressable>
+        ) : (
+          <View key={str(card, 'key')} style={{ maxHeight: cardMax }}>
+            <RelayedApprovalCard card={card} dispatch={chat.dispatch} pinned />
+          </View>
+        );
+      })}
     </ScrollView>
   );
 }
 
 /**
- * The board row's buttons for its thread's open card: one segmented pill, the thread card's own
- * choices, and the question on the line under it (the phone has no tooltip). While Autopilot decides, its words
+ * The thread card's own choices as the buttons of its board card or Inbox row; the board has the question on the line
+ * under them (the phone has no tooltip). Where all of them fit on the line they are one segmented pill as wide as its
+ * words. Where they do not, each is a button of its own: the buttons wrap onto more lines and a long choice wraps in
+ * its button, so none is cut off. Both grow with the text size. While Autopilot decides, its words
  * stand to the right of the buttons, as on the desktop (`board_relay_buttons` in native_chat/relayed_approval.rs,
  * which holds the user's decision, Q2707).
+ *
+ * WHY: The phone has no tooltip for words that are cut, so it wraps them where desktop `board_relay_buttons` cuts.
+ * 28 points is the least a finger needs; 44 would make the line much taller than the rows around it.
  */
 export function BoardRelayButtons({ card, dispatch }: { card: JsonRecord; dispatch: Dispatch }) {
   const styles = useStyles();
   const key = str(card, 'key');
   const busy = isTrue(card, 'busy');
-  const choices = arr(card.choices)
-    .map(obj)
-    .filter((choice): choice is JsonRecord => choice !== null);
-  const buttons = (
-    <View style={styles.segmented}>
-      {choices.map((choice, index) => (
-        <Pressable
-          key={`relay:${index}`}
-          accessibilityRole="button"
-          accessibilityLabel={`${str(choice, 'label')}: ${str(card, 'title')}`}
-          disabled={busy}
-          onPress={() => dispatch({ type: 'answerRelayedApproval', key, choice: index })}
-          style={({ pressed }) => [
-            styles.segment,
-            index > 0 && styles.segmentDivider,
-            pressed && styles.segmentPressed,
-            busy && styles.segmentBusy,
-          ]}
-        >
-          <Text
-            style={[styles.segmentText, str(choice, 'tone') === 'deny' && { color: SidebarPalette.ROW_APPROVAL }]}
-            numberOfLines={1}
-          >
-            {str(choice, 'label')}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
+  const choices = relayedChoices(card);
+  // Under answers that wrap, Autopilot's words take a line of their own. In the Inbox that moves the answers, and
+  // another one can come under the finger. So the answers wait again when the words come or go.
+  const guard = useRelayedGuard({ ...card, key: `${key}:${isTrue(card.autopilot, 'deciding')}` }, choices);
+  const line = useRef<ViewInstance>(null);
+  const whole = useRef<ViewInstance>(null);
+  // Single buttons until measured: they show every choice at any width.
+  const [fits, setFits] = useState(false);
+  const measure = () => {
+    line.current?.measure((_x, _y, room) => {
+      whole.current?.measure((_left, _top, width) => {
+        // Beside other buttons the line is only as wide as what it shows, and the same width can round to one pixel
+        // more in another place: without that pixel the two shapes would take turns forever. The hundredth is for the
+        // sizes' single precision.
+        setFits(width > 0 && width - room < StyleSheet.hairlineWidth + 0.01);
+      });
+    });
+  };
+  // Before the line shows, so no frame has the other shape first. `onLayout` hears a width or text size that changes
+  // while nothing draws the line again.
+  useLayoutEffect(measure);
   const autopilot = obj(card.autopilot);
-  if (autopilot === null || !isTrue(autopilot, 'deciding')) return buttons;
+  const words = (choice: JsonRecord, lines?: number) => (
+    <Text
+      style={[styles.segmentText, str(choice, 'tone') === 'deny' && { color: SidebarPalette.ROW_APPROVAL }]}
+      numberOfLines={lines}
+    >
+      {str(choice, 'label')}
+    </Text>
+  );
   return (
-    <View style={styles.relayLine}>
-      {buttons}
-      <Text style={styles.relayAutopilot} numberOfLines={1}>
-        {str(autopilot, 'text')}
-      </Text>
+    <View ref={line} style={styles.relayLine} onLayout={measure}>
+      {/* The pill at its whole width, never seen: what decides whether it fits. */}
+      <View
+        style={styles.relayMeasure}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <View ref={whole} style={styles.segmented} onLayout={measure}>
+          {choices.map((choice, index) => (
+            <View key={`whole:${index}`} style={[styles.segment, index > 0 && styles.segmentDivider]}>
+              {words(choice, 1)}
+            </View>
+          ))}
+        </View>
+      </View>
+      {/* One view for both shapes, which native never leaves out: a button keeps its place and its press when the shape
+          changes under a finger. */}
+      <View collapsable={false} style={fits ? styles.segmented : styles.singles}>
+        {choices.map((choice, index) => (
+          <Pressable
+            {...ANSWER_TOUCH}
+            key={`relay:${index}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${str(choice, 'label')}: ${str(card, 'title')}`}
+            disabled={busy}
+            onPress={guard.press(() => dispatch({ type: 'answerRelayedApproval', key, choice: index }))}
+            style={({ pressed }) => [
+              styles.segment,
+              fits ? index > 0 && styles.segmentDivider : styles.single,
+              pressed && styles.segmentPressed,
+              busy && styles.segmentBusy,
+            ]}
+          >
+            {words(choice, fits ? 1 : undefined)}
+          </Pressable>
+        ))}
+      </View>
+      {autopilot !== null && isTrue(autopilot, 'deciding') ? (
+        <Text style={styles.relayAutopilot} numberOfLines={1}>
+          {str(autopilot, 'text')}
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -516,6 +636,10 @@ const useStyles = themedStyles((P) => ({
     gap: 8,
     paddingBottom: 8,
   },
+  noticeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 10, borderRadius: 10 },
+  noticeWords: { flex: 1, minWidth: 0 },
+  noticeTitle: { color: P.foreground, fontSize: CARD_TEXT_SIZE, fontWeight: '500' },
+  // Takes the room its line has, whatever shape the choices are in.
   relayLine: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -523,6 +647,8 @@ const useStyles = themedStyles((P) => ({
     columnGap: 8,
     rowGap: 4,
     maxWidth: '100%',
+    flexGrow: 1,
+    flexShrink: 1,
     minWidth: 0,
   },
   relayAutopilot: {
@@ -532,18 +658,34 @@ const useStyles = themedStyles((P) => ({
     flexShrink: 1,
     minWidth: 0,
   },
+  // Out of the flow, and wide enough for any pill.
+  relayMeasure: { position: 'absolute', left: 0, top: 0, width: 20000, opacity: 0, alignItems: 'flex-start' },
   segmented: {
     flexDirection: 'row',
-    height: 24,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: P.ink(0.14),
     overflow: 'hidden',
-    flexShrink: 1,
   },
   segment: {
     justifyContent: 'center',
+    minHeight: 28,
     paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  singles: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  // As high as the pill with its border.
+  single: {
+    minHeight: 30,
+    maxWidth: '100%',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: P.ink(0.14),
   },
   segmentDivider: {
     borderLeftWidth: 1,

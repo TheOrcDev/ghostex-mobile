@@ -15,6 +15,7 @@ import type { NoteState } from '../../rust/document';
 import { Glyph, type GlyphName } from './icons';
 import { useEchoedText } from '../cards/useEchoedText';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { GhostexUiScale } from '../../../theme/palette';
 
 export function NotePanel({ note, dispatch }: { note: NoteState; dispatch: (action: UserAction) => void }) {
   const styles = useStyles();
@@ -98,10 +99,8 @@ const useStyles = themedStyles((P) => ({
     paddingHorizontal: 12,
     paddingTop: 8,
     paddingBottom: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: P.border,
-    backgroundColor: P.composerBackground,
+    borderRadius: GhostexUiScale.chat,
+    backgroundColor: P.panel,
   },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { color: P.muted, fontSize: 12 },

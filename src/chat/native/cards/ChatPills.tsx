@@ -962,7 +962,7 @@ export function PillMenuSheet({
           onDone={close}
         />
       ) : open === 'approvals' ? (
-        <RelayedApprovalsMenu chat={chat} document={document} />
+        <RelayedApprovalsMenu chat={chat} document={document} onDone={close} afterSheet={replyAfterSheet} />
       ) : open === 'collab' ? (
         <CollabShareMenu chat={chat} document={document} onDone={close} />
       ) : open === 'autopilot' ? (

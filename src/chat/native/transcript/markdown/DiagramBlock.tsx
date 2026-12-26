@@ -44,7 +44,7 @@ export function DiagramBlock({
   blockKey: string;
   selectable: boolean;
 }) {
-  const { theme } = useTranscriptEnv();
+  const { theme, previews } = useTranscriptEnv();
   // The picture and the larger view are drawn by a page no `Text` mask reaches, so they get the text already masked.
   const source = useWasmMaskedText(text, { chat: true });
   const inChat = useOptionalNativeChatUi() !== null;
@@ -72,7 +72,8 @@ export function DiagramBlock({
   findDone();
   const drawn = diagram.state === 'drawn' ? diagram : null;
   const picture = drawn?.picture ?? null;
-  const open = drawn === null ? null : () => openChatDiagramPreview(drawn.svg, realSource ?? text);
+  const openPreview = previews?.openDiagram ?? openChatDiagramPreview;
+  const open = drawn === null ? null : () => openPreview(drawn.svg, realSource ?? text);
   const textShows = diagram.state === 'text' || (drawn !== null && (showText || picture === null));
   const fit =
     drawn === null ? 0 : Math.min(1, Math.max(0, width - PADDING * 2) / drawn.width, FIT_HEIGHT / drawn.height);

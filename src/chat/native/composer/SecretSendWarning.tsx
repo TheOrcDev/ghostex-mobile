@@ -28,7 +28,7 @@ export function SecretSendWarning({
     return null;
   }
   const words = cardOpen
-    ? 'This looks like a key or token. Paste it into the private card above to keep it out of the chat, or send again to post it here.'
+    ? 'This looks like a key or token. Paste it into the secret request in your Inbox to keep it out of the chat, or send again to post it here.'
     : 'This looks like a key or token, and anyone who can read this chat would see it. Send again to post it anyway.';
   return (
     <View style={styles.row} accessibilityRole="alert">

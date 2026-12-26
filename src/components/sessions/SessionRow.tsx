@@ -39,7 +39,7 @@ import {
 } from '../../contract/coordinatorTree';
 import type { MachineFoldInfo } from '../../contract/grouping';
 import {
-  agentIconTint,
+  agentIconColor,
   hasQuestion,
   resolveAgentArtId,
   type GhostexCustomSessionTags,
@@ -784,7 +784,7 @@ export default function SessionRow({
               /* The crown fills the 15dp slot like the desktop's row (threads.rs `coordinator_icon`); gold on the main coordinator. */
               <CoordinatorGlyph size={ds(15)} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
             ) : showAgentIcon ? (
-              <Icon size={iconSize} color={agentIconTint(iconId)} />
+              <Icon size={iconSize} color={agentIconColor(iconId, ink.light, ink.text)} />
             ) : null}
           </View>
           {showChevron && onToggleThreads !== undefined ? (

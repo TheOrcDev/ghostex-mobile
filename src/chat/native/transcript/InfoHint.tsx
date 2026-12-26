@@ -4,8 +4,18 @@
  */
 
 import { useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewInstance, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewInstance,
+  type ViewStyle,
+} from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useLaptopFold } from '../../../components/common/verticalBar/laptopFold';
 import { Glyph } from './icons';
 import { useTranscriptTheme } from './theme';
@@ -18,7 +28,7 @@ const HINT_WIDTH = 236;
  * a laptop a bubble that would reach into the fold's band from below it stands under the icon instead (hints keep
  * off the knick, as menus and sheets do).
  *
- * CDXC:SessionChat 2026-10-24 DECISION: User: "remove the text about skipped (add i icon there for that)". The footer's sentence wrapped into five lines beside the buttons on the phone, so the icon takes its place and the sentence shows on a tap (a hover tooltip on the computer, desktop `ask_info_hint` in ask_card.rs). Skip all and Send answers keep their size and place.
+ * CDXC:SessionChat 2026-10-24 DECISION: User: "remove the text about skipped (add i icon there for that)". The footer's sentence wrapped into five lines beside the buttons on the phone, so the icon takes its place and the sentence shows on a tap (a hover tooltip on the computer, desktop `ask_info_hint` in ask_card.rs). The buttons keep their size and place.
  */
 export function InfoHint({
   hint,

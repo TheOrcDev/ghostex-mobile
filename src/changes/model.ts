@@ -126,8 +126,11 @@ export type ChangesData = {
   hiddenTests: number;
 };
 
-/** What `changesDiff` answered: a repository's changes, or the project is not a Git repository. */
-export type ChangesAnswer = { kind: 'repo'; data: ChangesData } | { kind: 'notRepo' };
+/**
+ * What `changesDiff` answered: a repository's changes, or the project is not a Git repository
+ * (`gitMissing`: its computer has no Git at all, so nobody can tell).
+ */
+export type ChangesAnswer = { kind: 'repo'; data: ChangesData } | { kind: 'notRepo'; gitMissing: boolean };
 
 export function fileName(path: string): string {
   const slash = path.lastIndexOf('/');
@@ -163,7 +166,7 @@ function stringList(value: unknown): string[] {
 
 export function changesAnswerFrom(answer: unknown): ChangesAnswer {
   const record = typeof answer === 'object' && answer !== null ? (answer as Record<string, unknown>) : {};
-  if (record.isRepo === false) return { kind: 'notRepo' };
+  if (record.isRepo === false) return { kind: 'notRepo', gitMissing: record.gitMissing === true };
   const text = (key: string): string | null => (typeof record[key] === 'string' ? (record[key] as string) : null);
   const patch = text('patch') ?? '';
   const large = patch.length > 128 * 1024 || hasManyLines(patch);

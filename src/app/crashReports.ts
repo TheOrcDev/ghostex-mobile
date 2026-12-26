@@ -177,7 +177,7 @@ type CrashReportListState = {
   reports: readonly StoredCrashReport[];
 };
 
-/** The reports Settings › Connection › Crash reports and a report opened from it show. */
+/** The reports Settings › Devices › Crash reports and a report opened from it show. */
 export const useCrashReportListStore = create<CrashReportListState>()(() => ({ status: 'loading', reports: [] }));
 
 /** The latest read; an older read that answers after it is dropped. */

@@ -27,6 +27,7 @@
  * Native so it is testable under `bun test`.
  */
 
+import { coreText } from '../i18n/coreText';
 import { NotificationsCopy } from '../copy';
 import {
   hasQuestion,
@@ -355,7 +356,7 @@ export function buildAttentionList(
           newest,
           ended !== null ? NotificationsCopy.rowState.ended : NotificationsCopy.rowState[kind],
         ),
-        body: newest.body ?? '',
+        body: kind === 'sendFailed' ? coreText(newest.body ?? '') : newest.body ?? '',
         at: newest.createdAt,
         read: false,
         account: false,

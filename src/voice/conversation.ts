@@ -21,9 +21,12 @@ import { create } from 'zustand';
 import { GhostexNative, type VoiceEvent } from '../../modules/ghostex-native/src';
 import { logAppEvent } from '../app/appLog';
 import { chatMachineLink } from '../chat/rust/machine-link';
+import { machineIdOfGlobalRef } from '../chat/rust/sessionDirectory';
+import { VoiceStopCardCopy } from '../copy/voiceStopCard';
 import { isRecord } from '../docs/entries';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { enabledMachines, useMachinesStore } from '../machines/store';
+import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import {
   focusChangeNotice,
   focusQuery,
@@ -49,6 +52,7 @@ import { saveGbotVoice } from './gbotVoice';
 import { parseCallSessions, type CallSessions } from './callSessions';
 import { captionParagraphs, toolLineFrame } from './lines';
 import { microphoneAllowed, microphoneDeniedMessage } from './microphone';
+import { parseStopCard, stopChoiceIds, type VoiceStopCard, type VoiceStopChoice } from './stopCard';
 import { prepareWaitingMusicForCall } from './waitingMusic';
 
 /** Where the conversation is: not running, opening, talking, reconnecting after a dropped link, over. */
@@ -118,6 +122,8 @@ type VoiceState = {
   callSessions: CallSessions | null;
   /** The `projectId:sessionId` a tap asked the running call to move to, until the computer answers (`focus` frame, `focusNotFound`, or `ready`). */
   pendingFocus: string | null;
+  /** The "Stop this one?" card on screen (`stopCard.ts`). */
+  stopCard: VoiceStopCard | null;
   /** The call microphone kept stopping, so each turn is recorded while Talk is held (`clipTalk.ts`). */
   clipTalk: boolean;
 };
@@ -189,6 +195,7 @@ const INITIAL: VoiceState = {
   requestedFocus: null,
   callSessions: null,
   pendingFocus: null,
+  stopCard: null,
   clipTalk: false,
 };
 
@@ -386,6 +393,7 @@ function finish(message: string, problem?: VoiceProblem): void {
     toolLabel: null,
     paused: false,
     shownSession: null,
+    stopCard: null,
     ...(problem ? { problem } : {}),
   });
 }
@@ -470,6 +478,7 @@ function onFrame(json: string): void {
         voice: text('voice') || null,
         ...(options.length > 0 ? { voiceOptions: options } : {}),
         pushToTalk: frame.callMode === 'pushToTalk',
+        ...(frame.resumed === true ? {} : { stopCard: null }),
         callModeLive,
         // Such a gxserver switches the call when the mode is saved, so the call's mode is the setting's.
         ...(callModeLive ? { callMode: frame.callMode === 'pushToTalk' ? ('pushToTalk' as const) : ('regular' as const) } : {}),
@@ -596,6 +605,14 @@ function onFrame(json: string): void {
       set({ callSessions: list });
       return;
     }
+    case 'confirm':
+      // The agent isn't sure which chat to stop. A newer card replaces the one on screen.
+      voiceLog('the computer asked which chat to stop');
+      set({ stopCard: parseStopCard(frame) });
+      return;
+    case 'confirmDone':
+      if (useVoiceStore.getState().stopCard?.id === text('id')) set({ stopCard: null });
+      return;
     case 'announcement':
       noticeSeq += 1;
       pushLine({ kind: 'announcement', key: `announcement-${noticeSeq}`, text: text('text') });
@@ -1239,7 +1256,7 @@ export async function saveComputerCallMode(
 }
 
 /**
- * One change Settings › Voice saves in the computer's voice agent settings: "Answer when I say …"
+ * One change Settings › Voice Agent saves in the computer's voice agent settings: "Answer when I say …"
  * (`voiceAgentWaitForReply`), the language (`voiceAgentLanguage`), one language's turn words
  * (`voiceAgentTurnWords`; an empty list brings back that language's defaults), or read-out settings
  * (`readOut`, only the kinds sent are changed).
@@ -1307,7 +1324,7 @@ function isLanguageList(value: unknown): value is { code: string; label: string 
 
 /**
  * The language fields of a `readVoiceAgent` answer, or null from a gxserver without them (it then
- * keeps English and "reply", and Settings › Voice shows what it showed before).
+ * keeps English and "reply", and Settings › Voice Agent shows what it showed before).
  */
 function voiceAgentLanguageFrom(machine: MachineConnectionTarget, result: Record<string, unknown>): VoiceAgentLanguage | null {
   const { language, languages, turnWords, turnWordDefaults } = result;
@@ -1337,7 +1354,7 @@ function voiceAgentLanguageFrom(machine: MachineConnectionTarget, result: Record
  * levels the computer offers for it, in its order. The levels are the computer's words ("whole", "summarize", "omit",
  * or one a later computer adds), so a level a newer computer offers shows without a phone update.
  *
- * CDXC:VoiceMode 2026-11-28 SEE-ALSO: the six read-out settings, their defaults (today's read-out) and what each level does are explained in server/src/voice_agent/read_out.rs (CDXC:VoiceMode 2026-11-28 WHY), which holds them per computer; Settings › Voice shows them in a Read-out section and saves one kind at a time.
+ * CDXC:VoiceMode 2026-11-28 SEE-ALSO: the six read-out settings, their defaults (today's read-out) and what each level does are explained in server/src/voice_agent/read_out.rs (CDXC:VoiceMode 2026-11-28 WHY), which holds them per computer; Settings › Voice Agent shows them in a Read-out section and saves one kind at a time.
  */
 export type VoiceReadOutKind = 'questions' | 'diffs' | 'commands' | 'code' | 'paths' | 'longAnswers';
 
@@ -1429,9 +1446,11 @@ export function voiceReadOutLevelDetail(kind: VoiceReadOutKind, level: string): 
   }
 }
 
-/** Settings › Voice's note under the Read-out rows. */
-export const VOICE_READ_OUT_NOTE =
-  "Omit for Diffs or Commands: Ghostex doesn't send an approval's change or command to OpenAI or xAI. Where the approval can be answered by voice, you can do it without hearing it; some approvals can only be answered in the terminal. A session's own chat messages can still contain them and still reach the provider: when you have them read, and when a call about that session starts with its latest messages. The other Omit settings only change what the agent says aloud.";
+/** Settings › Voice Agent's note under the Read-out rows. */
+export const VOICE_READ_OUT_NOTE = [
+  "Omit for Diffs or Commands keeps an approval's change or command from OpenAI and xAI. You can still answer the approval by voice where that is possible, without hearing it.",
+  "A session's own chat messages can still contain them and still reach the provider. The other Omit settings only change what the agent says aloud.",
+];
 
 /** A locale's primary language subtag, lowercase: "de" from "de-DE"; undefined when it has none. */
 export function primaryLanguage(locale: string): string | undefined {
@@ -1441,7 +1460,7 @@ export function primaryLanguage(locale: string): string | undefined {
 
 /**
  * The phone's language as a lowercase primary subtag ("de"): the `language` a call sends, which the
- * computer speaks while its setting is "device", and the language Settings › Voice shows for "Same
+ * computer speaks while its setting is "device", and the language Settings › Voice Agent shows for "Same
  * as this phone".
  *
  * CDXC:VoiceMode 2026-11-25 WHY: the phone's first preferred language in its system settings, read natively. The app is localized in English only, so iOS reports English as the app's locale (what `Intl` says) even on a German iPhone, and the agent would speak English there. A native build from before `preferredLanguage` has no such function: the app's locale, as before, so a newer update on an older app still starts calls. Dictate keeps its own hint (`dictation.ts`).
@@ -1509,7 +1528,7 @@ export function sameTurnWord(a: string, b: string, language: string): boolean {
 }
 
 /**
- * The label and second line of Settings › Voice's "Answer when I say …" switch. Without `words` (a
+ * The label and second line of Settings › Voice Agent's "Answer when I say …" switch. Without `words` (a
  * computer too old to have turn words per language) it is today's text, word for word.
  */
 export function waitForReplyText(words: string[] | null): { label: string; detail: string } {
@@ -1635,6 +1654,61 @@ export function forgetVoiceMemory(): void {
     return;
   }
   void GhostexNative.voiceSendControl('forgetMemory').catch(() => undefined);
+}
+
+/**
+ * A press on the "Stop this one?" card: `choice` is the chat whose Stop was pressed, null for Cancel.
+ *
+ * CDXC:VoiceMode 2026-12-24 WHY:
+ * The desktop answers with a `confirm` frame on the call's socket. A native call's socket (`GhostexVoice.kt` /
+ * `.swift`) forwards only its fixed frames, so there the phone stops the chat itself, over the route the chat's own
+ * Stop and the voice agent use (`/api/interruptSessionChat`), and tells the agent in the call's text, which shows as
+ * the person's words. A chat on a computer this phone has no link to is left to the agent, told to stop it. A native
+ * build that forwards `confirm` can answer as the desktop does.
+ * SEE-ALSO: server/src/voice_agent/conversation/card.rs in the Ghostex repo (`answer_confirm`).
+ */
+export async function answerStopCard(choice: VoiceStopChoice | null): Promise<void> {
+  const card = useVoiceStore.getState().stopCard;
+  if (card === null || card.stopping !== null || target === null) return;
+  if (clipTalkActive()) {
+    // The computer answers with `confirmDone`, which takes the card down.
+    const sent = clipSend({ type: 'confirm', id: card.id, session: choice?.session ?? null });
+    set({ stopCard: { ...card, failed: !sent } });
+    return;
+  }
+  const down = (): void => {
+    if (useVoiceStore.getState().stopCard?.id === card.id) set({ stopCard: null });
+  };
+  const tell = async (words: string): Promise<void> => {
+    const problem = await sendVoiceText(words);
+    if (problem !== null) notice(problem);
+  };
+  if (choice === null) {
+    down();
+    await tell(VoiceStopCardCopy.leave);
+    return;
+  }
+  const ids = stopChoiceIds(choice.session);
+  const elsewhere = ids?.elsewhere === true ? machineIdOfGlobalRef(choice.session) : null;
+  const machine = ids === null ? null : ids.elsewhere ? (elsewhere === null ? null : machineTargetFor(elsewhere)) : target;
+  if (ids === null || machine === null) {
+    down();
+    await tell(`${VoiceStopCardCopy.stopIt} “${choice.title}”`);
+    return;
+  }
+  const call = callSeq;
+  set({ stopCard: { ...card, stopping: choice.session, failed: false } });
+  const stopped = await chatMachineLink(machine)
+    .rpc('interruptSessionChat', { projectId: ids.projectId, sessionId: ids.sessionId }, READ_TIMEOUT_MS)
+    .then((answer) => answer.error === null)
+    .catch(() => false);
+  if (call !== callSeq) return;
+  if (stopped) {
+    down();
+    await tell(`${VoiceStopCardCopy.stopped} “${choice.title}”`);
+    return;
+  }
+  if (useVoiceStore.getState().stopCard?.id === card.id) set({ stopCard: { ...card, stopping: null, failed: true } });
 }
 
 /** Back to idle once the ended conversation is dismissed. */

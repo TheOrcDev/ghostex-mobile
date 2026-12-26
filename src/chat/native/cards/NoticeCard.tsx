@@ -12,6 +12,7 @@
  * SEE-ALSO: apps/desktop/src/app/native_chat/notice.rs, packages/gx-chat-core/src/questions/notice_tone.rs
  */
 
+import { chatNoteWords } from '../../../copy/chatNotes';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
@@ -20,7 +21,7 @@ import { useChatViewSize } from '../chatPlacement';
 import type { RustChat } from '../../rust/useRustChat';
 import { phoneKeepsCancel } from './dialogCancel';
 import { foldedNoticeChoices } from './answers';
-import { arr, asJson, isTrue, num, obj, str } from './json';
+import { arr, asJson, isTrue, num, obj, realStr, str } from './json';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import {
   CARD_TEXT_SIZE,
@@ -32,6 +33,7 @@ import {
 } from './primitives';
 import { Glyph } from './icons';
 import { DetailsToggle } from './DetailsToggle';
+import { ANSWER_TOUCH, useAnswerGuard, type AnswerGuard } from './AnswerGuard';
 import { ApprovalSpansText, hasShortApprovalDisplay } from './ApprovalText';
 import { AutoBlockLine, PendingAnswerNote, ToneButton, ToneCard, dimPending } from './ToneCard';
 import { PanelBlocks } from './PanelBlocks';
@@ -42,6 +44,23 @@ import type { CardHostAction } from './types';
 import { InlineChoices } from './workItemParts';
 import { FoldChevron } from '../transcript/foldChevron';
 import { InfoHint } from '../transcript/QuestionForm';
+
+/**
+ * The dialog buttons that answer it. The others move in it, and each step redraws the agent's screen as another notice,
+ * so holding them back would swallow every second of a few quick steps.
+ */
+const DIALOG_ANSWERS = ['confirm', 'sessionOnly', 'cancel'];
+
+/** The words of everything that answers a notice, wherever its card draws it (`useAnswerGuard`). */
+function noticeAnswers(notice: Record<string, unknown> | null): string[] {
+  const dialogActions = arr(obj(obj(notice?.dialog)?.presentation)?.actions);
+  return [
+    ...arr(notice?.choices),
+    ...arr(notice?.actions),
+    ...arr(obj(notice?.actionMenu)?.items),
+    ...dialogActions.filter((action) => DIALOG_ANSWERS.includes(str(action, 'action'))),
+  ].map((answer) => realStr(answer, 'title') || realStr(answer, 'label'));
+}
 
 export function NoticeCard({
   chat,
@@ -67,6 +86,8 @@ export function NoticeCard({
   const [choiceWidths, setChoiceWidths] = useState<Record<string, number>>({});
   // The notice whose action menu is open, by key, so a new notice opens with it shut.
   const [menuKey, setMenuKey] = useState<string | null>(null);
+  // Folded answers are out of sight, so they wait from the moment they are opened.
+  const guard = useAnswerGuard([key, expandedKey, moreKey, menuKey].join(), noticeAnswers(notice));
   const dialogInput = useDialogInput(obj(notice?.dialog));
   if (notice === null || document.noticeVisible !== true) return null;
 
@@ -98,7 +119,7 @@ export function NoticeCard({
     }
     const copyTitle = str(obj(obj(dialog.presentation)?.copy), 'title');
     const panelTitle = str(obj(dialog.presentation), 'title');
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     // "Ready to code?" with "Tell Claude what to change" highlighted: the plan the feedback is about stays readable
     // above the field (notice.rs).
     const feedbackPlan = obj(notice.plan);
@@ -151,7 +172,7 @@ export function NoticeCard({
   const actions: ReactNode[] = [];
   const footerEnd: ReactNode[] = [];
   if (panel && !rateLimit && dialog !== null) {
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     body.push(...parts.body);
     footerEnd.push(...parts.actions);
   }
@@ -183,12 +204,15 @@ export function NoticeCard({
       />,
     );
   }
+  // The spans are for the words as they were sent, so a translated text is drawn without them.
+  const noticeTitle = chatNoteWords(str(notice, 'title'));
   if (!collapsed && !panel && approval === null && typeof notice.detail === 'string') {
+    const detail = chatNoteWords(notice.detail);
     body.push(
       <ApprovalSpansText
         key="detail"
-        display={notice.detailDisplay}
-        fallback={notice.detail}
+        display={detail === notice.detail ? notice.detailDisplay : undefined}
+        fallback={detail}
         style={cardText.prose}
       />,
     );
@@ -302,7 +326,7 @@ export function NoticeCard({
               choice={obj(choice) ?? {}}
               disabled={busy}
               regularLabel={rateLimit}
-              onPress={() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) })}
+              onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) }))}
             />
           ))}
         {more !== null && !moreOpen ? (
@@ -369,7 +393,7 @@ export function NoticeCard({
               dense={collapsed}
               singleLine
               disabled={busy}
-              onPress={() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) })}
+              onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(choice)?.answer) }))}
             />
           </View>
         ))}
@@ -377,7 +401,7 @@ export function NoticeCard({
     );
   }
   if (!collapsed && !rateLimit && !panel && dialog !== null) {
-    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look);
+    const parts = terminalDialogParts(chat, dialog, busy, dialogInput, look, guard);
     body.push(...parts.body);
     footerEnd.push(...parts.actions);
     // No Esc key on a phone: a numbered dialog with no "No" row keeps a way out (dialogCancel.ts).
@@ -388,9 +412,9 @@ export function NoticeCard({
           key="dialog-action:cancel"
           kind="secondary"
           label="Cancel"
-          onPress={() =>
-            dispatch({ type: 'answer', answer: { kind: 'terminalDialog', dialogId, dialogAction: 'cancel' } })
-          }
+          onPress={guard.press(() =>
+            dispatch({ type: 'answer', answer: { kind: 'terminalDialog', dialogId, dialogAction: 'cancel' } }),
+          )}
         />,
       );
     }
@@ -429,7 +453,7 @@ export function NoticeCard({
           key={`action:${str(lead, 'id')}`}
           kind="primary"
           label={str(lead, 'label')}
-          onPress={() => dispatch({ type: 'answer', answer: asJson(obj(lead)?.answer) })}
+          onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(lead)?.answer) }))}
         />,
       );
     }
@@ -527,7 +551,7 @@ export function NoticeCard({
         key={`action:${str(action, 'id')}`}
         kind={actions.length === 0 ? 'primary' : 'secondary'}
         label={str(action, 'label')}
-        onPress={() => dispatch({ type: 'answer', answer: asJson(obj(action)?.answer) })}
+        onPress={guard.press(() => dispatch({ type: 'answer', answer: asJson(obj(action)?.answer) }))}
       />,
     );
   }
@@ -594,7 +618,7 @@ export function NoticeCard({
             disabled={busy}
             onPick={(command) => {
               const entry = menu.entries[num(command, 'pick') ?? -1];
-              if (entry === undefined) return;
+              if (entry === undefined || !guard.armed()) return;
               setMenuKey(null);
               entry.run();
             }}
@@ -609,7 +633,7 @@ export function NoticeCard({
       title={
         approval !== null
           ? str(approval, 'title')
-          : (panel && str(obj(dialog?.presentation), 'title')) || str(notice, 'title')
+          : (panel && str(obj(dialog?.presentation), 'title')) || noticeTitle
       }
       // The spans belong to the title that is drawn: a panel's own title is not the notice's.
       titleDisplay={
@@ -617,7 +641,9 @@ export function NoticeCard({
           ? approval.titleDisplay
           : panel && str(obj(dialog?.presentation), 'title').length > 0
             ? undefined
-            : notice.titleDisplay
+            : noticeTitle === str(notice, 'title')
+              ? notice.titleDisplay
+              : undefined
       }
       detail={approval !== null ? str(approval, 'source') : undefined}
       detailDisplay={approval !== null ? approval.sourceDisplay : undefined}
@@ -818,6 +844,7 @@ function terminalDialogParts(
   busy: boolean,
   [inputValue, setInputValue]: DialogInput,
   { styles, P, cardText, wellStyle }: DialogLook,
+  guard: AnswerGuard,
 ): { body: ReactNode[]; actions: ReactNode[] } {
   const { dispatch } = chat;
   const dialogId = str(dialog, 'id');
@@ -873,11 +900,13 @@ function terminalDialogParts(
   if (input === 'text' || input === 'search') {
     const search = input === 'search';
     const multiline = isTrue(presentation, 'multilineInput');
-    const submit = () =>
+    const send = () =>
       dispatch({
         type: 'answer',
         answer: { kind: 'terminalDialog', dialogId, dialogAction: search ? 'text' : 'submit', text: inputValue },
       });
+    // A search only filters the dialog's rows.
+    const submit = search ? send : guard.press(send);
     body.push(
       <TextInput
         key="input"
@@ -933,6 +962,12 @@ function terminalDialogParts(
     );
   }
   for (const action of arr(presentation?.actions)) {
+    const answers = DIALOG_ANSWERS.includes(str(action, 'action'));
+    const send = () =>
+      dispatch({
+        type: 'answer',
+        answer: { kind: 'terminalDialog', dialogId, dialogAction: asJson(obj(action)?.action) },
+      });
     actions.push(
       <ToneButton
         key={`dialog-action:${str(action, 'action')}`}
@@ -941,12 +976,7 @@ function terminalDialogParts(
         label={str(action, 'label')}
         // The button named after the highlighted row keeps one width as the highlight moves (terminal_dialog.rs).
         slotWidth={obj(action)?.highlightedRow === true ? 200 : undefined}
-        onPress={() =>
-          dispatch({
-            type: 'answer',
-            answer: { kind: 'terminalDialog', dialogId, dialogAction: asJson(obj(action)?.action) },
-          })
-        }
+        onPress={answers ? guard.press(send) : send}
       />,
     );
   }
@@ -998,8 +1028,12 @@ function DialogChoiceRow({
       accessibilityState={{ selected: highlighted, disabled: disabled === true }}
       disabled={disabled === true}
       onPress={onPress}
+      onPressIn={ANSWER_TOUCH.onPressIn}
       onLongPress={() => setRevealed(true)}
-      onPressOut={() => setRevealed(false)}
+      onPressOut={(event) => {
+        ANSWER_TOUCH.onPressOut(event);
+        setRevealed(false);
+      }}
       style={({ pressed }) => [
         styles.dialogRow,
         P.light && { backgroundColor: P.background },

@@ -21,13 +21,23 @@
 
 import { Platform } from 'react-native';
 
+import { GhostexNative } from '../../modules/ghostex-native/src';
+import { logAppEvent } from '../app/appLog';
 import { enabledMachines, useMachinesStore } from '../machines/store';
 import { useSettingsStore } from '../settings/store';
 import { showAlert } from '../components/common/dialog/alert';
+import { ANDROID_ALERTS_ON } from './androidAlerts';
 
-export const PAIRING_ASK_TITLE = 'Get a ping when an agent needs you';
-export const PAIRING_ASK_BODY =
-  'Ghostex can tell you when an agent finishes or has a question, even while the app is closed. You can change it later in Settings > Notifications.';
+/** Android without agent alerts: the question is only about its own permission, for the ongoing notification. */
+const PERMISSION_ONLY = Platform.OS === 'android' && !ANDROID_ALERTS_ON;
+
+export const PAIRING_ASK_TITLE = PERMISSION_ONLY ? 'See your agents in a notification' : 'Get a ping when an agent needs you';
+export const PAIRING_ASK_BODY = PERMISSION_ONLY
+  ? 'While Ghostex runs, a notification can list your agents and show which ones need you. You can change it later in Settings › This phone › Notifications.'
+  : 'Ghostex can tell you when an agent finishes or has a question, even while the app is closed. You can change it later in Settings › This phone › Notifications.';
+
+/** Android with agent alerts keeps its answer apart, so a person who answered before is asked once more. */
+const ANSWERED_AT = Platform.OS === 'android' && ANDROID_ALERTS_ON ? 'androidAlertsAskAt' : 'pairingAskAt';
 
 let showing = false;
 let installed = false;
@@ -37,10 +47,9 @@ function due(): boolean {
   const machines = useMachinesStore.getState();
   if (!settings.hydrated || !machines.hydrated) return false;
   const notifications = settings.settings.notifications;
-  const answered = Platform.OS === 'android' ? notifications.androidAlertsAskAt : notifications.pairingAskAt;
-  if (answered !== undefined) return false;
+  if (notifications[ANSWERED_AT] !== undefined) return false;
   // Answered in Settings > Notifications, or before 2026-11-11 at a first launch: the answer stands.
-  if (notifications.askedAt !== undefined) return false;
+  if (!PERMISSION_ONLY && notifications.askedAt !== undefined) return false;
   return enabledMachines(machines).length > 0;
 }
 
@@ -50,7 +59,7 @@ function remember(): void {
   settings.setSetting('notifications', {
     ...settings.settings.notifications,
     pairingAskAt: now,
-    ...(Platform.OS === 'android' ? { androidAlertsAskAt: now } : {}),
+    [ANSWERED_AT]: now,
   });
 }
 
@@ -71,7 +80,13 @@ function ask(askSystem: () => Promise<void>): void {
       onPress: () => {
         showing = false;
         remember();
-        void askSystem();
+        if (PERMISSION_ONLY) {
+          void GhostexNative.requestNotificationPermission().catch((error: unknown) => {
+            logAppEvent(`Notifications: the Android permission ask failed (${String(error).slice(0, 80)})`);
+          });
+        } else {
+          void askSystem();
+        }
       },
     },
   ]);

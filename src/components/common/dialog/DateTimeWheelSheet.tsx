@@ -34,6 +34,11 @@ const MINUTE_STEP = 5;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
+/** A time as this phone writes it: "09:00" or "9:00 AM". */
+export function phoneClock(date: Date): string {
+  return clockLabel(date, uses24HourClock());
+}
+
 export type DateTimeWheelSheetProps = {
   visible: boolean;
   title: string;
@@ -49,6 +54,8 @@ export type DateTimeWheelSheetProps = {
   confirm?: string;
   /** The line above the wheels says when something comes back ("Back Thu 24 Dec, 09:00"). */
   returns?: boolean;
+  /** Only a time of day ("Daily at 09:00"): no day wheel and no quick picks, and `min` and `max` don't apply. */
+  timeOnly?: boolean;
   onShow?: () => void;
   onClosed?: () => void;
 };
@@ -123,16 +130,18 @@ export default function DateTimeWheelSheet({
   inline = false,
   confirm = 'Set',
   returns = false,
+  timeOnly = false,
   onShow,
   onClosed,
 }: DateTimeWheelSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const hour24 = useMemo(uses24HourClock, []);
-  const [draft, setDraft] = useState(() => clampToRange(ceilToStep(value), min, max));
+  const seed = (): Date => (timeOnly ? floorToStep(value) : clampToRange(ceilToStep(value), min, max));
+  const [draft, setDraft] = useState(seed);
   // Seeded from `value` each time the sheet opens.
   useEffect(() => {
-    if (visible) setDraft(clampToRange(ceilToStep(value), min, max));
+    if (visible) setDraft(seed());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
@@ -150,7 +159,8 @@ export default function DateTimeWheelSheet({
   const minuteIndex = Math.floor(draft.getMinutes() / MINUTE_STEP);
 
   const pick = (day: Date, hour: number, minute: number): void => {
-    setDraft(clampToRange(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute), min, max));
+    if (timeOnly) setDraft(new Date(draft.getFullYear(), draft.getMonth(), draft.getDate(), hour, minute));
+    else setDraft(clampToRange(new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute), min, max));
   };
 
   const quickPicks = useMemo(() => {
@@ -174,9 +184,11 @@ export default function DateTimeWheelSheet({
     return picks.filter((entry) => entry.at.getTime() <= max.getTime());
   }, [min, max, hour24]);
 
-  const summary = returns
-    ? `Back ${returnLabel(draft, min, hour24)}`
-    : `${dayLabel(draft, today)} at ${clockLabel(draft, hour24)}, ${inLabel(draft, min)}`;
+  const summary = timeOnly
+    ? clockLabel(draft, hour24)
+    : returns
+      ? `Back ${returnLabel(draft, min, hour24)}`
+      : `${dayLabel(draft, today)} at ${clockLabel(draft, hour24)}, ${inLabel(draft, min)}`;
   const hourLabels = useMemo(
     () =>
       Array.from({ length: 24 }, (_, hour) =>
@@ -200,40 +212,44 @@ export default function DateTimeWheelSheet({
     >
       <DialogTitle>{title}</DialogTitle>
       <DialogMessage>{summary}</DialogMessage>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.picks}
-        contentContainerStyle={styles.picksContent}
-        keyboardShouldPersistTaps="handled"
-      >
-        {quickPicks.map((entry) => {
-          const on = entry.at.getTime() === draft.getTime();
-          return (
-            <Pressable
-              key={entry.label}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              onPress={() => setDraft(clampToRange(entry.at, min, max))}
-              style={({ pressed }) => [styles.pill, on && styles.pillOn, pressed && styles.pillPressed]}
-            >
-              <Text style={[styles.pillLabel, on && styles.pillLabelOn]} numberOfLines={1}>
-                {entry.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      {timeOnly ? null : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.picks}
+          contentContainerStyle={styles.picksContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {quickPicks.map((entry) => {
+            const on = entry.at.getTime() === draft.getTime();
+            return (
+              <Pressable
+                key={entry.label}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => setDraft(clampToRange(entry.at, min, max))}
+                style={({ pressed }) => [styles.pill, on && styles.pillOn, pressed && styles.pillPressed]}
+              >
+                <Text style={[styles.pillLabel, on && styles.pillLabelOn]} numberOfLines={1}>
+                  {entry.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      )}
       <View style={styles.wheels}>
         <View pointerEvents="none" style={styles.band} />
-        <Wheel
-          label="Day"
-          flex={2.2}
-          labels={days.map((day) => dayLabel(day, today))}
-          index={dayIndex}
-          onPick={(index) => pick(days[index] ?? days[0], hourIndex, minuteIndex * MINUTE_STEP)}
-          styles={styles}
-        />
+        {timeOnly ? null : (
+          <Wheel
+            label="Day"
+            flex={2.2}
+            labels={days.map((day) => dayLabel(day, today))}
+            index={dayIndex}
+            onPick={(index) => pick(days[index] ?? days[0], hourIndex, minuteIndex * MINUTE_STEP)}
+            styles={styles}
+          />
+        )}
         <Wheel
           label="Hour"
           flex={1}

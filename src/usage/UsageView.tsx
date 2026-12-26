@@ -49,7 +49,7 @@ import { machineDisplayLabel, machineName, useMachinesStore } from '../machines/
 import type { RootStackParamList } from '../navigation/types';
 import type { PaneBarInset } from '../panes/geometry';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 
 import SegmentedStrip from '../components/common/SegmentedStrip';
 
@@ -932,8 +932,8 @@ function LimitMeter({ bar }: { bar: LimitBar }) {
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    scroll: { flex: 1, backgroundColor: appearance.background },
-    tabs: { paddingTop: 8, paddingBottom: 4, backgroundColor: appearance.background },
+    scroll: { flex: 1, backgroundColor: appearance.page },
+    tabs: { paddingTop: 8, paddingBottom: 4, backgroundColor: appearance.page },
     content: { padding: PADDING, gap: 12, paddingBottom: 28 },
     cards: { gap: 12 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingLeft: 4 },
@@ -950,7 +950,7 @@ const createStyles = (appearance: Appearance) =>
     },
     pending: { alignItems: 'center', paddingVertical: 16 },
     paragraph: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
-    account: { gap: 10, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
+    account: { gap: 10, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     nameLine: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 20 },
     icon: { width: 16, height: 16 },
     name: { color: appearance.foreground, fontSize: 14, fontWeight: '600', flexShrink: 1 },

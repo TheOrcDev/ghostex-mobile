@@ -176,7 +176,7 @@ const createStyles = (appearance: Appearance) =>
     list: { flex: 1 },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingBottom: 16, gap: GAP },
     row: { gap: GAP, alignItems: 'stretch' },
-    tile: { flex: 1, minWidth: 0, borderRadius: 14, overflow: 'hidden', backgroundColor: appearance.card },
+    tile: { flex: 1, minWidth: 0, borderRadius: 14, overflow: 'hidden', backgroundColor: appearance.panel },
     pressed: { backgroundColor: appearance.cardActive },
     space: { flex: 1 },
     media: { height: 128, alignItems: 'center', justifyContent: 'center', backgroundColor: appearance.neutralFill },

@@ -54,7 +54,14 @@ export type ExecOutput = {
   missingBoxCommand?: string | null;
 };
 
-type Operation = { operationId: string; providerBoxId?: string | null; state: string; phase?: string | null; error?: string | null; done: boolean };
+type Operation = {
+  operationId: string;
+  providerBoxId?: string | null;
+  state: string;
+  phase?: string | null;
+  error?: string | null;
+  done: boolean;
+};
 
 export type BoxMetadataInput = {
   boxId: string;
@@ -101,7 +108,9 @@ const fetchSend: HttpSend = async (request) => {
       body = JSON.stringify(request.body.json);
     } else if ('form' in request.body) {
       headers['Content-Type'] = 'application/x-www-form-urlencoded';
-      body = request.body.form.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&');
+      body = request.body.form
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+        .join('&');
     } else {
       headers['Content-Type'] = request.body.contentType;
       body = base64urlBytes(request.body.bytesBase64url).buffer as ArrayBuffer;
@@ -115,7 +124,9 @@ const fetchSend: HttpSend = async (request) => {
   } catch (error) {
     throw new ProviderCallError({
       status: 0,
-      message: controller.signal.aborted ? 'The provider did not answer in time.' : `Couldn't reach the provider: ${String(error)}`,
+      message: controller.signal.aborted
+        ? 'The provider did not answer in time.'
+        : `Couldn't reach the provider: ${String(error)}`,
       retryable: true,
     });
   } finally {
@@ -165,7 +176,10 @@ export class ProviderOps {
     const all: ProviderMachine[] = [];
     let cursor: string | null = null;
     for (;;) {
-      const page: { machines: ProviderMachine[]; nextCursor?: string | null } = await this.call('list', cursor === null ? {} : { cursor });
+      const page: { machines: ProviderMachine[]; nextCursor?: string | null } = await this.call(
+        'list',
+        cursor === null ? {} : { cursor },
+      );
       all.push(...page.machines);
       if (page.nextCursor == null || all.length >= 2000) return all;
       cursor = page.nextCursor;
@@ -212,6 +226,7 @@ export class ProviderOps {
     providerSnapshotId: string | null,
     idleMinutes: number,
     idempotencyKey: string,
+    onAllocated?: (id: string) => void,
   ): Promise<string> {
     const args = providerCreateArgs(metadata, providerSnapshotId, idleMinutes, idempotencyKey, this.plan);
     if (this.provider === 'instabox') {
@@ -223,7 +238,21 @@ export class ProviderOps {
       if ((await this.get(machineId))?.state === 'stopped') await this.resume(metadata.boxId, machineId, 'stopped');
       return machineId;
     }
-    const created = await this.call<ProviderMachine>('create', args);
+    const created = await this.call<ProviderMachine>('create', args).catch(async (error: unknown) => {
+      if (
+        this.provider !== 'agent37' ||
+        !(error instanceof ProviderCallError) ||
+        (error.status !== 0 && !error.retryable)
+      )
+        throw error;
+      // The server may already have allocated it. The same box id replays the same request.
+      return this.call<ProviderMachine>('create', args).catch(async () => {
+        const found = (await this.list()).find((box) => box.metadata?.boxId === metadata.boxId);
+        if (found === undefined) throw error;
+        return found;
+      });
+    });
+    onAllocated?.(created.providerBoxId);
     await this.waitRunning(created.providerBoxId);
     return created.providerBoxId;
   }

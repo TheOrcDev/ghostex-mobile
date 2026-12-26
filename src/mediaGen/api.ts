@@ -6,6 +6,7 @@
 import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { uploadSessionChatLocalFile } from '../chat/session-chat-helpers';
 import { pictureFile } from '../files/handToPhone';
+import { pairingEpoch } from '../machines/pairingEpoch';
 import type { MachineRecord } from '../machines/store';
 
 const SHORT_TIMEOUT_MS = 18_000;
@@ -262,9 +263,17 @@ export type MediaPicture = { uri: string; name: string };
  * the picture can't travel inside it (`inputImagesBase64`). It goes the way a chat's pictures do and is named by path.
  */
 export async function uploadMediaPicture(machine: MachineRecord, picture: MediaPicture): Promise<string> {
+  const epoch = pairingEpoch(machine.id);
   const file = await pictureFile(picture.uri, picture.name);
   try {
-    return await uploadSessionChatLocalFile(machine, file.file.uri, file.file.name, 'image', { origin: 'media gen' });
+    return await uploadSessionChatLocalFile(
+      machine,
+      file.file.uri,
+      file.file.name,
+      'image',
+      { origin: 'media gen' },
+      epoch,
+    );
   } finally {
     file.drop();
   }

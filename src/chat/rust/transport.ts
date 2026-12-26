@@ -132,10 +132,10 @@ function linkOnlyButton(method: string, params: unknown): string | null {
     return operation === 'setupInput' ? 'Send' : null;
   }
   if (method !== 'answerSecretRequest') return null;
-  // Decline and dismiss carry no value (gx-chat-core extras/secret_requests.rs `answer`).
+  // Decline, dismiss and a reply carry no value (gx-chat-core extras/secret_requests.rs `answer`).
   const answer = typeof params === 'object' && params !== null ? (params as { answer?: unknown }).answer : undefined;
   const type = typeof answer === 'object' && answer !== null ? (answer as { type?: unknown }).type : undefined;
-  return type === 'dismiss' || type === 'decline' ? null : 'Save privately';
+  return type === 'dismiss' || type === 'decline' || type === 'reply' ? null : 'Save privately';
 }
 
 /**

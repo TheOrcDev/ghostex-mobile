@@ -15,7 +15,7 @@ import {
 } from '../../notifications/sounds';
 import { useSettingsStore } from '../../settings/store';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, ChoiceRow, SectionHeader, SettingsScreenLayout } from './SettingsControls';
+import { ChoiceRow, SectionHeader, SettingsGroup, SettingsScreenLayout } from './SettingsControls';
 
 /** Plays `sound` once: a bundled sound, or the phone's standard chime. */
 function preview(sound: string): void {
@@ -40,28 +40,31 @@ export default function SoundPickerPage({ kind }: { kind: 'finished' | 'needsYou
   return (
     <SettingsScreenLayout>
       <SettingsSection name={`settings:${key}:list`}>
-        {kind === 'needsYou' ? (
+        <SettingsGroup>
+          {kind === 'needsYou' ? (
+            <ChoiceRow
+              label={NotificationSoundsCopy.sameAsFinished}
+              selected={selected === SAME_AS_FINISHED}
+              onPress={() => choose(SAME_AS_FINISHED)}
+            />
+          ) : null}
           <ChoiceRow
-            label={NotificationSoundsCopy.sameAsFinished}
-            selected={selected === SAME_AS_FINISHED}
-            onPress={() => choose(SAME_AS_FINISHED)}
+            label={NotificationSoundsCopy.standard}
+            selected={selected === STANDARD_SOUND}
+            onPress={() => choose(STANDARD_SOUND)}
           />
-        ) : null}
-        <ChoiceRow
-          label={NotificationSoundsCopy.standard}
-          selected={selected === STANDARD_SOUND}
-          onPress={() => choose(STANDARD_SOUND)}
-        />
+        </SettingsGroup>
         <SectionHeader title={NotificationSoundsCopy.sectionSounds} />
-        {BUNDLED_SOUNDS.map((sound) => (
-          <ChoiceRow
-            key={sound.value}
-            label={sound.label}
-            selected={selected === sound.value}
-            onPress={() => choose(sound.value)}
-          />
-        ))}
-        <Caption>{NotificationSoundsCopy.pickerCaption}</Caption>
+        <SettingsGroup>
+          {BUNDLED_SOUNDS.map((sound) => (
+            <ChoiceRow
+              key={sound.value}
+              label={sound.label}
+              selected={selected === sound.value}
+              onPress={() => choose(sound.value)}
+            />
+          ))}
+        </SettingsGroup>
       </SettingsSection>
     </SettingsScreenLayout>
   );

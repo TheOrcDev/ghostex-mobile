@@ -12,6 +12,7 @@ import { unregisterBeforeRemoval } from '../notifications/pushStore';
 import { useSpacesStore } from '../spaces/store';
 import { useWorkspacesStore } from '../workspaces/store';
 import { forgetFallbackChoice } from './easyConnectRoute';
+import { noteRemovedByPerson } from './groupEntries';
 import { beginMachineRemoval } from './machineWrites';
 import { useMachinesStore } from './store';
 
@@ -19,6 +20,7 @@ export async function removeComputerFromPhone(machineId: string): Promise<void> 
   // From the first step: a Save for this computer while the removal waits on it is refused (machineWrites.ts).
   const endRemoval = beginMachineRemoval(machineId);
   try {
+    await noteRemovedByPerson(machineId).catch(() => undefined);
     useInventoryStore.getState().clearMachine(machineId);
     useSpacesStore.getState().clearMachine(machineId);
     useWorkspacesStore.getState().clearMachine(machineId);

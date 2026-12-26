@@ -2,3 +2,7 @@
 # gate blocks them. Keep a short window here instead of disabling entirely.
 [install]
 minimumReleaseAge = 3600
+
+[test]
+# Stand-ins for React Native, Expo and the native packages, for every test file.
+preload = ["./test/setup.ts"]

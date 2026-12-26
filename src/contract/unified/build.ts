@@ -368,7 +368,7 @@ export function repoDisambiguator(key: string): string {
 }
 
 /** The Spaces picks keep the row: its Space's, or Active projects while its project is active. */
-function spacesKeep(filter: UnifiedFilter, row: UnifiedRow<unknown>): boolean {
+export function spacesKeep(filter: UnifiedFilter, row: UnifiedRow<unknown>): boolean {
   return (
     filter.spaces.length === 0 ||
     (row.spaceKey !== null && filter.spaces.includes(row.spaceKey)) ||

@@ -1,5 +1,5 @@
 /**
- * What a tap on Settings › Connection › Crash reports does, apart from drawing it (CrashReportsPage.tsx): Delete All
+ * What a tap on Settings › Devices › Crash reports does, apart from drawing it (CrashReportsPage.tsx): Delete All
  * Reports always asks first; the Keep crash reports switch asks first only when turning it off would delete kept
  * reports; an answer of Cancel changes nothing. Kept free of React Native so `bun test` drives the same steps.
  */

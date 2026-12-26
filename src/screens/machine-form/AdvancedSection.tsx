@@ -6,13 +6,13 @@
  * lives outside this component so it is tappable whether or not it is open.
  */
 
-import { useAppearance } from '../../theme/useAppearance';
 import { useEffect, useRef, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
 import Collapsible from '../../components/common/Collapsible';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import { AppSwitch } from '../../components/common/AppSwitch';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { MASK_DOTS } from '../../broadcast/mask';
@@ -284,7 +284,6 @@ function HostKeyRow({ onResetHostKey }: AdvancedSectionProps) {
 }
 
 function TailscaleRows(props: AdvancedSectionProps) {
-  const appearance = useAppearance();
   const formStyles = useFormStyles();
   const copy = TailscaleFormCopy.advanced;
   const hasKey = props.publicKey !== null && props.publicKey.length > 0;
@@ -310,12 +309,7 @@ function TailscaleRows(props: AdvancedSectionProps) {
           detail={copy.tailscaleSshDetail}
           toggle={{ value: props.tailscaleSsh, onValueChange: props.onTailscaleSshChange }}
           trailing={
-            <Switch
-              value={props.tailscaleSsh}
-              onValueChange={props.onTailscaleSshChange}
-              trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-              thumbColor={appearance.foreground}
-            />
+            <AppSwitch value={props.tailscaleSsh} onValueChange={props.onTailscaleSshChange} />
           }
         />
         <HostKeyRow {...props} />

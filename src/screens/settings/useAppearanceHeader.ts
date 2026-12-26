@@ -1,8 +1,9 @@
 import { useLayoutEffect } from 'react';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import type { RootStackParamList } from '../../navigation/types';
+import { useIsArtPage } from '../../theme/artPages';
 import { useStatusBarStyle } from '../../theme/statusBar';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
@@ -13,11 +14,13 @@ import { useAppearance, type Appearance } from '../../theme/useAppearance';
  *
  * With `overArt` the screen paints the theme's artwork itself (`ScreenArtBackdrop` from its top edge), so the header
  * turns transparent and floats over it, as the Sessions screen's title row does, instead of a solid band across the
- * artwork; the screen then keeps its content below the header (`useHeaderHeight`).
+ * artwork; the screen then keeps its content below the header (`useHeaderHeight`). A page the navigator draws the artwork behind (`ArtPage.tsx`) needs neither.
  */
-export function useAppearanceHeader({ overArt = false }: { overArt?: boolean } = {}): Appearance {
+export function useAppearanceHeader({ overArt: ownArt = false }: { overArt?: boolean } = {}): Appearance {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
+  const artPage = useIsArtPage(useRoute().name);
+  const overArt = ownArt || artPage;
   useLayoutEffect(() => {
     navigation.setOptions({
       headerStyle: { backgroundColor: overArt ? 'transparent' : appearance.background },

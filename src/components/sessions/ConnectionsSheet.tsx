@@ -12,10 +12,11 @@
  */
 
 import { useMemo, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import { ConnectionsCopy } from '../../copy';
+import Modal from '../common/AppModal';
 import { recentDropCount, latestRoundTrip } from '../../machines/connectionHealthModel';
 import { machineName } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
@@ -24,7 +25,6 @@ import { useFoldSheetMaxHeight } from '../common/foldAvoidance';
 import { useModalSafeArea } from '../common/modalSafeArea';
 import { SetupButton } from '../onboarding/SetupPrimitives';
 import { ComputerIconGlyph } from './ComputerIconGlyph';
-import { isDemoMachine } from '../../demo/identity';
 import { groupConnectionEntries, type ProblemGroup } from './connectionProblems';
 import { CloudGlyph, RefreshGlyph, SettingsGlyph } from './icons';
 import { SpinningLoader } from './MachineTabs';
@@ -41,12 +41,12 @@ export type ConnectionsSheetProps = {
   onRemoteSettings: (machineId: string) => void;
   /** Opens the Logs sheet; `machineId` is the computer it was opened from, null from the foot. */
   onLogs: (machineId: string | null) => void;
-  onConnectionSettings: () => void;
-  onDeviceChecks: () => void;
+  /** Opens Settings › Devices. */
+  onDevices: () => void;
 };
 
 /**
- * The colour of a computer's link: the dot on its icon in the sheet and its icon in Settings › Connection. The status
+ * The colour of a computer's link: the dot on its icon in the sheet and its icon in Settings › Devices. The status
  * hue itself (`dangerHue`, the working and connected greens), not the text colours (`danger`, `working`, `connected`)
  * that are lightened until they read as text, which left icons and dots near white on dark art themes.
  */
@@ -85,8 +85,7 @@ export default function ConnectionsSheet({
   onOpenTailscale,
   onRemoteSettings,
   onLogs,
-  onConnectionSettings,
-  onDeviceChecks,
+  onDevices,
 }: ConnectionsSheetProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
@@ -281,14 +280,9 @@ export default function ConnectionsSheet({
               <View style={styles.box}>{fine.map((entry, index) => row(entry, index === 0, null))}</View>
             ) : null}
           </ScrollView>
-          {entries.some(({ machine }) => !isDemoMachine(machine)) ? (
-            <View style={styles.foot}>
-              <SetupButton label="Devices" onPress={onDeviceChecks} />
-            </View>
-          ) : null}
           <View style={styles.foot}>
             <SetupButton label={ConnectionsCopy.logs} onPress={() => onLogs(null)} />
-            <SetupButton label={ConnectionsCopy.connectionSettings} onPress={onConnectionSettings} />
+            <SetupButton label={ConnectionsCopy.devices} onPress={onDevices} />
           </View>
         </View>
       </View>

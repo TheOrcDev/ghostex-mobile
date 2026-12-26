@@ -1,30 +1,12 @@
 /**
- * Where the new chat's breadcrumb puts its parts: one row while they fit, else two rows on a grid
- * (project and computer over where and detail, the columns lined up), centred while the bar is
- * narrow, with the widest column cut short first. The same rule as desktop's
- * `apps/desktop/src/app/native_chat/tray_layout.rs` (its tests are the same cases as this file's);
- * `WorktreeTray.tsx` measures the parts and draws what this decides.
- *
- * CDXC:Worktrees 2026-11-04 DECISION: User (Q1227 note): on a narrow screen the breadcrumb goes on
- * two levels, "aligned well please like a grid", and is centred when it does not fill the bar.
+ * How wide each part of the new chat's bar is drawn: whole while they all fit, else some go down to
+ * their icon, and what still does not fit is cut. The same rule as desktop's
+ * `apps/desktop/src/app/native_chat/tray_layout.rs`; `WorktreeTray.tsx` measures the parts and draws
+ * what this decides.
  */
 
-/** One part's width with all of its words, and the least it may be cut to. */
-export type PartSize = { natural: number; min: number };
-
-export type TrayLayout = {
-  /** The where row sits under the place row instead of after it. */
-  twoRows: boolean;
-  /** The parts sit in the middle of the bar instead of at its start. */
-  centered: boolean;
-  /** Each part's width, row by row as given: the place row, then the where row. */
-  widths: [number[], number[]];
-  /** Two rows: each column's width, which every part of that column is drawn in. */
-  columns: number[];
-};
-
-/** Below this width the bar counts as narrow: what fits is centred. */
-export const NARROW_WIDTH = 520;
+/** One part's width whole, the least it may be with some of its words, and as its icon alone. */
+export type BarPart = { natural: number; min: number; iconOnly: number };
 
 const sum = (widths: number[]): number => widths.reduce((total, width) => total + width, 0);
 
@@ -43,44 +25,19 @@ function shrink(widths: number[], mins: number[], room: number): number[] {
 }
 
 /**
- * Places the place row (project, computer) and the where row (where, detail) in `available` points
- * with `separator` between neighbours. `available` of zero or less is a bar not measured yet: one
- * row, every part whole.
+ * Each part's width in `available` points. `iconsFirst` are the parts that may be their icon alone,
+ * in the order they give up their words. `available` of zero or less is a bar not measured yet:
+ * every part whole.
  */
-export function trayLayout(
-  rows: [PartSize[], PartSize[]],
-  separator: number,
-  available: number,
-  narrow: number = NARROW_WIDTH,
-): TrayLayout {
-  const all = [...rows[0], ...rows[1]];
-  const natural = (parts: PartSize[]): number[] => parts.map((part) => part.natural);
-  const oneRow = sum(natural(all)) + separator * Math.max(0, all.length - 1);
-  const measured = available > 0;
-  if (!measured || oneRow <= available || rows[0].length === 0 || rows[1].length === 0) {
-    const widths =
-      measured && oneRow > available
-        ? shrink(
-            natural(all),
-            all.map((part) => part.min),
-            available - separator * Math.max(0, all.length - 1),
-          )
-        : natural(all);
-    const first = rows[0].length;
-    return {
-      twoRows: false,
-      centered: measured && available < narrow,
-      widths: [widths.slice(0, first), widths.slice(first)],
-      columns: [],
-    };
+export function fitBar(parts: BarPart[], iconsFirst: number[], available: number): number[] {
+  const widths = parts.map((part) => part.natural);
+  if (available <= 0 || sum(widths) <= available) return widths;
+  const mins = parts.map((part) => part.min);
+  // A part that is all the bar has keeps its words, cut.
+  for (const index of parts.length > 1 ? iconsFirst : []) {
+    widths[index] = parts[index]!.iconOnly;
+    mins[index] = parts[index]!.iconOnly;
+    if (sum(widths) <= available) return widths;
   }
-  const count = Math.max(rows[0].length, rows[1].length);
-  const column = (index: number, value: (part: PartSize) => number): number =>
-    Math.max(0, ...rows.flatMap((row) => (row[index] !== undefined ? [value(row[index]!)] : [])));
-  const wanted = Array.from({ length: count }, (_, index) => column(index, (part) => part.natural));
-  const mins = Array.from({ length: count }, (_, index) => column(index, (part) => part.min));
-  const room = available - separator * (count - 1);
-  const columns = sum(wanted) > room ? shrink(wanted, mins, room) : wanted;
-  const fit = (row: PartSize[]): number[] => row.map((part, index) => Math.min(part.natural, columns[index]!));
-  return { twoRows: true, centered: true, widths: [fit(rows[0]), fit(rows[1])], columns };
+  return shrink(widths, mins, available);
 }

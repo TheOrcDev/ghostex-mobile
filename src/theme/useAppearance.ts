@@ -3,7 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { useSettingsStore, type GhostexSettings } from '../settings/store';
 import {
-  ATTENTION_ROW_WASH, BLOCKED_CARD_WASH, VOICE_MEMORY_WASH, colorOver, destructiveButtonFills,
+  ATTENTION_ROW_WASH, BLOCKED_CARD_WASH, VOICE_MEMORY_WASH, colorOver, colorWithOpacity, destructiveButtonFills,
   GhostexPalette, mainButtonColours, mixHexColors, neutralButtonFills, primaryButtonFills,
 } from './palette';
 import {
@@ -15,6 +15,8 @@ import {
   type SidebarAppearance,
   type ThemeColourSettings,
 } from './sidebarAppearance';
+import { isKnownArtworkId } from './artworks';
+import { pagePanel } from './panelGlass';
 import { useSystemIsLight } from './setupPreview';
 import { resolveRoleCss, resolveRoleOverBase, rolesForAppearance } from './themeRoles';
 
@@ -23,10 +25,16 @@ import { resolveRoleCss, resolveRoleOverBase, rolesForAppearance } from './theme
  * Every drawer token comes from `sidebarAppearanceFor` over the resolved sidebar colour.
  */
 export type Appearance = SidebarAppearance & {
+  /** A page's own background: see-through over the artwork the navigator draws behind it (`ArtPage.tsx`), else `background`. */
+  page: string;
+  /** The cards of a page: your sent messages' fill (`panelGlass.ts`), see-through over the artwork. `card` stays solid. */
+  panel: string;
   /** The work area colour of the same appearance (chat, a theme-coloured terminal). */
   workArea: string;
   /** Text fields: one step above the page so the field edge reads. */
   input: string;
+  /** A text field or small tile on a page: `input`, see-through over the artwork. */
+  field: string;
   /** Off-state switch tracks, radio rings and slider tracks. */
   control: string;
   /** Off-state switch thumb. */
@@ -66,10 +74,11 @@ let lastResolved: { key: string; appearance: Appearance } | null = null;
  * Resolves the colour settings for one appearance into page colors.
  * Equal inputs return the same object so per-appearance style caches stay warm.
  */
-export function resolveAppearance(settings: ThemeColourSettings, light: boolean): Appearance {
+export function resolveAppearance(settings: ThemeColourSettings, light: boolean, art = false): Appearance {
   const activeRoles = rolesForAppearance(settings.themeRoles, light);
   const key = JSON.stringify([
     light,
+    art,
     settings.darkThemePreset,
     settings.lightThemePreset,
     settings.customSidebarTitlebarBackgroundTintColor,
@@ -100,28 +109,28 @@ export function resolveAppearance(settings: ThemeColourSettings, light: boolean)
   const customDanger = resolveRoleOverBase(activeRoles.danger, light, roleBase);
   const dangerBase = customDanger ?? GhostexPalette.DANGER;
   const dangerFills = destructiveButtonFills(dangerBase, light);
-  const surfaces = [
+  const filled = (...buttonFills: string[]) =>
+    [sidebar.background, card].flatMap((base) => buttonFills.map((fill) => colorOver(fill, base)));
+  /**
+   * What the secondary and coloured text stands on. A primary button carries `foreground` only and a pressed fill lasts
+   * for a tap: measured on those bright fills too, every grey and red came out as the same near-white (6bcada15).
+   */
+  const textSurfaces = [
     sidebar.background,
     card,
     cardActive,
-    ...[sidebar.background, card].flatMap((base) =>
-      [
-        fills.rest,
-        fills.pressed,
-        primaryFills.rest,
-        primaryFills.pressed,
-        dangerFills.rest,
-        dangerFills.pressed,
-      ].map((fill) => colorOver(fill, base)),
-    ),
+    ...filled(fills.rest, dangerFills.rest),
     colorOver(BLOCKED_CARD_WASH, sidebar.background),
     colorOver(ATTENTION_ROW_WASH, sidebar.background),
     colorOver(VOICE_MEMORY_WASH, sidebar.background),
   ];
   // Keep the desktop's surfaces and fill alphas; honour explicit themeRoles text/accent while preserving readability.
   const baseForeground = resolveRoleOverBase(activeRoles.text, light, roleBase) ?? sidebar.foreground;
-  const foreground = readableSecondaryText(baseForeground, light ? '#000000' : '#ffffff', surfaces);
-  const text = (designed: string) => readableSecondaryText(designed, foreground, surfaces);
+  const foreground = readableSecondaryText(baseForeground, light ? '#000000' : '#ffffff', [
+    ...textSurfaces,
+    ...filled(fills.pressed, primaryFills.rest, primaryFills.pressed, dangerFills.pressed),
+  ]);
+  const text = (designed: string) => readableSecondaryText(designed, foreground, textSurfaces);
   const baseMuted = resolveRoleOverBase(activeRoles.mutedText, light, roleBase) ?? sidebar.muted;
   const customAccent = resolveRoleOverBase(activeRoles.accent, light, roleBase);
   const accent = customAccent ?? text(light ? LIGHT_ACCENT : GhostexPalette.ACCENT);
@@ -139,12 +148,15 @@ export function resolveAppearance(settings: ThemeColourSettings, light: boolean)
   const appearance: Appearance = {
     ...sidebar,
     card,
+    page: art ? 'transparent' : sidebar.background,
+    panel: pagePanel(activeRoles, light, roleBase, card, art),
     cardActive,
     border,
     foreground,
     muted: text(baseMuted),
     workArea: areas.workArea,
     input: controlSurface ?? mixHexColors(foreground, sidebar.background, 3),
+    field: art ? colorWithOpacity(foreground, 7) : (controlSurface ?? mixHexColors(foreground, sidebar.background, 3)),
     control: mixHexColors(foreground, sidebar.background, 22),
     controlThumb: mixHexColors(foreground, sidebar.background, 75),
     light,
@@ -168,6 +180,14 @@ export function resolveAppearance(settings: ThemeColourSettings, light: boolean)
   };
   lastResolved = { key, appearance };
   return appearance;
+}
+
+/** Whether the app draws a still artwork behind its screens in this appearance. */
+export function screenArtShown(
+  settings: Pick<GhostexSettings, 'showHeaderArtworkBackdrop' | 'windowArt' | 'windowArtLight'>,
+  light: boolean,
+): boolean {
+  return settings.showHeaderArtworkBackdrop && isKnownArtworkId(light ? settings.windowArtLight : settings.windowArt);
 }
 
 /** The colour keys of the settings, for a shallow store selector (the drawer, Settings and the chat read the same). */
@@ -195,7 +215,8 @@ export function themeColourSettings(settings: GhostexSettings): ThemeColourSetti
 export function useAppearance(): Appearance {
   const theme = useSettingsStore(useShallow(({ settings }) => themeColourSettings(settings)));
   const light = useAppearanceIsLight();
-  return useMemo(() => resolveAppearance(theme, light), [theme, light]);
+  const art = useSettingsStore(({ settings }) => screenArtShown(settings, light));
+  return useMemo(() => resolveAppearance(theme, light, art), [theme, light, art]);
 }
 
 /**

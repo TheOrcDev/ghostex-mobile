@@ -1,3 +1,4 @@
+import type { AutomationAgentOption, AutomationDefinition, AutomationTargetProject } from '../automations/model';
 import type { AddProjectSourceId } from '../addProject/client';
 import type { ContextSession } from '../files/sessionContext';
 import type { RemoteScreenLink } from '../notifications/screenTarget';
@@ -8,13 +9,14 @@ import type { SettingsSearchFocus } from '../screens/settings/search/settingsSea
  * Add/edit machine form params. `tailcatToken` prefills the Easy Connect
  * address when the scanner read a bare legacy address. `focus` opens the
  * editor with that field focused (Can't reach → Wrong password → Edit machine).
- * `machineId` alone opens that computer's page; one part of its settings is `MachineSection`.
+ * `machineId` alone opens that computer's page, with `at: 'power'` scrolled to its Power and memory; one part of its settings is `MachineSection`.
  */
 export type MachineFormParams =
   | {
       machineId?: string;
       tailcatToken?: string;
       focus?: 'password';
+      at?: 'power';
       section?: never;
     }
   | undefined;
@@ -27,6 +29,7 @@ export type MachineSectionParams = {
   section: MachineFormSection;
   tailcatToken?: never;
   focus?: never;
+  at?: never;
 };
 
 /** Root native-stack route map. */
@@ -74,6 +77,8 @@ export type RootStackParamList = {
    */
   MachineSection: MachineSectionParams;
   Terminal: { sessionKey: string; machineId: string; title?: string };
+  /** A new chat its computer is still making (chat/native/startingChats.ts). */
+  StartingChat: { startingId: string; title: string };
   /** Find Prompts: search every prompt this machine sent to an agent (`gx f`). */
   FindPrompts: { machineId: string };
   /** One Find result in full, addressed by its stable prompt key. */
@@ -122,6 +127,18 @@ export type RootStackParamList = {
   Beads: { machineId: string; projectId: string; projectName: string; projectPath: string };
   /** One bead of that project, full screen; back returns to the list where it was. */
   Bead: { machineId: string; projectId: string; projectPath: string; beadId: string };
+  /** A project's name and icon (Edit Project). */
+  ProjectEditor: { machineId: string; projectId: string };
+  /** Makes a Space (`spaceId` null) or changes one, on the computer that has it. */
+  SpaceEditor: {
+    /** The computer whose Spaces and projects the form shows and saves. */
+    machineId: string;
+    /** The computer the list stands on, whose shown Space a new one becomes. */
+    listMachineId: string;
+    spaceId: string | null;
+    /** The workspace of the Space; null on a computer without workspaces. */
+    workspaceId: string | null;
+  };
   /**
    * Automations (GitHub #708): scheduled automations, Runs and Triage on a connected computer,
    * optionally scoped to one project (opened from a project menu) or all projects (main menu / Settings search).
@@ -134,6 +151,18 @@ export type RootStackParamList = {
         projectPath?: string;
       }
     | undefined;
+  /**
+   * Creates an automation (`automation` null) or edits one. The Automations list hands over what it already read from
+   * the computer: its agents, the projects to pick from, and the project its own list is narrowed to.
+   */
+  AutomationEditor: {
+    machineId: string;
+    automation: AutomationDefinition | null;
+    agents: readonly AutomationAgentOption[];
+    projects: readonly AutomationTargetProject[];
+    projectId: string | null;
+    defaultAgentId: string | null;
+  };
   /** Media Gen gallery & quick generator backed by the main computer. */
   MediaGen:
     | {
@@ -180,6 +209,8 @@ export type RootStackParamList = {
   AttentionList: undefined;
   /** The Inbox of every project (`inbox/list.ts`), from its row on the Sessions screen. */
   Inbox: undefined;
+  /** Catch up through it (`inbox/runStore.ts` holds the run). */
+  InboxCatchUp: undefined;
   /** Share into Ghostex: the chat picker for what another app shared (`share/shareInbox.ts`). */
   ShareToChat: undefined;
   /**
@@ -202,16 +233,20 @@ export type RootStackParamList = {
   ImportChats: { machineId: string };
   /** Connect to another computer: the computer page's last More row, a Connect for each other computer on this phone. */
   LinkComputers: { machineId: string };
+  /** Your mesh, as that computer knows it: its computers and a change to ask for (src/screens/MeshScreen.tsx). */
+  Mesh: { machineId: string };
   ExtraKeysEditor: undefined;
   AgentHotkeysEditor: undefined;
   /** Settings > Keyboard > Pad keys: what the Befehlspad's nine positions do. */
   CommandPadKeysEditor: undefined;
   /** Settings › Licences: one component's licence texts, by the `name` and `version` of its notices entry. */
   LicenceNotice: { name: string; version: string };
-  /** Settings › Connection › Crash reports: one kept crash report, by its id (iOS). */
+  /** Settings › Devices › Crash reports: one kept crash report, by its id (iOS). */
   CrashReport: { id: string };
   /** Add Project step 1: pick a source on an already-chosen machine. */
   AddProjectSource: { machineId: string };
+  /** Add Project › Ask an agent: say which project it should get. */
+  AddProjectAsk: { machineId: string };
   /** Add Project local branch: type or browse a folder, then register it. */
   AddProjectLocal: { machineId: string; initialPath?: string };
   /** Add Project clone branch: enter a URL or a provider repository path. */

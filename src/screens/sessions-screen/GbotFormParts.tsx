@@ -5,8 +5,9 @@
  */
 
 import { useMemo, type ReactElement, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import Modal from '../../components/common/AppModal';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import KeyboardAvoidingContainer from '../../components/common/keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAwareScrollView';

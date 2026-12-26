@@ -10,7 +10,7 @@ import { useMemo, useState, type ComponentType } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ConnectStartCopy } from '../../copy';
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
 import {
@@ -185,9 +185,9 @@ const createStyles = (appearance: Appearance) =>
       width: 34,
       height: 34,
       borderRadius: 9,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -228,10 +228,10 @@ const createStyles = (appearance: Appearance) =>
     },
     sheetRows: {
       marginTop: 16,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      borderRadius: GhostexRadii.section,
+      borderColor: 'transparent',
+      borderRadius: GhostexUiScale.chat,
       overflow: 'hidden',
     },
     sheetRow: {

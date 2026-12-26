@@ -34,10 +34,15 @@ export function firstProjectOfSpace(summary: GhostexMobileSummary, spaceId: stri
 
 /** Its picture; null when it has none, so the tile draws the Space's own look. */
 export function firstProjectIcon(summary: GhostexMobileSummary, spaceId: string): GhostexProjectIcon | null {
-  const icon = firstProjectOfSpace(summary, spaceId)?.icon;
-  if (icon === undefined) return null;
-  const pictured = icon.imageDataUrl.length > 0 || icon.discoveredIconDataUrl.length > 0 || icon.discoveredIconRef.length > 0;
-  return pictured ? icon : null;
+  const project = firstProjectOfSpace(summary, spaceId);
+  if (project === null) return null;
+  const { icon } = project;
+  const pictured = [icon.imageDataUrl, icon.chosenIconRef, icon.discoveredIconDataUrl, icon.discoveredIconRef].some(
+    (picture) => picture.length > 0,
+  );
+  if (!pictured) return null;
+  // The tile has no project's name beside it to take a chosen letter from.
+  return icon.letter && icon.letterOf === undefined ? { ...icon, letterOf: project.title } : icon;
 }
 
 /** Whether a Space's tile follows its first project, so its list draws no project icons. */

@@ -12,7 +12,6 @@ import * as Clipboard from 'expo-clipboard';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   Share,
   StyleSheet,
@@ -21,6 +20,7 @@ import {
   ScrollView,
   View,
 } from 'react-native';
+import Modal from '../components/common/AppModal';
 import { useModalSafeArea } from '../components/common/modalSafeArea';
 
 import { MASK_DOTS, maskCode } from '../broadcast/mask';
@@ -177,6 +177,9 @@ export function ShareLinkSheet({
       : `Anyone with the link can reach localhost:${target.port} while Ghostex is open on this computer.`;
 
   const green = appearance.light ? '#168049' : '#34d399';
+  const amber = appearance.light ? '#b45309' : '#fbbf24';
+  const offline = activeShare?.offline === true;
+  const statusColor = offline ? amber : green;
   const danger = appearance.light ? '#b91c1c' : '#f87171';
   const panelBg = appearance.light ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.055)';
   const raisedBg = appearance.light ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.08)';
@@ -205,9 +208,9 @@ export function ShareLinkSheet({
                   {activeShare ? 'Shared link' : 'Share link'}
                 </Text>
                 {activeShare ? (
-                  <View style={[styles.livePill, { backgroundColor: `${green}24` }]}>
-                    <View style={[styles.liveDot, { backgroundColor: green }]} />
-                    <Text style={[styles.liveText, { color: green }]}>Live</Text>
+                  <View style={[styles.livePill, { backgroundColor: `${statusColor}24` }]}>
+                    <View style={[styles.liveDot, { backgroundColor: statusColor }]} />
+                    <Text style={[styles.liveText, { color: statusColor }]}>{offline ? 'Offline' : 'Live'}</Text>
                   </View>
                 ) : null}
               </View>
@@ -252,6 +255,9 @@ export function ShareLinkSheet({
             </View>
           ) : activeShare ? (
             <View style={styles.section}>
+              {offline && activeShare.offlineReason ? (
+                <Text style={[styles.noteText, { color: amber }]}>{activeShare.offlineReason}</Text>
+              ) : null}
               <View style={[styles.noteBox, { backgroundColor: panelBg, borderColor: hairline }]}>
                 <Text style={[styles.noteText, { color: appearance.muted }]}>{privacyNote}</Text>
               </View>

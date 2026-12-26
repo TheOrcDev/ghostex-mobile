@@ -20,11 +20,11 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View, type Li
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../broadcast/wasmMask';
-import { PlusGlyph, TerminalGlyph } from '../components/sessions/icons';
+import { CoordinatorGlyph, PlusGlyph, TerminalGlyph } from '../components/sessions/icons';
 import { rowActivityIndicator } from '../components/sessions/sessionStatus';
 import { CloseIcon } from '../components/terminal/icons';
 import {
-  agentIconTint,
+  agentIconColor,
   hasQuestion,
   NO_SUMMARY_CAPABILITIES,
   resolveAgentIconId,
@@ -103,6 +103,7 @@ export const PaneSessionRow = memo(function PaneSessionRow({
   styles: PaneRowStyles;
   onPick: (session: GhostexSession) => void;
 }) {
+  const { light, foreground } = useAppearance();
   const iconId = resolveAgentIconId(session.agentIcon, session.agentName);
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
   const title = session.displayTitle.length > 0 ? session.displayTitle : SessionCopy.fallbackTitle;
@@ -122,7 +123,11 @@ export const PaneSessionRow = memo(function PaneSessionRow({
       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
       onPress={() => onPick(session)}
     >
-      <Icon size={20} color={agentIconTint(iconId)} />
+      {session.isCoordinator && !session.isChief ? (
+        <CoordinatorGlyph size={20} color={foreground} />
+      ) : (
+        <Icon size={20} color={agentIconColor(iconId, light, foreground)} />
+      )}
       <View style={styles.text}>
         <Text style={styles.title} numberOfLines={1}>
           {masked(title)}

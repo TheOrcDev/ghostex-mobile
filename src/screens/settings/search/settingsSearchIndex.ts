@@ -16,6 +16,7 @@ import { Platform } from 'react-native';
 import {
   AutomationsCopy,
   CommandPadCopy,
+  LicencesCopy,
   LiveActivityCopy,
   NotificationChoicesCopy,
   NotificationSoundsCopy,
@@ -23,8 +24,11 @@ import {
   SessionGroupsCopy,
 } from '../../../copy';
 import { CrashReportsSettingsCopy } from '../../../copy/crashReports';
+import { ComputerPageCopy } from '../../../copy/machines';
 import { MacPermissionsCopy } from '../../../copy/macPermissions';
 import { CRASH_REPORTS_IN_SETTINGS } from '../../../feedback/crashReports';
+import { SUGGESTED_PROMPTS_ON_PHONE } from '../../../chat/native/cards/suggestedPromptsOnPhone';
+import { LIVE_ACTIVITY_SUPPORTED } from '../../../notifications/liveActivity';
 import { LIVE_ACTIVITY_PUSH_SUPPORTED } from '../../../notifications/liveActivityPushStore';
 import { AndroidNotificationsCopy } from '../../../copy/androidNotifications';
 import { NOTIFICATIONS_SUPPORTED } from '../../../notifications/notificationCentre';
@@ -32,7 +36,9 @@ import { BUNDLED_SOUNDS } from '../../../notifications/sounds';
 import { ANALYTICS_PURPOSE_COPY, ANALYTICS_TOGGLE_TITLE } from '../../../copy/privacy';
 import type { SidebarOrganization } from '../../../settingsSync/sidebarOrganization';
 import { WAITING_MUSIC_PIECES } from '../../../voice/waitingMusic';
+import { NATIVE_MODE_AGENTS } from '../../../settings/nativeModeAgents';
 import { SETTINGS_PAGES, type SettingsPageId } from '../pages';
+import { TERMINAL_BUTTONS } from '../terminalButtons';
 import { DESKTOP_SETTINGS_WORDS } from './desktopSettingsWords.generated';
 import { anyMatches, SearchPattern, searchTrim } from './fuzzyMatch';
 import type { SettingsSearchFocus, SettingsSearchTarget } from './settingsSearchFocus';
@@ -70,11 +76,38 @@ const row = (label: string): SettingsSearchTarget => ({ kind: 'row', label });
 const ADVANCED_TERMINAL_SWITCHES: readonly string[] = [
   'Auto scroll',
   'Soft keyboard',
-  'Show refresh button',
-  'Show file upload button',
-  'Show keyboard button',
   'Hide keyboard on startup',
-  'Open URLs on tap',
+];
+
+/** Notifications › Live Activity's rows. */
+const LIVE_ACTIVITY_ENTRIES: readonly SettingsSearchEntry[] = [
+  {
+    page: 'notifications',
+    section: '',
+    group: LiveActivityCopy.pageTitle,
+    title: LiveActivityCopy.toggle,
+    description: 'Working and waiting agents on the Lock Screen and in the Dynamic Island.',
+    keywords: ['lock screen', 'dynamic island'],
+  },
+  ...(LIVE_ACTIVITY_PUSH_SUPPORTED
+    ? [
+        {
+          page: 'notifications',
+          section: '',
+          group: LiveActivityCopy.pageTitle,
+          title: LiveActivityCopy.lockedUpdatesToggle,
+          description: 'One of your computers keeps the Live Activity up to date while the phone is locked.',
+        } as const,
+      ]
+    : []),
+  {
+    page: 'notifications',
+    section: '',
+    group: LiveActivityCopy.pageTitle,
+    title: LiveActivityCopy.sessionNamesToggle,
+    description: 'Rows show the session’s name instead of the agent’s, also in the Home Screen widgets.',
+    keywords: ['widgets'],
+  },
 ];
 
 /** Every searchable row, by page in the Settings list's order. */
@@ -114,6 +147,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     title: 'Show artwork behind screens',
     description: 'Shows the active still artwork dimmed behind the sessions list and chat on this phone.',
     keywords: ['backdrop', 'art', 'wallpaper', 'header', 'show dimmed artwork'],
+  },
+  {
+    page: 'theme',
+    section: 'settings:theme:artwork',
+    title: 'Artwork dimming',
+    description: 'How dark the artwork is drawn behind the sessions list and chat.',
+    catalog: 'windowArtDim',
   },
   {
     page: 'theme',
@@ -184,17 +224,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'theme',
     section: 'settings:theme:fine-tune',
-    group: 'Fine-tune',
     title: 'Fine-tune colours',
     description: 'Accent, chat bubbles, cards, borders, text, links, and code block overrides.',
     keywords: ['themeRoles', 'accent', 'userMessage', 'chatBox', 'bubble', 'borders'],
-  },
-  {
-    page: 'theme',
-    section: 'settings:theme:reset',
-    title: 'Reset to default',
-    description: 'Restores the shown setup’s default colours, artwork settings, and fine-tune overrides on this phone.',
-    keywords: ['reset theme', 'default theme'],
   },
   {
     page: 'theme',
@@ -215,25 +247,39 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   {
     page: 'theme',
     section: 'settings:theme:chat-terminal',
-    group: 'Terminal palettes',
+    group: 'Terminal colours',
     title: 'Terminal palette in dark mode',
-    anchor: header('Terminal palettes'),
     catalog: 'terminalGhosttyTheme',
   },
   {
     page: 'theme',
     section: 'settings:theme:chat-terminal',
-    group: 'Terminal palettes',
+    group: 'Terminal colours',
     title: 'Terminal palette in light mode',
-    anchor: header('Terminal palettes'),
     catalog: 'terminalGhosttyLightTheme',
+  },
+
+  {
+    page: 'theme',
+    section: 'settings:theme:chat-terminal',
+    group: 'Terminal colours',
+    title: 'Terminal background',
+    description: 'Black / white, Follow theme or a colour of your own. Only changes the terminal.',
+    catalog: 'terminalBackgroundMode',
   },
   {
     page: 'theme',
     section: 'settings:theme:chat-terminal',
-    group: 'Terminal palettes',
+    group: 'Terminal colours',
+    title: 'Terminal background colour',
+    description: 'Painted behind terminal text in dark and light mode.',
+    catalog: 'workspaceBackgroundColor',
+  },
+  {
+    page: 'terminalPaletteDark',
+    section: 'settings:terminal-palette:dark',
     title: 'Import Ghostty theme',
-    description: 'Add a private terminal palette from a local file.',
+    description: 'Adds a terminal palette from a Ghostty theme file on this phone.',
     keywords: ['palette', 'ghostty'],
   },
 
@@ -412,6 +458,23 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'sidebarSessionTagListItems',
   },
 
+  {
+    page: 'sessionsList',
+    section: 'settings:sessions-list:looks',
+    group: 'On this phone',
+    title: 'Bold coordinator title',
+    description: "Draws each coordinator's title in bold in the Sessions list.",
+    catalog: 'sessionsBoldCoordinatorTitle',
+  },
+  {
+    page: 'sessionsList',
+    section: 'settings:sessions-list:looks',
+    group: 'On this phone',
+    title: 'Sidebar groups opacity',
+    description: 'Changes only group backgrounds and borders.',
+    keywords: ['transparency', 'see-through'],
+  },
+
   // Chat
   {
     page: 'chat',
@@ -425,7 +488,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'chat',
     section: 'settings:chat:default-agent-view',
     title: 'Default agent view',
-    anchor: header('Default agent view'),
+    anchor: row('Default agent view'),
     description: 'Agent sessions that support chat open in this view.',
     catalog: 'preferredAgentInterface',
   },
@@ -473,30 +536,44 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'chat',
-    section: 'settings:chat:keyboard',
-    group: 'Hardware keyboard',
-    title: 'Send with',
-    description:
-      'With a hardware keyboard in the chat box, choose whether Return sends and Shift+Return adds a line, or Cmd+Return / Ctrl+Return sends and Return adds a line.',
-    catalog: 'chatEnterSends',
-    options: ['Return', 'Cmd+Return', 'Ctrl+Return'],
-    keywords: ['enter sends', 'return sends', 'hardware keyboard', 'shift+return', 'cmd+return', 'ctrl+return'],
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'New chats open in',
+    description: 'Normal view, or Detailed view, with the work under each agent reply shown.',
+    catalog: 'sessionChatDetailedView',
   },
   {
     page: 'chat',
-    section: 'settings:chat:marked-sections',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Queue while working',
+    description: 'Queue follow-ups for the next turn. Hold the clock and choose Send now to send right away.',
+    catalog: 'chatQueueWhileWorking',
+  },
+  {
+    page: 'chat',
+    section: 'settings:chat:messages',
+    group: 'Messages',
+    title: 'Marked handovers',
+    description: 'How the chat draws the sections an agent marks.',
+    catalog: 'markedHandovers',
+  },
+  {
+    page: 'markedHandovers',
+    section: 'settings:marked-handovers',
     title: 'Marked sections',
-    anchor: header('Marked sections'),
+    anchor: row('Style'),
     description: 'How the chat colours the sections an agent marks with ❓ Needs you, ✅ Done and the other markers.',
     catalog: 'markedHandoversStyle',
+    keywords: ['marked handovers'],
   },
   {
-    page: 'chat',
-    section: 'settings:chat:marked-sections',
-    group: 'Marked sections',
+    page: 'markedHandovers',
+    section: 'settings:marked-handovers',
     title: 'Show marker emojis',
     description: 'Puts the marker emoji in front of each coloured section.',
     catalog: 'markedHandoversEmoji',
+    keywords: ['marked handovers'],
   },
   {
     page: 'chat',
@@ -516,327 +593,366 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     description: "The speed this phone reads agents' replies at.",
     catalog: 'readAloudRate',
   },
+
+  // Agents, and a page for each one
   {
-    page: 'chat',
-    section: 'settings:chat:session-mode',
-    group: 'Session mode',
-    title: 'Session mode',
-    description: 'Choose Terminal-based or Native mode per agent for Claude Code, Codex, Antigravity, OpenCode, Grok Build, Hermes Agent, Pi Agent, and OMP.',
-    catalog: 'agentSessionMode',
-    keywords: ['native', 'terminal-based', 'terminal', 'claude', 'codex', 'antigravity', 'opencode', 'grok', 'hermes', 'pi', 'omp', 'session mode'],
+    page: 'agents',
+    section: 'settings:agents:start',
+    title: 'Default agent',
+    description: "New chats start with this agent, in every project where you haven't picked another one.",
+    catalog: 'defaultAgentId',
+    keywords: ['new chats', 'start with'],
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Claude Code',
-    title: 'Compact idle Claude chats automatically',
-    description:
-      'Claude Code compacts a long idle chat just before its 1-hour prompt cache expires; Auto Sleep waits for it.',
-    catalog: 'claudeIdleCompaction',
+    page: 'agents',
+    section: 'settings:agents:start',
+    title: 'Accounts',
+    description: 'The accounts your agents use, and how much of each is left.',
+    keywords: ['usage', 'limit', 'login', 'sign in', 'switch account'],
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Every agent',
+    page: 'agents',
+    section: 'settings:agents:every-agent',
+    group: 'For every agent',
     title: 'Compact chats above',
-    description:
-      'The size at which a chat counts as long, for every agent: idle chats are compacted, and a session is compacted before Ghostex carries it on.',
+    description: 'The size at which a chat counts as long, for every agent: idle chats are compacted, and a session is compacted before Ghostex carries it on.',
     catalog: 'claudeIdleCompactAbove',
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Claude Code',
-    title: 'Compact Claude Code chats above',
-    description: "Claude Code's own size for compacting an idle chat; Inherit follows Compact chats above.",
-    catalog: 'claudeCodeIdleCompactAbove',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Every agent',
+    page: 'agents',
+    section: 'settings:agents:every-agent',
+    group: 'For every agent',
     title: 'Offer to compact before sending',
-    description:
-      "Sending to a big chat after a long break offers to compact it first. Automatic goes by the size each agent compacts at by itself: Claude Code's own 367K in a 1M chat, 80% of it for the other agents.",
+    description: 'Sending to a big chat after a long break offers to compact it first. Automatic goes by the size each agent compacts at by itself.',
     catalog: 'compactBeforeSendingAbove',
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Claude Code',
+    page: 'agents',
+    section: 'settings:agents:read-aloud',
+    title: 'Read aloud',
+    description: "Adds Read aloud to replies, and Auto-read to a chat's menu.",
+    keywords: ['voice', 'speak', 'tts', 'auto-read', 'listen'],
+  },
+  ...NATIVE_MODE_AGENTS.flatMap(({ family, label }): SettingsSearchEntry[] => [
+    {
+      page: `agent-${family}`,
+      section: 'settings:agent:new-chats',
+      title: label,
+      anchor: null,
+      description: 'How it runs, and when its long chats are compacted.',
+    },
+    {
+      page: `agent-${family}`,
+      section: 'settings:agent:new-chats',
+      title: `Session mode for ${label}`,
+      anchor: row('Session mode'),
+      description: 'Native, or Terminal-based.',
+      keywords: ['native', 'terminal-based', 'terminal', 'agentSessionMode'],
+    },
+  ]),
+  {
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
+    title: 'Compact idle Claude chats automatically',
+    description: 'Claude Code compacts a long idle chat just before its 1-hour prompt cache expires; Auto Sleep waits for it.',
+    anchor: row('Compact idle chats automatically'),
+    catalog: 'claudeIdleCompaction',
+  },
+  {
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
+    title: 'Compact Claude Code chats above',
+    description: 'Its own size for compacting an idle chat; until you pick one it follows Compact chats above for every agent.',
+    anchor: row('Compact chats above'),
+    catalog: 'claudeCodeIdleCompactAbove',
+  },
+  {
+    page: 'agent-antigravity',
+    section: 'settings:agent:long-chats',
+    title: 'Compact idle Antigravity chats automatically',
+    description: 'Ghostex compacts a long Antigravity chat that has been idle for 25 minutes.',
+    anchor: row('Compact idle chats automatically'),
+    catalog: 'antigravityIdleCompaction',
+  },
+  {
+    page: 'agent-antigravity',
+    section: 'settings:agent:long-chats',
+    title: 'Compact Antigravity chats above',
+    description: 'Its own size for compacting an idle chat; until you pick one it follows Compact chats above for every agent.',
+    anchor: row('Compact chats above'),
+    catalog: 'antigravityIdleCompactAbove',
+  },
+  {
+    page: 'agent-opencode',
+    section: 'settings:agent:long-chats',
+    title: 'Compact idle OpenCode chats automatically',
+    description: 'Ghostex compacts a long OpenCode chat that has been idle for 25 minutes.',
+    anchor: row('Compact idle chats automatically'),
+    catalog: 'opencodeIdleCompaction',
+  },
+  {
+    page: 'agent-opencode',
+    section: 'settings:agent:long-chats',
+    title: 'Compact OpenCode chats above',
+    description: 'Its own size for compacting an idle chat; until you pick one it follows Compact chats above for every agent.',
+    anchor: row('Compact chats above'),
+    catalog: 'opencodeIdleCompactAbove',
+  },
+  {
+    page: 'agent-grok',
+    section: 'settings:agent:long-chats',
+    title: 'Compact idle Grok Build chats automatically',
+    description: 'Ghostex compacts a long Grok Build chat that has been idle for 25 minutes.',
+    anchor: row('Compact idle chats automatically'),
+    catalog: 'grokIdleCompaction',
+  },
+  {
+    page: 'agent-grok',
+    section: 'settings:agent:long-chats',
+    title: 'Compact Grok Build chats above',
+    description: 'Its own size for compacting an idle chat; until you pick one it follows Compact chats above for every agent.',
+    anchor: row('Compact chats above'),
+    catalog: 'grokIdleCompactAbove',
+  },
+  {
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
     title: 'Compact workers before giving them more work',
     description:
       'Compacts a big worker that has been idle for a while before its coordinator sends it something new, to save usage.',
     catalog: 'compactWorkersBeforeReturn',
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Claude Code',
+    page: 'agent-claude',
+    section: 'settings:agent:long-chats',
     title: 'Use a 1-hour prompt cache',
     description: "Ask for Claude's 1-hour prompt cache on an API key, Bedrock, Vertex or Foundry.",
     catalog: 'claudeOneHourPromptCache',
   },
   {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Claude Code',
+    page: 'agent-claude',
+    section: 'settings:agent:suggestions',
     title: 'Suggested prompts',
-    description: "Claude's guess at your next message, as a pill above the chat box after each reply.",
+    description: SUGGESTED_PROMPTS_ON_PHONE
+      ? "Claude's guess at your next message, as a pill above the chat box after each reply."
+      : "Claude's guess at your next message, in chats on your computer and in the browser.",
     catalog: 'claudePromptSuggestions',
   },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact idle Antigravity chats automatically',
-    description: 'Ghostex compacts a long Antigravity chat that has been idle for 25 minutes.',
-    catalog: 'antigravityIdleCompaction',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact Antigravity chats above',
-    description: "Antigravity's own size for compacting an idle chat; Inherit follows Compact chats above.",
-    catalog: 'antigravityIdleCompactAbove',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact idle OpenCode chats automatically',
-    description: 'Ghostex compacts a long OpenCode chat that has been idle for 25 minutes.',
-    catalog: 'opencodeIdleCompaction',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact OpenCode chats above',
-    description: "OpenCode's own size for compacting an idle chat; Inherit follows Compact chats above.",
-    catalog: 'opencodeIdleCompactAbove',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact idle Grok Build chats automatically',
-    description: 'Ghostex compacts a long Grok Build chat that has been idle for 25 minutes.',
-    catalog: 'grokIdleCompaction',
-  },
-  {
-    page: 'chat',
-    section: 'settings:chat:claude-code',
-    group: 'Other agents',
-    title: 'Compact Grok Build chats above',
-    description: "Grok Build's own size for compacting an idle chat; Inherit follows Compact chats above.",
-    catalog: 'grokIdleCompactAbove',
-  },
 
-  // Voice
+  // Dictation and Voice Agent, the computer's half and the phone's
   {
-    page: 'voice',
-    section: 'settings:voice:computer',
-    title: 'Computer',
-    description: 'Which computer the voice settings below are saved on.',
-  },
-  {
-    page: 'voice',
-    section: 'settings:voice:dictate',
-    group: 'Dictate',
+    page: 'dictation',
+    section: 'settings:dictation',
     title: 'Dictate engine',
     description: 'Hex on your computer, or your OpenAI or xAI key.',
     catalog: 'dictateEngine',
     keywords: ['dictation', 'speech to text'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:dictate',
-    group: 'Dictate',
+    page: 'dictation',
+    section: 'settings:dictation',
     title: 'Language',
     description: 'The language Dictate listens for.',
     catalog: 'dictateLanguage',
   },
+  {
+    page: 'dictation',
+    section: 'settings:dictation',
+    title: 'Past recordings',
+    description: 'Listen to what you dictated, copy it, or have it transcribed again.',
+    keywords: ['dictation history', 'recording', 'play', 'transcribe again', 'copy', 'old dictations'],
+  },
   // VoiceKeyBlock.tsx: its rows' titles change with the provider and the saved key, so the result lands on the
   // section's top.
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Voice agent',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
     title: 'Voice agent provider and API key',
     anchor: null,
     description: 'The provider calls use and its key (or your ChatGPT sign-in), kept on the computer.',
     keywords: ['api key', 'openai', 'xai', 'grok', 'chatgpt', 'sign-in', 'provider', 'key'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Voice agent',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
     title: 'Call mode',
     anchor: null,
     description: 'Regular (hands-free) or Push-to-talk.',
     catalog: 'voiceAgentCallMode',
     options: ['Regular', 'Push-to-talk'],
   },
-  // Shown only for a computer whose voice agent has a language setting; on an older one the result lands on the top
-  // of the Voice agent section.
+  // Shown only for a computer whose voice agent has a language setting; on an older one the result lands on the
+  // section's top.
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Voice agent',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
     title: 'Language',
     description: 'The language the voice agent speaks in calls.',
     catalog: 'voiceAgentLanguage',
   },
   // Shown for Regular calls while "Answer when I say …" is on; otherwise the result lands on the section's top.
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Voice agent',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
     title: 'Turn words',
     description: 'The words that end your turn, per language.',
     catalog: 'voiceAgentTurnWords',
   },
-  // Shown only for a computer whose voice agent has read-out settings; on an older one the result lands on the top of
-  // the Voice agent section.
+  // Shown only for a computer whose voice agent has read-out settings; on an older one the result lands on the
+  // section's top.
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'Questions and options',
     description: 'How much of a question and its options the voice agent reads out.',
     catalog: 'voiceAgentReadQuestions',
     options: ['Whole', 'Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'Diffs',
     description: 'Summarize or leave out what an approval would change.',
     catalog: 'voiceAgentReadDiffs',
     options: ['Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'Commands',
     description: "Summarize or leave out an approval's command.",
     catalog: 'voiceAgentReadCommands',
     options: ['Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'Code',
     description: 'Summarize code or only say there is some.',
     catalog: 'voiceAgentReadCode',
     options: ['Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'File paths',
     description: 'Summarize file paths or leave them out.',
     catalog: 'voiceAgentReadPaths',
     options: ['Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:call-mode',
-    group: 'Read-out',
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    group: 'What it reads aloud',
     title: 'Long answers',
     description: 'Retell long messages or only say they are long.',
     catalog: 'voiceAgentReadLongAnswers',
     options: ['Summarize', 'Omit'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:waiting-music',
-    group: 'Calls on this phone',
+    page: 'phoneVoiceAgent',
+    section: 'settings:phone-voice-agent',
     title: 'Waiting music',
     description: 'Quiet music in a voice agent call while the agent thinks or runs a tool.',
     keywords: ['music', 'hold music', 'waiting', 'thinking', 'call', 'loop'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:waiting-music',
-    group: 'Calls on this phone',
+    page: 'phoneVoiceAgent',
+    section: 'settings:phone-voice-agent',
     title: 'Waiting music volume',
     description: "How loud the waiting music plays, apart from the agent's voice.",
     keywords: ['music volume', 'loudness', 'quiet'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:waiting-music',
-    group: 'Calls on this phone',
-    title: 'Waiting music piece',
-    anchor: null,
+    page: 'phoneVoiceAgent',
+    section: 'settings:phone-voice-agent',
+    title: 'Waiting music song',
+    anchor: row('Song'),
     description: 'The piece the waiting music plays, each with a short preview.',
     options: WAITING_MUSIC_PIECES.map((piece) => piece.title),
     keywords: ['preview', 'song', 'track', 'tune'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:phone',
-    group: 'This phone',
+    page: 'phoneDictation',
+    section: 'settings:phone-dictation',
     title: 'Dictate on this phone',
     anchor: row('Dictate on this phone'),
     description: "The phone's own recognizer types what you dictate: faster but less accurate than your computer.",
     keywords: ['dictation', 'speech', 'offline', 'on device', 'transcribe', 'recognizer'],
   },
   {
-    page: 'voice',
-    section: 'settings:voice:phone',
-    group: 'This phone',
+    page: 'phoneDictation',
+    section: 'settings:phone-dictation',
     title: 'Microphone',
     description: "The phone's microphone, or a headset while one is connected.",
     catalog: 'dictateMicrophone',
+  },
+  {
+    page: 'dictation',
+    section: 'settings:dictation',
+    title: 'Hex model',
+    description: 'The model Hex turns your words into text with.',
+    keywords: ['parakeet', 'whisper', 'speech to text'],
+  },
+  {
+    page: 'dictation',
+    section: 'settings:dictation',
+    title: 'Check Hex again',
+    description: 'Looks again whether Hex is ready on the computer.',
+  },
+  {
+    page: 'phoneDictation',
+    section: 'settings:phone-dictation',
+    title: 'Show words while you talk',
+    description: 'Shows your words as you say them, once the phone has the language.',
+    keywords: ['live words', 'language download', 'captions'],
+  },
+  {
+    page: 'voiceAgent',
+    section: 'settings:voice-agent',
+    title: 'What it reads aloud',
+    description: 'Questions, diffs, commands, code, file paths and long answers: whole, short, or left out.',
+    keywords: ['read-out', 'read out'],
   },
 
   // Terminal
   {
     page: 'terminal',
     section: 'settings:terminal:font-size',
-    group: 'Font size',
     title: 'Font size',
     description: 'Applies immediately to terminals without a pinch-zoom size of their own.',
     catalog: 'terminalFontSize',
   },
   {
     page: 'terminal',
-    section: 'settings:terminal:background',
-    title: 'Terminal background',
-    anchor: header('Terminal background'),
-    description: 'Black / white, Follow theme or Custom color. Only changes the terminal.',
-    catalog: 'terminalBackgroundMode',
-  },
-  {
-    page: 'terminal',
-    section: 'settings:terminal:background',
-    group: 'Terminal background',
-    title: 'Terminal background color',
-    description: 'Painted behind terminal text in dark and light mode.',
-    catalog: 'workspaceBackgroundColor',
-  },
-  {
-    page: 'terminal',
     section: 'settings:terminal:behavior',
-    group: 'Behavior',
     title: 'Keep screen on',
     description: 'Keeps the screen awake while a terminal is open.',
   },
   {
     page: 'terminal',
     section: 'settings:terminal:behavior',
-    group: 'Behavior',
     title: 'Confirm before closing tabs',
     catalog: 'terminalConfirmCloseSurface',
   },
+
+  {
+    page: 'terminal',
+    section: 'settings:terminal:behavior',
+    title: 'Open URLs on tap',
+    description: 'A tap on a link in the terminal opens it.',
+    keywords: ['links'],
+  },
+  ...TERMINAL_BUTTONS.map(({ label }): SettingsSearchEntry => ({
+    page: 'terminalButtons',
+    section: 'settings:terminal-buttons',
+    title: label,
+  })),
 
   // Keyboard
   {
@@ -877,6 +993,17 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['hotkeys', 'shortcuts'],
   },
 
+  {
+    page: 'keyboard',
+    section: 'settings:keyboard:hardware',
+    group: 'Hardware keyboard',
+    title: 'Send with',
+    description: 'With a hardware keyboard in the chat box, choose whether Return sends and Shift+Return adds a line, or Cmd+Return / Ctrl+Return sends and Return adds a line.',
+    catalog: 'chatEnterSends',
+    options: ['Return', 'Cmd+Return', 'Ctrl+Return'],
+    keywords: ['enter sends', 'return sends', 'hardware keyboard', 'shift+return', 'cmd+return', 'ctrl+return'],
+  },
+
   // Notifications
   ...(Platform.OS === 'android'
     ? [
@@ -886,6 +1013,10 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
           title: NotificationsCopy.settings.ongoingNotification,
           options: [NotificationsCopy.settings.fullList, NotificationsCopy.settings.alertsForNeedsYou],
         } as const,
+      ]
+    : []),
+  ...(NOTIFICATIONS_SUPPORTED && Platform.OS === 'android'
+    ? [
         {
           page: 'notifications',
           section: '',
@@ -1013,81 +1144,49 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'attentionAlertsFor',
   },
 
-  // Live Activity
-  {
-    page: 'liveActivity',
-    section: '',
-    title: LiveActivityCopy.toggle,
-    description: 'Working and waiting agents on the Lock Screen and in the Dynamic Island.',
-    keywords: ['lock screen', 'dynamic island'],
-  },
-  ...(LIVE_ACTIVITY_PUSH_SUPPORTED
-    ? [
-        {
-          page: 'liveActivity',
-          section: '',
-          title: LiveActivityCopy.lockedUpdatesToggle,
-          description: 'One of your computers keeps the Live Activity up to date while the phone is locked.',
-        } as const,
-      ]
-    : []),
-  {
-    page: 'liveActivity',
-    section: '',
-    title: LiveActivityCopy.sessionNamesToggle,
-    description: 'Rows show the session’s name instead of the agent’s, also in the Home Screen widgets.',
-    keywords: ['widgets'],
-  },
+  // Notifications › Live Activity, on an iPhone
+  ...(LIVE_ACTIVITY_SUPPORTED ? LIVE_ACTIVITY_ENTRIES : []),
 
-  // Connection
+  // Devices (formerly Connection)
   {
-    page: 'connection',
+    page: 'devices',
+    section: '',
+    title: 'Check connections',
+    anchor: null,
+    description: 'Which of your computers and phones reach each other, and pairing the ones that do not.',
+    keywords: ['recheck all', 'pair', 'connect both ways', 'mesh'],
+  },
+  {
+    page: 'devices',
     section: '',
     title: 'Auto-reconnect on disconnect',
     description: 'Reconnects when the connection to your computer drops, and reopens interrupted agent terminals.',
   },
   {
-    page: 'connection',
+    page: 'devices',
     section: '',
     title: 'Computers',
+    anchor: null,
     description: 'Every computer with its live route (Tailscale, Private Relay, Global Relay, Direct) and status.',
-    keywords: ['tailscale', 'easy connect', 'relay', 'route', 'vpn', 'slow'],
+    keywords: ['devices', 'tailscale', 'easy connect', 'relay', 'route', 'vpn', 'slow'],
   },
   {
-    page: 'connection',
+    page: 'devices',
     section: '',
     title: 'Remote screen',
+    anchor: null,
     description: 'Open or check Remote screen on your computers (permissions, control, microphone, clipboard, lock on end).',
     catalog: 'remoteScreenEnabled',
     keywords: ['open screen', 'phone microphone', 'clipboard', 'lock on end', 'idle timeout', 'waiting window'],
   },
   {
-    page: 'connection',
-    section: '',
-    group: 'Memory',
-    title: 'Stop sessions that run the computer out of memory',
-    description:
-      'When the computer is about to run out of memory, Ghostex stops what an agent started that uses the most.',
-    catalog: 'memoryGuardEnabled',
-    keywords: ['memory guard', 'out of memory', 'ram', 'oom'],
-  },
-  {
-    page: 'connection',
-    section: '',
-    group: 'Memory',
-    title: 'Notify me when it steps in',
-    description:
-      'A notification whenever Ghostex stops or restarts something to free memory. Shown while the memory guard is on.',
-    catalog: 'memoryGuardNotify',
-  },
-  {
-    page: 'connection',
+    page: 'devices',
     section: '',
     title: 'Logs',
     description: 'Recent connection and status events on this phone. Copy them, or send them to the developer.',
     keywords: ['log', 'debug', 'send logs'],
   },
-  // Connection › Crash reports (iOS): the row under Logs opens the page; the switch is found by its own name.
+  // Devices › Crash reports (iOS): the row under Logs opens the page; the switch is found by its own name.
   ...(CRASH_REPORTS_IN_SETTINGS
     ? [
         {
@@ -1125,83 +1224,41 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['main computer', 'primary computer', 'settings from', 'gbots'],
   },
 
-  // Background model
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:model',
-    group: 'Model',
-    title: 'Background model',
-    description:
-      'Small, fast model for naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, board items & GBot memory.',
-    catalog: 'titleGenerationAgent',
-    keywords: ['title agent', 'title generation', 'quick tasks', 'quick tasks model', 'helper model'],
-  },
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:model',
-    group: 'Model',
-    title: 'Test model',
-    description: 'Send a quick 1-line check to confirm the Background model responds.',
-    keywords: ['test background model', 'check model'],
-  },
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:jobs',
-    group: 'What it runs',
-    title: 'Auto-name sessions & coordinators',
-    description: 'Automatically name unnamed sessions and coordinators.',
-    catalog: 'backgroundModelAutoNameSessions',
-  },
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:jobs',
-    group: 'What it runs',
-    title: 'Name untitled board items',
-    description: 'Generate a short task title when you create a board or Beads item without one.',
-    catalog: 'backgroundModelNameBoardItems',
-  },
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:jobs',
-    group: 'What it runs',
-    title: 'GBot memory reflection',
-    description: 'After a GBot finishes a turn and goes quiet, save up to three lasting notes.',
-    catalog: 'backgroundModelGbotMemory',
-  },
-  {
-    page: 'backgroundModel',
-    section: 'settings:backgroundModel:jobs',
-    group: 'What it runs',
-    title: 'Git commit messages',
-    description: 'Write commit messages with the Background model instead of Default Prompt Agent.',
-    catalog: 'backgroundModelCommitMessages',
-  },
-
   // Media Gen
   {
     page: 'mediaGen',
-    section: 'settings:mediaGen:providers',
-    group: 'Providers & API keys',
-    title: 'Media Gen providers & API keys',
-    description:
-      'Configure OpenRouter, Google AI Studio (Gemini / Nano Banana / Veo), fal.ai, Antigravity worker, and Codex worker.',
-    keywords: ['media', 'image', 'video', 'openrouter', 'gemini', 'fal', 'nano banana', 'veo', 'flux', 'kling'],
-  },
-  {
-    page: 'mediaGen',
-    section: 'settings:mediaGen:defaults',
-    group: 'Default models',
-    title: 'Main & secondary fallback models',
-    description: 'Pick primary and secondary fallback models for image generation, image editing, and video.',
-    keywords: ['fallback', 'default model', 'video model', 'image generation'],
+    section: 'settings:mediaGen:gallery',
+    title: 'Open gallery',
+    description: 'The pictures and videos made on the computer.',
+    keywords: ['media', 'images', 'pictures', 'videos'],
   },
   {
     page: 'mediaGen',
     section: 'settings:mediaGen:spending',
-    group: 'Spending guardrails',
-    title: 'Paid media spending cap',
-    description: 'Per-call confirmation threshold ($0.25) and daily spending cap ($5.00) on your main computer.',
-    keywords: ['spend cap', 'spending limit', 'budget', 'daily cap'],
+    group: 'Spending limits',
+    title: 'Daily spending cap',
+    description: 'What paid models may cost in one day.',
+    catalog: 'mediaGenDailyCap',
+    keywords: ['spend cap', 'spending limit', 'budget'],
+  },
+  {
+    page: 'mediaGen',
+    section: 'settings:mediaGen:spending',
+    group: 'Spending limits',
+    title: 'Confirm single paid call above',
+    description: 'A picture or video that costs more than this asks first.',
+    catalog: 'mediaGenConfirmAbove',
+    keywords: ['spend cap', 'spending limit', 'budget'],
+  },
+
+  // Connectors, listed only while a computer has it on
+  {
+    page: 'connectors',
+    section: 'settings:connectors:hub',
+    title: 'Connect app',
+    anchor: null,
+    description: 'Connect an app once for every agent, or for one of them.',
+    keywords: ['composio', 'mcp', 'gmail', 'slack', 'linear', 'github', 'share with all agents'],
   },
 
   // Coordinators
@@ -1239,15 +1296,23 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
+    section: 'settings:coordinators:low-usage',
+    group: 'When usage runs low',
+    title: 'Switch to',
+    description: "Each kind of work moves to this agent's model and effort for that kind.",
+    catalog: 'coordinatorLowUsageAgent',
+  },
+  {
+    page: 'coordinators',
     section: 'settings:coordinators:computers',
     title: 'Where threads run',
+    anchor: header('Where threads run'),
     description: 'Computers a coordinator may start threads on.',
     catalog: 'coordinatorComputers',
   },
   {
     page: 'coordinators',
-    section: 'settings:coordinators:playbook',
-    group: 'Playbook',
+    section: 'settings:coordinators:threads',
     title: 'Use Coordinator v2',
     description: 'New coordinators start on Coordinator v2; off, on v1. Coordinators you have keep their version.',
     catalog: 'coordinatorUseV2',
@@ -1255,8 +1320,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
-    section: 'settings:coordinators:playbook',
-    group: 'Playbook',
+    section: 'settings:coordinators:threads',
     title: 'Continue worker threads after Ghostex closes',
     description: 'Worker threads cut off when Ghostex closed continue by themselves; off, their coordinator asks first.',
     catalog: 'coordinatorContinueWorkersAfterRestart',
@@ -1264,20 +1328,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'coordinators',
-    section: 'settings:coordinators:playbook',
-    group: 'Playbook',
-    title: 'View playbook',
-    description: "How your coordinators work: Ghostex's playbook, then your overrides.",
-    catalog: 'orchestratorPlaybook',
+    section: 'settings:coordinators:threads',
+    title: 'Close finished workers',
+    description: 'Worker chats close two hours after they finish; open questions go to your Inbox first.',
+    catalog: 'closeFinishedWorkers',
+    keywords: ['close', 'finished', 'done', 'workers', 'threads', 'tidy', 'two hours', 'automatically'],
   },
-  {
-    page: 'coordinators',
-    section: 'settings:coordinators:playbook',
-    group: 'Playbook',
-    title: 'Edit overrides',
-    description: 'Your own rules, which coordinators follow over the playbook.',
-    keywords: ['playbook', 'overrides', 'instructions'],
-  },
+
   // macOS Permissions
   {
     page: 'macPermissions',
@@ -1355,12 +1412,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   // Agent Permissions
   {
     page: 'permissions',
-    section: 'settings:permissions:computer',
-    title: 'Computer',
-    description: 'Which computer the level below is for.',
-  },
-  {
-    page: 'permissions',
     section: 'settings:permissions:level',
     title: 'Permission level',
     description: 'Ask for everything, Ask for risky things, or Skip permissions: how agents ask before acting.',
@@ -1422,6 +1473,14 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'autopilot',
+    section: 'settings:autopilot:permission',
+    title: 'Use a limit reset when an account hits its limit',
+    description: "One of the account's limit resets, the one that expires soonest, when no other account has room.",
+    catalog: 'autopilotUseLimitResets',
+    keywords: ['limit reset', 'usage limit', 'reset'],
+  },
+  {
+    page: 'autopilot',
     section: 'settings:autopilot:gh-commands',
     title: 'GitHub commands',
     description: 'Allow all, Check them with the supervisor, or Hold the risky ones.',
@@ -1432,10 +1491,28 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'autopilot',
     section: 'settings:autopilot:advanced',
     group: 'Choices',
-    title: 'Supervisor',
+    title: 'Supervisor model',
     anchor: row('Supervisor and sweep'),
     description: 'The model that wakes for judgment calls.',
     catalog: 'autopilotSupervisor',
+  },
+  {
+    page: 'autopilot',
+    section: 'settings:autopilot:advanced',
+    group: 'Choices',
+    title: "When it's at its limit",
+    anchor: row('Supervisor and sweep'),
+    description: 'The model that stands in for the supervisor.',
+    catalog: 'autopilotSupervisorFallback',
+  },
+  {
+    page: 'autopilot',
+    section: 'settings:autopilot:advanced',
+    group: 'Choices',
+    title: 'Supervisor check-up',
+    anchor: row('Supervisor and sweep'),
+    description: 'How often it looks after a session it is watching.',
+    catalog: 'autopilotCheckup',
   },
   {
     page: 'autopilot',
@@ -1453,22 +1530,29 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     catalog: 'autopilotLog',
   },
 
-  // Collab
+  {
+    page: 'autopilot',
+    section: 'settings:autopilot:permission',
+    title: 'Let read-only threads leave plan mode',
+    description: 'Threads that only read can start without asking you to leave plan mode.',
+    catalog: 'autopilotReadOnlyLeavePlan',
+  },
+
+  // Shared Chats (formerly Collab)
   {
     page: 'collab',
     section: 'settings:collab:switch',
-    // The section is titled by the computer's name (CollabPage), so the search lands on its first row.
-    title: 'Collab on your computer',
-    anchor: row('Uninstall Collab'),
-    keywords: ['ghostex collab', 'this computer'],
-    catalog: 'collabEnabled',
+    title: 'Your name',
+    description: 'The name guests see on your shared chats.',
+    catalog: 'collabOwnerName',
   },
   {
     page: 'collab',
-    section: 'settings:collab:switch',
-    group: 'Collab on your computer',
-    formerGroup: 'Ghostex Collab',
-    title: 'Uninstall Collab',
+    section: 'settings:collab:uninstall',
+    title: 'Uninstall Shared Chats',
+    description: 'Ends every share at once and removes it from the computer.',
+    keywords: ['ghostex collab', 'uninstall collab'],
+    catalog: 'collabEnabled',
   },
   {
     page: 'collab',
@@ -1496,7 +1580,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'collab',
     section: 'settings:collab:log',
     title: 'Guest messages log',
-    anchor: header('Guest messages log'),
+    anchor: row('Guest messages log'),
     description: 'Every guest message and what you did with it.',
     catalog: 'collabLog',
   },
@@ -1521,48 +1605,81 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'experience',
-    section: 'settings:experience:chatBox',
+    section: 'settings:experience:preset',
+    title: 'Change one part',
+    description: 'The chat box, the chat or the sessions list on its own.',
+    keywords: ['custom'],
+  },
+  {
+    page: 'experienceParts',
+    section: 'settings:experience-parts:areas',
     title: 'Chat box',
     anchor: null,
     description: 'Chill, Regular or Advanced for the chat box.',
     catalog: 'experienceChatBox',
   },
   {
-    page: 'experience',
-    section: 'settings:experience:chat',
+    page: 'experienceParts',
+    section: 'settings:experience-parts:areas',
     title: 'Chat',
     anchor: null,
     description: 'Chill, Regular or Advanced for the chat.',
     catalog: 'experienceChat',
   },
   {
-    page: 'experience',
-    section: 'settings:experience:sessionsList',
+    page: 'experienceParts',
+    section: 'settings:experience-parts:areas',
     title: 'Sessions list',
     anchor: null,
     description: 'Chill, Regular or Advanced for the sessions list.',
     catalog: 'experienceSessionsList',
   },
   {
-    page: 'experience',
-    section: 'settings:experience:switches',
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
     group: 'Switches',
     title: 'Terminal button in the chat box',
     catalog: 'chatComposerTerminalButton',
   },
   {
-    page: 'experience',
-    section: 'settings:experience:switches',
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
     group: 'Switches',
     title: 'Context ring in the chat box',
     catalog: 'chatComposerContextRing',
   },
   {
-    page: 'experience',
-    section: 'settings:experience:switches',
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
     group: 'Switches',
     title: 'Calm Quiet View',
     catalog: 'chatQuietViewCalm',
+  },
+  {
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
+    group: 'Switches',
+    title: 'Project icons',
+    description: "Each project's icon in the sessions list.",
+    catalog: 'showProjectIcons',
+    keywords: ['icons'],
+  },
+  {
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
+    group: 'Switches',
+    title: 'Agent icons',
+    description: "Each session's agent icon in the sessions list.",
+    catalog: 'hideSessionAgentIconUntilHover',
+    keywords: ['icons'],
+  },
+  {
+    page: 'experienceParts',
+    section: 'settings:experience-parts:switches',
+    group: 'Switches',
+    title: 'Last active times',
+    description: 'When each session was last active, in the sessions list.',
+    catalog: 'hideLastActiveTimeOnSessionCards',
   },
 
   // Updates
@@ -1632,25 +1749,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     page: 'advanced',
     section: 'settings:advanced:terminal-bell',
     title: 'Terminal bell',
-    anchor: header('Terminal bell'),
+    anchor: row('When the bell rings'),
     description: 'Vibrate, Beep or Ignore bell.',
     options: ['Vibrate', 'Beep', 'Ignore bell'],
-  },
-  {
-    page: 'advanced',
-    section: 'settings:advanced:chat',
-    group: 'Chat',
-    title: 'Queue while working',
-    catalog: 'chatQueueWhileWorking',
-    description: 'Queue follow-ups for the next turn. Hold the clock and choose Send now to send right away.',
-  },
-  {
-    page: 'advanced',
-    section: 'settings:advanced:chat-transcript',
-    group: 'Chat transcript',
-    title: 'New chats open in',
-    description: 'Normal view, or Detailed view, with the work under each agent reply shown.',
-    catalog: 'sessionChatDetailedView',
   },
   {
     page: 'advanced',
@@ -1670,20 +1771,6 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   {
     page: 'advanced',
-    section: 'settings:advanced:sessions-list',
-    group: 'Sessions list',
-    title: 'Sidebar groups opacity',
-    description: 'Changes only group backgrounds and borders.',
-  },
-  {
-    page: 'advanced',
-    section: 'settings:advanced:sessions-list',
-    group: 'Sessions list',
-    title: 'Bold coordinator title',
-    description: "Draws each coordinator's title in bold in the Sessions list.",
-  },
-  {
-    page: 'advanced',
     section: 'settings:advanced:ssh-connection',
     group: 'SSH connection',
     title: 'Send keep-alive packets',
@@ -1693,14 +1780,13 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     section: 'settings:advanced:ssh-connection',
     group: 'SSH connection',
     title: 'Keep-alive interval',
-    description: 'Applies the next time a machine connects.',
+    description: 'Applies the next time a computer connects.',
   },
 
-  // Privacy & Analytics
+  // Broadcast mode, and About (formerly Privacy & Analytics)
   {
-    page: 'privacy',
-    section: 'settings:privacy:broadcast',
-    group: 'Broadcast mode',
+    page: 'broadcast',
+    section: 'settings:broadcast',
     title: 'Broadcast mode',
     description:
       'Hide account emails and names, computer hosts and user names, keys, IPs, pairing codes, Find results, terminals, and non-local web previews while streaming or recording.',
@@ -1708,9 +1794,8 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['broadcast', 'screenshot', 'screenshotMode', 'stream', 'record', 'recording', 'mirror', 'mask', 'hide', 'privacy'],
   },
   {
-    page: 'privacy',
-    section: 'settings:privacy:broadcast',
-    group: 'Broadcast mode',
+    page: 'broadcast',
+    section: 'settings:broadcast',
     title: 'Turn on Broadcast mode automatically',
     description:
       "Broadcast mode turns on while this phone records or mirrors its screen, or Ghostex shares a computer's screen. It turns off again when that stops.",
@@ -1718,40 +1803,74 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
     keywords: ['broadcast', 'automatic', 'auto', 'record', 'recording', 'mirror', 'remote screen', 'privacy'],
   },
   {
-    page: 'privacy',
-    section: 'settings:privacy:analytics',
+    page: 'about',
+    section: 'settings:about:analytics',
     group: 'Usage analytics',
     title: ANALYTICS_TOGGLE_TITLE,
-    description: `${ANALYTICS_PURPOSE_COPY}. Synced with your connected computer's analyticsEnabled setting.`,
+    description: `${ANALYTICS_PURPOSE_COPY}. One switch for this phone and your computer.`,
     catalog: 'analyticsEnabled',
     keywords: ['anonymous', 'opt out', 'analyticsEnabled'],
   },
   {
-    page: 'privacy',
-    section: 'settings:privacy:preview',
-    group: "Inspect what's sent",
+    page: 'about',
+    section: 'settings:about:preview',
+    group: "What's sent",
     title: "View what's sent",
-    description: 'Inspect the live JSON payload from your computer, or read a plain-English summary.',
+    description: 'Exactly what your computer sends, and the same in plain words.',
     keywords: ['telemetry', 'preview', 'payload', 'json', 'never sent', 'analytics'],
   },
   {
-    page: 'privacy',
-    section: 'settings:privacy:preview',
-    group: "Inspect what's sent",
-    title: 'Read ANALYTICS.md on GitHub',
-    description: 'Full event reference and open-source audit links.',
+    page: 'about',
+    section: 'settings:about:preview',
+    group: "What's sent",
+    title: 'Read the full list on GitHub',
+    description: 'Everything Ghostex can send, and what it never sends.',
     keywords: ['analytics.md', 'github', 'open source', 'mit', 'privacy'],
+  },
+  {
+    page: 'about',
+    section: 'settings:about:never-sent',
+    title: 'Never sent',
+    description: 'What Ghostex never sends, whatever you choose.',
+    anchor: null,
+    keywords: ['privacy', 'telemetry', 'prompts', 'code'],
+  },
+  {
+    page: 'about',
+    section: 'settings:about:ghostex',
+    group: 'Ghostex',
+    title: 'Star Ghostex on GitHub',
+    description: 'Stars help other people find it.',
+    anchor: header('Ghostex'),
+    keywords: ['star', 'github', 'review'],
+  },
+  {
+    page: 'about',
+    section: 'settings:about:ghostex',
+    group: 'Ghostex',
+    title: LicencesCopy.pageTitle,
+    description: LicencesCopy.pageDescription,
+    keywords: ['open source', 'legal', 'license', 'licenses'],
   },
 ];
 
 /** A page opened from another page's row, shown in a result's breadcrumb after that page. */
 const SUB_PAGE_PARENT: Partial<Record<SettingsPageId, SettingsPageId>> = {
+  ...Object.fromEntries(NATIVE_MODE_AGENTS.map(({ family }) => [`agent-${family}`, 'agents'])),
+  experienceParts: 'experience',
+  markedHandovers: 'chat',
   readAloudVoice: 'chat',
-  dictateLanguage: 'voice',
+  terminalButtons: 'terminal',
+  waitingMusicSong: 'phoneVoiceAgent',
+  dictateLanguage: 'dictation',
+  pastRecordings: 'dictation',
   terminalPaletteDark: 'theme',
   terminalPaletteLight: 'theme',
-  crashReports: 'connection',
+  crashReports: 'devices',
 };
+
+/** A screen outside Settings a result opens: Automations, or the page of the computer Settings shows. */
+export type SettingsSearchRoute = 'Automations' | 'ComputerPage';
 
 export type SettingsSearchResult = {
   /** Unique within one search. */
@@ -1763,19 +1882,23 @@ export type SettingsSearchResult = {
   /** Opens a Settings page when `route` is absent. */
   readonly page?: SettingsPageId;
   /** Opens a top-level phone screen directly (e.g. Automations from Settings search). */
-  readonly route?: 'Automations';
+  readonly route?: SettingsSearchRoute;
   /** Undefined for a page result: the page opens at its top. */
   readonly focus?: Omit<SettingsSearchFocus, 'at'>;
 };
 
 type SettingsSearchScreenEntry = {
   readonly key: string;
-  readonly route: 'Automations';
+  readonly route: SettingsSearchRoute;
   readonly title: string;
   readonly breadcrumb: string;
   readonly description: string;
   readonly keywords: readonly string[];
+  /** The desktop's settings key for the same setting. */
+  readonly catalog?: string;
 };
+
+const COMPUTER_PAGE_TRAIL = `Your computer › ${ComputerPageCopy.power.label}`;
 
 /** Non-settings screens discoverable from Settings search so searching "automation" finds Automations. */
 const SETTINGS_SEARCH_SCREENS: readonly SettingsSearchScreenEntry[] = [
@@ -1786,6 +1909,34 @@ const SETTINGS_SEARCH_SCREENS: readonly SettingsSearchScreenEntry[] = [
     breadcrumb: AutomationsCopy.settingsSearchBreadcrumb,
     description: AutomationsCopy.settingsSearchDescription,
     keywords: ['automation', 'automations', 'automate', 'schedule', 'scheduled', 'cron', 'runs', 'triage', 'pause', 'resume', 'run now'],
+  },
+  // The computer's own page › Power and memory (machine-form/ComputerPowerSection.tsx).
+  {
+    key: 'screen:keepAwakeAlways',
+    route: 'ComputerPage',
+    title: ComputerPageCopy.power.keepAwakeAlways.label,
+    breadcrumb: COMPUTER_PAGE_TRAIL,
+    description: "Your phone can always reach it; the screen still turns off.",
+    keywords: ['sleep', 'awake', 'stay on'],
+    catalog: 'keepAwakeAlways',
+  },
+  {
+    key: 'screen:memoryGuardEnabled',
+    route: 'ComputerPage',
+    title: ComputerPageCopy.power.memoryGuardEnabled.label,
+    breadcrumb: COMPUTER_PAGE_TRAIL,
+    description: 'Before memory runs out, Ghostex stops what an agent started that uses the most.',
+    keywords: ['memory guard', 'out of memory', 'ram', 'oom'],
+    catalog: 'memoryGuardEnabled',
+  },
+  {
+    key: 'screen:memoryGuardNotify',
+    route: 'ComputerPage',
+    title: ComputerPageCopy.power.memoryGuardNotify.label,
+    breadcrumb: COMPUTER_PAGE_TRAIL,
+    description: 'A notification whenever Ghostex stops something to free memory. Shown while that is on.',
+    keywords: ['memory guard', 'out of memory'],
+    catalog: 'memoryGuardNotify',
   },
 ];
 
@@ -1835,8 +1986,16 @@ function rank(
 /** Former page names and search aliases so renamed pages (e.g. Interface -> Themes) still appear as page cards. */
 const PAGE_SEARCH_ALIASES: Partial<Record<SettingsPageId, readonly string[]>> = {
   theme: ['Interface', 'Appearance'],
-  privacy: ['Broadcast', 'Broadcast mode', 'Screenshot mode', 'Analytics', 'Telemetry', 'Anonymous', 'Do Not Track'],
-  coordinators: ['Orchestrators', 'Playbook', 'Threads'],
+  broadcast: ['Screenshot mode', 'Stream', 'Privacy'],
+  about: ['Privacy & Analytics', 'Analytics', 'Telemetry', 'Anonymous', 'Do Not Track', 'Licences', 'Version'],
+  devices: ['Connection', 'Computers'],
+  dictation: ['Voice', 'Dictate'],
+  voiceAgent: ['Voice', 'Calls'],
+  phoneDictation: ['Voice', 'Dictate'],
+  phoneVoiceAgent: ['Voice', 'Calls', 'Waiting music'],
+  notifications: ['Live Activity', 'Alerts', 'Sounds'],
+  coordinators: ['Orchestrators', 'Threads'],
+  collab: ['Collab'],
   agentsHub: ['Skills', 'AGENTS.md', 'CLAUDE.md', 'Instructions', 'Rules', 'Hooks', 'Subagents'],
 };
 
@@ -1850,6 +2009,7 @@ export function searchSettings(
   pages: readonly SettingsPageId[],
   sidebarView: SidebarOrganization['sidebarView'],
   advanced = false,
+  terminalView = false,
 ): SettingsSearchResult[] {
   const trimmed = searchTrim(query);
   if (trimmed === '') return [];
@@ -1870,6 +2030,8 @@ export function searchSettings(
 
   SETTINGS_SEARCH_ENTRIES.forEach((entry, index) => {
     if (!advanced && entry.catalog === 'chatQueueWhileWorking') return;
+    // Only on the Chat page while a saved Terminal choice stands (CDXC:SessionChat 2026-11-24 in ChatPage.tsx).
+    if (!terminalView && entry.catalog === 'preferredAgentInterface') return;
     const pageOrder = order.get(SUB_PAGE_PARENT[entry.page] ?? entry.page);
     if (pageOrder === undefined) return;
     const { titles, names, prose } = entryTexts(entry);
@@ -1898,7 +2060,14 @@ export function searchSettings(
   });
 
   SETTINGS_SEARCH_SCREENS.forEach((screen, index) => {
-    const score = rank(trimmed, pattern, [screen.title], screen.keywords, [screen.description]);
+    const desktop = screen.catalog === undefined ? undefined : DESKTOP_SETTINGS_WORDS[screen.catalog];
+    const score = rank(
+      trimmed,
+      pattern,
+      desktop === undefined ? [screen.title] : [screen.title, desktop.title],
+      [...screen.keywords, ...(desktop?.keywords ?? [])],
+      [screen.description],
+    );
     if (score === null) return;
     ranked.push({
       result: {

@@ -103,6 +103,9 @@ export type ComposerModelState = {
  */
 export type FailedPicture = { key: number; uri: string; name?: string; error: string; token?: number };
 
+/** A failed picture of a chat box that closed (`ComposerModel.leftPictures`), and whether its stand-in was in the text. */
+export type LeftPicture = FailedPicture & { inText: boolean };
+
 export type ComposerHooks = {
   dispatch(action: UserAction): void;
   document(): ChatDocument | null;
@@ -162,6 +165,13 @@ export class ComposerModel {
 
   /** The field has the keyboard (`focused`, `blurred`). */
   private hasKeyboard = false;
+
+  /**
+   * The text as it was when Send was pressed on a new chat that moves first (`holdText`), kept up with its pictures.
+   *
+   * CDXC:Drafts 2026-12-26 WHY: the move can take half a minute when its answer is lost, and the box stays open meanwhile, so a half-typed edit went out with the message. What was there at Send goes; the rest stays as the next message, as on the computer.
+   */
+  private held: string | null = null;
 
   constructor(private readonly hooks: ComposerHooks) {}
 
@@ -225,6 +235,30 @@ export class ComposerModel {
     if (!this.hasKeyboard) return { text, start: text.length, end: text.length };
     const start = Math.min(selection.start, selection.end, text.length);
     return { text, start, end: Math.min(Math.max(selection.start, selection.end), text.length) };
+  }
+
+  holdText(): void {
+    this.held = this.state.text;
+  }
+
+  heldText(): string | null {
+    return this.held;
+  }
+
+  /** What the box holds besides `sent`: what was typed after it, or all of it when `sent` itself was edited. */
+  typedSince(sent: string): string {
+    const { text } = this.state;
+    return text.startsWith(sent) ? text.slice(sent.length).trimStart() : text;
+  }
+
+  /** Whether an upload's pills are on their way into the field. */
+  takingUploads(): boolean {
+    return this.uploads.inserting > 0;
+  }
+
+  /** Whether a picture of `text` is still going up. */
+  uploadsIn(text: string): boolean {
+    return findUploadTokens(text).some(({ token }) => this.state.uploadTokens[token] === 'uploading');
   }
 
   /** Whether the composer currently has non-empty text or attachments that can be sent. */
@@ -342,6 +376,8 @@ export class ComposerModel {
       text: this.state.text,
       draftVersion: this.version(),
       unsendMs: unsendMs(),
+      // This chat box draws the line a waiting `/clear` shows (`native/composer/ClearArmedLine.tsx`).
+      ...(mode === 'send' ? { clearArm: true } : {}),
       ...(sendNow ? { sendNow } : {}),
       ...(interrupt ? { interrupt } : {}),
       ...(uploading ? { caret: firstAt ?? utf16Caret(sent, this.state.selection.end) } : {}),
@@ -377,7 +413,7 @@ export class ComposerModel {
   // ---- the core's composer requests ----------------------------------------------------------
 
   /** `composerInit`: the boot read's client id, draft identity and stored text. */
-  init(read: { clientId?: unknown; entry?: unknown }, sessionId: string): void {
+  init(read: { clientId?: unknown; entry?: unknown }, sessionId: string, left: readonly LeftPicture[] = []): void {
     const entry = (read.entry ?? {}) as { text?: unknown; parked?: unknown; submitted?: unknown; version?: unknown };
     const version = (entry.version ?? {}) as { draftId?: unknown; revision?: unknown };
     // A core that restarted (its page crashed or reloaded) finds the field already ready: what it
@@ -397,6 +433,7 @@ export class ComposerModel {
       caret: null,
       replaceSequence: text === this.state.text ? this.state.replaceSequence : this.state.replaceSequence + 1,
     });
+    if (!restarted) this.restorePictures(left);
     // The new core gets what the field shows when it is not what the store held.
     if (typedBeforeReady !== null || (restarted && text !== restored)) {
       this.set({ revision: this.state.revision + 1 });
@@ -405,6 +442,23 @@ export class ComposerModel {
     }
     // The stash badge and the session-note dot need their first read (`native-composer-chrome.ts`).
     this.hooks.dispatch({ type: 'refreshComposerChrome', sessionId });
+  }
+
+  /** The failed pictures the chat box holds as its chat closes: they are on this phone only, so no draft brings them back. */
+  leftPictures(): LeftPicture[] {
+    const present = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
+    return this.state.failedPictures.map((picture) => ({
+      ...picture,
+      inText: picture.token !== undefined && present.has(picture.token),
+    }));
+  }
+
+  /** Puts them back as the chat opens again, but for one whose stand-in left the draft meanwhile (sent or edited elsewhere). */
+  private restorePictures(left: readonly LeftPicture[]): void {
+    const present = new Set(findUploadTokens(this.state.text).map((entry) => entry.token));
+    for (const { inText, key: _key, ...picture } of left) {
+      if (!inText || (picture.token !== undefined && present.has(picture.token))) this.uploadFailed(picture);
+    }
   }
 
   /** An upload into the field began (`RustChatHost.attachFiles`); answers the id the core knows it by. */
@@ -511,6 +565,11 @@ export class ComposerModel {
    * the stand-in was still there; one the user deleted keeps the upload out of the text.
    */
   landUpload(token: number, paths: readonly string[]): boolean {
+    if (this.held !== null) {
+      const inHeld = findUploadTokens(this.held).find((entry) => entry.token === token);
+      const references = inHeld !== undefined && paths.length > 0 ? landedReferences(this.held, inHeld, paths) : '';
+      this.held = replaceUploadToken(this.held, token, references)?.text ?? this.held;
+    }
     const text = this.state.text;
     const standIn = findUploadTokens(text).find((entry) => entry.token === token);
     const states = { ...this.state.uploadTokens };

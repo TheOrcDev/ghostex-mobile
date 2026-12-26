@@ -1,7 +1,7 @@
 /**
  * Dictate on this phone: the phone's own speech recognizer (`expo-speech-recognition`, Apple's Speech framework on an
  * iPhone and Android's SpeechRecognizer) turns what you say into text, on the phone, instead of the chat's computer
- * transcribing a recording (`dictation.ts`). This file keeps the "Dictate on this phone" switch (Settings › Voice ›
+ * transcribing a recording (`dictation.ts`). This file keeps the "Dictate on this phone" switch (Settings › Dictation ›
  * This phone, saved on this phone) and runs one recognition at a time; `useDictation.ts` types its words into the
  * draft as it does the computer's.
  *
@@ -126,7 +126,8 @@ export async function startPhoneRecognition(
 ): Promise<PhoneRecognition | { error: string }> {
   if (speech === null || !phoneRecognizerAvailable())
     return {
-      error: 'This phone has no speech recognizer Ghostex can use. Turn off Dictate on this phone in Settings › Voice.',
+      error:
+        'This phone has no speech recognizer Ghostex can use. Turn off Dictate on this phone in Settings › This phone › Dictation.',
     };
   active?.cancel();
   active = null;

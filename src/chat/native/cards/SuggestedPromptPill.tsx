@@ -13,9 +13,10 @@
  * is the chat strip's neutral pill (hairline, no fill) with a bulb first, its text wrapping onto more lines rather than
  * cut. Dismiss is the desktop's Esc (`dismissNextMessage`: this guess stays hidden, the next one shows). Disable saves
  * Claude Code's Suggested prompts off on the chat's computer (`claudePromptSuggestions`, the switch in Settings > Agents
- * > Claude Code on the computer and Settings > Chat > Claude Code here), which Ghostex then forces off for its Claude
+ * > Claude Code on the computer and Settings › Computer › Agents here), which Ghostex then forces off for its Claude
  * chats whatever Claude Code's own setting says (Q5936; server/src/agents/claude_prompt_suggestions.rs).
- * SEE-ALSO: src/screens/settings/ClaudeCompactionRows.tsx (the phone's switch), apps/desktop/src/app/native_chat/
+ * Off since 2026-12-26: the chat mounts the pill only while `SUGGESTED_PROMPTS_ON_PHONE` (suggestedPromptsOnPhone.ts).
+ * SEE-ALSO: src/screens/settings/AgentPage.tsx (the phone's switch), apps/desktop/src/app/native_chat/
  * composer.rs (the desktop's faint text and Tab).
  */
 
@@ -130,7 +131,7 @@ export function SuggestedPromptPill({
         (answer) =>
           onToast(
             answer.error === null
-              ? 'Suggested prompts are off. Turn them back on in Settings > Chat > Claude Code.'
+              ? 'Suggested prompts are off. Turn them back on in Settings › Computer › Agents.'
               : `Couldn't turn off suggested prompts: ${answer.error.message}`,
             answer.error !== null,
           ),

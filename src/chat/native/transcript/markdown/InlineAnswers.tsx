@@ -17,6 +17,8 @@ import { QuestionFlashFrame } from '../OpenQuestions';
 import { useQuestionFormState } from '../QuestionForm';
 import { openQuestionReply, useQuestionReplyOwner } from '../QuestionReply';
 import { cutReplyName } from '../ReplySheet';
+import { ANSWER_TOUCH, useAnswerGuard } from '../../cards/AnswerGuard';
+import { realStr } from '../../cards/json';
 import { replyDraftScopeOf, SESSION_REPLY_ROW, useReplyDraft } from '../../cards/replyDrafts';
 import { chatTextSheet } from '../chatText';
 
@@ -75,6 +77,10 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
   const choices = arr(mark.choices)
     .map((choice) => obj(choice))
     .filter((choice) => choice !== null);
+  const guard = useAnswerGuard(
+    formId,
+    choices.map((choice) => realStr(choice, 'label')),
+  );
   /*
    * CDXC:SessionChat 2026-11-15 WHY:
    * On an iPhone a question's three long answers ("Rebuild my desktop from the fix branch now", ...) drew as one
@@ -167,12 +173,13 @@ export function InlineAnswers({ mark }: { mark: JsonRecord }) {
               const active = clickable && !(chosen && !changing);
               return (
                 <Pressable
+                  {...ANSWER_TOUCH}
                   key={index}
                   disabled={!active}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: chosen, disabled: !active }}
                   accessibilityLabel={recommended ? `${label}, recommended` : label}
-                  onPress={() => dispatch({ type: 'inlineAnswer', form: formId, choice: index })}
+                  onPress={guard.press(() => dispatch({ type: 'inlineAnswer', form: formId, choice: index }))}
                   style={({ pressed }) => [
                     styles.segment,
                     stacked && styles.stackedSegment,

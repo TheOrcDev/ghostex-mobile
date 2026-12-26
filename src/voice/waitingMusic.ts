@@ -1,7 +1,7 @@
 /**
  * Waiting music in a voice agent call on this phone: a quiet loop while the agent thinks or runs a tool, so silence
  * does not sound like a dropped call. This file keeps the setting (on or off, its own volume, the piece), saved on this
- * phone, hands it to the native call, and plays Settings › Voice's preview. When the music plays is decided natively
+ * phone, hands it to the native call, and plays Settings › Voice Agent's preview. When the music plays is decided natively
  * from the call's own `state` frames and reply audio (`GhostexWaitingMusicGate` in GhostexVoiceAudio.swift, which
  * holds the DECISION, and `WaitingMusicGate` in GhostexVoiceAudio.kt), so it works with the phone locked.
  *
@@ -11,7 +11,7 @@
  * added Bossa Town and Coffee House Bump after the first four, at the end, so the list keeps its order.
  *
  * CDXC:VoiceMode 2026-11-28 DECISION: User: the waiting music starts off by default for now, also on a phone that
- * saved it on before, unless the user turned it on with the switch. Settings › Voice turns it on as the PR made it.
+ * saved it on before, unless the user turned it on with the switch. Settings › Voice Agent turns it on as the PR made it.
  * WHY: The first build saved the whole setting, `enabled: true` included, on any change (volume, piece), so a saved
  * `true` alone does not say the user chose it; only a save from the switch itself marks `enabledByUser`.
  *
@@ -20,7 +20,7 @@
  * the phone's own update server by its SHA-256 (`<server>/v1/assets/<sha256>`, the same files the over-the-air
  * updates use), into the app's document folder, and plays only once its size and SHA-256 match `music/downloads.json`.
  * While a piece downloads, or the phone is offline, a call plays Calm Loop and switches to the piece once it is here;
- * a failure is quiet (Calm Loop plays) and the next play tries again. Settings › Voice's preview waits for the
+ * a failure is quiet (Calm Loop plays) and the next play tries again. Settings › Voice Agent's preview waits for the
  * download, saying how far it is on the piece's row, and never plays another piece in its place.
  * WHY: The hashes ship inside the signed JavaScript bundle (expo-updates code signing, certs/certificate.pem), so a
  * file that matches them is the one this release meant, whoever served it. `music/downloads.json` is one list for
@@ -64,7 +64,7 @@ function download(file: string): { download: WaitingMusicDownload } {
   return { download: entry };
 }
 
-/** The pieces, in Settings › Voice's order. */
+/** The pieces, in Settings › Voice Agent's order. */
 export const WAITING_MUSIC_PIECES: readonly WaitingMusicPiece[] = [
   {
     id: 'ambientRelaxingLoop',
@@ -107,7 +107,7 @@ export const WAITING_MUSIC_DEFAULTS: WaitingMusicSettings = {
   enabledByUser: false,
 };
 
-/** How long Settings › Voice's preview of a piece plays before it fades out. */
+/** How long Settings › Voice Agent's preview of a piece plays before it fades out. */
 export const WAITING_MUSIC_PREVIEW_SECONDS = 8;
 
 const STORAGE_KEY = 'voice.waitingMusic';
@@ -140,13 +140,13 @@ type WaitingMusicState = {
   settings: WaitingMusicSettings;
   /** The saved settings were read (until then `settings` holds the defaults). */
   loaded: boolean;
-  /** The piece Settings › Voice previews now. */
+  /** The piece Settings › Voice Agent previews now. */
   previewing: WaitingMusicPieceId | null;
   /** Pieces downloading now (how far, 0 to 1), or whose last download failed; absent once one is here. */
   downloads: Partial<Record<WaitingMusicPieceId, WaitingMusicDownloadState>>;
 };
 
-/** How a piece's download goes, for its row in Settings › Voice. */
+/** How a piece's download goes, for its row in Settings › Voice Agent. */
 export type WaitingMusicDownloadState = { kind: 'downloading'; fraction: number } | { kind: 'failed' };
 
 export const useWaitingMusicStore = create<WaitingMusicState>(() => ({
@@ -308,7 +308,7 @@ async function playableFile(
  *
  * CDXC:VoiceMode 2026-11-26 WHY: Finding a piece's file can take a while (expo-asset may copy or download it), and so
  * can saving, so an older change could finish after a newer one, such as turning the music off, and undo it natively
- * while Settings › Voice shows the newer one.
+ * while Settings › Voice Agent shows the newer one.
  */
 let generation = 0;
 
@@ -377,7 +377,7 @@ export async function prepareWaitingMusicForCall(session: string, current: () =>
   }
 }
 
-/** Settings › Voice changed a setting: shown at once, saved on this phone, and handed to a call that is running. */
+/** Settings › Voice Agent changed a setting: shown at once, saved on this phone, and handed to a call that is running. */
 export async function changeWaitingMusic(patch: Partial<WaitingMusicSettings>): Promise<void> {
   // Numbered as it is made, before any wait, so the order of the user's changes decides what the call gets; and meant
   // for the call running when it is made, never for one that starts later (that one is handed its own).
@@ -459,7 +459,7 @@ export async function previewWaitingMusic(id: WaitingMusicPieceId): Promise<void
   }, WAITING_MUSIC_PREVIEW_SECONDS * 1000);
 }
 
-/** Stops the preview, and cancels one still starting (Stop, leaving Settings › Voice, another piece's preview). */
+/** Stops the preview, and cancels one still starting (Stop, leaving Settings › Voice Agent, another piece's preview). */
 export function stopWaitingMusicPreview(): void {
   previewRun += 1;
   clearPreviewTimer();

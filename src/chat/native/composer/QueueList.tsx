@@ -5,6 +5,7 @@
  * moves a row (`moveQueue`, the drop desktop sends).
  */
 
+import { coreText } from '../../../i18n/coreText';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Pressable, ScrollView, Text, View } from 'react-native';
 
@@ -16,7 +17,7 @@ import { Markdown } from '../transcript/markdown/Markdown';
 import { Sheet } from './Sheet';
 import { useDispatchWithAnswerCancel } from '../transcript/context';
 import { PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
-import { colorWithOpacity } from '../../../theme/palette';
+import { GhostexUiScale, colorWithOpacity } from '../../../theme/palette';
 
 const ROW_HEIGHT = 34;
 const ROW_GAP = 4;
@@ -37,7 +38,7 @@ function notSent(reason: string | null | undefined): string {
   ]) {
     if (text.endsWith(tail)) text = text.slice(0, -tail.length).trimEnd();
   }
-  return text.length > 0 ? `Not sent: ${text}` : 'Not sent.';
+  return text.length > 0 ? `${coreText('Not sent')}. ${coreText(text)}` : coreText('Not sent');
 }
 
 export function QueueList({
@@ -115,7 +116,7 @@ function QueuedMessageSheet({ prompt, onClose }: { prompt: QueuedPrompt | undefi
   const marked = prompt?.detailMarkdown ?? '';
   const images = (marked.length > 0 ? prompt?.detailImages : prompt?.images) ?? [];
   const words = (prompt?.detailText ?? '').length > 0 ? (prompt?.detailText ?? '') : (prompt?.text ?? '');
-  const status = prompt === undefined ? '' : prompt.state === 'failed' ? 'Not sent' : (prompt.waitLabel ?? '').trim();
+  const status = prompt === undefined ? '' : prompt.state === 'failed' ? coreText('Not sent') : coreText((prompt.waitLabel ?? '').trim());
   return (
     <Sheet
       visible={prompt !== undefined}
@@ -158,7 +159,7 @@ type RowDetail = 'wait';
 
 /** Why gxserver still holds a waiting row, once it has waited about a minute; empty otherwise. */
 function waitReason(prompt: QueuedPrompt): string {
-  return prompt.state === 'failed' ? '' : (prompt.waitReason ?? '').trim();
+  return prompt.state === 'failed' ? '' : coreText((prompt.waitReason ?? '').trim());
 }
 
 function QueueRow({
@@ -199,7 +200,7 @@ function QueueRow({
   const paused = prompt.paused === true;
   const locked = blocked || busy;
   const reason = waitReason(prompt);
-  const label = (prompt.waitLabel ?? '').trim();
+  const label = coreText((prompt.waitLabel ?? '').trim());
   const moreLines = prompt.moreLines ?? '';
   const fullText = prompt.fullText ?? '';
   const pictures = prompt.images?.length ?? 0;
@@ -389,14 +390,14 @@ const useStyles = themedStyles((P) => ({
     alignItems: 'center',
     gap: 4,
     height: ROW_HEIGHT,
-    borderRadius: 8,
+    borderRadius: GhostexUiScale.chat,
     borderWidth: 1,
-    borderColor: P.border,
+    borderColor: 'transparent',
     paddingRight: 2,
-    backgroundColor: P.composerBackground,
+    backgroundColor: P.panel,
   },
   rowFailed: {},
-  rowPaused: { opacity: 0.55, borderStyle: 'dashed' },
+  rowPaused: { opacity: 0.55, borderStyle: 'dashed', borderColor: P.border },
   rowDragging: { backgroundColor: P.cardPanel, opacity: 0.9 },
   grip: { width: 26, height: ROW_HEIGHT, alignItems: 'center', justifyContent: 'center' },
   gripInert: { opacity: 0.35 },

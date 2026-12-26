@@ -4,7 +4,8 @@
  */
 
 /** Machines list (docs/2026-09-03/mobile-setup/mobile-07-machines.html). */
-import { localized } from '../i18n';
+import { PairingCodeCopy } from '../copy';
+import { localized, t } from '../i18n';
 export const MachinesCopy = localized({
   title: 'Devices',
   badge: {
@@ -285,6 +286,19 @@ export const ComputerPageCopy = localized({
     reason: 'Turn on Never stop for approvals',
     failed: 'Not turned on',
   },
+  power: {
+    label: 'Power and memory',
+    keepAwakeAlways: {
+      label: 'Always keep this computer awake',
+      detail: 'Your phone can always reach it. The screen still turns off.',
+    },
+    memoryGuardEnabled: {
+      label: 'Stop sessions that run it out of memory',
+      detail: 'Before memory runs out, Ghostex stops what an agent started that uses the most.',
+    },
+    memoryGuardNotify: { label: 'Notify me when it steps in', detail: null },
+    failed: "Couldn't save it",
+  },
   moreLabel: 'More',
   rows: {
     name: { easyConnect: 'Name and Sessions tab', tailscale: 'Name, address and password' },
@@ -369,7 +383,30 @@ export const EditMachineCopy = localized({
     legacy: 'Paired before Ghostex 11.1.0, so it no longer connects. Pair it again, or remove it.',
     removeTitle: (name: string) => `Remove ${name}?`,
     removeSelfDetail: (computer: string) =>
-      `This phone loses its access to ${computer} at once. To use it again, show a code on ${computer} and pair again.`,
+      `This phone loses its access to ${computer}. To use it again, show a code on ${computer} and pair again.`,
+    removeFromAllTitle: (name: string) => t('Remove {name} from all your computers?').replace('{name}', () => name),
+    removeFromAllDetail: 'It can use none of them until you approve it again.',
+    removeSelfFromAllDetail:
+      'This phone loses its access to all of them. To use them again, show a code on one of them and pair again.',
+    /** Of a phone that signs in over SSH by itself. */
+    ownSshStays: 'Its own SSH login stays.',
+    /** Where a phone that was removed can still get in: the desktop's words (settings_modal/tabs/remote/model.rs). */
+    stillOpen: (phone: string, computers: string) =>
+      t('{phone} is removed. Still open on: {computers}.')
+        .replace('{phone}', () => phone)
+        .replace('{computers}', () => computers),
+    maybeOpen: (phone: string, computers: string) =>
+      t('{phone} is removed. Maybe still open on: {computers}.')
+        .replace('{phone}', () => phone)
+        .replace('{computers}', () => computers),
+    maybeAlso: (computers: string) => t('Maybe also on: {computers}.').replace('{computers}', () => computers),
+    openWhy: {
+      click: (name: string) => t('{name} (click Delete the key there)').replace('{name}', () => name),
+      offline: (name: string) => t('{name} (offline)').replace('{name}', () => name),
+      update: (name: string) => t('{name} (update Ghostex)').replace('{name}', () => name),
+      there: (name: string) => t('{name} (remove it there too)').replace('{name}', () => name),
+      soon: (name: string) => t('{name} (no answer yet)').replace('{name}', () => name),
+    },
     removeFailed: "Couldn't remove the device",
   },
   /** Paired computers: the server links a computer keeps (ServerLinksSection.tsx, the desktop's words). */
@@ -377,8 +414,9 @@ export const EditMachineCopy = localized({
     title: 'Paired computers',
     footer: (computer: string) =>
       `Computers linked with ${computer} as servers: their agents and ${computer}'s reach each other with no app open.`,
-    waitingPin: (name: string, pin: string) => `Waiting for approval on ${name}. PIN: ${pin}`,
-    waiting: (name: string, words: string) => `Waiting for approval on ${name}. Words: ${words}`,
+    waitingPin: (name: string) => `Press Approve on ${name} if it shows this PIN.`,
+    waiting: (name: string) =>
+      `Press Approve on ${name} if it shows these words. ${PairingCodeCopy.olderThere(name)}`,
     ended: (why: string | null) => `Not linked: ${why ?? 'it ended.'}`,
     accessOff: 'Agents off',
     access: 'Agent access',

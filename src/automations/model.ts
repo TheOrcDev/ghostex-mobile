@@ -29,6 +29,7 @@ export type AutomationSchedule =
       readonly kind: 'event';
       readonly event: string;
       readonly sessionId?: string;
+      readonly sessionProjectId?: string;
       readonly allProjects: boolean;
       readonly cooldownMinutes?: number;
     };
@@ -103,6 +104,23 @@ export type AutomationRun = {
   readonly worktree: AutomationRunWorktree | null;
 };
 
+/**
+ * A reminder an agent set for itself (`ghostex reminder add`), listed by gxserver 12.16 and newer;
+ * older computers send none.
+ */
+export type AutomationReminder = {
+  readonly id: string;
+  readonly tag: string;
+  readonly projectId: string;
+  /** The chat's title when the reminder was set. */
+  readonly setBy: string;
+  readonly message: string;
+  readonly dueAt: string;
+  /** `pending`, `sent`, `failed` or `cancelled`. */
+  readonly status: string;
+  readonly firedAt: string | null;
+};
+
 export type AutomationState = {
   readonly agents: readonly AutomationAgentOption[];
   readonly automations: readonly AutomationDefinition[];
@@ -117,6 +135,9 @@ export type AutomationState = {
   readonly reportToOptions?: AutomationReportToOptions;
   readonly reportToOptionsByProject?: Readonly<Record<string, AutomationReportToOptions>>;
   readonly runs: readonly AutomationRun[];
+  readonly reminders: readonly AutomationReminder[];
+  /** False for a computer older than 12.16, which sends no reminders. */
+  readonly listsReminders: boolean;
   readonly worktreeUnavailableReason: string | null;
 };
 
@@ -129,11 +150,11 @@ export type AutomationsScope =
       readonly projectPath: string;
     };
 
-export type AutomationTab = 'automations' | 'runs' | 'triage';
+export type AutomationTab = 'automations' | 'runs' | 'triage' | 'reminders';
 
 export type RunStatusTone = 'danger' | 'warning' | 'accent' | 'success' | 'muted';
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 const WEEKDAYS_PLURAL = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'] as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
@@ -193,6 +214,7 @@ function parseSchedule(raw: unknown): AutomationSchedule | null {
       const event = trimmedText(obj.event);
       if (event === null) return null;
       const sessionId = trimmedText(obj.sessionId);
+      const sessionProjectId = trimmedText(obj.sessionProjectId);
       const cooldownMinutes =
         typeof obj.cooldownMinutes === 'number' && Number.isFinite(obj.cooldownMinutes) ? obj.cooldownMinutes : undefined;
       return {
@@ -200,6 +222,7 @@ function parseSchedule(raw: unknown): AutomationSchedule | null {
         event,
         allProjects: obj.allProjects === true,
         ...(sessionId !== null ? { sessionId } : {}),
+        ...(sessionProjectId !== null ? { sessionProjectId } : {}),
         ...(cooldownMinutes !== undefined ? { cooldownMinutes } : {}),
       };
     }
@@ -334,6 +357,34 @@ function parseDefinition(raw: unknown, fallbackProjectId: string): AutomationDef
   };
 }
 
+function parseReminder(raw: unknown, fallbackProjectId: string): AutomationReminder | null {
+  const obj = asRecord(raw);
+  if (obj === null) return null;
+  const id = trimmedText(obj.id);
+  if (id === null) return null;
+  return {
+    id,
+    tag: trimmedText(obj.tag) ?? '',
+    projectId: trimmedText(obj.projectId) ?? fallbackProjectId,
+    setBy: trimmedText(obj.setBy) ?? '',
+    message: typeof obj.message === 'string' ? obj.message.trim() : '',
+    dueAt: trimmedText(obj.dueAt) ?? '',
+    status: trimmedText(obj.status) ?? 'pending',
+    firedAt: trimmedText(obj.firedAt),
+  };
+}
+
+/** Waiting reminders first, soonest first; then fired or cancelled ones, newest first. */
+export function sortReminders(reminders: readonly AutomationReminder[]): AutomationReminder[] {
+  return [...reminders].sort((left, right) => {
+    const leftPending = left.status === 'pending';
+    const rightPending = right.status === 'pending';
+    if (leftPending !== rightPending) return leftPending ? -1 : 1;
+    if (leftPending) return left.dueAt.localeCompare(right.dueAt);
+    return (right.firedAt ?? right.dueAt).localeCompare(left.firedAt ?? left.dueAt);
+  });
+}
+
 function parseRunWorktree(raw: unknown): AutomationRunWorktree | null {
   const obj = asRecord(raw);
   if (obj === null) return null;
@@ -413,6 +464,14 @@ export function parseAutomationState(raw: unknown): AutomationState {
     projects,
     ...(reportToOptions !== undefined ? { reportToOptions } : {}),
     runs,
+    reminders: Array.isArray(obj.reminders)
+      ? sortReminders(
+          obj.reminders
+            .map((entry) => parseReminder(entry, projectId))
+            .filter((entry): entry is AutomationReminder => entry !== null),
+        )
+      : [],
+    listsReminders: Array.isArray(obj.reminders),
     worktreeUnavailableReason: trimmedText(obj.worktreeUnavailableReason),
   };
 }
@@ -427,6 +486,8 @@ export const EMPTY_AUTOMATION_STATE: AutomationState = {
   projectPath: '',
   projects: [],
   runs: [],
+  reminders: [],
+  listsReminders: false,
   worktreeUnavailableReason: null,
 };
 
@@ -438,6 +499,7 @@ export function mergeAutomationStates(
   const agentsById = new Map<string, AutomationAgentOption>();
   const automationsById = new Map<string, AutomationDefinition>();
   const runsById = new Map<string, AutomationRun>();
+  const remindersById = new Map<string, AutomationReminder>();
   const projectsById = new Map<string, AutomationTargetProject>();
   const reportToOptionsByProject: Record<string, AutomationReportToOptions> = {};
 
@@ -469,6 +531,9 @@ export function mergeAutomationStates(
     for (const run of state.runs) {
       runsById.set(run.id, run);
     }
+    for (const reminder of state.reminders) {
+      remindersById.set(reminder.id, reminder);
+    }
   }
 
   const automations = [...automationsById.values()].sort((left, right) => {
@@ -499,6 +564,8 @@ export function mergeAutomationStates(
     ...(first?.reportToOptions !== undefined ? { reportToOptions: first.reportToOptions } : {}),
     ...(hasProjectReportTo ? { reportToOptionsByProject } : {}),
     runs,
+    reminders: sortReminders([...remindersById.values()]),
+    listsReminders: states.some((state) => state.listsReminders),
     worktreeUnavailableReason: null,
   };
 }
@@ -509,6 +576,7 @@ export function replaceProjectSlice(merged: AutomationState, nextProjectState: A
   if (pid.length === 0) return merged;
   const keptAutomations = merged.automations.filter((entry) => automationProjectId(entry) !== pid);
   const keptRuns = merged.runs.filter((run) => run.projectId !== pid);
+  const keptReminders = merged.reminders.filter((reminder) => reminder.projectId !== pid);
   const mergedProjects = new Map(merged.projects.map((project) => [project.projectId, project]));
   for (const project of nextProjectState.projects) {
     mergedProjects.set(project.projectId, project);
@@ -538,6 +606,8 @@ export function replaceProjectSlice(merged: AutomationState, nextProjectState: A
     ...(nextReportToByProject !== undefined ? { reportToOptionsByProject: nextReportToByProject } : {}),
     automations,
     runs,
+    reminders: sortReminders([...keptReminders, ...nextProjectState.reminders]),
+    listsReminders: merged.listsReminders || nextProjectState.listsReminders,
   };
 }
 
@@ -613,7 +683,7 @@ export function attentionCount(state: AutomationState): number {
   return count;
 }
 
-function isWeekdays(days: readonly number[]): boolean {
+export function isWeekdays(days: readonly number[]): boolean {
   return days.length === 5 && [1, 2, 3, 4, 5].every((day) => days.includes(day));
 }
 

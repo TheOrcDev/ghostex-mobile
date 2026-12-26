@@ -9,9 +9,11 @@
  * the complete command in place.
  */
 
+import { useIsFocused } from '@react-navigation/native';
 import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { ApprovalCommandBox, ApprovalSpansText } from '../chat/native/cards/ApprovalText';
 import { isShellTool } from '../chat/native/cards/ToneCard';
 import { useTranscriptTheme } from '../chat/native/transcript/theme';
@@ -49,6 +51,10 @@ export default function ApprovalQuickCard({
   // Without server-produced `commandDisplay` (hidden/bidi markers from `gx-chat-core`), send the
   // user to chat instead of allowing one-tap approval on uninspected raw command text.
   const canAnswerHere = !hasSummary || commandDisplay !== null;
+
+  // A command asked again after its answer can look the same, so its answers are out of sight behind the receipt.
+  const inSight = useIsFocused() && (state.kind !== 'receipt' || state.receipt.status === 'failed');
+  const guard = useAnswerGuard(JSON.stringify(approval), [SnapshotCopy.deny, SnapshotCopy.allowOnce], inSight);
 
   // Non-approval waiting prompt (no typed approval card on the server): offer Open the chat.
   if (approval === null) {
@@ -183,21 +189,23 @@ export default function ApprovalQuickCard({
         {canAnswerHere ? (
           <>
             <DeckButton
+              key="deny"
               testID="snapshot-approval-deny"
               label={denyLabel}
               variant={failedDecision === 'deny' ? 'primary' : 'neutral'}
               radius={12}
               disabled={submitting}
-              onPress={onDeny}
+              onPress={guard.press(onDeny)}
               style={styles.actionButton}
             />
             <DeckButton
+              key="allow"
               testID="snapshot-approval-allow"
               label={allowLabel}
               variant={failedDecision === 'deny' ? 'neutral' : 'primary'}
               radius={12}
               disabled={submitting}
-              onPress={onAllow}
+              onPress={guard.press(onAllow)}
               style={styles.actionButton}
             />
           </>

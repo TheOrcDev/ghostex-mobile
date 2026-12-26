@@ -69,6 +69,7 @@ import {
   type LineSegment,
   type TokenKind,
 } from '../changes/model';
+import { showToast } from '../components/common/appToast';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { GitBranchGlyph, PencilGlyph } from '../components/sessions/icons';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
@@ -785,8 +786,6 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<{ path: string; page: number; columns: number } | null>(null);
   const [pendingJump, setPendingJump] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const generation = useRef(0);
   const inFlight = useRef<string | null>(null);
   const listRef = useRef<FlatList<ChangesRow>>(null);
@@ -837,13 +836,6 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       inFlight.current = null;
     };
   }, [refresh]);
-
-  useEffect(
-    () => () => {
-      if (copiedTimer.current !== null) clearTimeout(copiedTimer.current);
-    },
-    [],
-  );
 
   const changeScope = useCallback(
     (next: ChangesScope, nextCompare: ChangesCompare = compare) => {
@@ -965,9 +957,7 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
   const copyLine = useCallback((text: string) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     void Clipboard.setStringAsync(text);
-    setCopied(true);
-    if (copiedTimer.current !== null) clearTimeout(copiedTimer.current);
-    copiedTimer.current = setTimeout(() => setCopied(false), COPIED_NOTICE_MS);
+    showToast(ChangesCopy.lineCopied, { durationMs: COPIED_NOTICE_MS });
   }, []);
 
   const renderRow = useCallback(
@@ -1138,8 +1128,8 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
       return (
         <NoticeCard
           icon="git-branch"
-          title={ChangesCopy.notRepoTitle}
-          detail={ChangesCopy.notRepo}
+          title={answer.gitMissing ? ChangesCopy.gitMissingTitle : ChangesCopy.notRepoTitle}
+          detail={answer.gitMissing ? ChangesCopy.gitMissing : ChangesCopy.notRepo}
           style={styles.emptyCard}
         />
       );
@@ -1282,11 +1272,6 @@ export function ChangesView({ machineId, projectId, projectName, navigation, con
           }}
           onClose={() => setScopeOpen(false)}
         />
-      ) : null}
-      {copied ? (
-        <View pointerEvents="none" style={[styles.toast, { bottom: bottomInset + 24 }]}>
-          <Text style={styles.toastText}>{ChangesCopy.lineCopied}</Text>
-        </View>
       ) : null}
       {navigation !== undefined ? (
         <ChangesScreenChrome navigation={navigation} projectName={projectName} refresh={refresh} />
@@ -1490,17 +1475,6 @@ const useStyles = themedStyles((t) => ({
   muted: { color: t.muted, fontSize: 13, lineHeight: 19, textAlign: 'center' },
   errorCard: { marginHorizontal: 12, marginBottom: 8 },
   emptyCard: { marginHorizontal: 12, marginTop: 12 },
-  toast: {
-    position: 'absolute',
-    alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 18,
-    backgroundColor: t.menu,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: t.menuBorder,
-  },
-  toastText: { color: t.menuForeground, fontSize: 13, fontWeight: '500' },
   repoHeader: {
     flexDirection: 'row',
     alignItems: 'center',

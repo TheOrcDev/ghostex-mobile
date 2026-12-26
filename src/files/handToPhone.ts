@@ -115,7 +115,7 @@ export async function pictureFile(uri: string, name: string): Promise<PictureFil
       const mediaType = header.split(';')[0] ?? '';
       const file = new File(folder, withExtension(name, mediaType));
       file.create();
-      file.write(uri.slice(comma + 1), { encoding: 'base64' });
+      await file.write(uri.slice(comma + 1), { encoding: 'base64' });
       return { file, mediaType: pictureType(file.name, mediaType), drop };
     }
     const file = await File.downloadFileAsync(uri, new File(folder, name), { idempotent: true });

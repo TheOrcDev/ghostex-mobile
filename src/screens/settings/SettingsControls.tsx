@@ -8,20 +8,22 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type ScrollViewInstance,
   type ScrollViewProps,
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Glyph } from '../../chat/native/cards/icons';
 import ActionSheet from '../../components/common/ActionSheet';
 import { NoticeCard, type NoticeAction } from '../../components/common/NoticeCard';
+import Chevron from '../../components/common/Chevron';
+import { AppSwitch } from '../../components/common/AppSwitch';
 import { SwitchRow, type SwitchRowAccessibility } from '../../components/common/SwitchRow';
 import SteppedSlider from '../../components/common/SteppedSlider';
 import { FoldListFrame } from '../../components/common/foldGap';
@@ -30,13 +32,15 @@ import type { HorizontalInsets } from '../../components/common/verticalBar/layou
 import { useLaptopFold } from '../../components/common/verticalBar/laptopFold';
 import { useHeaderPlacement, useScrollToBarEdges } from '../../components/common/verticalBar/VerticalBarArea';
 import { useSettingsStore, type GhostexSettings } from '../../settings/store';
-import { colorOver, GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
+import { GhostexUiScale, colorOver, GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { normalizeHexColor } from '../../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { useAppearanceHeader } from './useAppearanceHeader';
 import { t } from '../../i18n';
 import { SettingsSearchAnchor, SettingsSearchAnchorsProvider, useSettingsSearchLanding } from './search/SettingsSearchAnchor';
 import { dismissRowCard, loadDismissedRowCards, useDismissedRowCards } from './rowCardDismissals';
+import { useRowHelp, type RowHelp } from './rowHelp';
+import { SettingsIcon, type SettingsIconName } from './settingsIcons';
 
 export type BooleanSettingKey = {
   [Key in keyof GhostexSettings]-?: GhostexSettings[Key] extends boolean ? Key : never;
@@ -46,15 +50,15 @@ const stylesByAppearance = new WeakMap<Appearance, ReturnType<typeof createSetti
 
 function createSettingsStyles(appearance: Appearance) {
   const card = {
-    borderRadius: GhostexRadii.row,
-    backgroundColor: appearance.card,
+    borderRadius: GhostexUiScale.chat,
+    backgroundColor: appearance.panel,
     borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
+    borderColor: 'transparent',
   } as const;
   return StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.page,
     },
     list: {
       padding: 12,
@@ -67,11 +71,10 @@ function createSettingsStyles(appearance: Appearance) {
       marginBottom: 4,
     },
     sectionHeader: {
-      color: appearance.muted,
-      fontSize: 13,
-      fontWeight: '600',
-      marginTop: 14,
-      marginBottom: 2,
+      color: appearance.foreground,
+      fontSize: 14,
+      fontWeight: '500',
+      marginTop: 12,
       paddingHorizontal: 4,
     },
     caption: {
@@ -101,6 +104,64 @@ function createSettingsStyles(appearance: Appearance) {
     rowFrame: {
       ...card,
       overflow: 'hidden',
+    },
+    sectionHeaderLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginTop: 12,
+    },
+    sectionHeaderText: {
+      marginTop: 0,
+      flexShrink: 1,
+    },
+    /**
+     * The rows of a group inside its card: every row draws a line above itself, and the first one's lies under the
+     * card's edge, so a row that comes or goes never leaves a stray line.
+     */
+    groupRows: {
+      marginTop: -GhostexStrokeWidth,
+    },
+    groupedRow: {
+      minHeight: 48,
+      borderWidth: 0,
+      borderTopWidth: GhostexStrokeWidth,
+      borderRadius: 0,
+      backgroundColor: 'transparent',
+    },
+    /** The line above a grouped row that has cards of its own (`RowWithCard`). */
+    groupedLine: {
+      borderTopWidth: GhostexStrokeWidth,
+      borderColor: appearance.border,
+    },
+    /** A label with its i, and the control it names below them. */
+    labelledControl: {
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingTop: 10,
+      paddingBottom: 12,
+    },
+    labelLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      flex: 1,
+    },
+    /** The same line over a second one (`detail`). */
+    labelLineAbove: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    labelText: {
+      color: appearance.foreground,
+      fontSize: 14,
+      flexShrink: 1,
+    },
+    /** What a dependent row starts with, as on the desktop. */
+    dependent: {
+      color: appearance.muted,
+      fontSize: 14,
+      marginRight: 4,
     },
     /** A row (or a card-style row) drawn inside `rowFrame`: the frame already draws its card. */
     framed: {
@@ -182,11 +243,6 @@ function createSettingsStyles(appearance: Appearance) {
     linkDescriptionAccent: {
       color: appearance.accent,
     },
-    chevron: {
-      color: appearance.mutedGlyph,
-      fontSize: 22,
-      lineHeight: 24,
-    },
     value: {
       color: appearance.muted,
       fontSize: 14,
@@ -196,7 +252,7 @@ function createSettingsStyles(appearance: Appearance) {
       minHeight: 40,
       paddingHorizontal: 10,
       borderRadius: GhostexRadii.row,
-      backgroundColor: appearance.input,
+      backgroundColor: appearance.field,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
       color: appearance.foreground,
@@ -207,12 +263,14 @@ function createSettingsStyles(appearance: Appearance) {
       height: 36,
       borderRadius: GhostexRadii.row,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
       overflow: 'hidden',
     },
     segment: {
       flex: 1,
+      flexDirection: 'row',
+      gap: 6,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -275,7 +333,7 @@ function createSettingsStyles(appearance: Appearance) {
       width: 32,
       height: 32,
       borderRadius: GhostexRadii.pill,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.field,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
       alignItems: 'center',
@@ -377,6 +435,7 @@ export function TitleBadge({ label }: { label: string }) {
 export function SettingsScreenLayout({ intro, children }: { intro?: string; children: ReactNode }) {
   useAppearanceHeader();
   const styles = useSettingsStyles();
+  const { bottom } = useSafeAreaInsets();
   const pageIntro = useContext(SettingsPageIntro);
   const pageBadge = useContext(SettingsPageBadge);
   const shownIntro = intro ?? pageIntro;
@@ -386,11 +445,11 @@ export function SettingsScreenLayout({ intro, children }: { intro?: string; chil
   // A page opened from a Settings search result scrolls to the row it names and flashes it (search/).
   const landing = useSettingsSearchLanding();
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <View style={styles.container}>
       <SettingsPageScrollView
         keyboardAware
         scrollRef={landing.scrollRef}
-        contentContainerStyle={[styles.list, readable ? READABLE_COLUMN : null]}
+        contentContainerStyle={[styles.list, { paddingBottom: 28 + bottom }, readable ? READABLE_COLUMN : null]}
         keyboardShouldPersistTaps="handled"
       >
         <SettingsSearchAnchorsProvider anchors={landing.anchors}>
@@ -403,15 +462,29 @@ export function SettingsScreenLayout({ intro, children }: { intro?: string; chil
           {children}
         </SettingsSearchAnchorsProvider>
       </SettingsPageScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
-export function SectionHeader({ title }: { title: string }) {
+/** A group's title; `help` when the words behind its i are about every row under it. */
+export function SectionHeader({ title, help }: { title: string; help?: RowHelp }) {
   const styles = useSettingsStyles();
+  const { button, sheet } = useRowHelp(title, help);
   return (
     <SettingsSearchAnchor kind="header" label={title}>
-      <Text style={styles.sectionHeader}>{t(title)}</Text>
+      {button === null ? (
+        <Text accessibilityRole="header" style={styles.sectionHeader}>
+          {t(title)}
+        </Text>
+      ) : (
+        <View style={styles.sectionHeaderLine}>
+          <Text accessibilityRole="header" style={[styles.sectionHeader, styles.sectionHeaderText]}>
+            {t(title)}
+          </Text>
+          {button}
+        </View>
+      )}
+      {sheet}
     </SettingsSearchAnchor>
   );
 }
@@ -457,11 +530,13 @@ export type RowCards = RowCardSpec | null | undefined | false | readonly (RowCar
 type RowFrame = {
   /** Drawn inside `RowWithCard`'s frame: the row leaves out its own card fill and border. */
   framed: boolean;
+  /** Drawn straight in a `SettingsGroup`: no card of its own, a line above it. */
+  grouped: boolean;
   /** The yellow i of a folded warning, which the row draws beside its control. */
   info: ReactNode;
 };
 
-const RowFrameContext = createContext<RowFrame>({ framed: false, info: null });
+const RowFrameContext = createContext<RowFrame>({ framed: false, grouped: false, info: null });
 
 /** For a row drawn by hand: whether it sits in a `RowWithCard` frame, and the i to draw beside its control. */
 export function useRowFrame(): RowFrame {
@@ -471,7 +546,108 @@ export function useRowFrame(): RowFrame {
 /** `styles.row` for a row drawn by hand, without its own card while it sits in a `RowWithCard` frame. */
 export function useRowStyle(): StyleProp<ViewStyle> {
   const styles = useSettingsStyles();
-  return useRowFrame().framed ? [styles.row, styles.framed] : styles.row;
+  const { framed, grouped } = useRowFrame();
+  return grouped ? [styles.row, styles.groupedRow] : framed ? [styles.row, styles.framed] : styles.row;
+}
+
+/**
+ * Where a row's value goes at a large text size: beside a long name it would leave the name a few letters a line, so it
+ * takes a line of its own under it. Undefined while the two fit beside each other.
+ */
+export function useValueBelow(name: string, value: string | undefined) {
+  const { width, fontScale } = useWindowDimensions();
+  if (value === undefined || fontScale < 1.2) return undefined;
+  // A letter is about half its 14 points wide; 110 is the card's sides, the i and the chevron.
+  return (name.length + value.length) * 7.3 * fontScale > width - 110 ? valueBelowStyles : undefined;
+}
+
+const valueBelowStyles = StyleSheet.create({
+  row: { flexWrap: 'wrap', rowGap: 0 },
+  name: { flexBasis: '100%' },
+  value: { flexGrow: 1, flexBasis: 0, maxWidth: '100%', marginLeft: 0 },
+});
+
+const GROUPED: RowFrame = { framed: false, grouped: true, info: null };
+
+/**
+ * One card with a page's related rows, a thin line between them, as the desktop's Settings groups are drawn. Every
+ * shared row can stand in it; a row drawn by hand takes `useRowStyle`.
+ */
+export function SettingsGroup({ children }: { children: ReactNode }) {
+  const styles = useSettingsStyles();
+  return (
+    <View style={styles.rowFrame}>
+      <View style={styles.groupRows}>
+        <NamedControlContext.Provider value>
+          <RowFrameContext.Provider value={GROUPED}>{children}</RowFrameContext.Provider>
+        </NamedControlContext.Provider>
+      </View>
+    </View>
+  );
+}
+
+/** A row's name with its i right after it, and the arrow of a row that depends on the one above. */
+function RowLabel({
+  label,
+  help,
+  dependent,
+  lead,
+  detail,
+  style,
+}: {
+  label: string;
+  help: ReactNode;
+  dependent?: boolean;
+  lead?: ReactNode;
+  detail?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const styles = useSettingsStyles();
+  const line = (
+    <View style={detail === undefined ? [styles.labelLine, style] : styles.labelLineAbove}>
+      {lead}
+      {dependent === true ? (
+        <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.dependent}>
+          ↳
+        </Text>
+      ) : null}
+      <Text style={styles.labelText}>{t(label)}</Text>
+      {help}
+    </View>
+  );
+  if (detail === undefined) return line;
+  return (
+    <View style={styles.rowText}>
+      {line}
+      <Text style={styles.linkDescription} numberOfLines={2}>
+        {detail}
+      </Text>
+    </View>
+  );
+}
+
+/** What a row says about itself besides its value: the words behind its i, and whether it depends on the row above. */
+type RowExtras = {
+  help?: RowHelp;
+  /** A setting that only matters because of the one above it (AGENTS.md, Q3107): it starts with ↳. */
+  dependent?: boolean;
+};
+
+const HELP_ACTION = 'help';
+
+/** A row's i as a screen reader's action on the row, beside the row's own actions. */
+function helpAccessibility(
+  action: { label: string; run: () => void } | undefined,
+  own?: SwitchRowAccessibility,
+): SwitchRowAccessibility {
+  if (action === undefined) return own ?? {};
+  return {
+    accessibilityActions: [...(own?.accessibilityActions ?? []), { name: HELP_ACTION, label: action.label }],
+    onAccessibilityAction: (event) => {
+      if (event.nativeEvent.actionName === HELP_ACTION) action.run();
+      else own?.onAccessibilityAction?.(event);
+    },
+  };
 }
 
 /** A single settings card for related controls with their own press targets. */
@@ -479,7 +655,9 @@ export function SettingsRowGroup({ children }: { children: ReactNode }) {
   const styles = useSettingsStyles();
   return (
     <View style={styles.rowFrame}>
-      <RowFrameContext.Provider value={{ framed: true, info: null }}>{children}</RowFrameContext.Provider>
+      <RowFrameContext.Provider value={{ framed: true, grouped: false, info: null }}>
+        {children}
+      </RowFrameContext.Provider>
     </View>
   );
 }
@@ -574,11 +752,12 @@ export function RowWithCard({ card, children }: { card: RowCards; children: Reac
         onPress={() => setReopened((known) => [...known, ...folded.map(rowCardKey)])}
       />
     ) : null;
-  const framed = shown.length > 0 || info !== null;
+  const { grouped } = useRowFrame();
+  const framed = grouped || shown.length > 0 || info !== null;
   // The same tree with or without a card, so the row keeps its state when one comes or goes.
   return (
-    <RowFrameContext.Provider value={framed ? { framed: true, info } : NOT_FRAMED}>
-      <View style={framed ? styles.rowFrame : null}>
+    <RowFrameContext.Provider value={framed ? { framed: true, grouped: false, info } : NOT_FRAMED}>
+      <View style={grouped ? styles.groupedLine : framed ? styles.rowFrame : null}>
         {children}
         {shown.length > 0 ? (
           <View style={styles.rowCardSlot}>
@@ -604,7 +783,7 @@ export function RowWithCard({ card, children }: { card: RowCards; children: Reac
   );
 }
 
-const NOT_FRAMED: RowFrame = { framed: false, info: null };
+const NOT_FRAMED: RowFrame = { framed: false, grouped: false, info: null };
 
 /** The yellow i a dismissed warning folds into, beside its row's control. */
 function RowCardInfo({ title, onPress }: { title: string; onPress: () => void }) {
@@ -627,14 +806,22 @@ function withRowCard(card: RowCards | undefined, row: ReactElement): ReactElemen
   return card === undefined ? row : <RowWithCard card={card}>{row}</RowWithCard>;
 }
 
-type ToggleRowProps = {
+/** Inside a `SettingsGroup`, also in a row's `RowWithCard` there: a control shows its name. */
+const NamedControlContext = createContext(false);
+
+/** Whether the row stands in a `SettingsGroup`: every name in one card has the same weight, with a line under it or not. */
+export function useInSettingsGroup(): boolean {
+  return useContext(NamedControlContext);
+}
+
+type ToggleRowProps = RowExtras & {
   label: string;
-  /** A muted second line under the label. */
-  detail?: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
   /** A symbol before the label (a Session Tags status entry's). */
   icon?: ReactNode;
+  /** Which one the row is, under its label (a session's project). What a setting does goes in `help`. */
+  detail?: string;
   /** VoiceOver's actions on the row besides its switch (a Session Tags entry's Move Up and Move Down). */
   accessibilityActions?: SwitchRowAccessibility['accessibilityActions'];
   onAccessibilityAction?: SwitchRowAccessibility['onAccessibilityAction'];
@@ -648,15 +835,17 @@ export function ToggleRow({ card, ...props }: ToggleRowProps) {
 
 function ToggleRowBody({
   label,
-  detail,
+  help,
+  dependent,
   value,
   onValueChange,
   icon,
+  detail,
   accessibilityActions,
   onAccessibilityAction,
 }: Omit<ToggleRowProps, 'card'>) {
+  const { button, sheet, action } = useRowHelp(label, help);
   const styles = useSettingsStyles();
-  const appearance = useAppearance();
   const row = useRowStyle();
   const { info } = useRowFrame();
   return (
@@ -667,40 +856,35 @@ function ToggleRowBody({
         label={label}
         style={row}
         pressedStyle={styles.rowPressed}
-        accessibilityActions={accessibilityActions}
-        onAccessibilityAction={onAccessibilityAction}
+        {...helpAccessibility(action, { accessibilityActions, onAccessibilityAction })}
       >
         {icon}
-        {detail === undefined ? (
-          <Text style={styles.rowLabel}>{t(label)}</Text>
-        ) : (
-          <View style={styles.rowText}>
-            <Text style={styles.cardLabel}>{t(label)}</Text>
-            <Text style={styles.linkDescription}>{t(detail)}</Text>
-          </View>
-        )}
+        <RowLabel label={label} help={button} dependent={dependent} detail={detail} />
         {info}
-        <Switch
-          value={value}
-          onValueChange={onValueChange}
-          trackColor={{ false: appearance.control, true: appearance.accent }}
-          thumbColor={value ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb}
-          ios_backgroundColor={appearance.control}
-        />
+        <AppSwitch value={value} onValueChange={onValueChange} />
       </SwitchRow>
+      {sheet}
     </SettingsSearchAnchor>
   );
 }
 
-/** Pick exactly one of a few options, drawn as one bordered row of segments (as the chat's worktree tray). */
+type SegmentedRowProps<Value extends string> = RowExtras & {
+  label: string;
+  /** Drawn before the name (a notification kind's dot). */
+  lead?: ReactNode;
+  options: readonly { value: Value; label: string; icon?: SettingsIconName }[];
+  value: Value;
+  onChange: (value: Value) => void;
+};
+
+/**
+ * Pick exactly one of a few options, drawn as one bordered row of segments (as the chat's worktree tray). In a
+ * `SettingsGroup` its name stands above it, with its i; alone it is only the segments.
+ */
 export function SegmentedRow<Value extends string>({
   card,
   ...props
-}: {
-  label: string;
-  options: readonly { value: Value; label: string }[];
-  value: Value;
-  onChange: (value: Value) => void;
+}: SegmentedRowProps<Value> & {
   /** Warnings and errors about this setting, drawn inside its row (`RowWithCard`). */
   card?: RowCards;
 }) {
@@ -709,17 +893,19 @@ export function SegmentedRow<Value extends string>({
 
 function SegmentedRowBody<Value extends string>({
   label,
+  help,
+  dependent,
+  lead,
   options,
   value,
   onChange,
-}: {
-  label: string;
-  options: readonly { value: Value; label: string }[];
-  value: Value;
-  onChange: (value: Value) => void;
-}) {
+}: SegmentedRowProps<Value>) {
   const styles = useSettingsStyles();
-  const { framed, info } = useRowFrame();
+  const appearance = useAppearance();
+  const { framed, grouped, info } = useRowFrame();
+  // `RowWithCard` turns a grouped row into a framed one; only a group's rows have their name on screen.
+  const named = useContext(NamedControlContext) || grouped;
+  const { button, sheet } = useRowHelp(label, help);
   const segments = (
     <View style={styles.segments} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((option, index) => {
@@ -735,6 +921,9 @@ function SegmentedRowBody<Value extends string>({
             }}
             style={[styles.segment, index > 0 ? styles.segmentDivider : null, on ? styles.segmentOn : null]}
           >
+            {option.icon !== undefined ? (
+              <SettingsIcon name={option.icon} size={16} color={on ? appearance.foreground : appearance.muted} />
+            ) : null}
             <Text
               style={[styles.segmentText, on ? styles.segmentTextOn : null]}
               numberOfLines={1}
@@ -750,7 +939,16 @@ function SegmentedRowBody<Value extends string>({
   );
   return (
     <SettingsSearchAnchor label={label}>
-      {framed ? (
+      {named ? (
+        <View style={[styles.labelledControl, grouped && styles.groupedLine]}>
+          <View style={styles.titleLine}>
+            <RowLabel label={label} help={button} dependent={dependent} lead={lead} />
+            {info}
+          </View>
+          {segments}
+          {sheet}
+        </View>
+      ) : framed ? (
         <View style={styles.framedControl}>
           <View style={styles.framedControlGrow}>{segments}</View>
           {info}
@@ -770,7 +968,7 @@ function SegmentedRowBody<Value extends string>({
  * CDXC:Settings 2026-11-26 SEE-ALSO: the user's decision (Q5019) is on `bool_segmented_field` in the
  * desktop's apps/desktop/src/app/window/settings_modal/fields/segmented.rs.
  */
-type BoolChoiceRowProps = {
+type BoolChoiceRowProps = RowExtras & {
   label: string;
   choices: readonly [readonly [string, boolean], readonly [string, boolean]];
   value: boolean;
@@ -783,15 +981,29 @@ export function BoolChoiceRow({ card, ...props }: BoolChoiceRowProps) {
   return withRowCard(card, <BoolChoiceRowBody {...props} />);
 }
 
-function BoolChoiceRowBody({ label, choices, value, onChange }: Omit<BoolChoiceRowProps, 'card'>) {
+function BoolChoiceRowBody({ label, help, dependent, choices, value, onChange }: Omit<BoolChoiceRowProps, 'card'>) {
   const styles = useSettingsStyles();
-  const { framed, info } = useRowFrame();
+  const { framed, grouped, info } = useRowFrame();
+  const named = useContext(NamedControlContext) || grouped;
+  const { button, sheet } = useRowHelp(label, help);
   const options = choices.map(([choice, on]) => ({ value: on ? 'on' : 'off', label: choice }) as const);
+  if (named) {
+    return (
+      <SegmentedRow
+        label={label}
+        help={help}
+        dependent={dependent}
+        options={options}
+        value={value ? 'on' : 'off'}
+        onChange={(next) => onChange(next === 'on')}
+      />
+    );
+  }
   return (
     <SettingsSearchAnchor label={label}>
       <View style={framed ? [styles.card, styles.framed, styles.cardFramed] : styles.card}>
         <View style={choiceHeadStyles.head}>
-          <Text style={[styles.cardLabel, choiceHeadStyles.label]}>{t(label)}</Text>
+          <RowLabel label={label} help={button} dependent={dependent} />
           {info}
         </View>
         {/* The frame and the i belong to this row, not to its segments. */}
@@ -803,6 +1015,7 @@ function BoolChoiceRowBody({ label, choices, value, onChange }: Omit<BoolChoiceR
             onChange={(next) => onChange(next === 'on')}
           />
         </RowFrameContext.Provider>
+        {sheet}
       </View>
     </SettingsSearchAnchor>
   );
@@ -810,32 +1023,27 @@ function BoolChoiceRowBody({ label, choices, value, onChange }: Omit<BoolChoiceR
 
 const choiceHeadStyles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  label: { flex: 1 },
 });
 
 /** A boolean setting drawn as a [`BoolChoiceRow`]. */
 export function SettingBoolChoice({
   settingKey,
-  label,
-  choices,
-}: {
+  ...props
+}: RowExtras & {
   settingKey: BooleanSettingKey;
   label: string;
   choices: readonly [readonly [string, boolean], readonly [string, boolean]];
 }) {
   const value = useSettingsStore((state) => state.settings[settingKey]);
   const setSetting = useSettingsStore((state) => state.setSetting);
-  return (
-    <BoolChoiceRow label={label} choices={choices} value={value} onChange={(next) => setSetting(settingKey, next)} />
-  );
+  return <BoolChoiceRow {...props} value={value} onChange={(next) => setSetting(settingKey, next)} />;
 }
 
 /** A switch bound to one boolean setting. */
 export function SettingToggle({
   settingKey,
-  label,
-  card,
-}: {
+  ...props
+}: RowExtras & {
   settingKey: BooleanSettingKey;
   label: string;
   /** Warnings and errors about this setting, drawn inside its row (`RowWithCard`). */
@@ -843,7 +1051,7 @@ export function SettingToggle({
 }) {
   const value = useSettingsStore((state) => state.settings[settingKey]);
   const setSetting = useSettingsStore((state) => state.setSetting);
-  return <ToggleRow label={label} value={value} onValueChange={(next) => setSetting(settingKey, next)} card={card} />;
+  return <ToggleRow {...props} value={value} onValueChange={(next) => setSetting(settingKey, next)} />;
 }
 
 export function ChoiceRow({
@@ -851,6 +1059,7 @@ export function ChoiceRow({
   ...props
 }: {
   label: string;
+  help?: RowHelp;
   selected: boolean;
   onPress: () => void;
   /** Warnings and errors about this setting, drawn inside its row (`RowWithCard`). */
@@ -859,19 +1068,37 @@ export function ChoiceRow({
   return withRowCard(card, <ChoiceRowBody {...props} />);
 }
 
-function ChoiceRowBody({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+function ChoiceRowBody({
+  label,
+  help,
+  selected,
+  onPress,
+}: {
+  label: string;
+  help?: RowHelp;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const { button, sheet, action } = useRowHelp(label, help);
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
   return (
     <SettingsSearchAnchor label={label}>
-      <Pressable accessibilityRole="radio" accessibilityState={{ selected }} style={row} onPress={onPress}>
-        <Text style={styles.rowLabel}>{t(label)}</Text>
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityState={{ selected }}
+        {...helpAccessibility(action)}
+        style={({ pressed }) => [row, pressed && styles.rowPressed]}
+        onPress={onPress}
+      >
+        <RowLabel label={label} help={button} />
         {info}
         <View style={[styles.radioOuter, selected && styles.radioOuterSelected]}>
           {selected && <View style={styles.radioInner} />}
         </View>
       </Pressable>
+      {sheet}
     </SettingsSearchAnchor>
   );
 }
@@ -886,7 +1113,7 @@ function ChoiceRowBody({ label, selected, onPress }: { label: string; selected: 
  * sheet's radio. Segmented controls, the screens that are a list to pick from, and picture grids and swatches are
  * no dropdowns and stay as they are.
  */
-type PickerRowProps<Value extends string | number> = {
+type PickerRowProps<Value extends string | number> = RowExtras & {
   label: string;
   /** The current choice; `null` (or a value no option has) shows none. */
   value: Value | null;
@@ -895,6 +1122,8 @@ type PickerRowProps<Value extends string | number> = {
   /** The sheet's title where the row's label alone reads poorly there (a row called "Style"). */
   sheetTitle?: string;
   subtitle?: string;
+  /** What the row says while nothing is chosen. */
+  unset?: string;
   /** Warnings and errors about this setting, drawn inside its row (`RowWithCard`). */
   card?: RowCards;
 };
@@ -905,33 +1134,40 @@ export function PickerRow<Value extends string | number>({ card, ...props }: Pic
 
 function PickerRowBody<Value extends string | number>({
   label,
+  help,
+  dependent,
   value,
   options,
   onChange,
   sheetTitle,
   subtitle,
+  unset = '',
 }: Omit<PickerRowProps<Value>, 'card'>) {
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
+  const { button, sheet, action } = useRowHelp(label, help);
   const [open, setOpen] = useState(false);
-  const current = t(options.find((option) => option.value === value)?.label ?? '');
+  const current = t(options.find((option) => option.value === value)?.label ?? unset);
+  const below = useValueBelow(t(label), current);
   return (
     <SettingsSearchAnchor label={label}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${t(label)}: ${current}`}
         accessibilityHint="Opens the choices"
-        style={({ pressed }) => [row, pressed && styles.rowPressed]}
+        {...helpAccessibility(action)}
+        style={({ pressed }) => [row, below?.row, pressed && styles.rowPressed]}
         onPress={() => setOpen(true)}
       >
-        <Text style={styles.rowLabel}>{t(label)}</Text>
+        <RowLabel label={label} help={button} dependent={dependent} style={below?.name} />
         {info}
-        <Text style={[styles.value, pickerStyles.value]} numberOfLines={1}>
+        <Text style={[styles.value, pickerStyles.value, below?.value]} numberOfLines={1}>
           {current}
         </Text>
-        <Text style={[styles.chevron, pickerStyles.chevron]}>›</Text>
+        <Chevron down />
       </Pressable>
+      {sheet}
       <ActionSheet
         visible={open}
         title={t(sheetTitle ?? label)}
@@ -954,18 +1190,19 @@ function PickerRowBody<Value extends string | number>({
 
 const pickerStyles = StyleSheet.create({
   /** The choice may be long (a computer's name): it gives way to the label, never the other way round. */
-  value: { flexShrink: 1 },
-  chevron: { transform: [{ rotate: '90deg' }] },
+  value: { flexShrink: 1, maxWidth: '55%', marginRight: -4 },
 });
 
 export function StepperRow({
   label,
+  help,
+  dependent,
   value,
   canDecrease,
   canIncrease,
   onStep,
   disabled = false,
-}: {
+}: RowExtras & {
   label: string;
   value: string;
   canDecrease: boolean;
@@ -974,10 +1211,12 @@ export function StepperRow({
   disabled?: boolean;
 }) {
   const styles = useSettingsStyles();
+  const row = useRowStyle();
+  const { button, sheet } = useRowHelp(label, help);
   return (
     <SettingsSearchAnchor label={label}>
-      <View style={[styles.row, disabled && styles.rowDisabled]}>
-        <Text style={styles.rowLabel}>{t(label)}</Text>
+      <View style={[row, disabled && styles.rowDisabled]}>
+        <RowLabel label={label} help={button} dependent={dependent} />
         <View style={styles.stepper}>
           <Pressable
             accessibilityRole="button"
@@ -999,6 +1238,7 @@ export function StepperRow({
             <Text style={styles.stepperGlyph}>+</Text>
           </Pressable>
         </View>
+        {sheet}
       </View>
     </SettingsSearchAnchor>
   );
@@ -1008,8 +1248,14 @@ export function StepperRow({
  * A row that opens another screen; `description` is the one-line summary under the title. `external` rows open a
  * web page in the browser instead and end in an arrow out of the app rather than the chevron.
  */
-type LinkRowProps = {
+type LinkRowProps = RowExtras & {
   title: string;
+  /** Drawn before the title. */
+  icon?: ReactNode;
+  /** What the row is set to, at its end. */
+  value?: string;
+  /** Draws `value` in the accent colour (an update is ready). */
+  valueAccent?: boolean;
   description?: string;
   descriptionAccent?: boolean;
   /** The page open beside the list (Settings in two columns). */
@@ -1017,6 +1263,10 @@ type LinkRowProps = {
   /** What VoiceOver says instead of the title, where the title alone reads poorly (a crash report's time). */
   accessibilityLabel?: string;
   external?: boolean;
+  /** The row opens a list of choices over the page, not another page. */
+  choices?: boolean;
+  /** Whether the part of the page this row folds is open. */
+  expanded?: boolean;
   /** A product-state label beside the title ("Beta"). */
   badge?: string;
   onPress: () => void;
@@ -1030,11 +1280,18 @@ export function LinkRow({ card, ...props }: LinkRowProps) {
 
 function LinkRowBody({
   title,
+  help,
+  dependent,
+  icon,
+  value,
+  valueAccent = false,
   description,
   descriptionAccent = false,
   selected,
   accessibilityLabel,
   external = false,
+  choices = false,
+  expanded,
   badge,
   onPress,
 }: Omit<LinkRowProps, 'card'>) {
@@ -1042,20 +1299,30 @@ function LinkRowBody({
   const appearance = useAppearance();
   const row = useRowStyle();
   const { info } = useRowFrame();
+  const inGroup = useInSettingsGroup();
+  const { button, sheet, action } = useRowHelp(title, help);
   return (
     <SettingsSearchAnchor label={title}>
       <Pressable
         accessibilityRole={external ? 'link' : 'button'}
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={accessibilityLabel ?? (value === undefined ? t(title) : `${t(title)}, ${value}`)}
         accessibilityHint={description}
+        {...helpAccessibility(action)}
         // Only a list beside its page (two columns) has a selected row; a plain list reports no selection.
-        accessibilityState={selected === undefined ? undefined : { selected }}
+        accessibilityState={selected === undefined && expanded === undefined ? undefined : { selected, expanded }}
         style={({ pressed }) => [row, (pressed || selected === true) && styles.rowPressed]}
         onPress={onPress}
       >
+        {icon}
         <View style={styles.linkText}>
           <View style={styles.titleLine}>
-            <Text style={description !== undefined ? styles.linkTitle : styles.cardLabel}>{t(title)}</Text>
+            {dependent === true ? <Text style={styles.dependent}>↳</Text> : null}
+            <Text
+              style={[description !== undefined && !inGroup ? styles.linkTitle : styles.cardLabel, linkStyles.title]}
+            >
+              {t(title)}
+            </Text>
+            {button}
             {badge !== undefined ? <TitleBadge label={badge} /> : null}
           </View>
           {description !== undefined ? (
@@ -1065,31 +1332,44 @@ function LinkRowBody({
           ) : null}
         </View>
         {info}
+        {value !== undefined ? (
+          <Text
+            style={[styles.value, pickerStyles.value, valueAccent && styles.linkDescriptionAccent]}
+            numberOfLines={1}
+          >
+            {value}
+          </Text>
+        ) : null}
         {external ? (
           <Glyph name="arrow-up-right" size={18} color={appearance.mutedGlyph} />
         ) : (
-          <Text style={styles.chevron}>›</Text>
+          <Chevron down={choices || expanded === true} />
         )}
       </Pressable>
+      {sheet}
     </SettingsSearchAnchor>
   );
 }
 
+const linkStyles = StyleSheet.create({ title: { flexShrink: 1 } });
+
 /** A read-only label and value, such as the installed version. */
-export function ValueRow({ card, ...props }: { label: string; value: string } & { card?: RowCards }) {
+export function ValueRow({ card, ...props }: RowExtras & { label: string; value: string; card?: RowCards }) {
   return withRowCard(card, <ValueRowBody {...props} />);
 }
 
-function ValueRowBody({ label, value }: { label: string; value: string }) {
+function ValueRowBody({ label, help, dependent, value }: RowExtras & { label: string; value: string }) {
   const styles = useSettingsStyles();
   const row = useRowStyle();
   const { info } = useRowFrame();
+  const { button, sheet } = useRowHelp(label, help);
   return (
     <SettingsSearchAnchor label={label}>
       <View style={row}>
-        <Text style={styles.rowLabel}>{t(label)}</Text>
+        <RowLabel label={label} help={button} dependent={dependent} />
         {info}
-        <Text style={styles.value}>{value}</Text>
+        <Text style={[styles.value, pickerStyles.value]}>{value}</Text>
+        {sheet}
       </View>
     </SettingsSearchAnchor>
   );
@@ -1102,15 +1382,19 @@ function ValueRowBody({ label, value }: { label: string; value: string }) {
  */
 export function HexColourField({
   label,
+  help,
+  dependent,
   value,
   onChange,
-}: {
+}: RowExtras & {
   label: string;
   /** The saved colour, or `''` when none is set. */
   value: string;
   onChange: (hex: string) => void;
 }) {
   const styles = useSettingsStyles();
+  const row = useRowStyle();
+  const { button, sheet } = useRowHelp(label, help);
   const appearance = useAppearance();
   const [draft, setDraft] = useState(value.toUpperCase());
 
@@ -1127,13 +1411,13 @@ export function HexColourField({
 
   return (
     <SettingsSearchAnchor label={label}>
-      <View style={styles.row}>
+      <View style={row}>
         <View
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
           style={[styles.hexSwatch, value === '' ? null : { backgroundColor: value }]}
         />
-        <Text style={styles.rowLabel}>{t(label)}</Text>
+        <RowLabel label={label} help={button} dependent={dependent} />
         <TextInput
           accessibilityLabel={`${label}, hex colour`}
           autoCapitalize="characters"
@@ -1154,17 +1438,33 @@ export function HexColourField({
           }}
           onSubmitEditing={commit}
         />
+        {sheet}
       </View>
     </SettingsSearchAnchor>
   );
 }
 
 /** SteppedSlider in the current appearance. */
-export function SettingsSlider(props: Omit<Parameters<typeof SteppedSlider>[0], 'appearance'>) {
+export function SettingsSlider({
+  help,
+  dependent,
+  ...props
+}: RowExtras & Omit<Parameters<typeof SteppedSlider>[0], 'appearance' | 'bare' | 'heading'>) {
   const appearance = useAppearance();
+  const styles = useSettingsStyles();
+  const { grouped } = useRowFrame();
+  const { button, sheet } = useRowHelp(props.label, help);
   return (
     <SettingsSearchAnchor label={props.label}>
-      <SteppedSlider {...props} appearance={appearance} />
+      <View style={grouped ? styles.groupedLine : null}>
+        <SteppedSlider
+          {...props}
+          appearance={appearance}
+          bare={grouped}
+          heading={<RowLabel label={props.label} help={button} dependent={dependent} />}
+        />
+        {sheet}
+      </View>
     </SettingsSearchAnchor>
   );
 }

@@ -60,6 +60,11 @@ export function privatePaste(text: string): boolean {
   );
 }
 
+/** Whether the words of a reply to a secret request look like they hold the key it asks for (`reply_holds_key`). */
+export function replyHoldsKey(words: string): boolean {
+  return privatePaste(words) || looksLikeSecret(words);
+}
+
 export function looksLikeSecret(text: string): boolean {
   if (text.includes('PRIVATE KEY-----')) return true;
   return tokens(text).some((token) => knownKey(token) || randomToken(token));

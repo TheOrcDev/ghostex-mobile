@@ -78,6 +78,13 @@ const SHORTAGE_OVER_MS = 5 * 60_000;
 /** Computers whose refusals need the user's Reset connection (the automatic reset did not, or may not, run). */
 export const useChannelPressure = create<{ needsReset: Record<string, true> }>(() => ({ needsReset: {} }));
 
+/**
+ * When each computer's `needsReset` was last asked for, and the ones only a new connection ends (a stalled link, an
+ * upload that holds its slot until the connection goes).
+ */
+const neededAt = new Map<string, number>();
+const untilReconnected = new Set<string>();
+
 const pressures = new Map<string, Pressure>();
 let handlers: ChannelPressureHandlers | null = null;
 /** Channels each computer refused in this app run, for the log's snapshots. */
@@ -126,10 +133,27 @@ export function channelSnapshotAtEnd(machineId: string, now = Date.now()): strin
 
 /** Shows the computer's Reset connection button (the stall watch's answer while a plain shell is open). */
 export function offerConnectionReset(machineId: string): void {
+  untilReconnected.add(machineId);
   setNeedsReset(machineId, true);
 }
 
+/**
+ * CDXC:RemoteMachines 2026-12-24 WHY:
+ * "Computer is busy" used to stay until the connection was replaced, so one short shortage while a plain terminal was
+ * open left the notice up for hours on a computer that answered everything again. It goes once the computer has
+ * refused nothing for `SHORTAGE_OVER_MS` and no command close is stuck.
+ */
+function endNoticeWhenOver(machineId: string, now: number): void {
+  if (useChannelPressure.getState().needsReset[machineId] !== true || untilReconnected.has(machineId)) return;
+  const since = Math.max(neededAt.get(machineId) ?? now, pressures.get(machineId)?.lastRefusalAt ?? 0);
+  if (now - since <= SHORTAGE_OVER_MS) return;
+  logAppEvent(`Connection: ${machineId} takes new channels again`);
+  setNeedsReset(machineId, false);
+}
+
 function setNeedsReset(machineId: string, needed: boolean): void {
+  if (needed) neededAt.set(machineId, Date.now());
+  else neededAt.delete(machineId);
   const current = useChannelPressure.getState().needsReset;
   if ((current[machineId] === true) === needed) return;
   const next = { ...current };
@@ -146,6 +170,7 @@ export function clearChannelPressure(machineId: string): void {
     pressure.lastRefusalAt = null;
     pressure.refusals = [];
   }
+  untilReconnected.delete(machineId);
   setNeedsReset(machineId, false);
 }
 
@@ -219,6 +244,7 @@ async function plannedReset(
       })`,
     );
     // Work still running defers the reset to the next trigger, which checks again; the button is there meanwhile.
+    if (abandoned > 0) untilReconnected.add(machineId);
     setNeedsReset(machineId, true);
     return;
   }
@@ -234,20 +260,22 @@ async function plannedReset(
     return;
   }
   Object.assign(pressure, before);
+  if (abandoned > 0) untilReconnected.add(machineId);
   logAppEvent(`Connection: ${name} ${what}; not resetting by itself (the recovery rules do not allow it now)`);
   setNeedsReset(machineId, true);
 }
 
 /**
- * An upload the phone gave up on (`uploadOverLink`'s deadline) still runs natively and holds its slot until its
- * connection ends: the same planned reset as a stuck close, under the same rules, not counting that upload as running.
+ * An upload the phone gave up on (`uploadOverLink`'s deadline, `posixUpload.ts` without progress) still runs natively
+ * and holds its slot until its connection ends: the same planned reset as a stuck close, under the same rules, not
+ * counting that upload as running.
  */
 export async function resetAfterAbandonedUpload(machineId: string, now = Date.now()): Promise<void> {
   const active = handlers;
   if (active === null) return;
   if (active.mayRecover !== undefined && !active.mayRecover(machineId)) {
     logAppEvent(`Connection: ${machineId} has an upload the computer stopped taking; not resetting by itself`);
-    setNeedsReset(machineId, true);
+    offerConnectionReset(machineId);
     return;
   }
   await plannedReset(
@@ -271,7 +299,10 @@ const stuckReads = new Set<string>();
  */
 export async function checkStuckCloses(machineId: string, now = Date.now()): Promise<void> {
   const read = handlers?.stuckCloses;
-  if (read === undefined || stuckReads.has(machineId)) return;
+  if (read === undefined || stuckReads.has(machineId)) {
+    if (read === undefined) endNoticeWhenOver(machineId, now);
+    return;
+  }
   stuckReads.add(machineId);
   const generation = connectionGeneration(machineId);
   let stats: StuckCloses | null;
@@ -281,6 +312,7 @@ export async function checkStuckCloses(machineId: string, now = Date.now()): Pro
     stuckReads.delete(machineId);
   }
   if (connectionGeneration(machineId) !== generation) return;
+  if (stats === null || stats.stuckCommandCloses === 0) endNoticeWhenOver(machineId, now);
   if (stats === null || stats.stuckCommandCloses === 0 || stats.oldestStuckCloseMs < STUCK_CLOSE_RESET_MS) return;
   const active = handlers;
   if (active === null) return;

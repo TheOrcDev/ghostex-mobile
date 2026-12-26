@@ -19,27 +19,28 @@ import {
   type LevelReading,
   type PermissionLevel,
 } from '../../settings/permissionLevel';
+import { useSettingsComputer } from '../../settings/settingsComputer';
+import type { MachineRecord } from '../../machines/store';
 import { AgentChangesSection } from './AgentChangesSection';
 import { openAddComputer } from './openAddComputer';
-import { usePermissionsComputer } from './permissionsComputer';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
   LinkRow,
   NoticeCard,
-  PickerRow,
   RowCard,
   SectionHeader,
+  SettingsGroup,
   SettingsScreenLayout,
 } from './SettingsControls';
 
 export default function PermissionsPage() {
-  const selection = usePermissionsComputer();
+  const { machine } = useSettingsComputer();
   // A delayed read or an open Skip notice belongs only to the computer it started on.
-  return <ComputerPermissions key={selection.machine?.id} {...selection} />;
+  return <ComputerPermissions key={machine?.id} machine={machine} />;
 }
 
-function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnType<typeof usePermissionsComputer>) {
+function ComputerPermissions({ machine }: { machine: MachineRecord | null }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const label = usePermissionLabels();
   const [reading, setReading] = useState<LevelReading | null>(null);
@@ -125,17 +126,6 @@ function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnTyp
 
   return (
     <SettingsScreenLayout>
-      <SettingsSection name="settings:permissions:computer">
-        <PickerRow
-          label={PermissionsCopy.computerLabel}
-          options={machines.map((entry) => ({
-            value: entry.id,
-            label: label(entry, true, entry.id === machine.id ? values?.serverId : undefined),
-          }))}
-          value={machine.id}
-          onChange={setPickedId}
-        />
-      </SettingsSection>
       {/* The level choices are hidden after a read that failed: a failed save then says so here, beside that card. */}
       {error !== null && reading !== null && values === null ? (
         <NoticeCard tone="error" title={PermissionsCopy.failed} detail={error.message} />
@@ -156,8 +146,8 @@ function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnTyp
                 ? `${PermissionsCopy.levelSection} · ${PermissionsCopy.custom}`
                 : PermissionsCopy.levelSection
             }
+            help={[PermissionsCopy.levelCaption(computer), PermissionsCopy.footer]}
           />
-          <Caption>{PermissionsCopy.levelCaption(computer)}</Caption>
           <LevelChoices
             level={values?.custom === true ? null : (values?.level ?? null)}
             disabled={values === null || saving}
@@ -172,17 +162,19 @@ function ComputerPermissions({ machine, machines, pick: setPickedId }: ReturnTyp
             }
           />
           {values?.custom === true ? <Caption>{PermissionsCopy.customNote(computer)}</Caption> : null}
-          <Caption>{PermissionsCopy.footer}</Caption>
         </SettingsSection>
       ) : null}
       {/* Only while a hard limit it lifts still holds, on a computer that sends the list (settings/allowedFolders.ts). */}
       {folders?.kind === 'values' && folders.applies ? (
         <SettingsSection name="settings:permissions:allowed-folders">
-          <LinkRow
-            title={PermissionsCopy.allowedFolders.title}
-            description={PermissionsCopy.allowedFolders.row(folders.folders.length)}
-            onPress={() => navigation.navigate('SettingsPage', { page: 'allowedFolders' })}
-          />
+          <SettingsGroup>
+            <LinkRow
+              title={PermissionsCopy.allowedFolders.title}
+              help={PermissionsCopy.allowedFolders.row}
+              value={folders.folders.length === 0 ? 'None' : `${folders.folders.length}`}
+              onPress={() => navigation.navigate('SettingsPage', { page: 'allowedFolders' })}
+            />
+          </SettingsGroup>
         </SettingsSection>
       ) : null}
       <AgentChangesSection machine={machine} />

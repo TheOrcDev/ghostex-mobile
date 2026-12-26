@@ -35,7 +35,7 @@ function privateDir(provider: string, reported?: unknown): string {
 }
 
 function boxHome(provider: string): string {
-  return provider === 'instabox' ? '/data/home' : '/home/user';
+  return provider === 'agent37' ? '/home/node' : provider === 'instabox' ? '/data/home' : '/home/user';
 }
 
 function nowIso(): string {
@@ -274,74 +274,91 @@ export async function startBoxFromPhone(input: PhoneStartInput): Promise<PhoneSt
   );
   // Checked above against the kit's last spend (`cloudKitCapRefusal`), before anything was made.
   row.step('checkCap', 'done');
-  const providerBoxId = await row.run('create', () =>
-    ops.create(
-      {
+  let allocated: string | undefined;
+  try {
+    const providerBoxId = await row.run('create', () =>
+      ops.create(
+        {
+          boxId,
+          projectKey: project.projectKey,
+          homeProjectId: project.homeProjectId,
+          homeMachineId: kit.homeMachineId,
+          snapshotId: project.snapshot.snapshotId,
+          size: size.id,
+          idempotencyKey,
+          createdBy: `phone:${input.deviceId ?? 'phone'}`,
+          createdAt,
+        },
+        project.snapshot.providerSnapshotId,
+        kit.idleStopMinutes,
+        idempotencyKey,
+        (id) => {
+          allocated = id;
+        },
+      ),
+    );
+    row.put({ providerBoxId, state: 'booting' });
+    const folder = await bootBox(row, ops, providerBoxId, kit, project);
+    const slug = project.name.replace(/[^A-Za-z0-9_-]/gu, '-') || 'project';
+    const branch = phoneSessionBranch(boxId, input.firstMessage);
+    const prepared = await row.run('prepareSession', async () => {
+      const request = {
         boxId,
-        projectKey: project.projectKey,
+        ...(project.repoUrl === undefined ? {} : { repoUrl: project.repoUrl }),
+        checkoutPath: `${boxHome(provider)}/code/${slug}`,
+        ...(project.baseBranch === undefined ? {} : { baseBranch: project.baseBranch }),
+        branch,
+        worktree: false,
+        agentId: input.agentId,
+        ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
+        ...(input.title === undefined ? {} : { title: input.title }),
+        firstMessage: input.firstMessage,
+        imagePaths: [],
         homeProjectId: project.homeProjectId,
         homeMachineId: kit.homeMachineId,
         snapshotId: project.snapshot.snapshotId,
-        size: size.id,
-        idempotencyKey,
-        createdBy: `phone:${input.deviceId ?? 'phone'}`,
-        createdAt,
-      },
-      project.snapshot.providerSnapshotId,
-      kit.idleStopMinutes,
-      idempotencyKey,
-    ),
-  );
-  row.put({ providerBoxId, state: 'booting' });
-  const folder = await bootBox(row, ops, providerBoxId, kit, project);
-  const slug = project.name.replace(/[^A-Za-z0-9_-]/gu, '-') || 'project';
-  const branch = phoneSessionBranch(boxId, input.firstMessage);
-  const prepared = await row.run('prepareSession', async () => {
-    const request = {
-      boxId,
-      ...(project.repoUrl === undefined ? {} : { repoUrl: project.repoUrl }),
-      checkoutPath: `${boxHome(provider)}/code/${slug}`,
-      ...(project.baseBranch === undefined ? {} : { baseBranch: project.baseBranch }),
-      branch,
-      worktree: false,
-      agentId: input.agentId,
-      ...(input.accountId === undefined ? {} : { accountId: input.accountId }),
-      ...(input.title === undefined ? {} : { title: input.title }),
-      firstMessage: input.firstMessage,
-      imagePaths: [],
-      homeProjectId: project.homeProjectId,
-      homeMachineId: kit.homeMachineId,
-      snapshotId: project.snapshot.snapshotId,
-    };
-    const path = `${folder}/prepare-session.json`;
-    await ops.writeFile(providerBoxId, path, JSON.stringify(request));
-    return verbAnswer(
-      await ops.exec(providerBoxId, [BOX_GHOSTEX_BIN, 'box', 'prepare-session', '--request', path], null, 600),
-      'prepare-session',
-    );
-  });
-  const sessionId = String(prepared.sessionId ?? '');
-  const boxProjectId = String(prepared.projectId ?? '');
-  row.step('connect', 'skipped');
-  row.put({
-    state: 'running',
-    stateDetail: undefined,
-    startedAt: nowIso(),
-    lastActiveAt: nowIso(),
-    sessions: [
-      {
-        projectId: boxProjectId,
-        sessionId,
-        title: input.title ?? input.firstMessage.slice(0, 60),
-        agentId: input.agentId,
-        branch: typeof prepared.branch === 'string' ? prepared.branch : branch,
-        ...(typeof prepared.agentSessionId === 'string' ? { agentSessionId: prepared.agentSessionId } : {}),
-        lastActiveAt: nowIso(),
-      },
-    ],
-    progress: undefined,
-  });
-  return { entry: { box: row.box, homeMachineId: input.homeMachineId, source: 'provider' }, sessionId, boxProjectId };
+      };
+      const path = `${folder}/prepare-session.json`;
+      await ops.writeFile(providerBoxId, path, JSON.stringify(request));
+      return verbAnswer(
+        await ops.exec(providerBoxId, [BOX_GHOSTEX_BIN, 'box', 'prepare-session', '--request', path], null, 600),
+        'prepare-session',
+      );
+    });
+    const sessionId = String(prepared.sessionId ?? '');
+    const boxProjectId = String(prepared.projectId ?? '');
+    row.step('connect', 'skipped');
+    row.put({
+      state: 'running',
+      stateDetail: undefined,
+      startedAt: nowIso(),
+      lastActiveAt: nowIso(),
+      sessions: [
+        {
+          projectId: boxProjectId,
+          sessionId,
+          title: input.title ?? input.firstMessage.slice(0, 60),
+          agentId: input.agentId,
+          branch: typeof prepared.branch === 'string' ? prepared.branch : branch,
+          ...(typeof prepared.agentSessionId === 'string' ? { agentSessionId: prepared.agentSessionId } : {}),
+          lastActiveAt: nowIso(),
+        },
+      ],
+      progress: undefined,
+    });
+    return { entry: { box: row.box, homeMachineId: input.homeMachineId, source: 'provider' }, sessionId, boxProjectId };
+  } catch (error) {
+    if (provider === 'agent37' && allocated !== undefined) {
+      try {
+        await ops.delete(boxId, allocated);
+        row.put({ state: 'deleted' });
+      } catch {
+        row.put({ state: 'failed', providerBoxId: allocated });
+        throw new Error('Agent 37 may still charge for this box. Delete it in Settings > Cloud Boxes.');
+      }
+    }
+    throw error;
+  }
 }
 
 /** Wakes a box through the provider with the computer off (registered with ./wake.ts). */

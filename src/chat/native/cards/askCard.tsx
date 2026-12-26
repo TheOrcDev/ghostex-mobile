@@ -12,6 +12,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph } from './icons';
 import {
   SINGLE_LINE_CARD,
@@ -24,6 +25,7 @@ import {
   singleLineShell,
 } from '../transcript/singleLineCard';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { GhostexUiScale } from '../../../theme/palette';
 
 /** Whether an answered exchange got an answer. */
 export type AskTone = 'answered' | 'quiet';
@@ -75,7 +77,7 @@ export function AskCard({
   lined?: boolean;
   /**
    * The footer's padding and gaps tightened (12 and 6, not 14 and 8) so a row of a few buttons fits one line on a
-   * 360dp phone (the question form's: the (i) icon, For later, Skip all, Send answers).
+   * 360dp phone (the question form's: the (i) icon, ⋯, For later, Send answers).
    */
   tightFooter?: boolean;
 }) {
@@ -241,6 +243,7 @@ export function AskOption({
   const showDetail = detail !== undefined && detail.length > 0 && detail !== label;
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityLabel={label}
       accessibilityState={{ checked: picked, disabled: !enabled }}
@@ -322,6 +325,7 @@ export function PrimaryButton({
   const styles = useStyles();
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled === true }}
@@ -341,10 +345,10 @@ export function PrimaryButton({
 }
 
 /**
- * The quiet button beside the primary one (the question form's Skip all): a faint fill of the
+ * The quiet button beside the primary one (the question form's For later): a faint fill of the
  * foreground, the normal text colour, no border, the primary button's size.
  *
- * CDXC:SessionChat 2026-10-16 DECISION: User: "skip all looks disabled cuz it's darker color"; shown a mockup of options, they picked "soft fill": the foreground at 10% on the dark theme and 7% on the light one, normal text colour, no border. Send answers keeps the solid fill. Matches the desktop `ask_soft_button` (apps/desktop/src/app/native_chat/ask_card.rs) and the page kit's `.gx-skip-all`.
+ * CDXC:SessionChat 2026-10-16 DECISION: User: "skip all looks disabled cuz it's darker color"; shown a mockup of options, they picked "soft fill": the foreground at 10% on the dark theme and 7% on the light one, normal text colour, no border. Send answers keeps the solid fill. Matches the desktop `ask_soft_button` (apps/desktop/src/app/native_chat/ask_card.rs).
  */
 export function SoftButton({ label, onPress, tight }: { label: string; onPress: () => void; tight?: boolean }) {
   const styles = useStyles();
@@ -428,10 +432,8 @@ export function ReceiptRow({
 const useStyles = themedStyles((P) => ({
   card: {
     width: '100%',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    backgroundColor: P.cardPanel,
+    borderRadius: GhostexUiScale.chat,
+    backgroundColor: P.panel,
     overflow: 'hidden',
   },
   head: {

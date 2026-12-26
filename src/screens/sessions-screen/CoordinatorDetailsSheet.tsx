@@ -1,18 +1,20 @@
 /**
  * The phone's Goal & Instructions and Memory editors for an orchestrator, opened from its row's
- * long-press menu. Same fields and copy as the desktop's native editors
- * (apps/desktop/src/app/window/coordinator_details_modal.rs): both edit a local copy and save it in
- * one `ghostex coordinator edit` (Memory sends the whole list), so Cancel leaves everything as it
+ * long-press menu or its chat/terminal ⋯ menu. Same fields and copy as the desktop's native
+ * editors (apps/desktop/src/app/window/coordinator_details_modal.rs): opens immediately with
+ * cached/prefetched data (no spinner when known) and quietly refreshes in place without
+ * clobbering active user edits, typed drafts, or in-flight saves; Cancel leaves everything as it
  * was. Half folded like a laptop the card keeps off the fold (`useFoldCardPlacement`).
  *
  * SEE-ALSO: the user's decision on `coordinator_rows` in packages/gx-core/src/sidebar_menu/session.rs.
  */
 
-import { useMemo, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import Modal from '../../components/common/AppModal';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import KeyboardAvoidingContainer from '../../components/common/keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from '../../components/common/keyboard/KeyboardAwareScrollView';
@@ -23,37 +25,27 @@ import { Masked } from '../../broadcast/Masked';
 import { CoordinatorNotesCopy } from '../../copy';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 import { DialogButton, DialogButtonPair } from '../../components/common/dialog/DialogParts';
+import {
+  STANDING_TRIGGERS,
+  parseCoordinatorDetails,
+  type CachedCoordinatorDetails,
+  type CoordinatorDetails,
+  type CoordinatorDetailsEdit,
+  type StandingRule,
+  type StandingRuleTrigger,
+} from '../../coordinators/coordinatorCache';
 
-export type StandingRuleTrigger =
-  | 'always'
-  | 'after-merge'
-  | 'after-done'
-  | 'after-approval'
-  | 'before-done'
-  | 'when-unowned';
-
-export type StandingRule = {
-  id: string;
-  when: StandingRuleTrigger;
-  text: string;
-  confirmed: boolean;
-  confirmTag?: string;
+export {
+  parseCoordinatorDetails,
+  type CachedCoordinatorDetails,
+  type CoordinatorDetails,
+  type CoordinatorDetailsEdit,
+  type StandingRule,
+  type StandingRuleTrigger,
 };
 
-const STANDING_TRIGGERS: { key: StandingRuleTrigger; label: string }[] = [
-  { key: 'always', label: 'Always' },
-  { key: 'after-merge', label: 'After merge to main' },
-  { key: 'after-done', label: 'After any task finishes' },
-  { key: 'after-approval', label: 'After your approval' },
-  { key: 'before-done', label: 'Before marking done' },
-  { key: 'when-unowned', label: 'When a task sits unowned' },
-];
-
-function normalizeTrigger(raw: unknown): StandingRuleTrigger {
-  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  const hit = STANDING_TRIGGERS.find((t) => t.key === s);
-  return hit ? hit.key : 'always';
-}
+/** Wait before showing a spinner on a cold uncached open so fast reads never flash. */
+const LOADING_INDICATOR_DELAY_MS = 250;
 
 function triggerLabel(when: StandingRuleTrigger): string {
   return STANDING_TRIGGERS.find((t) => t.key === when)?.label ?? 'Always';
@@ -65,61 +57,6 @@ function nextTrigger(when: StandingRuleTrigger): StandingRuleTrigger {
 }
 
 export type CoordinatorDetailsMode = 'goal' | 'memory';
-
-export type CoordinatorDetails = {
-  title: string;
-  goal: string;
-  instructions: string;
-  notes: string[];
-  standingRules: StandingRule[];
-  hasStandingRules: boolean;
-};
-
-export type CoordinatorDetailsEdit = {
-  goal?: string;
-  instructions?: string;
-  notes?: string[];
-  standingRules?: StandingRule[];
-};
-
-/** The `coordinator` object of `ghostex coordinator status --json`. */
-export function parseCoordinatorDetails(json: unknown): CoordinatorDetails {
-  const root = typeof json === 'object' && json !== null ? (json as Record<string, unknown>) : {};
-  const coordinator =
-    typeof root.coordinator === 'object' && root.coordinator !== null
-      ? (root.coordinator as Record<string, unknown>)
-      : {};
-  const text = (key: string): string => (typeof coordinator[key] === 'string' ? (coordinator[key] as string) : '');
-  const memory = Array.isArray(coordinator.memory) ? coordinator.memory : [];
-  const hasStandingRules = Array.isArray(coordinator.standingRules);
-  const rawRules = hasStandingRules ? (coordinator.standingRules as unknown[]) : [];
-  const standingRules: StandingRule[] = rawRules.flatMap((entry) => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const obj = entry as Record<string, unknown>;
-    const body = typeof obj.text === 'string' ? obj.text.trim() : '';
-    if (body.length === 0) return [];
-    return [
-      {
-        id: typeof obj.id === 'string' ? obj.id : '',
-        when: normalizeTrigger(obj.when),
-        text: body,
-        confirmed: obj.confirmed !== false,
-        confirmTag: typeof obj.confirmTag === 'string' ? obj.confirmTag : undefined,
-      },
-    ];
-  });
-  return {
-    title: text('title'),
-    goal: text('goal'),
-    instructions: text('instructions'),
-    notes: memory.flatMap((note) => {
-      const value = typeof note === 'object' && note !== null ? (note as Record<string, unknown>).text : undefined;
-      return typeof value === 'string' ? [value] : [];
-    }),
-    standingRules,
-    hasStandingRules,
-  };
-}
 
 function withRule(rules: StandingRule[], when: StandingRuleTrigger, raw: string): StandingRule[] {
   const text = raw.split(/\s+/).filter(Boolean).join(' ');
@@ -139,81 +76,333 @@ function withNote(notes: string[], note: string): string[] {
   return [...notes, text];
 }
 
+/** 3-way merge for memory notes: keeps user additions and explicit removals while adopting server updates. */
+function mergeNotes(baseline: readonly string[], current: readonly string[], incoming: readonly string[]): string[] {
+  const has = (list: readonly string[], value: string) =>
+    list.some((item) => item.toLowerCase() === value.toLowerCase());
+  const removed = baseline.filter((base) => !has(current, base));
+  const added = current.filter((cur) => !has(baseline, cur));
+  const merged = incoming.filter((inc) => !has(removed, inc));
+  for (const note of added) {
+    if (!has(merged, note)) merged.push(note);
+  }
+  return merged;
+}
+
+function standingRuleIdentity(rule: StandingRule): string {
+  const id = rule.id.trim();
+  return id.length > 0 ? `id:${id}` : `new:${rule.when}:${rule.text.toLowerCase()}`;
+}
+
+/** 3-way merge for standing rules: keeps local trigger edits, additions, and removals while adopting server updates. */
+function mergeStandingRules(
+  baseline: readonly StandingRule[],
+  current: readonly StandingRule[],
+  incoming: readonly StandingRule[],
+): StandingRule[] {
+  const currentByKey = new Map<string, StandingRule>();
+  for (const rule of current) currentByKey.set(standingRuleIdentity(rule), rule);
+  const baselineByKey = new Map<string, StandingRule>();
+  for (const rule of baseline) baselineByKey.set(standingRuleIdentity(rule), rule);
+
+  const merged: StandingRule[] = [];
+  for (const inc of incoming) {
+    const key = standingRuleIdentity(inc);
+    const cur = currentByKey.get(key);
+    const base = baselineByKey.get(key);
+    if (cur !== undefined) {
+      const when = base !== undefined && cur.when !== base.when ? cur.when : inc.when;
+      merged.push(when !== inc.when ? { ...inc, when } : inc);
+    } else if (base === undefined) {
+      merged.push(inc);
+    }
+  }
+  for (const cur of current) {
+    const key = standingRuleIdentity(cur);
+    if (baselineByKey.has(key)) continue;
+    const duplicate = merged.some(
+      (existing) =>
+        standingRuleIdentity(existing) === key ||
+        (existing.when === cur.when && existing.text.toLowerCase() === cur.text.toLowerCase()),
+    );
+    if (!duplicate) merged.push(cur);
+  }
+  return merged;
+}
+
 export type CoordinatorDetailsSheetProps = {
   mode: CoordinatorDetailsMode;
+  /** Already-known coordinator title (e.g. from the sidebar row) so cold opens name it immediately. */
+  knownTitle?: string;
+  /** Cached details already known in memory; rendered immediately with no spinner when present. */
+  initialDetails?: CachedCoordinatorDetails | null;
+  /** Computer display name for slow-connect loading copy on cold uncached opens. */
+  computerName?: string;
   load: () => Promise<CoordinatorDetails>;
   /** Saves and resolves when the computer answered; a rejection keeps the sheet open with the error. */
   onSave: (edit: CoordinatorDetailsEdit) => Promise<void>;
   onCancel: () => void;
 };
 
-export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }: CoordinatorDetailsSheetProps) {
+export default function CoordinatorDetailsSheet({
+  mode,
+  knownTitle,
+  initialDetails = null,
+  computerName,
+  load,
+  onSave,
+  onCancel,
+}: CoordinatorDetailsSheetProps) {
   useHoldAutoReload(true, 'coordinator-details');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [details, setDetails] = useState<CoordinatorDetails | null>(null);
-  const [goal, setGoal] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [notes, setNotes] = useState<string[]>([]);
+
+  const initialSeed = initialDetails ?? null;
+  const [loaded, setLoaded] = useState(initialSeed !== null);
+  const [freshSynced, setFreshSynced] = useState(false);
+  const [loadingVisible, setLoadingVisible] = useState(false);
+  const [title, setTitle] = useState(() => {
+    const seeded = initialSeed?.title.trim() ?? '';
+    if (seeded.length > 0) return seeded;
+    const fallback = knownTitle?.trim() ?? '';
+    return fallback.length > 0 ? fallback : 'this coordinator';
+  });
+  const [goal, setGoal] = useState(initialSeed?.goal ?? '');
+  const [instructions, setInstructions] = useState(initialSeed?.instructions ?? '');
+  const [notes, setNotes] = useState<string[]>(initialSeed?.notes ?? []);
   const [note, setNote] = useState('');
-  const [rules, setRules] = useState<StandingRule[]>([]);
+  const [rules, setRules] = useState<StandingRule[]>(initialSeed?.standingRules ?? []);
+  const [hasStandingRules, setHasStandingRules] = useState(initialSeed?.hasStandingRules ?? false);
   const [ruleWhen, setRuleWhen] = useState<StandingRuleTrigger>('always');
   const [ruleText, setRuleText] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    load().then(
-      (loaded) => {
-        if (cancelled) return;
-        setDetails(loaded);
-        setGoal(loaded.goal);
-        setInstructions(loaded.instructions);
-        setNotes(loaded.notes);
-        setRules(loaded.standingRules);
-      },
-      (loadError: unknown) => {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : String(loadError));
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-    // Read once per opening of the sheet.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // Refs for quiet background refresh reconciliation without stale closures or clobbering user input.
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const freshSyncedRef = useRef(freshSynced);
+  freshSyncedRef.current = freshSynced;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const goalRef = useRef(goal);
+  goalRef.current = goal;
+  const instructionsRef = useRef(instructions);
+  instructionsRef.current = instructions;
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const rulesRef = useRef(rules);
+  rulesRef.current = rules;
+
+  const lastSyncedGoalRef = useRef(initialSeed?.goal ?? '');
+  const lastSyncedInstructionsRef = useRef(initialSeed?.instructions ?? '');
+  const baselineNotesRef = useRef<string[]>(initialSeed?.notes ?? []);
+  const baselineRulesRef = useRef<StandingRule[]>(initialSeed?.standingRules ?? []);
+  const goalDirtyRef = useRef(false);
+  const instructionsDirtyRef = useRef(false);
+  const notesDirtyRef = useRef(false);
+  const rulesDirtyRef = useRef(false);
+  const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  const clearLoadingTimer = useCallback(() => {
+    if (loadingTimerRef.current !== null) {
+      clearTimeout(loadingTimerRef.current);
+      loadingTimerRef.current = null;
+    }
   }, []);
 
+  const scheduleLoadingIndicator = useCallback(() => {
+    clearLoadingTimer();
+    setLoadingVisible(false);
+    loadingTimerRef.current = setTimeout(() => {
+      loadingTimerRef.current = null;
+      if (mountedRef.current && !loadedRef.current) {
+        setLoadingVisible(true);
+      }
+    }, LOADING_INDICATOR_DELAY_MS);
+  }, [clearLoadingTimer]);
+
+  const startLoad = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    setLoadError(null);
+    if (!loadedRef.current) {
+      scheduleLoadingIndicator();
+    }
+    loadRef.current().then(
+      (fresh) => {
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
+        clearLoadingTimer();
+        setLoadingVisible(false);
+        setLoaded(true);
+        setFreshSynced(true);
+        setLoadError(null);
+        if (fresh.title.trim().length > 0) {
+          setTitle(fresh.title.trim());
+        }
+        if (!busyRef.current) {
+          if (!goalDirtyRef.current && goalRef.current !== fresh.goal) {
+            lastSyncedGoalRef.current = fresh.goal;
+            setGoal(fresh.goal);
+          } else if (!goalDirtyRef.current) {
+            lastSyncedGoalRef.current = fresh.goal;
+          }
+          if (!instructionsDirtyRef.current && instructionsRef.current !== fresh.instructions) {
+            lastSyncedInstructionsRef.current = fresh.instructions;
+            setInstructions(fresh.instructions);
+          } else if (!instructionsDirtyRef.current) {
+            lastSyncedInstructionsRef.current = fresh.instructions;
+          }
+          if (notesDirtyRef.current) {
+            setNotes(mergeNotes(baselineNotesRef.current, notesRef.current, fresh.notes));
+          } else {
+            setNotes(fresh.notes);
+          }
+          baselineNotesRef.current = fresh.notes;
+
+          const standingRulesKnown =
+            'standingRulesKnown' in fresh
+              ? (fresh as CachedCoordinatorDetails).standingRulesKnown
+              : true;
+          if (standingRulesKnown) {
+            setHasStandingRules(fresh.hasStandingRules);
+            if (rulesDirtyRef.current) {
+              setRules(mergeStandingRules(baselineRulesRef.current, rulesRef.current, fresh.standingRules));
+            } else {
+              setRules(fresh.standingRules);
+            }
+            baselineRulesRef.current = fresh.standingRules;
+          }
+        }
+      },
+      (error: unknown) => {
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
+        clearLoadingTimer();
+        setLoadingVisible(false);
+        if (!freshSyncedRef.current) {
+          setLoadError(error instanceof Error ? error.message : String(error));
+        }
+      },
+    );
+  }, [clearLoadingTimer, scheduleLoadingIndicator]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    startLoad();
+    return () => {
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+      clearLoadingTimer();
+    };
+  }, [clearLoadingTimer, startLoad]);
+
+  const handleGoalChange = (next: string): void => {
+    setGoal(next);
+    if (next !== lastSyncedGoalRef.current) goalDirtyRef.current = true;
+  };
+
+  const handleInstructionsChange = (next: string): void => {
+    setInstructions(next);
+    if (next !== lastSyncedInstructionsRef.current) instructionsDirtyRef.current = true;
+  };
+
   const addNote = (): void => {
-    setNotes(withNote(notes, note));
+    const next = withNote(notes, note);
+    if (next.length !== notes.length) {
+      notesDirtyRef.current = true;
+      setNotes(next);
+    }
     setNote('');
   };
 
+  const removeNote = (index: number): void => {
+    notesDirtyRef.current = true;
+    setNotes(notes.filter((_, position) => position !== index));
+  };
+
   const addRule = (): void => {
-    setRules(withRule(rules, ruleWhen, ruleText));
+    const next = withRule(rules, ruleWhen, ruleText);
+    if (next.length !== rules.length) {
+      rulesDirtyRef.current = true;
+      setRules(next);
+    }
     setRuleText('');
   };
 
+  const cycleRuleTrigger = (index: number): void => {
+    rulesDirtyRef.current = true;
+    setRules(rules.map((r, pos) => (pos === index ? { ...r, when: nextTrigger(r.when) } : r)));
+  };
+
+  const removeRule = (index: number): void => {
+    rulesDirtyRef.current = true;
+    setRules(rules.filter((_, pos) => pos !== index));
+  };
+
   const save = (): void => {
-    if (details === null || busy) return;
+    if (!loaded || !freshSynced || busy) return;
+    let edit: CoordinatorDetailsEdit;
+    if (mode === 'goal') {
+      if (!goalDirtyRef.current && !instructionsDirtyRef.current) {
+        onCancel();
+        return;
+      }
+      edit = {
+        ...(goalDirtyRef.current ? { goal: goal.trim() } : {}),
+        ...(instructionsDirtyRef.current ? { instructions: instructions.trim() } : {}),
+      };
+    } else {
+      // A note or rule typed but not added yet is saved too, rather than dropped silently.
+      const finalNotes = withNote(notes, note);
+      const finalRules = withRule(rules, ruleWhen, ruleText);
+      const notesAdded = finalNotes.length !== notes.length;
+      const rulesAdded = finalRules.length !== rules.length;
+      if (notesAdded) {
+        notesDirtyRef.current = true;
+        setNotes(finalNotes);
+        setNote('');
+      }
+      if (rulesAdded) {
+        rulesDirtyRef.current = true;
+        setRules(finalRules);
+        setRuleText('');
+      }
+      const notesChanged = notesDirtyRef.current;
+      const rulesChanged = hasStandingRules && rulesDirtyRef.current;
+      if (!notesChanged && !rulesChanged) {
+        onCancel();
+        return;
+      }
+      edit = {
+        ...(notesChanged ? { notes: finalNotes } : {}),
+        ...(rulesChanged ? { standingRules: finalRules } : {}),
+      };
+    }
     setBusy(true);
-    setError(null);
-    // A note or rule typed but not added yet is saved too, rather than dropped silently.
-    const edit: CoordinatorDetailsEdit =
-      mode === 'goal'
-        ? { goal: goal.trim(), instructions: instructions.trim() }
-        : {
-            notes: withNote(notes, note),
-            ...(details.hasStandingRules ? { standingRules: withRule(rules, ruleWhen, ruleText) } : {}),
-          };
-    onSave(edit).catch((saveError: unknown) => {
+    setSaveError(null);
+    onSave(edit).catch((error: unknown) => {
+      if (!mountedRef.current) return;
       setBusy(false);
-      setError(saveError instanceof Error ? saveError.message : String(saveError));
+      setSaveError(error instanceof Error ? error.message : String(error));
     });
   };
 
-  const name = details !== null && details.title.length > 0 ? details.title : 'this coordinator';
-  const canSave = details !== null && !busy;
+  const showRetry = !freshSynced && loadError !== null;
+  const visibleError = saveError ?? loadError;
+  const canSave = loaded && freshSynced && !busy;
+  const loadingMessage =
+    computerName !== undefined && computerName.trim().length > 0
+      ? mode === 'memory'
+        ? `Loading notes from ${computerName}…`
+        : `Loading details from ${computerName}…`
+      : mode === 'memory'
+        ? 'Loading notes…'
+        : 'Loading details…';
+
   const placement = useFoldCardPlacement({ avoidsKeyboard: true, belowSafeAreaTop: true });
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onCancel}>
@@ -225,13 +414,16 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
               <Text style={styles.title}>{mode === 'goal' ? 'Goal & Instructions' : 'Memory'}</Text>
               <Text style={styles.body}>
                 {mode === 'goal' ? 'What ' : 'Lasting preferences, decisions and pitfalls '}
-                <Masked text={name} />
+                <Masked text={title} />
                 {mode === 'goal' ? ' works toward, and the rules its threads follow.' : ' remembers.'}
               </Text>
-              {details === null && error === null ? (
-                <ActivityIndicator style={styles.loading} color={appearance.muted} />
+              {!loaded && loadingVisible && loadError === null ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator size="small" color={appearance.muted} />
+                  <Text style={styles.loadingText}>{loadingMessage}</Text>
+                </View>
               ) : null}
-              {details !== null && mode === 'goal' ? (
+              {loaded && mode === 'goal' ? (
                 <>
                   <View style={styles.field}>
                     <Text style={styles.fieldLabel}>Goal</Text>
@@ -240,7 +432,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                       accessibilityLabel="Goal"
                       style={styles.input}
                       value={goal}
-                      onChangeText={setGoal}
+                      onChangeText={handleGoalChange}
                       placeholder="One line it works toward, e.g. Ship the new checkout by Friday"
                       placeholderTextColor={appearance.muted}
                     />
@@ -252,7 +444,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                       accessibilityLabel="Standing instructions"
                       style={[styles.input, styles.multiline]}
                       value={instructions}
-                      onChangeText={setInstructions}
+                      onChangeText={handleInstructionsChange}
                       multiline
                       placeholder="Rules every thread follows, e.g. Branch from main."
                       placeholderTextColor={appearance.muted}
@@ -263,9 +455,9 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                   </View>
                 </>
               ) : null}
-              {details !== null && mode === 'memory' ? (
+              {loaded && mode === 'memory' ? (
                 <>
-                  {details.hasStandingRules ? (
+                  {hasStandingRules ? (
                     <>
                       <Text style={styles.sectionTitle}>Standing rules</Text>
                       {rules.length === 0 ? (
@@ -279,11 +471,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                             <Pressable
                               accessibilityRole="button"
                               style={styles.triggerPill}
-                              onPress={() =>
-                                setRules(
-                                  rules.map((r, pos) => (pos === index ? { ...r, when: nextTrigger(r.when) } : r)),
-                                )
-                              }
+                              onPress={() => cycleRuleTrigger(index)}
                             >
                               <Text style={styles.triggerLabel}>{`When: ${triggerLabel(entry.when)}`}</Text>
                             </Pressable>
@@ -293,7 +481,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                               accessibilityLabel={`Remove standing rule ${index + 1}`}
                               hitSlop={8}
                               style={styles.noteRemove}
-                              onPress={() => setRules(rules.filter((_, pos) => pos !== index))}
+                              onPress={() => removeRule(index)}
                             >
                               <XGlyph size={14} color={appearance.muted} />
                             </Pressable>
@@ -357,7 +545,7 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                         accessibilityLabel={`Remove note ${index + 1}`}
                         hitSlop={8}
                         style={styles.noteRemove}
-                        onPress={() => setNotes(notes.filter((_, position) => position !== index))}
+                        onPress={() => removeNote(index)}
                       >
                         <XGlyph size={14} color={appearance.muted} />
                       </Pressable>
@@ -391,14 +579,18 @@ export default function CoordinatorDetailsSheet({ mode, load, onSave, onCancel }
                   <Text style={styles.hint}>{CoordinatorNotesCopy.passedOn}</Text>
                 </>
               ) : null}
-              {error !== null ? (
+              {visibleError !== null ? (
                 <Text style={styles.error}>
-                  <Masked text={error} />
+                  <Masked text={visibleError} />
                 </Text>
               ) : null}
               <DialogButtonPair>
                 <DialogButton label="Cancel" kind="neutral" onPress={onCancel} />
-                <DialogButton label="Save" kind="primary" busy={busy} disabled={!canSave} onPress={save} />
+                {showRetry ? (
+                  <DialogButton label="Try again" kind="primary" onPress={startLoad} />
+                ) : (
+                  <DialogButton label="Save" kind="primary" busy={busy} disabled={!canSave} onPress={save} />
+                )}
               </DialogButtonPair>
             </KeyboardAwareScrollView>
           </View>
@@ -470,8 +662,15 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     maxHeight: 260,
     textAlignVertical: 'top',
   },
-  loading: {
-    marginTop: 16,
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
+  loadingText: {
+    color: appearance.muted,
+    fontSize: 13,
   },
   empty: {
     color: appearance.muted,

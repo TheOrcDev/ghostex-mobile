@@ -20,6 +20,9 @@ export type InstallSource = 'github' | 'play' | 'testflight' | 'appStore' | 'iph
 const APP_STORE_ID = '6771707394';
 const APP_STORE_LOOKUP_URL = 'https://itunes.apple.com/lookup?bundleId=com.maddada.ghostex.ios';
 const PLAY_PACKAGE = 'io.ghostex';
+/** The main repo's record of the app on Google Play; `liveVersion` is the version people can install there. */
+const PLAY_RECORD_URL =
+  'https://raw.githubusercontent.com/maddada/Ghostex/main/tooling/release-mobile/play-store/production.json';
 
 export const InstallSourceCopy: Record<InstallSource, string> = {
   github: 'GitHub',
@@ -70,6 +73,29 @@ export async function fetchAppStoreVersion(): Promise<string | null> {
   if (!response.ok) throw new Error(`The App Store responded with HTTP ${response.status}.`);
   const body = (await response.json()) as { results?: { version?: unknown }[] };
   const version = body.results?.[0]?.version;
+  return typeof version === 'string' ? version : null;
+}
+
+/**
+ * The version Google Play offers, or null when the record names none.
+ *
+ * CDXC:Updates 2026-12-25 DECISION: a Google Play phone hears of a newer app only once Google Play really has it. It
+ * read GitHub's newest release until then, so 14.1.0 said "Ghostex 14.2.0 is on Google Play" while Google Play had
+ * 14.1.0. Most releases never go to Google Play (only ones with new native code), and Google reviews those first, so
+ * the record's `liveVersion` is written after the review and not at the upload (its `version`).
+ * SEE-ALSO: tooling/release-mobile/ota-server/README.md in the main repo ("The Google Play app").
+ */
+export async function fetchPlayStoreVersion(): Promise<string | null> {
+  let response: Response;
+  try {
+    response = await fetch(PLAY_RECORD_URL, { headers: { Accept: 'application/json' } });
+  } catch (error) {
+    throw new Error(
+      `Could not look up the Google Play version (${error instanceof Error ? error.message : String(error)}).`,
+    );
+  }
+  if (!response.ok) throw new Error(`Could not look up the Google Play version (HTTP ${response.status}).`);
+  const version = ((await response.json()) as { liveVersion?: unknown }).liveVersion;
   return typeof version === 'string' ? version : null;
 }
 

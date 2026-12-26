@@ -20,7 +20,6 @@ import { useMemo, Fragment, useState, type ReactElement, type ReactNode } from '
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 import {
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -33,8 +32,10 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { ANSWER_TOUCH } from '../../chat/native/cards/AnswerGuard';
 import { ContextMenuCopy } from '../../copy';
 
+import Modal from '../common/AppModal';
 import { useFoldCardPlacement } from '../common/foldAvoidance';
 import { anchoredMenuOrigin, menuRoomBeside, rowMenuOrigin, type MenuRoom } from '../common/verticalBar/layout';
 import {
@@ -483,6 +484,7 @@ export default function ContextMenu({
             const shownTrailingHint = item.trailingIconLabel !== undefined ? maskText(item.trailingIconLabel) : undefined;
             const command = (
               <Pressable
+                {...ANSWER_TOUCH}
                 accessibilityHint={shownHint ?? shownTrailingHint}
                 accessibilityRole={COMMAND_ROLE}
                 accessibilityState={{
@@ -711,7 +713,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Up to two lines, so a longer name ("Search Conversation", "Files & Links") wraps instead of being cut.
+  // Up to two lines, so a longer name ("Files & Links") wraps instead of being cut.
   quickLabel: {
     color: appearance.foreground,
     fontSize: 11,

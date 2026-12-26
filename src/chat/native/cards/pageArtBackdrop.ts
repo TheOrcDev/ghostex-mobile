@@ -25,7 +25,7 @@ import {
   useArtworkSource,
   type ThemeArtwork,
 } from '../../../theme/artworks';
-import { combineArtTint } from '../../../theme/ScreenArtBackdrop';
+import { colorTint, combineArtTint, layerOverTint } from '../../../theme/ScreenArtBackdrop';
 
 /** Max side of the softened JPEG, matching desktop's `SOFT_PICTURE_WIDTH`. */
 const SOFT_MAX_SIDE = 320;
@@ -71,6 +71,8 @@ type PageGlassPayload =
   | {
       readonly kind: 'none';
       readonly theme: 'light' | 'dark';
+      /** The one colour the page paints instead of its own background. */
+      readonly flat?: string;
     }
   | {
       readonly kind: 'ready';
@@ -258,6 +260,9 @@ function buildPageGlassScript(payload: PageGlassPayload, appliedKey: string): st
         `s.removeProperty("--gx-glass-picture");s.removeProperty("--gx-glass-size");` +
         `s.removeProperty("--gx-glass-position");s.removeProperty("--gx-glass-tint-light");` +
         `s.removeProperty("--gx-glass-tint-dark");` +
+        (payload.flat === undefined
+          ? ''
+          : `s.setProperty("--gx-backdrop","none");s.setProperty("--background",${JSON.stringify(payload.flat)});`) +
         syncThemeSnippet(payload.theme),
     );
   }
@@ -337,6 +342,8 @@ export type UsePageArtBackdropParams = {
   readonly baseColor: string;
   readonly sheetSize: SheetSize;
   readonly pageOrigin: PageOrigin;
+  /** A see-through colour over the backdrop, taken into its tint (a card's own light layer). */
+  readonly wash?: string;
 };
 
 export type PageArtBackdropState = {
@@ -364,6 +371,7 @@ export function usePageArtBackdrop({
   baseColor,
   sheetSize,
   pageOrigin,
+  wash,
 }: UsePageArtBackdropParams): PageArtBackdropState {
   const stored = useSettingsStore(
     useShallow(({ settings }) => ({
@@ -416,8 +424,11 @@ export function usePageArtBackdrop({
 
   const active = artwork !== undefined && sourceUri !== null;
   const tint = useMemo(
-    () => combineArtTint(baseColor, stored.dim, light, 'chat'),
-    [baseColor, stored.dim, light],
+    () => {
+      const veil = combineArtTint(baseColor, stored.dim, light, 'chat');
+      return wash === undefined ? veil : layerOverTint(wash, veil);
+    },
+    [baseColor, stored.dim, light, wash],
   );
   const theme: 'light' | 'dark' = light ? 'light' : 'dark';
 
@@ -428,8 +439,12 @@ export function usePageArtBackdrop({
 
   const { glassKey, glassScript } = useMemo(() => {
     if (!active || artwork === undefined) {
-      const key = `none:${theme}`;
-      return { glassKey: key, glassScript: buildPageGlassScript({ kind: 'none', theme }, key) };
+      const flat = wash === undefined ? undefined : layerOverTint(wash, colorTint(baseColor));
+      const key = `none:${theme}:${flat ?? ''}`;
+      return {
+        glassKey: key,
+        glassScript: buildPageGlassScript({ kind: 'none', theme, ...(flat !== undefined ? { flat } : {}) }, key),
+      };
     }
     if (blurred !== null && rect !== null) {
       const sizeCss = `${cssPx(rect.width)}px ${cssPx(rect.height)}px`;
@@ -475,7 +490,7 @@ export function usePageArtBackdrop({
     }
     const key = `none:${theme}`;
     return { glassKey: key, glassScript: buildPageGlassScript({ kind: 'none', theme }, key) };
-  }, [active, artwork, blurred, rect, rawDataUri, theme, tint, sheetSize.width, sheetSize.height, pageOrigin.x, pageOrigin.y]);
+  }, [active, artwork, blurred, rect, rawDataUri, theme, tint, sheetSize.width, sheetSize.height, pageOrigin.x, pageOrigin.y, wash, baseColor]);
 
   const rawSource = useMemo<ImageSourcePropType | null>(
     () => (sourceUri !== null ? { uri: sourceUri } : null),

@@ -198,7 +198,6 @@ export function CoordinatorWorkPickRows({
           <PickRow
             key={entry.kind}
             title={entry.title}
-            description="The agent, model and effort its threads start on."
             label={
               saved === undefined
                 ? null

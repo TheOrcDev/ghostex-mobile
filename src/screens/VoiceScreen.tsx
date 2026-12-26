@@ -62,7 +62,7 @@ import { SettingsGlyph } from '../components/sessions/icons';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { useTerminalStore } from '../terminal/sessions';
-import { GhostexPalette, GhostexRadii, SidebarPalette } from '../theme/palette';
+import { GhostexUiScale, GhostexPalette, GhostexRadii, SidebarPalette } from '../theme/palette';
 import {
   callSessionDetail,
   callSessionFocusTarget,
@@ -93,6 +93,7 @@ import { focusBannerDetail } from '../voice/focus';
 import { GbotCallBanner, useGbotCallOpen } from '../voice/GbotCallBanner';
 import { HeadsetGlyph, MicrophoneGlyph } from '../voice/VoiceButton';
 import { VoiceHoldButton } from '../voice/VoiceHoldButton';
+import { VoiceStopCard } from '../voice/VoiceStopCard';
 import { VoiceStopPill } from '../voice/VoiceStopPill';
 import { VoiceTextBox } from '../voice/VoiceTextBox';
 import { VoiceMemoryCard } from '../voice/VoiceMemoryCard';
@@ -891,6 +892,8 @@ export default function VoiceScreen({ navigation }: Props) {
             </Pressable>
           ) : null}
 
+          <VoiceStopCard />
+
           {/* After the call too: a caption copied then still says "Copied". */}
           {active || voice.phase === 'ended' ? <VoiceStopPill slidOff={holdSlidOff} /> : null}
         </View>
@@ -977,7 +980,7 @@ export default function VoiceScreen({ navigation }: Props) {
 }
 
 const createStyles = (appearance: Appearance) => StyleSheet.create({
-  root: { flex: 1, backgroundColor: appearance.background },
+  root: { flex: 1, backgroundColor: appearance.page },
   body: { flex: 1 },
   above: { flex: 1, minHeight: 0, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8 },
@@ -1010,8 +1013,8 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     paddingLeft: 14,
     paddingRight: 6,
     paddingVertical: 6,
-    borderRadius: GhostexRadii.section,
-    backgroundColor: appearance.card,
+    borderRadius: GhostexUiScale.chat,
+    backgroundColor: appearance.panel,
   },
   focusText: { flex: 1, color: appearance.muted, fontSize: 16, lineHeight: 22 },
   focusTitle: { color: appearance.foreground, fontWeight: '700' },
@@ -1065,7 +1068,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   hint: { color: appearance.muted, fontSize: 16, lineHeight: 22, textAlign: 'center', marginTop: 8, maxWidth: 300 },
   caption: { borderRadius: GhostexRadii.section, padding: 12, maxWidth: '92%' },
   captionUser: { alignSelf: 'flex-end', backgroundColor: appearance.cardActive },
-  captionAgent: { alignSelf: 'flex-start', backgroundColor: appearance.card },
+  captionAgent: { alignSelf: 'flex-start', backgroundColor: appearance.panel },
   captionWho: { color: appearance.muted, fontSize: 13, marginBottom: 4 },
   // A read-only system text view drawn like the caption's text (iPhone, `Caption`).
   captionWords: { padding: 0, paddingTop: 0, paddingBottom: 0, margin: 0, backgroundColor: 'transparent' },

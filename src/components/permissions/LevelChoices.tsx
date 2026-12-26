@@ -10,6 +10,7 @@ import { PermissionsCopy } from '../../copy/permissions';
 import { PERMISSION_LEVELS, type PermissionLevel } from '../../settings/permissionLevel';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import BottomSheet from '../common/BottomSheet';
+import { GhostexUiScale } from '../../theme/palette';
 
 export function LevelChoices({
   level,
@@ -143,10 +144,10 @@ const createStyles = (appearance: Appearance) =>
       alignItems: 'flex-start',
       gap: 12,
       padding: 14,
-      borderRadius: 12,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: 1,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
     },
     cardSelected: { borderColor: appearance.foreground },
     cardPressed: { backgroundColor: appearance.neutralFillPressed },
@@ -184,10 +185,10 @@ const createStyles = (appearance: Appearance) =>
     noticeBox: {
       gap: 10,
       padding: 12,
-      borderRadius: 10,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: 1,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
     },
     noticeLine: { gap: 2 },
     noticeLabel: { fontSize: 13, fontWeight: '600', color: appearance.foreground },

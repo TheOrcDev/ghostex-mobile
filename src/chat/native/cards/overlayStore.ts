@@ -29,11 +29,14 @@ export type ChatImage = {
   [key: string]: unknown;
 };
 
+export type TablePreviewSource = { source: string; realSource?: string };
+/** `svg` is the finished drawing, `source` what its Copy takes. */
+export type DiagramPreviewSource = { svg: string; source: string };
+
 type OverlayState = {
   imageViewer: { images: ChatImage[]; index: number } | null;
-  tablePreview: { source: string; realSource?: string } | null;
-  /** `svg` is the finished drawing, `source` what its Copy takes. */
-  diagramPreview: { svg: string; source: string } | null;
+  tablePreview: TablePreviewSource | null;
+  diagramPreview: DiagramPreviewSource | null;
 };
 
 export const useChatOverlayStore = create<OverlayState>(() => ({
@@ -64,6 +67,21 @@ export function closeChatOverlays(): void {
   useChatOverlayStore.setState({ imageViewer: null, tablePreview: null, diagramPreview: null });
 }
 
+const staleListeners = new Set<() => void>();
+
+/** For previews drawn outside a chat (`MarkdownBox`): `close` runs when Broadcast mode closes the chat's own. */
+export function onPreviewsStale(close: () => void): () => void {
+  staleListeners.add(close);
+  return () => {
+    staleListeners.delete(close);
+  };
+}
+
+function closeStalePreviews(): void {
+  closeChatOverlays();
+  for (const close of [...staleListeners]) close();
+}
+
 /*
  * CDXC:ScreenshotMode 2026-12-19 WHY: an open preview keeps the text it was opened with, so a table opened before
  * Broadcast mode was turned on elsewhere kept showing its email (Astra seventh check). A preview is closed whenever
@@ -74,8 +92,8 @@ useSyncedEntriesStore.subscribe(() => {
   const next = isBroadcastModeOn();
   if (next === broadcastMode) return;
   broadcastMode = next;
-  closeChatOverlays();
+  closeStalePreviews();
 });
 subscribeMaskGeneration(() => {
-  if (isBroadcastModeOn()) closeChatOverlays();
+  if (isBroadcastModeOn()) closeStalePreviews();
 });

@@ -150,6 +150,12 @@ export function keepUnsavedDraft(
   trim();
 }
 
+/** Whether an unsaved draft is waiting locally for this page (passive; never opens a connection). */
+export async function hasUnsavedDraft(machineId: string, pageId: string): Promise<boolean> {
+  await loaded;
+  return unsavedDrafts.has(draftKey(machineId, pageId));
+}
+
 /**
  * Lets go of the draft kept for a page that has since saved everything itself (the page sheet asks
  * only for a draft it kept from that same page while it was open).

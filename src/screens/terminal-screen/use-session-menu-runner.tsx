@@ -13,10 +13,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { chatMachineLink } from '../../chat/rust/machine-link';
 import {
-  coordinatorEditCommand,
-  coordinatorStatusCommand,
   setSessionWorkLinksCommand,
   workLinkCandidatesCommand,
   type WorkLinkKind,
@@ -25,11 +22,15 @@ import NoticeToast, { type Notice } from '../../components/common/NoticeToast';
 import { runGhostexCli } from '../../components/sessions/cli';
 import { resolveGitHostProvider } from '../../contract/gitProvider';
 import type { GhostexSession } from '../../contract/mobileSummary';
+import {
+  fetchCoordinatorDetails,
+  getCachedCoordinatorDetails,
+  saveCoordinatorDetailsRpc,
+} from '../../coordinators/coordinatorCache';
 import { useInventoryStore } from '../../inventory/store';
-import type { MachineRecord } from '../../machines/store';
+import { machineName, type MachineRecord } from '../../machines/store';
 import { runSessionCommand } from '../../sessions/sessionCommands';
 import CoordinatorDetailsSheet, {
-  parseCoordinatorDetails,
   type CoordinatorDetailsMode,
 } from '../sessions-screen/CoordinatorDetailsSheet';
 import {
@@ -228,30 +229,23 @@ export function useSessionMenuRunner({
 
   let sheetView: ReactNode = null;
   if (sheet.kind === 'coordinatorDetails') {
-    const { machine, session } = sheet;
+    const { machine, session, mode } = sheet;
+    const target = {
+      projectId: session.projectId,
+      sessionId: session.sessionId,
+      globalRef: session.globalRef,
+      title: sessionTitle(session),
+    };
     sheetView = (
       <CoordinatorDetailsSheet
-        mode={sheet.mode}
-        load={async () =>
-          parseCoordinatorDetails((await runGhostexCli(machine, coordinatorStatusCommand(session.globalRef))).json)
-        }
+        key={`${machine.id}:${session.projectId}:${session.sessionId}:${mode}`}
+        mode={mode}
+        knownTitle={target.title}
+        initialDetails={getCachedCoordinatorDetails(machine.id, session.projectId, session.sessionId)}
+        computerName={machineName(machine)}
+        load={() => fetchCoordinatorDetails(machine, target, { includeStandingRules: mode === 'memory' })}
         onSave={async (edit) => {
-          await runGhostexCli(machine, coordinatorEditCommand(session.globalRef, edit));
-          if (edit.standingRules !== undefined) {
-            const answer = await chatMachineLink(machine).rpc(
-              'coordinatorControlPanel',
-              {
-                projectId: session.projectId,
-                sessionId: session.sessionId,
-                op: 'ruleSave',
-                rules: edit.standingRules,
-              },
-              15_000,
-            );
-            if (answer.error !== null) {
-              throw new Error(answer.error.message);
-            }
-          }
+          await saveCoordinatorDetailsRpc(machine, target, edit);
           close();
           notify(COORDINATOR_UPDATED_NOTICE, false);
         }}

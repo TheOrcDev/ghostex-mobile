@@ -1,5 +1,5 @@
 /**
- * Settings › Connection › Crash reports (iOS): the switch that keeps crash reports on the phone, then the reports kept,
+ * Settings › Devices › Crash reports (iOS): the switch that keeps crash reports on the phone, then the reports kept,
  * newest first, each with its time and kind; a report opens on its own screen (CrashReportScreen.tsx). Delete All and
  * turning the switch off while reports are kept ask first, in the app's confirm dialog; both delete every report.
  * While keeping is off the page shows no list. Where the installed app cannot stop keeping reports
@@ -9,7 +9,7 @@
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { logAppEvent } from '../../app/appLog';
 import { describeError, refreshCrashReportList, useCrashReportListStore } from '../../app/crashReports';
@@ -18,7 +18,7 @@ import { CrashReportsSettingsCopy as Copy } from '../../copy/crashReports';
 import { crashKindLabel, crashWhenLabel } from '../../feedback/crashReports';
 import type { RootStackParamList } from '../../navigation/types';
 import { useSettingsStore } from '../../settings/store';
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import {
   answerStep,
@@ -29,7 +29,7 @@ import {
   type CrashReportsDialog,
   type CrashReportsStep,
 } from './crashReportsFlow';
-import { Caption, LinkRow, NoticeCard, SectionHeader, SettingsScreenLayout, ToggleRow } from './SettingsControls';
+import { LinkRow, NoticeCard, SectionHeader, SettingsGroup, SettingsScreenLayout, ToggleRow } from './SettingsControls';
 
 /** How long a failure note stays under the switch, as long as the Share button's "Couldn't share". */
 const FAILURE_NOTE_MS = 3000;
@@ -103,14 +103,14 @@ export default function CrashReportsPage() {
   return (
     <SettingsScreenLayout>
       {kept === null ? null : (
-        <>
+        <SettingsGroup>
           <ToggleRow
             label={Copy.keep}
+            help={[Copy.keepCaption, Copy.limitCaption]}
             value={kept}
             onValueChange={(next) => take(keepSwitchStep(next, reports.length))}
           />
-          <Caption>{Copy.keepCaption}</Caption>
-        </>
+        </SettingsGroup>
       )}
       {failed ? <NoticeCard title="Couldn't delete every report" detail="The ones listed are still on this phone." /> : null}
       {status === 'failed' ? (
@@ -122,21 +122,22 @@ export default function CrashReportsPage() {
       ) : reports.length > 0 ? (
         <>
           <SectionHeader title={Copy.savedHeader} />
-          {reports.map((report) => {
-            const kind = crashKindLabel(report.kind);
-            const when = crashWhenLabel(report);
-            const range = report.period !== undefined;
-            return (
-              <LinkRow
-                key={report.id}
-                title={when}
-                description={Copy.rowKind(kind, range)}
-                accessibilityLabel={Copy.rowLabel(kind, when, range)}
-                onPress={() => navigation.navigate('CrashReport', { id: report.id })}
-              />
-            );
-          })}
-          <Caption>{Copy.limitCaption}</Caption>
+          <SettingsGroup>
+            {reports.map((report) => {
+              const kind = crashKindLabel(report.kind);
+              const when = crashWhenLabel(report);
+              const range = report.period !== undefined;
+              return (
+                <LinkRow
+                  key={report.id}
+                  title={when}
+                  description={Copy.rowKind(kind, range)}
+                  accessibilityLabel={Copy.rowLabel(kind, when, range)}
+                  onPress={() => navigation.navigate('CrashReport', { id: report.id })}
+                />
+              );
+            })}
+          </SettingsGroup>
           <Pressable
             accessibilityRole="button"
             disabled={busy}
@@ -165,10 +166,10 @@ const createStyles = (appearance: Appearance) =>
     // The empty, kept-off and unreadable list: one muted card where the list would stand.
     note: {
       padding: 12,
-      borderRadius: GhostexRadii.row,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
       color: appearance.muted,
       fontSize: 14,
       overflow: 'hidden',

@@ -566,3 +566,15 @@ export function isCoordinatorWorker(session: {
   if (session.isSubworker) return true;
   return session.coordinatorSessionId.length > 0 || session.startedByCoordinator === true;
 }
+
+/**
+ * Whether the search leaves an open session out: every worker, and a coordinator that is another coordinator's thread.
+ *
+ * CDXC:QuickAccess 2026-12-26 DECISION: User: "We need to take out workers from command K search. Workers should never
+ * appear there ... also sub-workers ... Only top-level coordinators and sessions."
+ * SEE-ALSO: server/src/coordinators/user_lists.rs in the main repo (`left_out_of_search`), which leaves the closed ones
+ * and their messages out; packages/gx-core/src/sidebar_view/view.rs (`SessionRow::is_users_own`), the desktop's twin.
+ */
+export function isLeftOutOfSearch(session: Parameters<typeof isCoordinatorWorker>[0]): boolean {
+  return isCoordinatorWorker(session) || (session.isCoordinator && session.coordinatorSessionId.length > 0);
+}

@@ -265,7 +265,7 @@ const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.page,
     },
     content: {
       paddingHorizontal: 16,

@@ -31,6 +31,9 @@ export type ShareItem = {
   passcode?: string;
   pageId?: string;
   port?: number;
+  /** Nobody can open the link right now, and why (older computers never say so). */
+  offline?: boolean;
+  offlineReason?: string;
 };
 
 export type SharingConfig = {

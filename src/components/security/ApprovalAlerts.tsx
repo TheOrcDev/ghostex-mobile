@@ -15,6 +15,7 @@ import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import { dismissApprovalAlert, pruneLapsedApprovalAlerts, useApprovalAlerts } from '../../security/approvalAlerts';
 import { plainAsk } from '../../security/plainAsk';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import PairingCode from './PairingCode';
 
 export default function ApprovalAlerts() {
   const alerts = useApprovalAlerts((state) => state.alerts);
@@ -47,15 +48,7 @@ export default function ApprovalAlerts() {
         <Text style={styles.body}>
           <Masked text={ask?.question ?? alert.request.summary} />
         </Text>
-        {ask?.pin !== undefined ? (
-          <Text style={styles.words}>
-            <Masked text={`PIN: ${ask.pin}`} />
-          </Text>
-        ) : ask !== null && ask.words.length > 0 ? (
-          <Text style={styles.words}>
-            <Masked text={ask.words.join(' · ')} />
-          </Text>
-        ) : null}
+        <PairingCode pin={ask?.pin} words={ask?.words} size="card" />
         {live.length > 1 && <Text style={styles.more}>{ApprovalAlertCopy.more(live.length - 1)}</Text>}
         <View style={styles.buttons}>
           <Pressable
@@ -97,7 +90,6 @@ function createStyles(appearance: Appearance) {
     },
     title: { fontSize: 15, fontWeight: '600', color: appearance.foreground },
     body: { fontSize: 14, lineHeight: 19, color: appearance.foreground },
-    words: { fontSize: 18, lineHeight: 24, fontWeight: '700', color: appearance.foreground, textAlign: 'center' },
     more: { fontSize: 12, lineHeight: 16, color: appearance.muted },
     buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
     button: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, backgroundColor: appearance.neutralFill },

@@ -12,7 +12,8 @@ import { clampUnsendSeconds, setUnsendOn, setUnsendSeconds, unsendOn, unsendSeco
 import { useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
 import { useAppearance } from '../../theme/useAppearance';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
-import { Caption, ToggleRow, useRowStyle, useSettingsStyles } from './SettingsControls';
+import { useRowHelp } from './rowHelp';
+import { ToggleRow, useRowStyle, useSettingsStyles } from './SettingsControls';
 
 export function UnsendRows() {
   const on = useSyncedEntriesStore(unsendOn);
@@ -20,6 +21,7 @@ export function UnsendRows() {
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const row = useRowStyle();
+  const { button, sheet } = useRowHelp('Unsend for', 'How many seconds a message waits before the agent gets it, from 1 to 60.');
   const [draft, setDraft] = useState(String(seconds));
   useEffect(() => setDraft(String(seconds)), [seconds]);
   const save = () => {
@@ -30,16 +32,26 @@ export function UnsendRows() {
   };
   return (
     <>
-      <ToggleRow label="Unsend" value={on} onValueChange={setUnsendOn} />
-      <Caption>
-        Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it
-        back in the chat box. Answers to an agent's question go right away. Syncs with your computers.
-      </Caption>
+      <ToggleRow
+        label="Unsend"
+        help={[
+          'Every message you send waits a few seconds before the agent gets it. Tap the arrow beside the message to get it back in the chat box.',
+          "Answers to an agent's question go right away. Syncs with your computers.",
+        ]}
+        value={on}
+        onValueChange={setUnsendOn}
+      />
       {on ? (
         <>
           <SettingsSearchAnchor label="Unsend for">
             <View style={row}>
-              <Text style={styles.rowLabel}>{t('Unsend for')}</Text>
+              <View style={styles.labelLine}>
+                <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.dependent}>
+                  ↳
+                </Text>
+                <Text style={styles.labelText}>{t('Unsend for')}</Text>
+                {button}
+              </View>
               <TextInput
                 keyboardAppearance={appearance.light ? 'light' : 'dark'}
                 accessibilityLabel={t('Unsend for')}
@@ -60,7 +72,7 @@ export function UnsendRows() {
               <Text style={[styles.rowLabel, local.unit, { color: appearance.muted }]}>{t('seconds')}</Text>
             </View>
           </SettingsSearchAnchor>
-          <Caption>How many seconds a message waits before the agent gets it, from 1 to 60.</Caption>
+          {sheet}
         </>
       ) : null}
     </>

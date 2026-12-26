@@ -293,6 +293,19 @@ export function resolveAgentArtId(agentIcon?: string, agentName?: string): Agent
   return resolveAgentIconId(agentIcon, agentName);
 }
 
+/** The logo's own tint, made for a dark surface (the Live Activity and the widgets are always dark). */
 export function agentIconTint(iconId: AgentArtId): string {
   return iconId === 'claude-cloud' ? '#D67556' : AGENT_ICON_TINTS[iconId];
+}
+
+/** The logos drawn in white or almost white. */
+const WHITE_TINTS = new Set(['#FFFFFF', '#FAFAFA', '#EDECEC']);
+
+/**
+ * The logo's colour in the app: its own tint, except that a white logo (Codex, Copilot, Cursor) takes the text colour
+ * on a light theme, where white can't be seen (desktop `agent_logo_color`, agents_hub/widgets.rs).
+ */
+export function agentIconColor(iconId: AgentArtId, light: boolean, foreground: string): string {
+  const tint = agentIconTint(iconId);
+  return light && WHITE_TINTS.has(tint) ? foreground : tint;
 }

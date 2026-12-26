@@ -12,7 +12,7 @@ import { claudeCloudTakesTask } from '../../contract/claudeCloud';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { useMachinesStore, type MachineRecord } from '../../machines/store';
-import { useTerminalStore, type TerminalTab } from '../../terminal/sessions';
+import { attachSessionKey, useTerminalStore, type TerminalTab } from '../../terminal/sessions';
 
 /** Which Agent Actions surface (if any) is on top of the terminal screen. */
 export type AgentOverlay =
@@ -175,8 +175,25 @@ export function sessionOpensInChatView(sessionKey: string, session: GhostexSessi
  */
 export function sessionProjectIdFor(tab: TerminalTab | null, summary: GhostexMobileSummary | null | undefined): string {
   if (tab === null || tab.ghostexSessionId === undefined) return '';
+  const held = heldProjects.get(attachSessionKey(tab.machineId, tab.ghostexSessionId));
+  if (held !== undefined) return held;
   const session = summary?.sessions.find((entry) => entry.sessionId === tab.ghostexSessionId);
   return session?.projectId ?? tab.ghostexProjectId ?? '';
+}
+
+const heldProjects = new Map<string, string>();
+
+/**
+ * Shows a chat in `projectId`, whatever its computer lists, until the returned function is called.
+ *
+ * CDXC:Drafts 2026-12-26 WHY: while a new chat's move is not known yet, the list can already have it in its new project. The screen then closed the chat that holds the message and opened an empty one, and the message went to the closed one.
+ */
+export function holdSessionProject(machineId: string, sessionId: string, projectId: string): () => void {
+  const key = attachSessionKey(machineId, sessionId);
+  heldProjects.set(key, projectId);
+  return () => {
+    heldProjects.delete(key);
+  };
 }
 
 /**

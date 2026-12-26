@@ -12,17 +12,17 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { MASK_SHORT_DOTS } from '../../broadcast/mask';
 import { maskScreenTextAsync, useWasmMaskedTexts } from '../../broadcast/wasmMask';
+import { AppSwitch } from '../../components/common/AppSwitch';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
+import PairingCode from '../../components/security/PairingCode';
 import { EditMachineCopy } from '../../copy/machines';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { machineDisplayLabel, machineName, type MachineRecord } from '../../machines/store';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
-import { useAppearance } from '../../theme/useAppearance';
 import { useFormStyles } from './styles';
 import { showAlert } from '../../components/common/dialog/alert';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
@@ -81,11 +81,7 @@ export function serverLinkLine(
 ): string {
   const copy = EditMachineCopy.serverLinks;
   if (row.state === 'pairing') {
-    if (row.pin !== undefined) return copy.waitingPin(row.name, broadcastMode ? MASK_SHORT_DOTS : row.pin);
-    const words = broadcastMode
-      ? `${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS} · ${MASK_SHORT_DOTS}`
-      : row.words.join(' · ');
-    return copy.waiting(row.name, words);
+    return row.pin !== undefined ? copy.waitingPin(row.name) : copy.waiting(row.name);
   }
   if (row.state === 'ended') {
     return copy.ended(broadcastMode && row.error !== null ? maskError(row.error) : row.error);
@@ -100,7 +96,6 @@ export function serverLinkLine(
 export default function ServerLinksSection({ machine, reachable }: { machine: MachineRecord; reachable: boolean }) {
   const formStyles = useFormStyles();
   const broadcastMode = useBroadcastMode();
-  const appearance = useAppearance();
   const copy = EditMachineCopy.serverLinks;
   const [rows, setRows] = useState<ServerLinkRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -174,6 +169,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
             <View style={formStyles.rowMain}>
               <Text style={formStyles.rowLabel}>{row.name}</Text>
               <Text style={formStyles.rowDetail}>{serverLinkLine(row, machineName(machine), broadcastMode, maskLinkError)}</Text>
+              {row.state === 'pairing' && <PairingCode pin={row.pin} words={row.words} size="small" />}
             </View>
           );
           return (
@@ -202,13 +198,7 @@ export default function ServerLinksSection({ machine, reachable }: { machine: Ma
                   style={formStyles.row}
                 >
                   <Text style={[formStyles.rowLabel, formStyles.rowMain]}>{copy.access}</Text>
-                  <Switch
-                    value={row.agentAccess}
-                    onValueChange={toggle}
-                    disabled={busy !== null}
-                    trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-                    thumbColor={appearance.foreground}
-                  />
+                  <AppSwitch value={row.agentAccess} onValueChange={toggle} disabled={busy !== null} />
                 </SwitchRow>
               )}
               {(!settled || expanded) && (

@@ -6,6 +6,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { chatIsLightNow } from '../chat/native/transcript/theme';
 import { DocsCopy } from '../copy';
 import { openComputerFile } from '../docs/openComputerFile';
+import { openChatLink } from '../links/chatLink';
 import type { RootStackParamList } from '../navigation/types';
 import { classifyMachineLink, withPageTheme } from './machineLinks';
 import { showAlert } from '../components/common/dialog/alert';
@@ -31,6 +32,8 @@ export function useOpenMachineLink() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return useCallback(
     (machineId: string, url: string, options: OpenMachineLinkOptions = {}): void => {
+      // A chat's copied link opens that chat here, not the website's page.
+      if (openChatLink(url)) return;
       const link = classifyMachineLink(url);
       if (link.kind === 'file') {
         openComputerFile(navigation, machineId, link.path, {

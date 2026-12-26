@@ -2,8 +2,7 @@
  * Options sheets (`…`) for Freefall and Voice Agent inside `VoiceAgentDock`.
  */
 
-import { Modal } from 'react-native';
-
+import Modal from '../../components/common/AppModal';
 import { CheckGlyph } from '../../components/onboarding/SetupIcons';
 import { RemoteScreenVoiceCopy } from '../../copy/remoteScreen';
 import type { Appearance } from '../../theme/useAppearance';

@@ -25,7 +25,7 @@ import {
 } from '../../../settings/agentsHub';
 import { useAppearance } from '../../../theme/useAppearance';
 import { SettingsSection } from '../SectionBoundary';
-import { Caption, ChoiceRow, NoticeCard, SectionHeader } from '../SettingsControls';
+import { Caption, ChoiceRow, NoticeCard, SectionHeader, SettingsGroup } from '../SettingsControls';
 import {
   AgentLogo,
   agentNamed,
@@ -190,89 +190,94 @@ export function SkillView({ name }: { name: string }) {
 
       <SettingsSection name="settings:agentsHub:skill:mode">
         <SectionHeader title={AgentsHubCopy.whenUsed} />
-        {(['auto', 'typed', 'off'] as const).map((mode) => (
-          <ChoiceRow
-            key={mode}
-            label={
-              mode === 'auto'
-                ? AgentsHubCopy.whenFits
-                : mode === 'typed'
-                  ? AgentsHubCopy.whenTyped(skill.name)
-                  : AgentsHubCopy.whenOff
-            }
-            selected={!varies && skill.mode === mode}
-            onPress={() => {
-              if (varies || skill.mode !== mode) void choose(mode);
-            }}
-          />
-        ))}
+        <SettingsGroup>
+          {(['auto', 'typed', 'off'] as const).map((mode) => (
+            <ChoiceRow
+              key={mode}
+              label={
+                mode === 'auto'
+                  ? AgentsHubCopy.whenFits
+                  : mode === 'typed'
+                    ? AgentsHubCopy.whenTyped(skill.name)
+                    : AgentsHubCopy.whenOff
+              }
+              selected={!varies && skill.mode === mode}
+              onPress={() => {
+                if (varies || skill.mode !== mode) void choose(mode);
+              }}
+            />
+          ))}
+        </SettingsGroup>
         {saving !== null ? <ActivityIndicator color={appearance.muted} /> : null}
         {varies ? <Caption>{AgentsHubCopy.varies(variesLine(copies, names))}</Caption> : null}
         {keepIt.length > 0 ? <Caption>{AgentsHubCopy.cantTurnOff(joinNames(keepIt))}</Caption> : null}
       </SettingsSection>
 
       <SettingsSection name="settings:agentsHub:skill:who">
-        <SectionHeader title={AgentsHubCopy.whoHasIt} />
-        <Caption>{AgentsHubCopy.expected}</Caption>
-        {shownCopies.map((copy) => {
-          const agent = hub.agents.find((candidate) => candidate.id === copy.agentId);
-          return (
+        <SectionHeader title={AgentsHubCopy.whoHasIt} help={AgentsHubCopy.expected} />
+        <SettingsGroup>
+          {shownCopies.map((copy) => {
+            const agent = hub.agents.find((candidate) => candidate.id === copy.agentId);
+            return (
+              <HubRow
+                key={copy.agentId}
+                lead={<AgentLogo icon={agent?.icon ?? copy.agentId} />}
+                title={names(copy.agentId)}
+                value={copyLabel(copy, names, varies)}
+                trailing={
+                  copy.differs ? (
+                    <HubButton
+                      label={AgentsHubCopy.compare}
+                      compact
+                      onPress={() => open({ kind: 'compare', name: skill.name, agentId: copy.agentId })}
+                    />
+                  ) : undefined
+                }
+                onLongPress={() => agentMenu(copy)}
+              />
+            );
+          })}
+          {shownCopies.length < copies.length ? (
             <HubRow
-              key={copy.agentId}
-              lead={<AgentLogo icon={agent?.icon ?? copy.agentId} />}
-              title={names(copy.agentId)}
-              value={copyLabel(copy, names, varies)}
-              trailing={
-                copy.differs ? (
-                  <HubButton
-                    label={AgentsHubCopy.compare}
-                    compact
-                    onPress={() => open({ kind: 'compare', name: skill.name, agentId: copy.agentId })}
-                  />
-                ) : undefined
-              }
-              onLongPress={() => agentMenu(copy)}
+              title={AgentsHubCopy.moreAgents(copies.length - shownCopies.length)}
+              description={joinNames(copies.slice(shownCopies.length).map((copy) => names(copy.agentId)))}
+              chevron
+              onPress={() => setAllAgents(true)}
             />
-          );
-        })}
-        {shownCopies.length < copies.length ? (
-          <HubRow
-            title={AgentsHubCopy.moreAgents(copies.length - shownCopies.length)}
-            description={joinNames(copies.slice(shownCopies.length).map((copy) => names(copy.agentId)))}
-            chevron
-            onPress={() => setAllAgents(true)}
-          />
-        ) : null}
+          ) : null}
+        </SettingsGroup>
       </SettingsSection>
 
       {files.length > 0 ? (
         <SettingsSection name="settings:agentsHub:skill:files">
           <SectionHeader title={AgentsHubCopy.files} />
-          {files.map((file) => (
-            <HubRow
-              key={file.path}
-              title={file.relative}
-              chevron
-              onPress={() =>
-                open({
-                  kind: 'editor',
-                  path: file.path,
-                  title: `${skill.name}/${file.relative}`,
-                  strip:
-                    copies.length > 0
-                      ? skillStrip(whoHasIt(skill, hub.agents, Number.POSITIVE_INFINITY), copies)
-                      : null,
-                })
-              }
-              onLongPress={() =>
-                setMenu({
-                  title: file.relative,
-                  subtitle: file.path,
-                  items: [{ key: 'copy', label: AgentsHubCopy.copyPath, onPress: () => copyPath(file.path) }],
-                })
-              }
-            />
-          ))}
+          <SettingsGroup>
+            {files.map((file) => (
+              <HubRow
+                key={file.path}
+                title={file.relative}
+                chevron
+                onPress={() =>
+                  open({
+                    kind: 'editor',
+                    path: file.path,
+                    title: `${skill.name}/${file.relative}`,
+                    strip:
+                      copies.length > 0
+                        ? skillStrip(whoHasIt(skill, hub.agents, Number.POSITIVE_INFINITY), copies)
+                        : null,
+                  })
+                }
+                onLongPress={() =>
+                  setMenu({
+                    title: file.relative,
+                    subtitle: file.path,
+                    items: [{ key: 'copy', label: AgentsHubCopy.copyPath, onPress: () => copyPath(file.path) }],
+                  })
+                }
+              />
+            ))}
+          </SettingsGroup>
         </SettingsSection>
       ) : null}
 

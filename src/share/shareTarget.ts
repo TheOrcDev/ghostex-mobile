@@ -11,6 +11,7 @@ import { AppState, Linking } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import { navigateWhenReady, navigationRef } from '../app/deepLinks';
+import { openSheetPage } from '../components/common/AppModal';
 import { receiveShared } from './shareInbox';
 
 /** The link the iPhone's share extension opens Ghostex with (plugins/withShareExtension.js). */
@@ -35,8 +36,10 @@ function readShared(): Promise<void> {
       if (items.length === 0) return;
       receiveShared(items);
       navigateWhenReady(() => {
-        // The picker already open shows the new share (the inbox replaced it).
-        if (navigationRef.getCurrentRoute()?.name !== 'ShareToChat') navigationRef.navigate('ShareToChat');
+        // The picker already open shows the new share (the inbox replaced it). Without a computer there is no picker.
+        if (navigationRef.getCurrentRoute()?.name === 'ShareToChat') return;
+        if (navigationRef.getRootState()?.routeNames.includes('ShareToChat') !== true) return;
+        openSheetPage(() => navigationRef.navigate('ShareToChat'));
       });
     } catch {
       // A build without the share target, or a share that could not be read: nothing to show.

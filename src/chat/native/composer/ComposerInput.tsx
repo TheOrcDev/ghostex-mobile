@@ -45,6 +45,7 @@ import { insertedRun, isLongPaste, LONG_PASTE_BYTES } from '../../rust/longPaste
 import { uploadTokenOfPath, type UploadTokenState } from '../../rust/uploadTokens';
 import type { RustChat } from '../../rust/useRustChat';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { createKeyboardTakeOver } from './keyboardTakeOver';
 import { CHIP_ICON_FAMILY, CHIP_IMAGE_ICON, useChipIconFont } from './chipIconFont';
 import {
   draftOffset,
@@ -63,6 +64,8 @@ import { diffEdit, type ComposerReference } from './references';
 
 export type ComposerInputHandle = {
   focus(): void;
+  /** Focuses the field in the place of another screen's field that had the keyboard. */
+  takeKeyboardOver(): void;
   blur(): void;
   /** Types a character at the caret (replacing a selection), as the keyboard would: the picker its key opens follows. */
   insertAtCaret(character: string): void;
@@ -174,6 +177,8 @@ export const ComposerInput = forwardRef<
     maxHeight: number;
     /** The expanded box (More actions' Expand): the field stands this tall even when the draft is short. */
     minHeight?: number;
+    /** Room kept free right of the text, inside the field, so its scroll bar stays at the field's edge. */
+    rightRoom: number;
     onTextChange: (text: string) => void;
     onCaret: (caret: number) => void;
     /** Images the keyboard inserted or Paste put in (`GhostexImageIntakeView`, Android). */
@@ -204,6 +209,7 @@ export const ComposerInput = forwardRef<
     placeholder,
     maxHeight,
     minHeight,
+    rightRoom,
     onTextChange,
     onCaret,
     onImages,
@@ -281,8 +287,12 @@ export const ComposerInput = forwardRef<
   const fieldModel = useRef<ChipText | null>(null);
   const pushGeneration = useRef(0);
 
+  const [takeOver] = useState(createKeyboardTakeOver);
+  useEffect(() => takeOver.stop, [takeOver]);
+
   useImperativeHandle(ref, () => ({
     focus: () => field.current?.focus(),
+    takeKeyboardOver: () => takeOver.start(() => field.current),
     blur: () => field.current?.blur(),
     insertAtCaret: (character) => {
       const current = textRef.current.draft;
@@ -311,10 +321,10 @@ export const ComposerInput = forwardRef<
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = Keyboard.addListener('keyboardDidHide', () => {
-      if (field.current?.isFocused() === true) field.current.blur();
+      if (!takeOver.closing() && field.current?.isFocused() === true) field.current.blur();
     });
     return () => subscription.remove();
-  }, []);
+  }, [takeOver]);
 
   const live = parsedFor === draft ? references : parse(draft);
   const broadcastMode = useBroadcastMode();
@@ -665,7 +675,7 @@ export const ComposerInput = forwardRef<
           style={[
             styles.input,
             PIECE_LINES && children !== null ? null : styles.line,
-            { maxHeight, ...(minHeight !== undefined ? { minHeight } : {}) },
+            { maxHeight, paddingRight: rightRoom, ...(minHeight !== undefined ? { minHeight } : {}) },
           ]}
           {...TEXT_DROPS}
         >
@@ -679,7 +689,7 @@ export const ComposerInput = forwardRef<
     <View>
       {field_}
       {firstHintLine !== null ? (
-        <Text style={[styles.hint, { color: P.placeholder }]} numberOfLines={1} pointerEvents="none">
+        <Text style={[styles.hint, { color: P.placeholder, right: rightRoom }]} numberOfLines={1} pointerEvents="none">
           {firstHintLine}
         </Text>
       ) : null}
@@ -773,7 +783,7 @@ const useStyles = themedStyles((P) => ({
     minHeight: 24,
     paddingTop: 2,
     paddingBottom: 2,
-    paddingHorizontal: 0,
+    paddingLeft: 0,
   },
   // The field's line height: on the field itself, or on Android with chips on each piece of its text (`PIECE_LINES`).
   line: { lineHeight: 21 },

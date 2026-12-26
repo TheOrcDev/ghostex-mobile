@@ -1,17 +1,17 @@
 /**
- * Settings › Connection › Crash reports: the row under Logs, the list of the reports kept on this phone, one report
+ * Settings › Devices › Crash reports: the row under Logs, the list of the reports kept on this phone, one report
  * with Copy, Share and Delete, and keeping them switched off. Kept apart from src/copy.ts so that file stays under the
  * size limit; the same rules apply (no em dashes, the card rule for notices).
  */
 
 import { localized } from '../i18n';
 export const CrashReportsSettingsCopy = localized({
-  /** Settings › Connection › Troubleshooting, under Logs, and the page's title. */
+  /** Settings › Devices › Troubleshooting, under Logs, and the page's title. */
   title: 'Crash reports',
   rowDescription: 'Saved when Ghostex closed unexpectedly. Copy, share or delete them.',
   pageIntro: 'What Ghostex saved on this phone when it closed unexpectedly.',
-  /** Settings › Connection's one-line intro while the page has the row. */
-  connectionIntro: 'Your computers, their routes, reconnecting, memory, logs and crash reports.',
+  /** Settings › Devices's one-line intro while the page has the row. */
+  connectionIntro: 'Your computers, their routes, reconnecting, logs and crash reports.',
   keep: 'Keep crash reports',
   keepCaption: 'Turning this off deletes the saved reports. While it is off, none are saved.',
   savedHeader: 'Saved reports',

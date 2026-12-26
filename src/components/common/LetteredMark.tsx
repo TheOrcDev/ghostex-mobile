@@ -5,6 +5,7 @@
  * CDXC:RemoteMachines 2026-12-24 SEE-ALSO: the user's decision ("exactly same look as that but for machine icons this
  * time") in packages/gx-core/src/computer_letters.rs, and the desktop's one drawing,
  * apps/desktop/src/app/window/native_modal_kit/lettered_mark.rs: the logo at 19 points and 30% under 11 point letters.
+ * A computer's logo is as large as the other icons of its place (ComputerIconGlyph.tsx).
  */
 
 import type { ReactNode } from 'react';

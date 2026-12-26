@@ -19,7 +19,6 @@ import { Platform, Share } from 'react-native';
 import { GhostexNative, type LocalDictation } from '../../../../modules/ghostex-native/src';
 
 import type { MachineConnectionTarget } from '../../../machines/credentials';
-import { machineNameById } from '../../../machines/store';
 import {
   dictationSupported,
   dismissDictation,
@@ -114,7 +113,7 @@ const FOLLOW_MS = 3_000;
 const SHARE_AUDIO = Platform.OS === 'ios';
 
 /**
- * Hex on the chat's computer isn't ready: the row's button opens Voice settings, where Install Hex
+ * Hex on the chat's computer isn't ready: the row's button opens Dictation settings, where Install Hex
  * and the steps are.
  *
  * CDXC:Dictate 2026-11-08 DECISION: User (Q1709): our local engine is gone and Hex is the recommended engine, used for the phone's dictation too (the computer transcribes). Supersedes the Download (0.72 GB) button that fetched the local model.
@@ -162,7 +161,7 @@ export function useDictation(
   chat: DictationChat,
 ) {
   const { dispatch, targets } = chat;
-  /** "Dictate on this phone" (Settings › Voice): the phone's recognizer types the words, not the computer. */
+  /** "Dictate on this phone" (Settings › Dictation): the phone's recognizer types the words, not the computer. */
   const onPhone = usePhoneDictationStore((state) => state.enabled);
   const [available, setAvailable] = useState(
     () =>
@@ -759,7 +758,7 @@ export function useDictation(
   /** What Transcribe previous would take, asked fresh (for the long-press menu). */
   const previous = useCallback(async () => (machine === null ? null : latestUntranscribed(machine)), [machine]);
 
-  /** The sheet's Use this phone: Dictate on this phone goes on (Settings › Voice) and the microphone listens at once. */
+  /** The sheet's Use this phone: Dictate on this phone goes on (Settings › Dictation) and the microphone listens at once. */
   const dictateOnPhone = useCallback(async () => {
     setChoices(false);
     await setPhoneDictation(true);

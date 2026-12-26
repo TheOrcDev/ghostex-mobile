@@ -1,7 +1,7 @@
 /**
- * Settings › Interface › Terminal palette in dark mode / in light mode: the palette the terminal draws with in that
- * appearance (`terminalGhosttyTheme` / `terminalGhosttyLightTheme`), from the Mac's bundled list plus this phone's
- * private imports. A filter narrows the list; a saved name the phone does not carry stays listed first, as on the Mac.
+ * Settings › Themes › Terminal palette in dark mode / in light mode: the palette the terminal draws with in that
+ * appearance (`terminalGhosttyTheme` / `terminalGhosttyLightTheme`), from the computer's bundled list plus this phone's
+ * private imports. A filter narrows the list; a saved name the phone does not carry stays listed first, as there.
  * The list holds a couple of hundred palettes, so it is one virtualised list with the caption and filter as its
  * header: only the rows near the screen are built. Like every Settings page it keeps the focused filter above the
  * keyboard and a readable column clear of the side bar; half folded like a laptop the list runs across the fold, its
@@ -20,6 +20,7 @@ import { useSettingsStore } from '../../settings/store';
 import { patchThemeSettings } from '../../settingsSync/settingsSync';
 import { terminalPaletteLabel, terminalPaletteNames } from '../../theme/terminalPalettes';
 import { useAppearance } from '../../theme/useAppearance';
+import { ImportGhosttyThemeRow } from './ImportGhosttyThemeRow';
 import { SettingsSection } from './SectionBoundary';
 import { Caption, ChoiceRow, READABLE_COLUMN, SettingsPageEdgesContext, useSettingsStyles } from './SettingsControls';
 import { useAppearanceHeader } from './useAppearanceHeader';
@@ -61,7 +62,7 @@ export default function TerminalPalettePage({ dark }: { dark: boolean }) {
 
   const header = (
     <View style={local.header}>
-      <Caption>{`The colours the terminal draws with in ${dark ? 'dark' : 'light'} mode.`}</Caption>
+      <ImportGhosttyThemeRow />
       <TextInput
         accessibilityLabel="Filter palettes"
         autoCapitalize="none"

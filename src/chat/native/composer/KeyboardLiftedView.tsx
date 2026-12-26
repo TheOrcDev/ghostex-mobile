@@ -45,6 +45,7 @@ const FLUSH_MIN_BOTTOM = 4;
 export function KeyboardLiftedView({
   style,
   padBelow = true,
+  floating = false,
   children,
 }: {
   style?: StyleProp<ViewStyle>;
@@ -53,14 +54,16 @@ export function KeyboardLiftedView({
    * chat box's dock, whose background then reaches the screen's edge or the keyboard).
    */
   padBelow?: boolean;
+  /** With `padBelow` false: the last row is a rounded box, which keeps its distance from the keyboard and the screen's edge. */
+  floating?: boolean;
   /** A function child gets the padding below it (the lift or the inset) in the render it changes. */
   children: ReactNode | ((bottom: number) => ReactNode);
 }) {
   const insets = useSafeAreaInsets();
   const anchor = useRef<ViewInstance>(null);
   const { inset, onAnchorLayout } = useKeyboardInset(anchor);
-  const keyboardGap = padBelow ? KEYBOARD_GAP : FLUSH_KEYBOARD_GAP;
-  const minBottom = padBelow ? MIN_BOTTOM : FLUSH_MIN_BOTTOM;
+  const keyboardGap = padBelow || floating ? KEYBOARD_GAP : FLUSH_KEYBOARD_GAP;
+  const minBottom = padBelow || floating ? MIN_BOTTOM : FLUSH_MIN_BOTTOM;
   // In the laptop pose the lift ends at the fold's top: keep the knick's clearance there.
   const gap = useLaptopFold() === null ? keyboardGap : LAPTOP_CLEAR;
   // Android reports the keyboard only while it is up (`keyboardDidShow` to `keyboardDidHide`).

@@ -5,16 +5,15 @@
  * the person keeps theirs or takes the computer's. Leaving with unsaved changes asks first (the page does that).
  */
 
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { create } from 'zustand';
 
 import { Glyph } from '../../../chat/native/cards/icons';
 import { showToast } from '../../../components/common/appToast';
 import BroadcastCover from '../../../components/common/BroadcastCover';
-import { useTwoColumns } from '../../../components/common/verticalBar/VerticalBarArea';
 import { AgentsHubCopy } from '../../../copy/agentsHub';
 import { t } from '../../../i18n';
 import type { RootStackParamList } from '../../../navigation/types';
@@ -29,6 +28,11 @@ type HeaderSave = { disabled: boolean; busy: boolean; onPress: () => void } | nu
 
 /** The editor's Save, which the page's header draws (its `headerRight`, or its title row in two columns). */
 const useHubHeader = create<{ save: HeaderSave }>(() => ({ save: null }));
+
+/** Whether the editor is open, so the page's header shows its Save (settingsPageHeader.tsx). */
+export function useAgentsHubSaving(): boolean {
+  return useHubHeader((state) => state.save !== null);
+}
 
 /** Settings › Agents Hub's header button: Save while the editor is open, nothing otherwise. */
 export function AgentsHubHeaderButton() {
@@ -74,8 +78,6 @@ export function EditorView({ path, title, strip }: { path: string; title: string
   const { machine, projectPath, reload, setDirty } = useHub();
   const appearance = useAppearance();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const route = useRoute();
-  const twoColumns = useTwoColumns();
   const [state, setState] = useState<EditorState>({ kind: 'loading' });
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
@@ -153,13 +155,6 @@ export function EditorView({ path, title, strip }: { path: string; title: string
     useHubHeader.setState({ save: { disabled: !canSave, busy: saving, onPress: () => saveNow.current() } });
   }, [canSave, saving]);
   useEffect(() => () => useHubHeader.setState({ save: null }), []);
-
-  // One column: the stack header carries Save. Two columns draw it in the page's title row (SettingsPageScreen).
-  useLayoutEffect(() => {
-    if (route.name !== 'SettingsPage' || twoColumns) return undefined;
-    navigation.setOptions({ headerRight: () => <AgentsHubHeaderButton /> });
-    return () => navigation.setOptions({ headerRight: undefined });
-  }, [navigation, route.name, twoColumns]);
 
   return (
     <>
@@ -241,7 +236,7 @@ export function EditorView({ path, title, strip }: { path: string; title: string
               accessibilityLabel={title}
               style={[
                 styles.editor,
-                { color: appearance.foreground, backgroundColor: appearance.input, borderColor: appearance.border },
+                { color: appearance.foreground, backgroundColor: appearance.field, borderColor: appearance.border },
               ]}
             />
           )}

@@ -25,6 +25,7 @@ import { useAppearance } from '../../theme/useAppearance';
 import {
   Caption,
   LinkRow,
+  NoticeCard,
   READABLE_COLUMN,
   SettingsPageEdgesContext,
   SettingsScreenLayout,
@@ -45,6 +46,8 @@ export function NoticesStatus({
 }) {
   const appearance = useAppearance();
   const settingsStyles = useSettingsStyles();
+  /** The raw error, once asked for. */
+  const [details, setDetails] = useState(false);
   if (state.status === 'loading') {
     return (
       <View style={styles.status} accessibilityLiveRegion="polite">
@@ -54,19 +57,19 @@ export function NoticesStatus({
     );
   }
   return (
-    <View style={settingsStyles.card} accessibilityRole="alert">
-      <Text style={settingsStyles.linkTitle}>{LicencesCopy.loadFailed}</Text>
-      <Text style={settingsStyles.linkDescription} selectable>
-        <Masked text={state.message} />
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        style={({ pressed }) => [settingsStyles.row, pressed && settingsStyles.rowPressed]}
-        onPress={retry}
-      >
-        <Text style={settingsStyles.cardLabel}>{LicencesCopy.retry}</Text>
-      </Pressable>
-    </View>
+    <NoticeCard
+      tone="error"
+      title={LicencesCopy.loadFailed}
+      detail={LicencesCopy.loadFailedDetail}
+      action={{ label: LicencesCopy.retry, onPress: retry }}
+      secondaryAction={details ? null : { label: LicencesCopy.details, onPress: () => setDetails(true) }}
+    >
+      {details ? (
+        <Text style={settingsStyles.linkDescription} selectable>
+          <Masked text={state.message} />
+        </Text>
+      ) : null}
+    </NoticeCard>
   );
 }
 
@@ -114,7 +117,7 @@ export default function LicencesPage() {
   const header = (
     <View style={styles.header}>
       <Text style={[styles.intro, { color: appearance.muted }]}>{state.notices.intro}</Text>
-      <View style={[styles.search, { backgroundColor: appearance.input, borderColor: appearance.border }]}>
+      <View style={[styles.search, { backgroundColor: appearance.field, borderColor: appearance.border }]}>
         <SearchGlyph size={16} color={appearance.mutedGlyph} />
         <TextInput
           keyboardAppearance={appearance.light ? 'light' : 'dark'}

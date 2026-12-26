@@ -9,6 +9,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 
 import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { Glyph } from '../../../chat/native/cards/icons';
+import Chevron from '../../../components/common/Chevron';
 import { showToast } from '../../../components/common/appToast';
 import MarkdownBox from '../../../components/common/MarkdownBox';
 import { resolveAgentIconId } from '../../../contract/mobileSummary/agentIcons';
@@ -19,7 +20,7 @@ import type { AgentsHub, HubAgent, HubSkill, HubSkillSource, SkillMode } from '.
 import { GhostexRadii, GhostexStrokeWidth } from '../../../theme/palette';
 import { useAppearance } from '../../../theme/useAppearance';
 import { usageProviderIconColor } from '../../../usage/usageMeters';
-import { useRowStyle, useSettingsStyles } from '../SettingsControls';
+import { useInSettingsGroup, useRowStyle, useSettingsStyles } from '../SettingsControls';
 
 /** Where the page is: Home, or one of the views it opens in place (‹ back returns to the one before). */
 export type HubView =
@@ -168,12 +169,13 @@ export function HubRow({
 }) {
   const styles = useSettingsStyles();
   const row = useRowStyle();
+  const inGroup = useInSettingsGroup();
   const label = [title, description, value].filter(Boolean).join(', ');
   const body = (
     <>
       {lead !== undefined ? <View style={local.lead}>{lead}</View> : null}
       <View style={styles.linkText}>
-        <Text style={description ? styles.linkTitle : styles.cardLabel} numberOfLines={2}>
+        <Text style={description && !inGroup ? styles.linkTitle : styles.cardLabel} numberOfLines={2}>
           {title}
         </Text>
         {description ? (
@@ -188,7 +190,7 @@ export function HubRow({
         </Text>
       ) : null}
       {trailing}
-      {chevron ? <Text style={styles.chevron}>›</Text> : null}
+      {chevron ? <Chevron /> : null}
     </>
   );
   if (onPress === undefined && onLongPress === undefined) {
@@ -339,7 +341,7 @@ export function TextBox({
 }) {
   const appearance = useAppearance();
   return (
-    <View style={[local.box, { borderColor: appearance.border, backgroundColor: appearance.input }]}>
+    <View style={[local.box, { borderColor: appearance.border, backgroundColor: appearance.field }]}>
       {label ? <Text style={[local.boxLabel, { color: appearance.muted }]}>{label}</Text> : null}
       {markdown ? (
         <MarkdownBox text={text} maxHeight={maxHeight} />

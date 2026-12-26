@@ -39,7 +39,7 @@ export default function SshAccessHelpScreen({ route }: Props) {
 const createStyles = (appearance: Appearance) => StyleSheet.create({
   page: {
     flex: 1,
-    backgroundColor: appearance.background,
+    backgroundColor: appearance.page,
   },
   content: {
     padding: 16,

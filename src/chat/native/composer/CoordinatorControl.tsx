@@ -10,8 +10,18 @@ import {
   SettingsRowGroup,
   useSettingsStyles,
 } from '../../../screens/settings/SettingsControls';
-import { Modal, Pressable, ScrollView, type ScrollViewInstance, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Modal from '../../../components/common/AppModal';
 import MarkdownBox from '../../../components/common/MarkdownBox';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import { useKeyboardTop } from '../../../components/common/keyboard/keyboardFrame';
@@ -19,6 +29,13 @@ import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { sessionChatRpc } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { useKnowsAnyFreeComputer } from '../../../machines/anyFreeComputer';
+import { pairingEpoch, samePairing } from '../../../machines/pairingEpoch';
+import {
+  getCachedControlPanel,
+  getDetailsMutationGen,
+  recordControlPanelSnapshot,
+  type StandingRule,
+} from '../../../coordinators/coordinatorCache';
 import { useTranscriptTheme } from '../transcript/theme';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
 
@@ -48,6 +65,7 @@ export type CoordinatorDraft = {
   instructions: string;
   memory: string[];
   firstRequest: string;
+  standingRules?: StandingRule[];
 };
 type Option = { value: string; label: string };
 /** A switch the coordinator or the user changed without a review (`panel set`), newest first. */
@@ -171,6 +189,8 @@ const changeDetail = (c: Change) =>
 
 /** How often an open panel asks whether something changed. */
 const WATCH_EVERY_MS = 3000;
+/** Delay before showing a loading spinner on a cold uncached open so fast reads never flash. */
+const CONTROL_LOADING_DELAY_MS = 250;
 
 function diff(a: unknown, b: unknown, key = ''): string[] {
   if (a === b) return [];
@@ -223,6 +243,7 @@ export function CoordinatorControl({
   const scroll = useRef<ScrollViewInstance>(null);
   const [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
+    [loadingVisible, setLoadingVisible] = useState(false),
     [error, setError] = useState(''),
     [tab, setTab] = useState(0),
     [edit, setEdit] = useState<number | null>(null),
@@ -237,54 +258,138 @@ export function CoordinatorControl({
     [guide, setGuide] = useState(''),
     [worker, setWorker] = useState(''),
     [tryCase, setTry] = useState<number | null>(null);
-  const live = useRef({ busy, page, draft, proposal, edit });
-  live.current = { busy, page, draft, proposal, edit };
+  const mountedRef = useRef(true);
+  const openSeqRef = useRef(0);
+  const pendingRefreshRef = useRef(false);
+  const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const live = useRef({ open, busy, page, draft, proposal, edit, openSeq: openSeqRef.current });
+  live.current = { open, busy, page, draft, proposal, edit, openSeq: openSeqRef.current };
   const knowsAnyFreeComputer = useKnowsAnyFreeComputer(machine, open);
   useHoldAutoReload(open, 'coordinator-control');
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      openSeqRef.current += 1;
+      if (loadingTimerRef.current !== null) {
+        clearTimeout(loadingTimerRef.current);
+        loadingTimerRef.current = null;
+      }
+    };
+  }, []);
   useEffect(() => {
     if (open) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [open, tab, review, edit, error]);
 
+  const clearLoadingTimer = () => {
+    if (loadingTimerRef.current !== null) {
+      clearTimeout(loadingTimerRef.current);
+      loadingTimerRef.current = null;
+    }
+  };
+  const scheduleLoadingIndicator = (seq: number) => {
+    clearLoadingTimer();
+    setLoadingVisible(false);
+    loadingTimerRef.current = setTimeout(() => {
+      loadingTimerRef.current = null;
+      if (mountedRef.current && live.current.open && live.current.openSeq === seq && !live.current.page) {
+        setLoadingVisible(true);
+      }
+    }, CONTROL_LOADING_DELAY_MS);
+  };
+  const closePanel = () => {
+    openSeqRef.current += 1;
+    pendingRefreshRef.current = false;
+    clearLoadingTimer();
+    setLoadingVisible(false);
+    setBusy(false);
+    setOpen(false);
+    live.current = { ...live.current, open: false, busy: false, openSeq: openSeqRef.current };
+  };
+
+  const missingRevision = Boolean(sessionId) && (!page?.revision || page.revision.trim().length === 0);
+
   const request = (op: string, more: object = {}) =>
     sessionChatRpc(machine, 'coordinatorControlPanel', { op, projectId, sessionId, ...more });
   /** Reads the panel again and keeps the user's unsaved edits. */
-  const refresh = async (seen: string | undefined) => {
+  const refresh = async (
+    seen: string | undefined,
+    options: { openSeq?: number; clearErrorOnStart?: boolean } = {},
+  ) => {
+    const seq = options.openSeq ?? openSeqRef.current;
+    const startedDetailsGen = getDetailsMutationGen(machine.id, projectId, sessionId);
+    const startedPairing = pairingEpoch(machine.id);
+    if (options.clearErrorOnStart || missingRevision) setError('');
     const answer = await request('read');
-    if (answer.error !== null) return;
-    const latest = answer.result as Page;
+    if (!mountedRef.current || !samePairing(machine.id, startedPairing)) return;
     const now = live.current;
-    // Something the user started meanwhile brings its own answer.
-    if (now.busy || !now.page || !now.draft || now.page.stamp !== seen) return;
-    if (now.proposal && latest.pending.id !== now.page.pending.id) {
+    if (answer.error !== null) {
+      if (!now.open || now.openSeq !== seq) return;
+      if (now.busy) {
+        pendingRefreshRef.current = true;
+        return;
+      }
+      // When cached data lacks a revision to save against, expose the refresh failure so the user
+      // gets a draft-preserving Try again control.
+      if (Boolean(sessionId) && (!now.page?.revision || now.page.revision.trim().length === 0)) {
+        setError(answer.error.message);
+      }
+      return;
+    }
+    const latest = answer.result as Page;
+    if (!latest?.draft) return;
+    recordControlPanelSnapshot(machine.id, projectId, sessionId, latest, {
+      fromSave: false,
+      startedDetailsGen,
+      startedPairing,
+    });
+    if (!now.open || now.openSeq !== seq) return;
+    // If another user request (e.g. Preview) is in flight, defer a fresh read until it finishes
+    // so a cleared revision/stamp is never left stranded.
+    if (now.busy) {
+      pendingRefreshRef.current = true;
+      return;
+    }
+    if (!now.page || !now.draft || now.page.stamp !== seen) return;
+    pendingRefreshRef.current = false;
+    setError('');
+    const latestForState: Page = !sessionId && initial ? { ...latest, draft: initial } : latest;
+    if (now.proposal && latestForState.pending.id !== now.page.pending.id) {
       setProposal(false);
       setReview(false);
       // What the user edited on top of it stays.
-      const next = rebase(now.page.pending.draft, now.draft, latest.draft) as CoordinatorDraft;
+      const next = rebase(now.page.pending.draft, now.draft, latestForState.draft) as CoordinatorDraft;
       setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
       setDraft(next);
-    } else if (now.proposal && latest.pending.draft && same(now.draft, now.page.pending.draft)) {
-      setDraft(latest.pending.draft);
+    } else if (now.proposal && latestForState.pending.draft && same(now.draft, now.page.pending.draft)) {
+      setDraft(latestForState.pending.draft);
     } else {
-      const next = rebase(now.page.draft, now.draft, latest.draft) as CoordinatorDraft;
+      const next = rebase(now.page.draft, now.draft, latestForState.draft) as CoordinatorDraft;
       setEdit(movedEdit(now.edit, now.draft.config.rules, next.config.rules));
       setDraft(next);
     }
-    setPage(latest);
+    setPage(latestForState);
   };
   const undo = async (number: number) => {
-    if (busy) return;
+    if (live.current.busy) return;
+    const seq = openSeqRef.current;
     setBusy(true);
+    live.current = { ...live.current, busy: true };
     setError('');
     try {
       const answer = await request('undo', { number });
       if (answer.error !== null) throw Error(answer.error.message);
     } catch (e) {
-      setError(String(e));
+      if (mountedRef.current && openSeqRef.current === seq) setError(String(e));
     } finally {
-      setBusy(false);
-      live.current = { ...live.current, busy: false };
+      if (mountedRef.current && openSeqRef.current === seq) {
+        setBusy(false);
+        live.current = { ...live.current, busy: false };
+      }
     }
-    await refresh(live.current.page?.stamp).catch(() => {});
+    if (mountedRef.current && live.current.open && openSeqRef.current === seq) {
+      await refresh(live.current.page?.stamp, { openSeq: seq }).catch(() => {});
+    }
   };
   // Shows what the coordinator (or another device) changes while the panel is open.
   const watched = open && Boolean(sessionId) && Boolean(page?.stamp);
@@ -293,11 +398,14 @@ export function CoordinatorControl({
     let asking = false;
     const timer = setInterval(() => {
       const seen = live.current.page?.stamp;
+      const seq = live.current.openSeq;
       if (asking || live.current.busy || !seen) return;
       asking = true;
       request('stamp')
         .then((answer) => {
-          if (answer.error === null && (answer.result as { stamp: string }).stamp !== seen) return refresh(seen);
+          if (answer.error === null && (answer.result as { stamp: string }).stamp !== seen) {
+            return refresh(seen, { openSeq: seq });
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -308,10 +416,20 @@ export function CoordinatorControl({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [watched, projectId, sessionId]);
 
-  const call = async (op: string) => {
-    if (busy) return;
+  const call = async (op: string, forcedSeq?: number) => {
+    if (live.current.busy) return;
+    if (op === 'save' && missingRevision) return;
+    const seq = forcedSeq ?? openSeqRef.current;
+    const startedDetailsGen = getDetailsMutationGen(machine.id, projectId, sessionId);
+    const startedPairing = pairingEpoch(machine.id);
     setBusy(true);
+    live.current = { ...live.current, busy: true };
     setError('');
+    if (op === 'read' && !live.current.page) {
+      scheduleLoadingIndicator(seq);
+    }
+    let closing = false;
+    let refreshNow = false;
     try {
       const answer = await sessionChatRpc(machine, 'coordinatorControlPanel', {
         op,
@@ -322,12 +440,24 @@ export function CoordinatorControl({
         draft,
         name: profile,
       });
+      if (!mountedRef.current || !samePairing(machine.id, startedPairing)) return;
+      clearLoadingTimer();
+      setLoadingVisible(false);
       if (answer.error !== null) throw Error(answer.error.message);
       const result = answer.result as Page & { guide: string; worker: string };
       if (op === 'read') {
         if (!result?.draft) throw Error('Update Ghostex on this computer to use the control panel.');
+        recordControlPanelSnapshot(machine.id, projectId, sessionId, result, {
+          fromSave: false,
+          startedDetailsGen,
+          startedPairing,
+        });
+        if (!live.current.open || openSeqRef.current !== seq) return;
+        pendingRefreshRef.current = false;
         const base = initial ?? result.draft;
-        setPage({ ...result, draft: base });
+        const nextPage: Page = { ...result, draft: base };
+        live.current = { ...live.current, page: nextPage, draft: base, proposal: false, edit: null };
+        setPage(nextPage);
         setDraft(base);
         setReview(false);
         setProposal(false);
@@ -338,26 +468,157 @@ export function CoordinatorControl({
         setProfile('');
         setSection('');
       } else if (op === 'preview') {
+        if (!live.current.open || openSeqRef.current !== seq) return;
         setGuide(result.guide);
         setWorker(result.worker);
       } else if (op === 'saveProfile' && page && draft) {
-        setPage({ ...page, profiles: result.profiles });
-        setDraft({ ...draft, config: { ...draft.config, profile: profile.trim() } });
+        const nextPage: Page = { ...page, profiles: result.profiles };
+        // In new-coordinator draft mode (`!sessionId`), keep the server's cached default draft
+        // rather than persisting the private `initial` launch draft into the shared cache.
+        const cachedDraft = !sessionId
+          ? (getCachedControlPanel<Page>(machine.id, projectId, sessionId)?.draft ?? page.draft)
+          : page.draft;
+        recordControlPanelSnapshot(
+          machine.id,
+          projectId,
+          sessionId,
+          { ...nextPage, draft: cachedDraft },
+          {
+            fromSave: false,
+            startedDetailsGen,
+            startedPairing,
+          },
+        );
+        if (!live.current.open || openSeqRef.current !== seq) return;
+        const nextDraft: CoordinatorDraft = { ...draft, config: { ...draft.config, profile: profile.trim() } };
+        live.current = { ...live.current, page: nextPage, draft: nextDraft };
+        setPage(nextPage);
+        setDraft(nextDraft);
         setProfile('');
         setPicker('');
       } else if (op === 'dismiss' && page) {
-        setPage({ ...page, pending: {} });
+        const hasStamp = typeof result?.stamp === 'string' && result.stamp.length > 0;
+        const nextPage: Page = {
+          ...page,
+          pending: {},
+          ...(hasStamp ? { stamp: result.stamp } : {}),
+        };
+        if (!hasStamp) refreshNow = true;
+        recordControlPanelSnapshot(machine.id, projectId, sessionId, nextPage, {
+          fromSave: false,
+          startedDetailsGen,
+          startedPairing,
+        });
+        if (!live.current.open || openSeqRef.current !== seq) return;
+        const nextDraft = proposal ? page.draft : live.current.draft;
+        live.current = { ...live.current, page: nextPage, draft: nextDraft, proposal: false };
+        setPage(nextPage);
         if (proposal) setDraft(page.draft);
         setReview(false);
         setProposal(false);
       } else {
-        if (op === 'validate') onDraft(result.draft);
-        setOpen(false);
+        closing = true;
+        if (op === 'validate') {
+          onDraft(result.draft);
+        } else if (op === 'save') {
+          // Only cache the saved snapshot when the server returns canonical persisted `draft` +
+          // `revision` (including server-assigned standing rule IDs). Against an older server that
+          // omits them, invalidate both caches so the next open loads canonical state.
+          if (
+            page &&
+            plainObject(result?.draft) &&
+            typeof result?.revision === 'string' &&
+            result.revision.length > 0
+          ) {
+            const savedPage: Page = {
+              ...page,
+              pending: {},
+              draft: result.draft,
+              revision: result.revision,
+              stamp: typeof result.stamp === 'string' && result.stamp.length > 0 ? result.stamp : undefined,
+            };
+            recordControlPanelSnapshot(machine.id, projectId, sessionId, savedPage, {
+              fromSave: true,
+              startedPairing,
+            });
+          } else {
+            recordControlPanelSnapshot(machine.id, projectId, sessionId, null, {
+              fromSave: true,
+              startedPairing,
+            });
+          }
+        }
+        if (openSeqRef.current === seq) closePanel();
       }
     } catch (e) {
-      setError(String(e));
+      if (mountedRef.current && openSeqRef.current === seq) {
+        clearLoadingTimer();
+        setLoadingVisible(false);
+        if (live.current.open) setError(String(e));
+      }
     } finally {
-      setBusy(false);
+      if (mountedRef.current && openSeqRef.current === seq) {
+        setBusy(false);
+        live.current = { ...live.current, busy: false };
+      }
+    }
+    if (!closing && mountedRef.current && live.current.open && openSeqRef.current === seq) {
+      if (refreshNow || pendingRefreshRef.current) {
+        pendingRefreshRef.current = false;
+        void refresh(live.current.page?.stamp, { openSeq: seq });
+      }
+    }
+  };
+  const openControlPanel = () => {
+    const seq = ++openSeqRef.current;
+    const cached = getCachedControlPanel<Page>(machine.id, projectId, sessionId);
+    pendingRefreshRef.current = false;
+    setError('');
+    setReview(false);
+    setProposal(false);
+    setTab(0);
+    setEdit(null);
+    setPicker('');
+    setTry(null);
+    setProfile('');
+    setSection('');
+    setGuide('');
+    setWorker('');
+    clearLoadingTimer();
+    setLoadingVisible(false);
+    setBusy(false);
+    if (cached !== null) {
+      const base = initial ?? cached.draft;
+      const seeded: Page = { ...cached, draft: base };
+      setPage(seeded);
+      setDraft(base);
+      setOpen(true);
+      live.current = {
+        open: true,
+        busy: false,
+        page: seeded,
+        draft: base,
+        proposal: false,
+        edit: null,
+        openSeq: seq,
+      };
+      // Cached data renders immediately on Frame 0; refresh quietly in place while preserving edits.
+      void refresh(seeded.stamp, { openSeq: seq, clearErrorOnStart: true });
+    } else {
+      setPage(undefined);
+      setDraft(undefined);
+      setOpen(true);
+      live.current = {
+        open: true,
+        busy: false,
+        page: undefined,
+        draft: undefined,
+        proposal: false,
+        edit: null,
+        openSeq: seq,
+      };
+      scheduleLoadingIndicator(seq);
+      void call('read', seq);
     }
   };
   // Long text scrolls in its own box, so the page's title and buttons keep their place.
@@ -370,23 +631,26 @@ export function CoordinatorControl({
         {s}
       </Text>
     );
-  const button = (s: string, press: () => void, active = false, key = s) => (
-    <Pressable
-      key={key}
-      accessibilityRole="button"
-      accessibilityLabel={s}
-      disabled={busy}
-      onPress={press}
-      style={({ pressed }) => [
-        styles.row,
-        { flexShrink: 1, justifyContent: 'center' },
-        (active || pressed) && styles.rowPressed,
-        busy && styles.rowDisabled,
-      ]}
-    >
-      <Text style={[styles.cardLabel, active && { fontWeight: '600' }]}>{s}</Text>
-    </Pressable>
-  );
+  const button = (s: string, press: () => void, active = false, key = s, disabled = false) => {
+    const off = busy || disabled;
+    return (
+      <Pressable
+        key={key}
+        accessibilityRole="button"
+        accessibilityLabel={s}
+        disabled={off}
+        onPress={press}
+        style={({ pressed }) => [
+          styles.row,
+          { flexShrink: 1, justifyContent: 'center' },
+          (active || pressed) && styles.rowPressed,
+          off && styles.rowDisabled,
+        ]}
+      >
+        <Text style={[styles.cardLabel, active && { fontWeight: '600' }]}>{s}</Text>
+      </Pressable>
+    );
+  };
   const action = (title: string, onPress: () => void) => (
     <Pressable
       accessibilityRole="button"
@@ -519,7 +783,7 @@ export function CoordinatorControl({
                 <Text style={[styles.value, { flexShrink: 1 }]} numberOfLines={1}>
                   {c.profile || 'Save or switch'}
                 </Text>
-                <Text style={styles.chevron}>{picker === 'profiles' ? '⌃' : '›'}</Text>
+                <Glyph name={picker === 'profiles' ? 'chevron-up' : 'chevron-down'} size={18} color={P.cardMuted} />
               </Pressable>
             </SettingsRowGroup>
             {picker === 'profiles' ? (
@@ -647,7 +911,7 @@ export function CoordinatorControl({
                       {button('Add to chat', () => {
                         if (ask.trim()) {
                           onAsk(ask);
-                          setOpen(false);
+                          closePanel();
                           setAsk('');
                         }
                       })}
@@ -833,11 +1097,7 @@ export function CoordinatorControl({
           borderColor: P.ink(0.1),
           backgroundColor: pressed ? P.ink(0.08) : 'transparent',
         })}
-        onPress={() => {
-          setOpen(true);
-          setPage(undefined);
-          void call('read');
-        }}
+        onPress={openControlPanel}
       >
         <Glyph name="coordinator-crown-points" size={14} color={P.cardMuted} />
         {!iconOnly ? (
@@ -846,14 +1106,14 @@ export function CoordinatorControl({
           </Text>
         ) : null}
       </Pressable>
-      <Modal animationType="slide" presentationStyle="pageSheet" visible={open} onRequestClose={() => setOpen(false)}>
+      <Modal animationType="slide" presentationStyle="pageSheet" visible={open} onRequestClose={closePanel}>
         <SafeAreaProvider>
           <ControlPanelPage>
             <View style={[READABLE_COLUMN, { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 8 }]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close Control panel"
-                onPress={() => setOpen(false)}
+                onPress={closePanel}
                 style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}
               >
                 <Glyph name="chevron-left" size={24} color={P.foreground} />
@@ -871,11 +1131,19 @@ export function CoordinatorControl({
               style={READABLE_COLUMN}
               contentContainerStyle={[styles.list, { paddingTop: 0 }]}
             >
-              {busy ? label('Working…') : null}
+              {!page && loadingVisible && !error ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+                  <ActivityIndicator size="small" color={P.muted} />
+                  {label('Loading Control panel…', true)}
+                </View>
+              ) : null}
+              {busy && page ? label('Working…') : null}
               {error ? (
                 <>
                   {label(error)}
-                  {button('Discard and reload', () => void call('read'))}
+                  {missingRevision
+                    ? button('Try again', () => void refresh(page?.stamp, { clearErrorOnStart: true }))
+                    : button(page ? 'Discard and reload' : 'Try again', () => void call('read'))}
                 </>
               ) : null}
               {page && draft ? content(draft, page) : null}
@@ -897,6 +1165,8 @@ export function CoordinatorControl({
                       sessionId ? 'Apply changes' : 'Use for launch',
                       () => void call(sessionId ? 'save' : 'validate'),
                       true,
+                      'apply-changes',
+                      Boolean(sessionId) && missingRevision,
                     )}
                   </>
                 ) : (

@@ -1,7 +1,7 @@
 /**
  * Dictate's settings on a computer, read and written through that computer's gxserver
- * (`dictateModel.ts` has the shapes): the store behind Settings › Voice and its Language page,
- * which both edit the computer picked at the top of Settings › Voice.
+ * (`dictateModel.ts` has the shapes): the store behind Settings › Dictation and its Language page,
+ * which both edit the computer picked at the top of Settings › Dictation.
  */
 
 import { create } from 'zustand';
@@ -48,7 +48,7 @@ export async function readDictateEngine(
 
 /**
  * Where Hex and Superwhisper stand on `machine` (its whole Dictate overview), or null when it can't say. For the
- * microphone's dictation choices; Settings › Voice keeps its own copy in the store below.
+ * microphone's dictation choices; Settings › Dictation keeps its own copy in the store below.
  */
 export async function readDictateOverview(machine: MachineConnectionTarget): Promise<DictateOverview | null> {
   const answer = await call<DictateOverview>(machine, 'readDictateSettings', {});
@@ -58,7 +58,7 @@ export async function readDictateOverview(machine: MachineConnectionTarget): Pro
 export type DictateStatus = 'loading' | 'ready' | 'failed' | 'outdated';
 
 type DictateState = {
-  /** The computer Settings › Voice changes; null until picked (the selected computer then). */
+  /** The computer Settings › Dictation changes; null until picked (the selected computer then). */
   machineId: string | null;
   /** The computer the overview below belongs to. */
   loadedFor: string | null;
@@ -79,7 +79,7 @@ export const useDictateStore = create<DictateState>(() => ({
   failedChange: null,
 }));
 
-/** Picks the computer Settings › Voice changes (its picker, or Dictate's "Voice settings"). */
+/** Picks the computer Settings › Dictation changes (its picker, or Dictate's "Dictation settings"). */
 export function chooseVoiceComputer(machineId: string): void {
   if (useDictateStore.getState().machineId === machineId) return;
   useDictateStore.setState({
@@ -94,7 +94,7 @@ export function chooseVoiceComputer(machineId: string): void {
 
 const current = (machine: MachineConnectionTarget) => useDictateStore.getState().loadedFor === machine.id;
 
-/** Reads everything Settings › Voice draws for `machine`. */
+/** Reads everything Settings › Dictation draws for `machine`. */
 export async function loadDictate(machine: MachineConnectionTarget, quiet = false): Promise<void> {
   if (!quiet || !current(machine))
     useDictateStore.setState({

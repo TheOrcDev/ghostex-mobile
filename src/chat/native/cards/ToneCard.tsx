@@ -9,9 +9,11 @@
 import { isValidElement, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import { Glyph, type GlyphName } from './icons';
 import { ApprovalSpansText, hasApprovalSpans } from './ApprovalText';
 import { MONO_FONT, themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { GhostexUiScale } from '../../../theme/palette';
 
 /** `packages/gx-chat-core/visual/notice-tone.json`. */
 const TONES: Record<string, { icon: GlyphName; dark: string | null; light: string | null }> = {
@@ -154,7 +156,7 @@ export function ToneCard({
     </>
   );
   return (
-    <View style={[styles.card, pinFooter === true && styles.cardPinned, { backgroundColor: P.cardPanel }]}>
+    <View style={[styles.card, pinFooter === true && styles.cardPinned, { backgroundColor: P.panel }]}>
       {onPressHeader === undefined ? (
         <View style={styles.header}>{headerContent}</View>
       ) : (
@@ -255,6 +257,7 @@ export function ToneButton({
   const border = kind === 'primary' ? P.controlPrimary : 'transparent';
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       disabled={disabled === true}
@@ -287,6 +290,7 @@ export function ToneDismiss({ onPress }: { onPress: () => void }) {
   const P = useTranscriptTheme();
   return (
     <Pressable
+      {...ANSWER_TOUCH}
       accessibilityRole="button"
       accessibilityLabel="Dismiss"
       hitSlop={8}
@@ -321,9 +325,7 @@ export function isShellTool(tool: string): boolean {
 
 const useStyles = themedStyles((P) => ({
   card: {
-    borderWidth: 1,
-    borderColor: P.inputBorder,
-    borderRadius: SHELL.radius,
+    borderRadius: GhostexUiScale.chat,
     overflow: 'hidden',
   },
   header: {

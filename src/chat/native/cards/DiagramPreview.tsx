@@ -8,9 +8,10 @@
 
 import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { DiagramCopy } from '../../../copy/diagrams';
@@ -18,22 +19,34 @@ import { useHoldAutoReload } from '../../../updates/reloadRestore';
 import { diagramViewPage } from '../diagrams/page';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
-import { useChatOverlayStore } from './overlayStore';
+import { useChatOverlayStore, type DiagramPreviewSource } from './overlayStore';
 
 export function DiagramPreview() {
   const preview = useChatOverlayStore((state) => state.diagramPreview);
-  useHoldAutoReload(preview !== null, 'diagram-preview');
-  return preview === null ? null : <Sheet svg={preview.svg} source={preview.source} />;
+  return (
+    <DiagramPreviewModal preview={preview} onClose={() => useChatOverlayStore.setState({ diagramPreview: null })} />
+  );
 }
 
-function Sheet({ svg, source }: { svg: string; source: string }) {
+/** The same preview for a diagram no chat draws over (`MarkdownBox`). */
+export function DiagramPreviewModal({
+  preview,
+  onClose,
+}: {
+  preview: DiagramPreviewSource | null;
+  onClose: () => void;
+}) {
+  useHoldAutoReload(preview !== null, 'diagram-preview');
+  return preview === null ? null : <Sheet svg={preview.svg} source={preview.source} close={onClose} />;
+}
+
+function Sheet({ svg, source, close }: DiagramPreviewSource & { close: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const safe = useModalSafeArea();
   const foldTop = useFoldSheetTop();
   const [copied, setCopied] = useState(false);
   const page = useMemo(() => ({ html: diagramViewPage(svg, P.background) }), [P.background, svg]);
-  const close = () => useChatOverlayStore.setState({ diagramPreview: null });
   return (
     <Modal visible transparent animationType='fade' onRequestClose={close} statusBarTranslucent>
       <View

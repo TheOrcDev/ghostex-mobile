@@ -44,6 +44,7 @@ import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { UpdateComputerCard } from '../machines/UpdateComputerCard';
 import type { RootStackParamList } from '../navigation/types';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
+import { GhostexUiScale } from '../theme/palette';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ImportChats'>;
 
@@ -423,15 +424,15 @@ const logoStyles = StyleSheet.create({
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    page: { flex: 1, backgroundColor: appearance.background },
+    page: { flex: 1, backgroundColor: appearance.page },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24, gap: 12 },
     center: { flex: 1, justifyContent: 'center', gap: 12 },
     sub: { fontSize: 13, lineHeight: 18, color: appearance.muted },
     card: {
-      borderRadius: 12,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
     },
     source: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 12 },
     sourceLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: appearance.border },

@@ -1,5 +1,5 @@
 /**
- * One crash report from Settings › Connection › Crash reports: when it happened (for a report from iOS, the time range
+ * One crash report from Settings › Devices › Crash reports: when it happened (for a report from iOS, the time range
  * iOS gives), Copy, Share and Delete, and the report's cleaned text, the same text Copy, Share and Send Bug / Feedback
  * hand on. Each button says what happened on itself for a moment ("Copied", "Couldn't share", "Couldn't delete"), as
  * the Logs sheet does; Delete asks nothing and goes back to the list.
@@ -233,7 +233,7 @@ const createStyles = (appearance: Appearance) =>
       borderRadius: GhostexRadii.row,
       borderWidth: GhostexStrokeWidth,
       borderColor: appearance.border,
-      backgroundColor: appearance.input,
+      backgroundColor: appearance.field,
     },
     text: {
       color: appearance.muted,

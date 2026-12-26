@@ -8,12 +8,13 @@
 
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import { Glyph } from './icons';
-import { useChatOverlayStore } from './overlayStore';
+import { useChatOverlayStore, type TablePreviewSource } from './overlayStore';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { fitTableColumns } from '../transcript/markdown/tableLayout';
 import { useHoldAutoReload } from '../../../updates/reloadRestore';
@@ -26,9 +27,20 @@ const CELL_INSET = 22;
 const SHEET_MARGIN_X = 12 * 2 + 1 * 2 + 20 * 2;
 
 export function TablePreview() {
+  const preview = useChatOverlayStore((state) => state.tablePreview);
+  return <TablePreviewModal preview={preview} onClose={() => useChatOverlayStore.setState({ tablePreview: null })} />;
+}
+
+/** The same preview for a table no chat draws over: the owner holds it, inside its own window (`MarkdownBox`). */
+export function TablePreviewModal({
+  preview,
+  onClose,
+}: {
+  preview: TablePreviewSource | null;
+  onClose: () => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
-  const preview = useChatOverlayStore((state) => state.tablePreview);
   useHoldAutoReload(preview !== null, 'table-preview');
   const safe = useModalSafeArea();
   const { width: screenWidth } = useWindowDimensions();
@@ -37,7 +49,7 @@ export function TablePreview() {
   if (preview === null) return null;
   const close = () => {
     setCopied(null);
-    useChatOverlayStore.setState({ tablePreview: null });
+    onClose();
   };
   const rows = tableRows(preview.source);
   const [head, ...rest] = rows;

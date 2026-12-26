@@ -20,6 +20,7 @@ import {
   type AddProjectSourceId,
   type AddProjectSuggestion,
 } from '../addProject/client';
+import { useCanAskAgent } from '../addProject/askAgent';
 import { ensureBrowseDirectoryPath, tildifyRemotePath } from '../addProject/paths';
 import { AllPlacesPanel, QuickPlacesStrip } from '../addProject/PlacesPicker';
 import {
@@ -51,6 +52,7 @@ import {
   FolderOpenGlyph,
   GitBranchGlyph,
   GitForkGlyph,
+  MessageCircleGlyph,
   WorldGlyph,
 } from '../components/sessions/icons';
 import { AddProjectCopy } from '../copy';
@@ -134,6 +136,7 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
 
   const pickerPlaces = useProjectPickerPlaces(machine);
   const { places } = pickerPlaces;
+  const canAskAgent = useCanAskAgent(machine);
 
   useEffect(() => {
     if (machine === null) {
@@ -341,6 +344,15 @@ export default function AddProjectSourceScreen({ navigation, route }: Props): Re
           icon={<FolderOpenGlyph size={16} color={appearance.muted} />}
           onPress={() => openFolder(defaultLocalPath)}
         />
+        {canAskAgent ? (
+          <ListRow
+            testID="add-project-source-ask"
+            title={AddProjectCopy.askRowTitle}
+            description={AddProjectCopy.askRowDescription}
+            icon={<MessageCircleGlyph size={16} color={appearance.muted} />}
+            onPress={() => navigation.navigate('AddProjectAsk', { machineId })}
+          />
+        ) : null}
         {sources.map((source) => {
           const state = readiness[source];
           // gxserver can only resolve GitHub and GitLab repositories; the other

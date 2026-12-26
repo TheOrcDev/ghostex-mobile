@@ -9,7 +9,8 @@
  * the pad out of the toggle, at once with Reduce Motion on.
  *
  * A tap on the field never reaches the pane under the pad: the keys share the gaps between them (`KEY_HIT_SLOPS`).
- * Beside the field, also between it and the ring, a touch goes to what lies there.
+ * Beside the field, also between it and the ring, a touch goes to what lies there. While a finger is on the field, the
+ * ring or the toggle, the screen keeps its swipe back from starting (`onHold`).
  *
  * Moving it: holding the toggle for 0.3 s picks the whole pad up (toggle, field, ring);
  * it follows the finger and, let go, snaps to the nearer side edge at the released height inside the allowed area
@@ -17,10 +18,9 @@
  * stores a new place: a hold let go without one (the finger never more than 10 pt from where it went down) puts
  * the pad back where it stood, so a place that only a cover pushed it to never becomes its resting place. From the
  * first touch on the toggle until that finger is up or its touch is cancelled, the toggle keeps its touch: it refuses
- * to hand the press to another responder, and the screen keeps its swipe back from starting (`onHold`). Lifted, only
- * the finger that lifted it moves it (from where that finger was at the lift), and a touch the system cancels puts it
- * back without storing a place. A
- * shorter tap still opens and closes it. VoiceOver gets the same through the toggle's actions "Move to the left
+ * to hand the press to another responder. Lifted, only the finger that lifted it moves it (from where that finger was
+ * at the lift), and a touch the system cancels puts it back without storing a place. A shorter tap still opens and
+ * closes it. VoiceOver gets the same through the toggle's actions "Move to the left
  * side" and "Move to the right side". On the left edge the pad is drawn mirrored: the toggle at that edge, the ring
  * and the modifier chip on the field's other side; the field keeps its order, so every arrow still points its way.
  * Where the terminal area is too short for the open pad, it is drawn reaching over the header (`reach`).
@@ -78,6 +78,7 @@ import {
 import type { CommandPadKey } from './commandPadKeys';
 import { AgentSparkIcon, HashIcon, KeyboardDismissIcon, KeyboardIcon, PadIcon, PencilIcon } from './icons';
 import { pressFromTouch, TerminalKeyInput, type ModifierState, type PadUpload } from './terminalKeyInput';
+import { useKeyPress, useSwipeBackHold } from './useTerminalKeyInput';
 
 /** Holding a modifier this long locks it (the key bar's value). */
 const MODIFIER_LONG_PRESS_MS = 450;
@@ -104,6 +105,16 @@ const KEY_HIT_SLOPS: readonly Insets[] = Array.from({ length: COMMAND_PAD_KEY_CO
     bottom: row < 2 ? PAD_KEY_GAP / 2 : 0,
   };
 });
+/**
+ * How far a finger may slide off a pressed position before it lets go of it: React Native's own 20 pt (30 pt downwards)
+ * from the key's edge on every side. Pressable adds this to `KEY_HIT_SLOPS`, so their share is taken off again.
+ */
+const KEY_SLIDES: readonly Insets[] = KEY_HIT_SLOPS.map(({ left = 0, right = 0, top = 0, bottom = 0 }) => ({
+  left: 20 - left,
+  right: 20 - right,
+  top: 20 - top,
+  bottom: 30 - bottom,
+}));
 const MODIFIER_ORDER: readonly ExtraKeyModifier[] = ['ctrl', 'alt', 'shift'];
 /** The toggle's accessibility actions besides activating it. */
 const MOVE_ACTIONS = [
@@ -141,9 +152,9 @@ export type CommandPadProps = {
   /** Stores a new place. */
   onMove: (placement: CommandPadPlacement) => void;
   /**
-   * A finger went down on the toggle (true), or that finger is up, its touch was cancelled or the pad went away while
-   * it was down (false): the screen keeps its swipe back from starting meanwhile, so neither a hold nor a drag is
-   * taken for it.
+   * A finger went down on the field, the ring or the toggle (true), or the last one there is up, its touch was
+   * cancelled or what it touched went away (false; `useSwipeBackHold`): the screen keeps its swipe back from starting
+   * meanwhile, so nothing done on the pad is taken for it.
    */
   onHold: (held: boolean) => void;
   layer: CommandPadLayerKind | null;
@@ -227,8 +238,6 @@ function CommandPad({
     return { drag: value, dragTransform: value.getTranslateTransform() };
   });
   const [lifted, setLifted] = useState(false);
-  // A finger is down on the toggle, from its press-in until that finger's end or cancel.
-  const [held, setHeld] = useState(false);
   // The finger that pressed the toggle and where it was last reported: only it lifts, moves and drops the pad.
   const press = useRef<{ id: NativeTouchEvent['identifier']; x: number; y: number } | null>(null);
   // A lift: where its finger went down (a drag is more than PAD_DRAG_MIN_DISTANCE from there), where it was as the
@@ -267,19 +276,12 @@ function CommandPad({
     drag.setValue({ x: 0, y: 0 });
   }, [drag, reduceMotion]);
 
-  // The screen keeps its swipe back from starting while a finger is on the toggle; up, cancelled or gone, it gets it
-  // back. Before paint, so the screen's options reach the native stack as soon as React can send them: the stack's
-  // full-width swipe looks at them only when it is about to begin, after the finger has already moved.
-  useLayoutEffect(() => {
-    if (!held) return;
-    onHold(true);
-    return () => onHold(false);
-  }, [held, onHold]);
+  // One for the open pad and the toggle: the open pad may go away while a finger stays on the toggle.
+  const hold = useSwipeBackHold(onHold);
 
   const pressIn = (event: GestureResponderEvent): void => {
     const { identifier, pageX, pageY } = event.nativeEvent;
     press.current = { id: identifier, x: pageX, y: pageY };
-    setHeld(true);
   };
 
   // The long press's event is the touch-down's; the finger may have drifted up to 10 pt since, so the lift starts
@@ -332,7 +334,6 @@ function CommandPad({
   const endLift = (event: GestureResponderEvent, letGo: boolean): void => {
     if (pressingTouch(event) === undefined) return;
     press.current = null;
-    setHeld(false);
     const current = gesture.current;
     if (current === null) return;
     gesture.current = null;
@@ -428,6 +429,8 @@ function CommandPad({
       onPress: onKeyboard,
     },
   ];
+  // One for the four: React Native presses one control at a time.
+  const ringPress = useKeyPress(input);
   const armed = MODIFIER_ORDER.filter((modifier) => modifiers[modifier] !== 'off');
 
   return (
@@ -448,6 +451,7 @@ function CommandPad({
             { opacity: reveal, transform: [{ scale }] },
           ]}
           pointerEvents="box-none"
+          {...hold}
         >
           <View style={[styles.field, placeAt(anchor, PAD_FIELD_OFFSET)]}>
             {keys.map((padKey, position) => (
@@ -456,6 +460,7 @@ function CommandPad({
                 key={position}
                 padKey={padKey}
                 hitSlop={KEY_HIT_SLOPS[position]}
+                slide={KEY_SLIDES[position]}
                 input={input}
                 modifiers={modifiers}
                 upload={upload}
@@ -479,7 +484,10 @@ function CommandPad({
               // isolated. So the Pressable's own view only stands at the button's place: a press, which shows for at
               // least 130 ms and can end while the keyboard moves the pad, changes only the backplate.
               style={[styles.ringSlot, placeAt(anchor, PAD_RING_OFFSETS[index])]}
-              onPress={button.onPress}
+              {...ringPress.touch}
+              onPress={(event) => {
+                if (ringPress.stands(event)) button.onPress();
+              }}
             >
               {({ pressed }) => (
                 <View
@@ -542,8 +550,15 @@ function CommandPad({
         onPressIn={pressIn}
         onLongPress={pickUp}
         onPressMove={follow}
-        onTouchEnd={(event) => endLift(event, true)}
-        onTouchCancel={(event) => endLift(event, false)}
+        onTouchStart={hold.onTouchStart}
+        onTouchEnd={(event) => {
+          hold.onTouchEnd(event);
+          endLift(event, true);
+        }}
+        onTouchCancel={(event) => {
+          hold.onTouchCancel(event);
+          endLift(event, false);
+        }}
       >
         <Frost radius={PAD_TOGGLE / 2} opaque={opaque} />
         <PadIcon size={20} color={open ? appearance.accent : appearance.foreground} />
@@ -618,6 +633,8 @@ type PadKeyProps = {
   padKey: CommandPadKey;
   /** Its share of the gaps around it (`KEY_HIT_SLOPS`). */
   hitSlop: Insets;
+  /** How far past that a pressed finger may slide (`KEY_SLIDES`). */
+  slide: Insets;
   input: TerminalKeyInput;
   modifiers: ModifierState;
   upload: PadUpload & { uploading: boolean };
@@ -625,13 +642,15 @@ type PadKeyProps = {
 };
 
 /**
- * One position. A key sends on touch-down (and repeats while held when it repeats); text, agent
- * hotkeys, Paste, Upload and modifier taps act on release; a held modifier locks.
+ * One position. A key sends on touch-down (and repeats while its finger holds it when it repeats, `useKeyPress`); text,
+ * agent hotkeys, Paste, Upload and modifier taps act on release; a held modifier locks. Whatever acts later than the
+ * touch-down acts only while the session it was pressed in is still shown.
  */
-function PadKey({ padKey, hitSlop, input, modifiers, upload, opaque }: PadKeyProps) {
+function PadKey({ padKey, hitSlop, slide, input, modifiers, upload, opaque }: PadKeyProps) {
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const { action } = padKey;
+  const press = useKeyPress(input);
   const enabled = TerminalKeyInput.isPadKeyEnabled(padKey, upload);
   const modifierMode = action.kind === 'modifier' ? modifiers[action.modifier] : 'off';
   const busy = action.kind === 'upload' && upload.uploading;
@@ -658,13 +677,26 @@ function PadKey({ padKey, hitSlop, input, modifiers, upload, opaque }: PadKeyPro
       disabled={!enabled}
       delayLongPress={MODIFIER_LONG_PRESS_MS}
       hitSlop={hitSlop}
+      pressRetentionOffset={slide}
       // Only the key's place, as with the ring buttons: a pressed key shrinks, and a view that shrinks is hit only where
       // it still is, so a quick second tap at the key's edge would go through to the pane under the pad.
       style={styles.keySlot}
-      onPressIn={() => input.padKeyDown(padKey)}
-      onPressOut={() => input.stopRepeat()}
-      onPress={(event) => input.padKeyTap(padKey, upload, pressFromTouch(event))}
-      onLongPress={action.kind === 'modifier' ? () => input.padKeyLongPress(padKey) : undefined}
+      // A finger touches the key, never its symbol: Upload's changes as an upload ends, and a symbol gone from under a
+      // finger would take the end of that touch with it.
+      pointerEvents="box-only"
+      {...press.touch}
+      onPressIn={() => press.send(() => input.padKeyDown(padKey))}
+      onPressOut={press.end}
+      onPress={(event) => {
+        if (press.stands(event)) input.padKeyTap(padKey, upload, pressFromTouch(event));
+      }}
+      onLongPress={
+        action.kind === 'modifier'
+          ? (event) => {
+              if (press.stands(event)) input.padKeyLongPress(padKey);
+            }
+          : undefined
+      }
     >
       {({ pressed }) => (
         <View

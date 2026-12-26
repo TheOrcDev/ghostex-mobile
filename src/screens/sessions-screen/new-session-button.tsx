@@ -1,6 +1,6 @@
 /**
  * The Sessions header's New session button: it opens the agent menu on the project a new session
- * aims at (the Unified filter's one repository, else the top of Recent, `unifiedNewSessionTarget`),
+ * aims at (the open session's; with none open, the Unified filter's one repository, else No project),
  * where the project row changes the project and its computer, and nothing starts until a row is
  * picked. This file holds the button and what an empty list comes to; the screen wires them to its
  * menu, its sheet and its toast.

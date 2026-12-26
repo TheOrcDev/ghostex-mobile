@@ -14,6 +14,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { Platform } from 'react-native';
 
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
+import { ToastStack } from '../appToast';
 import DateTimeWheelSheet from './DateTimeWheelSheet';
 import DialogSheet, { type DialogSheetProps } from './DialogSheet';
 import { DialogButton, DialogButtons, DialogMessage, DialogRow, DialogRows, DialogTitle } from './DialogParts';
@@ -28,34 +29,10 @@ import {
   subscribeAlerts,
   type AlertRequest,
 } from './alert';
+import { outletTarget, removeOutlet, ROOT, setOutlet, useOutletTarget, WAIT } from './outlets';
 
 /** How long the root's sheet may take to present before it is presented again (iOS). */
 const PRESENT_RETRY_MS = 700;
-
-const ROOT = 'root';
-/** A sheet that hosts an outlet is still leaving: nothing is drawn until it has gone. */
-const WAIT = 'wait';
-
-/** The outlets of the open Modals, in the order they opened; the last active one draws the question. */
-let outlets: { readonly key: string; readonly active: boolean }[] = [];
-const outletListeners = new Set<() => void>();
-let target = ROOT;
-
-function updateOutlets(next: typeof outlets): void {
-  outlets = next;
-  // While a Modal that hosts an outlet is still on screen (sliding away), iOS cannot present the root's Modal yet.
-  target = [...outlets].reverse().find((outlet) => outlet.active)?.key ?? (outlets.length > 0 ? WAIT : ROOT);
-  for (const listener of outletListeners) listener();
-}
-
-function subscribeOutlets(listener: () => void): () => void {
-  outletListeners.add(listener);
-  return () => outletListeners.delete(listener);
-}
-
-function useAlertTarget(): string {
-  return useSyncExternalStore(subscribeOutlets, () => target);
-}
 
 function useAlerts() {
   return useSyncExternalStore(subscribeAlerts, alertState);
@@ -65,30 +42,33 @@ function useAlerts() {
 export function AlertHost() {
   const { queue, closing } = useAlerts();
   const shown = queue[0];
-  if (useAlertTarget() !== ROOT || shown === undefined) return null;
+  if (useOutletTarget() !== ROOT || shown === undefined) return null;
   return <AlertSheet key={shown.id} request={shown} leaving={closing?.id === shown.id} inline={false} />;
 }
 
 /**
- * Draws questions inside the Modal it is rendered in while `active` (the Modal's `visible`). Render it as the
+ * Draws questions and notices inside the Modal it is rendered in while `active` (the Modal's `visible`). Render it as the
  * Modal's last child, for as long as the Modal is mounted: while it slides away (`active` false) questions wait
  * for it to go and then show from the root.
  */
 export function AlertOutlet({ active }: { active: boolean }) {
   const key = useId();
   useEffect(() => {
-    const index = outlets.findIndex((outlet) => outlet.key === key);
-    updateOutlets(
-      index < 0
-        ? [...outlets, { key, active }]
-        : outlets.map((outlet) => (outlet.key === key ? { key, active } : outlet)),
-    );
+    setOutlet(key, active);
   }, [key, active]);
-  useEffect(() => () => updateOutlets(outlets.filter((outlet) => outlet.key !== key)), [key]);
+  useEffect(() => () => removeOutlet(key), [key]);
   const { queue, closing } = useAlerts();
   const shown = queue[0];
-  if (useAlertTarget() !== key || shown === undefined) return null;
-  return <AlertSheet key={shown.id} request={shown} leaving={closing?.id === shown.id} inline />;
+  if (useOutletTarget() !== key) return null;
+  return (
+    <>
+      {/* A notice too: the root's would show behind this Modal. */}
+      <ToastStack inSheet />
+      {shown === undefined ? null : (
+        <AlertSheet key={shown.id} request={shown} leaving={closing?.id === shown.id} inline />
+      )}
+    </>
+  );
 }
 
 /**
@@ -97,6 +77,7 @@ export function AlertOutlet({ active }: { active: boolean }) {
  */
 export function closeOrCancelAlert(close: () => void): () => void {
   return () => {
+    const target = outletTarget();
     if (target === ROOT || target === WAIT || !cancelShownAlert()) close();
   };
 }
@@ -199,7 +180,9 @@ function AlertSheet({ request, leaving, inline }: { request: AlertRequest; leavi
         {cancel !== undefined ? (
           <DialogButton
             label={cancel.text !== undefined ? buttonText(cancel.text) : 'Cancel'}
-            kind="neutral" onPress={() => answerAlert(request.id, cancel)} />
+            kind="neutral"
+            onPress={() => answerAlert(request.id, cancel)}
+          />
         ) : null}
       </DialogButtons>
     </DialogSheet>

@@ -1,14 +1,15 @@
 /**
- * The bar on top of a new chat's message box (`worktree_tray.rs` on desktop): one borderless
- * breadcrumb, project › computer › where › detail, from the document's `worktreeTray` key.
- * gx-chat-core decides when it shows, what it offers and what is picked, and builds the where and
- * detail parts with their menus; `trayLayout.ts` decides one row or a two-row grid; this measures the
- * parts, draws them and opens their menus in the composer's menu sheet. A part cut short shows its
- * full words on a long press. The Cloud Box boot card is `BoxPicker.tsx`.
+ * The bar on top of a new chat's message box (`worktree_tray.rs` on desktop), from the document's
+ * `worktreeTray` key: the project, where the chat starts and its branch at the left, the computer at
+ * the right end. gx-chat-core decides when it shows, what it offers and what is picked, and builds the
+ * where and detail parts with their menus; `trayLayout.ts` decides how wide each part is; this measures
+ * the parts, draws them and opens their menus in the composer's menu sheet. A part cut short or down to
+ * its icon shows its full words on a long press. The Cloud Box boot card is `BoxPicker.tsx`.
  *
- * CDXC:Worktrees 2026-11-04 DECISION: User (Q1227 "D. One breadcrumb", "dont have a border around the
- * breadcrumb"): the chips and the 4-way switch are gone; each part opens its own menu and has no border
- * of its own (a pressed wash shows the press).
+ * CDXC:Worktrees 2026-12-26 DECISION: User picked "B. Full bar, computer on the right" (Q2955) for the
+ * bar of a new chat on every app: a small arrow on each part, no border of its own (a pressed wash shows
+ * the press), a computer left alone reads "Starts on m7-arch", and on a narrow bar the computer, then the
+ * folder, go down to their icons. It replaces the › line of 2026-11-04 (Q1227) and its two rows.
  */
 
 import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -19,18 +20,21 @@ import type { WorktreeTray as Tray } from '../../rust/document';
 import { CloudBoxCardView } from './BoxPicker';
 import { Glyph, type GlyphName } from './icons';
 import { menuRows, type MenuRow, type MenuSearch } from './MenuSheet';
-import { NARROW_WIDTH, trayLayout, type PartSize } from './trayLayout';
+import { fitBar, type BarPart } from './trayLayout';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
+import { GhostexUiScale } from '../../../theme/palette';
 
 const STAR = '#f5b301';
-/** A part's inset at each side, its icon and the gap after it, the › between parts, the least a cut part keeps of its words. */
+/** A part's inset at each side, its icon and the gap after it, its arrow, the least a cut part keeps of its words. */
 const PART_PADDING = 6;
 const ICON = 13;
 const GAP = 5;
-const SEPARATOR = 16;
+const ARROW = 11;
 const MIN_WORDS = 36;
 /** How long a long press shows a part's full words. */
 const PEEK_MS = 2500;
+/** What a computer that is all the bar has to say reads. */
+const ALONE = 'Starts on';
 
 type Part = {
   id: string;
@@ -71,6 +75,7 @@ export function WorktreeTray({
   projectLabel,
   openProjects,
   machineLabel,
+  machineShortName,
   openMachines,
   noProject = false,
 }: {
@@ -87,6 +92,8 @@ export function WorktreeTray({
   openProjects: () => void;
   /** The computer part's words, or null while there is one computer to run on. */
   machineLabel: string | null;
+  /** What the bar calls that computer: its short name. */
+  machineShortName: string;
   /** Opens the machines that have the project. */
   openMachines: () => void;
   /** No project pill is toggled on: hides project/where/detail, leaving only the computer picker. */
@@ -105,9 +112,10 @@ export function WorktreeTray({
     return () => clearTimeout(timer);
   }, [peek]);
 
-  const place: Part[] = [];
+  // From left to right, the computer last.
+  const parts: Part[] = [];
   if (!noProject && projectLabel !== null) {
-    place.push({
+    parts.push({
       id: 'project',
       glyph: 'folder',
       star: false,
@@ -118,22 +126,9 @@ export function WorktreeTray({
       onPress: openProjects,
     });
   }
-  if (machineLabel !== null && (noProject || projectLabel !== null)) {
-    place.push({
-      id: 'machine',
-      glyph: 'device-desktop',
-      star: false,
-      prefix: null,
-      label: machineLabel,
-      muted: false,
-      full: `Computer: ${machineLabel}`,
-      onPress: openMachines,
-    });
-  }
-  const choice: Part[] = [];
   const where = noProject ? null : tray.where;
   if (where) {
-    choice.push({
+    parts.push({
       id: 'where',
       glyph: glyphName(where.glyph, 'folder-open'),
       star: false,
@@ -147,7 +142,7 @@ export function WorktreeTray({
   const detail = noProject ? null : tray.detail;
   if (detail) {
     const menu = detail.menu;
-    choice.push({
+    parts.push({
       id: 'detail',
       glyph: glyphName(detail.glyph, 'git-branch'),
       star: detail.star === true,
@@ -164,7 +159,7 @@ export function WorktreeTray({
   // "2 of 3 repos", whose menu picks the repos the worktree session gets.
   const repos = noProject ? null : tray.repos;
   if (repos) {
-    choice.push({
+    parts.push({
       id: 'repos',
       glyph: glyphName(repos.glyph, 'folders'),
       star: false,
@@ -175,19 +170,31 @@ export function WorktreeTray({
       onPress: () => openRows(repos.menuTitle ?? 'Repos', menuRows(repos.menu)),
     });
   }
-  const rows: [Part[], Part[]] = [place, choice];
+  if (machineLabel !== null && (noProject || projectLabel !== null)) {
+    parts.push({
+      id: 'machine',
+      glyph: 'device-desktop',
+      star: false,
+      prefix: parts.length === 0 ? ALONE : null,
+      label: machineShortName,
+      muted: false,
+      full: `Computer: ${machineLabel}`,
+      onPress: openMachines,
+    });
+  }
   // Project, worktree and branch names come from the phone's lists, not the masked chat document: masked in Broadcast
   // mode, in the drawn parts and in the measured ones alike.
-  const masked = useWasmMaskedTexts([...rows.flat().flatMap((part) => [part.label, part.full]), peek ?? '']);
+  const masked = useWasmMaskedTexts([...parts.flatMap((part) => [part.label, part.full]), peek ?? '']);
   const keyOf = (part: Part): string => `${part.id}\u0000${part.prefix ?? ''}\u0000${part.label}`;
-  const measuredAll = rows.flat().every((part) => (sizes[keyOf(part)]?.part ?? 0) > 0);
-  const partSizes = rows.map((row) =>
-    row.map((part): PartSize => {
-      const size = sizes[keyOf(part)] ?? { part: 0, words: 0 };
-      return { natural: size.part, min: size.part - size.words + Math.min(size.words, MIN_WORDS) };
-    }),
-  ) as [PartSize[], PartSize[]];
-  const layout = trayLayout(partSizes, SEPARATOR, measuredAll ? available : 0, NARROW_WIDTH);
+  const measuredAll = parts.every((part) => (sizes[keyOf(part)]?.part ?? 0) > 0);
+  const partSizes = parts.map((part): BarPart => {
+    const size = sizes[keyOf(part)] ?? { part: 0, words: 0 };
+    const chrome = size.part - size.words;
+    return { natural: size.part, min: chrome + Math.min(size.words, MIN_WORDS), iconOnly: chrome - GAP };
+  });
+  // The computer says the least by its name, then the folder.
+  const iconsFirst = ['machine', 'where'].map((id) => parts.findIndex((part) => part.id === id)).filter((at) => at >= 0);
+  const widths = fitBar(partSizes, iconsFirst, measuredAll ? available : 0);
   const note = (key: string, field: 'part' | 'words', width: number): void =>
     setSizes((before) => {
       const current = before[key] ?? { part: 0, words: 0 };
@@ -195,77 +202,57 @@ export function WorktreeTray({
       return current[field] === rounded ? before : { ...before, [key]: { ...current, [field]: rounded } };
     });
 
-  const drawPart = (part: Part, width: number | null): ReactElement => (
-    <Pressable
-      key={part.id}
-      accessibilityRole="button"
-      accessibilityLabel={masked(part.full)}
-      accessibilityState={{ disabled: busy || part.onPress === null }}
-      disabled={busy}
-      onPress={part.onPress ?? (() => setPeek(part.full))}
-      onLongPress={() => setPeek(part.full)}
-      style={({ pressed }) => [styles.part, width !== null ? { width } : null, pressed ? styles.pressed : null]}
-    >
-      <Glyph name={part.glyph} size={ICON} color={part.star ? STAR : P.muted} />
+  const glyph = (part: Part): ReactElement => (
+    <Glyph name={part.glyph} size={ICON} color={part.star ? STAR : P.muted} />
+  );
+  /** "Starts on" comes before the computer's icon, "from" after the branch's. */
+  const lead = (part: Part): ReactElement => (
+    <>
+      {part.id === 'machine' ? null : glyph(part)}
       {part.prefix !== null ? <Text style={styles.prefix}>{part.prefix}</Text> : null}
-      <Text style={[styles.label, part.muted ? styles.labelMuted : null]} numberOfLines={1} ellipsizeMode="tail">
-        {masked(part.label)}
-      </Text>
-    </Pressable>
+      {part.id === 'machine' ? glyph(part) : null}
+    </>
   );
-  const separator = (key: string): ReactElement => (
-    <View key={key} style={styles.separator}>
-      <Glyph name="chevron-right" size={12} color={P.muted} />
-    </View>
-  );
-  /** The width a part is drawn at: its own while whole, the layout's when cut. */
-  const cutWidth = (row: number, index: number): number | null => {
-    const width = layout.widths[row][index];
-    const natural = partSizes[row][index]?.natural ?? 0;
-    return width !== undefined && measuredAll && width + 0.5 < natural ? width : null;
+  const arrow = (part: Part): ReactElement | null =>
+    part.onPress === null ? null : <Glyph name="chevron-down" size={ARROW} color={P.muted} />;
+  const drawPart = (part: Part, index: number): ReactElement => {
+    const { natural, min } = partSizes[index]!;
+    const width = widths[index]!;
+    const cut = measuredAll && width + 0.5 < natural;
+    return (
+      <Pressable
+        key={part.id}
+        accessibilityRole="button"
+        accessibilityLabel={masked(part.full)}
+        accessibilityState={{ disabled: busy || part.onPress === null }}
+        disabled={busy}
+        onPress={part.onPress ?? (() => setPeek(part.full))}
+        onLongPress={() => setPeek(part.full)}
+        style={({ pressed }) => [styles.part, cut ? { width } : null, pressed ? styles.pressed : null]}
+      >
+        {lead(part)}
+        {cut && width < min ? null : (
+          <Text style={[styles.label, part.muted ? styles.labelMuted : null]} numberOfLines={1} ellipsizeMode="tail">
+            {masked(part.label)}
+          </Text>
+        )}
+        {arrow(part)}
+      </Pressable>
+    );
   };
-
-  let breadcrumb: ReactElement | null = null;
-  if (place.length + choice.length > 0) {
-    if (layout.twoRows) {
-      const gridWidth = layout.columns.reduce((total, width) => total + width, 0) + SEPARATOR * (layout.columns.length - 1);
-      // CDXC:NewSession 2026-11-24 DECISION: User: "Also on phone don't center the row for picking
-      // machine branch etc make it align left like always". Keep the phone tray left-aligned.
-      breadcrumb = (
-        <View style={styles.grid}>
-          {rows
-            .filter((row) => row.length > 0)
-            .map((row) => {
-              const rowIndex = row === place ? 0 : 1;
-              return (
-                <View key={rowIndex} style={[styles.row, { width: gridWidth }]}>
-                  {row.flatMap((part, index) => [
-                    ...(index > 0 ? [separator(`sep-${part.id}`)] : []),
-                    <View key={`cell-${part.id}`} style={[styles.cell, { width: layout.columns[index] }]}>
-                      {drawPart(part, cutWidth(rowIndex, index))}
-                    </View>,
-                  ])}
-                </View>
-              );
-            })}
-        </View>
-      );
-    } else {
-      const parts = [...place.map((part, index) => ({ part, row: 0, index })), ...choice.map((part, index) => ({ part, row: 1, index }))];
-      breadcrumb = (
-        <View style={styles.row}>
-          {parts.flatMap(({ part, row, index }, at) => [
-            ...(at > 0 ? [separator(`sep-${part.id}`)] : []),
-            drawPart(part, cutWidth(row, index)),
-          ])}
-        </View>
-      );
-    }
-  }
+  const drawn = parts.map(drawPart);
+  const right = parts.length > 1 && parts[parts.length - 1]!.id === 'machine' ? drawn.pop() : null;
+  const bar =
+    parts.length === 0 ? null : (
+      <View style={[styles.row, styles.ends]}>
+        <View style={styles.row}>{drawn}</View>
+        {right}
+      </View>
+    );
 
   const hasStatusLine = status?.state === 'creating' || status?.state === 'opened' || status?.state === 'failed';
   const hasCloudCard = status !== null && status.state !== 'failed' && Boolean(status.card);
-  if (breadcrumb === null && peek === null && !hasStatusLine && !tray.folderPrompt && !hasCloudCard) {
+  if (bar === null && peek === null && !hasStatusLine && !tray.folderPrompt && !hasCloudCard) {
     return null;
   }
 
@@ -276,17 +263,16 @@ export function WorktreeTray({
         style={[styles.content, busy ? styles.busy : null]}
         onLayout={(event: LayoutChangeEvent) => setAvailable(Math.floor(event.nativeEvent.layout.width))}
       >
-        {breadcrumb}
+        {bar}
         {/* Each part measured whole, off screen, for the layout. */}
         <View style={styles.measure} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {rows.flat().map((part) => (
+          {parts.map((part) => (
             <View
               key={keyOf(part)}
               style={styles.part}
               onLayout={(event: LayoutChangeEvent) => note(keyOf(part), 'part', event.nativeEvent.layout.width)}
             >
-              <Glyph name={part.glyph} size={ICON} color={P.muted} />
-              {part.prefix !== null ? <Text style={styles.prefix}>{part.prefix}</Text> : null}
+              {lead(part)}
               <Text
                 style={styles.label}
                 numberOfLines={1}
@@ -294,6 +280,7 @@ export function WorktreeTray({
               >
                 {masked(part.label)}
               </Text>
+              {arrow(part)}
             </View>
           ))}
         </View>
@@ -369,24 +356,18 @@ const useStyles = themedStyles((P) => ({
    */
   tray: {
     gap: 2,
-    marginHorizontal: 22,
-    marginBottom: -8,
+    marginHorizontal: 2,
     paddingHorizontal: 8,
     paddingTop: 5,
     paddingBottom: 6,
-    borderTopLeftRadius: 12,
-    borderTopRightRadius: 12,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: P.composerBorder,
-    backgroundColor: P.composerBackground,
+    borderRadius: GhostexUiScale.chat,
+    backgroundColor: P.panel,
   },
   content: { alignSelf: 'stretch' },
   busy: { opacity: 0.6 },
-  grid: { gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center' },
-  cell: { flexDirection: 'row' },
-  separator: { width: SEPARATOR, alignItems: 'center' },
+  /** What starts a chat at the left, the computer at the right end. */
+  ends: { justifyContent: 'space-between' },
   part: {
     flexDirection: 'row',
     alignItems: 'center',

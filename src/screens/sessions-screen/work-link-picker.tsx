@@ -20,7 +20,8 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import Modal from '../../components/common/AppModal';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 
 import type { WorkLinkKind } from '../../commands/ghostexCli';

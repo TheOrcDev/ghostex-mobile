@@ -105,7 +105,7 @@ export type SidebarMenuCommand =
   | { type: 'sessionAction'; sessionId: string; action: 'linkWork'; kind: WorkLinkKind }
   /** The phone's own row: a voice call about this session (`src/voice/callAbout.ts`). */
   | { type: 'voiceCall'; sessionId: string }
-  /** Move to project: a chat in No project's project sheet (./move-to-project.ts). */
+  /** Move to Project: a chat in No project's project sheet (./move-to-project.ts). */
   | { type: 'moveToProject'; sessionId: string }
   /** A pinned session's Move to Top / Up / Down / to Bottom among the pinned rows drawn with it (./pinned-move.ts). */
   | { type: 'movePinned'; sessionId: string; move: PinnedMove }
@@ -144,6 +144,8 @@ export type SidebarMenuCommand =
       action: 'createCollection' | 'moveCollection';
       collectionId?: string;
     }
+  /** The terminal ⋯'s Kill Session. It names the session its row asked about, which need not be the selected one. */
+  | { type: 'killSession'; target: { machineId: string; sessionId: string } }
   /** A row the screen drawing the menu performs itself (the terminal ⋯'s own rows, components/terminal/TerminalMenu.tsx). */
   | { type: 'host'; action: string };
 

@@ -52,7 +52,7 @@ export async function shareExportedPage(page: ExportedPageFile): Promise<string 
       return null;
     }
     const file = folder.createFile(page.fileName, 'text/html');
-    file.write(page.html);
+    await file.write(page.html);
     return `Saved ${page.fileName}. Send it to anyone; they open it in a browser and export their answers.`;
   }
   const root = new Directory(Paths.cache, EXPORT_FOLDER);
@@ -60,7 +60,7 @@ export async function shareExportedPage(page: ExportedPageFile): Promise<string 
   root.create({ intermediates: true });
   const file = new File(root, page.fileName);
   file.create();
-  file.write(page.html);
+  await file.write(page.html);
   try {
     // Settles once the share sheet is over, shared or cancelled.
     await GhostexNative.shareFile(file.uri);

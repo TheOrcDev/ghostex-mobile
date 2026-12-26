@@ -977,7 +977,7 @@ const createStyles = (appearance: Appearance) =>
       height: 38,
       paddingHorizontal: 10,
       borderRadius: 8,
-      backgroundColor: appearance.input,
+      backgroundColor: appearance.field,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: appearance.border,
     },

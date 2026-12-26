@@ -127,8 +127,8 @@ test('the other Unified-only results stay as they were in both sidebars', () => 
 
 test('phone Settings search finds Remote screen via desktop catalog words and feature keywords', () => {
   for (const query of ['remote screen', 'screen sharing', 'remote desktop', 'phone microphone', 'clipboard', 'waiting window']) {
-    const found = searchSettings(query, ['connection'], 'unified').find((result) => result.title === 'Remote screen');
+    const found = searchSettings(query, ['devices'], 'unified').find((result) => result.title === 'Remote screen');
     if (found === undefined) throw new Error(`phone Settings search did not find Remote screen for ${query}`);
-    expect(found.page).toBe('connection');
+    expect(found.page).toBe('devices');
   }
 });

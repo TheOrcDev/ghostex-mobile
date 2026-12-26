@@ -162,7 +162,7 @@ function SummaryRow({ item }: { item: SummaryItem }) {
         <>
           <DisclosureHeading label={hasFinal ? 'Agent reply' : 'Active work'} open={open} onToggle={toggle} />
           {/* The closed fold keeps the pictures its rows read in view (gx-chat-core `read_images.rs`). */}
-          {!open ? <ReadImageStrip images={item.readImages} inset={4} /> : null}
+          {!open ? <ReadImageStrip images={item.readImages} inset={0} /> : null}
           {open ? (
             <View style={column}>
               {hasFinal ? earlierLine : null}

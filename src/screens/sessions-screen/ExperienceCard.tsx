@@ -26,8 +26,10 @@ import {
 import { useSettingsStore } from '../../settings/store';
 import { primaryButtonFills } from '../../theme/palette';
 import { isLightBackground, type SidebarAppearance } from '../../theme/sidebarAppearance';
+import { useAppearance } from '../../theme/useAppearance';
 
 export default function ExperienceCard({ appearance }: { appearance: SidebarAppearance }) {
+  const { panel } = useAppearance();
   const shown = useSettingsStore((state) => state.hydrated && !state.settings.experienceAsked);
   const [pick, setPick] = useState<ExperiencePreset>(FIRST_RUN_PRESET);
   if (!shown) return null;
@@ -35,7 +37,7 @@ export default function ExperienceCard({ appearance }: { appearance: SidebarAppe
   const keep = (preset: ExperiencePreset) =>
     useSettingsStore.getState().patchSettings({ ...experiencePatch(preset), experienceAsked: true });
   return (
-    <View style={[styles.card, { backgroundColor: appearance.card, borderColor: appearance.border }]}>
+    <View style={[styles.card, { backgroundColor: panel, borderColor: 'transparent' }]}>
       <View style={styles.head}>
         <View style={styles.headText}>
           <Text style={[styles.title, { color: appearance.foreground }]}>How much should Ghostex show?</Text>
@@ -91,7 +93,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginHorizontal: 16,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },

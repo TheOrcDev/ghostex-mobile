@@ -6,7 +6,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { SetupButton } from './SetupPrimitives';
 
@@ -46,10 +46,10 @@ const createStyles = (appearance: Appearance) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      borderRadius: GhostexRadii.section,
+      borderColor: 'transparent',
+      borderRadius: GhostexUiScale.chat,
       paddingHorizontal: 14,
       paddingVertical: 12,
     },

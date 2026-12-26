@@ -145,6 +145,11 @@ export function plainShellsOpen(machineId: string): number {
   return watching() ? (handlers?.plainShells(machineId) ?? 0) : 0;
 }
 
+/** Whether the phone's recovery rules let it dial this computer by itself now (true before the watch is installed). */
+export function mayRecoverConnection(machineId: string): boolean {
+  return handlers?.mayRecover(machineId) ?? true;
+}
+
 /** Shows the computer's Reset connection button instead of replacing the connection by itself. */
 export function offerResetInstead(machineId: string, why: string): void {
   logAppEvent(`Connection: ${machineId} looks stuck; not replacing it by itself (${why})`);

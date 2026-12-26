@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
@@ -21,6 +21,10 @@ type SteppedSliderProps = {
   appearance?: Appearance;
   /** Words under the two ends in place of the minimum and maximum numbers (Colourfulness: Subtle, Full). */
   rangeLabels?: readonly [string, string];
+  /** Without its card, for a slider inside a card of rows. */
+  bare?: boolean;
+  /** Drawn in place of the label (Settings' label with its i). */
+  heading?: ReactNode;
 };
 
 export default function SteppedSlider({
@@ -34,6 +38,8 @@ export default function SteppedSlider({
   onValueChange,
   appearance: suppliedAppearance,
   rangeLabels,
+  bare = false,
+  heading,
 }: SteppedSliderProps) {
   const currentAppearance = useAppearance();
   const appearance = suppliedAppearance ?? currentAppearance;
@@ -61,9 +67,9 @@ export default function SteppedSlider({
   };
 
   return (
-    <View style={styles.card}>
+    <View style={bare ? styles.bare : styles.card}>
       <View style={styles.header}>
-        <Text style={styles.label}>{label}</Text>
+        {heading ?? <Text style={styles.label}>{label}</Text>}
         <Text style={styles.value}>{valueLabel}</Text>
       </View>
       <View
@@ -101,64 +107,70 @@ export default function SteppedSlider({
   );
 }
 
-const createStyles = (appearance: Appearance) => StyleSheet.create({
-  card: {
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 8,
-    borderRadius: GhostexRadii.row,
-    backgroundColor: appearance.card,
-    borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  label: {
-    color: appearance.foreground,
-    fontSize: 14,
-  },
-  value: {
-    color: appearance.muted,
-    fontSize: 13,
-    fontVariant: ['tabular-nums'],
-  },
-  touchTrack: {
-    height: SLIDER_TOUCH_HEIGHT,
-    marginHorizontal: 8,
-    justifyContent: 'center',
-  },
-  track: {
-    height: 4,
-    borderRadius: GhostexRadii.pill,
-    backgroundColor: appearance.control,
-    overflow: 'hidden',
-  },
-  fill: {
-    height: '100%',
-    borderRadius: GhostexRadii.pill,
-    backgroundColor: appearance.accent,
-  },
-  thumb: {
-    position: 'absolute',
-    width: SLIDER_THUMB_SIZE,
-    height: SLIDER_THUMB_SIZE,
-    marginLeft: -SLIDER_THUMB_SIZE / 2,
-    borderRadius: SLIDER_THUMB_SIZE / 2,
-    backgroundColor: appearance.foreground,
-    borderWidth: 2,
-    borderColor: appearance.accent,
-  },
-  rangeLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-  },
-  rangeLabel: {
-    color: appearance.muted,
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
-});
+const createStyles = (appearance: Appearance) =>
+  StyleSheet.create({
+    card: {
+      paddingHorizontal: 12,
+      paddingTop: 10,
+      paddingBottom: 8,
+      borderRadius: GhostexRadii.row,
+      backgroundColor: appearance.card,
+      borderWidth: GhostexStrokeWidth,
+      borderColor: appearance.border,
+    },
+    bare: {
+      paddingHorizontal: 12,
+      paddingTop: 10,
+      paddingBottom: 8,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    label: {
+      color: appearance.foreground,
+      fontSize: 14,
+    },
+    value: {
+      color: appearance.muted,
+      fontSize: 13,
+      fontVariant: ['tabular-nums'],
+    },
+    touchTrack: {
+      height: SLIDER_TOUCH_HEIGHT,
+      marginHorizontal: 8,
+      justifyContent: 'center',
+    },
+    track: {
+      height: 4,
+      borderRadius: GhostexRadii.pill,
+      backgroundColor: appearance.control,
+      overflow: 'hidden',
+    },
+    fill: {
+      height: '100%',
+      borderRadius: GhostexRadii.pill,
+      backgroundColor: appearance.accent,
+    },
+    thumb: {
+      position: 'absolute',
+      width: SLIDER_THUMB_SIZE,
+      height: SLIDER_THUMB_SIZE,
+      marginLeft: -SLIDER_THUMB_SIZE / 2,
+      borderRadius: SLIDER_THUMB_SIZE / 2,
+      backgroundColor: appearance.foreground,
+      borderWidth: 2,
+      borderColor: appearance.accent,
+    },
+    rangeLabels: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingHorizontal: 4,
+    },
+    rangeLabel: {
+      color: appearance.muted,
+      fontSize: 11,
+      fontVariant: ['tabular-nums'],
+    },
+  });

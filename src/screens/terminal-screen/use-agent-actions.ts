@@ -35,6 +35,7 @@ import {
 } from '../../chat/session-chat-helpers';
 import { loadHandoffPrefs } from '../../chat/native/composer/handoffPrefsStore';
 import { handoffLastTurns } from '../../contract/handoff/handoff';
+import { sessionRecord } from '../../chat/native/sessionShell';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import { ProgressCopy, RenameCopy, SessionCopy } from '../../copy';
 import { NotSentCopy } from '../../copy/terminal';
@@ -56,6 +57,7 @@ import {
   type TerminalSkillRow,
   type ExportedTranscript,
 } from './session-lookups';
+import type { SessionMenuTarget } from './use-session-menu-runner';
 import { showAlert } from '../../components/common/dialog/alert';
 
 type TerminalNavigation = NativeStackScreenProps<RootStackParamList, 'Terminal'>['navigation'];
@@ -381,19 +383,21 @@ export function useTerminalAgentActions({
     void GhostexNative.refreshTerminalViewport(tab.sessionKey).catch(() => undefined);
   }, []);
 
-  /** Kill Session, which asked "Are you sure?" on its own menu row already (sessions-screen/confirm-commands.ts). */
-  const requestKillSession = useCallback((): void => {
-    if (activeTab === null || activeSession === null) return;
-    const machine = machineRecordFor(activeTab.machineId);
-    if (machine === null) return;
-    const session = activeSession;
+  /**
+   * Kill Session, which asked "Are you sure?" on its own menu row already (sessions-screen/confirm-commands.ts). It ends
+   * the session the row asked about, never the selected one, which can be another by the second tap.
+   */
+  const requestKillSession = useCallback((target: SessionMenuTarget): void => {
+    const machine = machineRecordFor(target.machineId);
+    const session = sessionRecord(target.machineId, target.sessionId);
+    if (machine === null || session === null) return;
     const projectId = session.projectId.length > 0 ? session.projectId : undefined;
     void runSessionCommand(machine, killSessionCommand(session.sessionId, projectId, 'phone.terminalKill'), {
       closeWarmSessionId: session.sessionId,
       optimisticChange: { kind: 'sessionClose', sessionId: session.sessionId },
       onError: (message) => showAlert('Kill Session Failed', message, [{ text: 'OK' }]),
     });
-  }, [activeSession, activeTab]);
+  }, []);
 
   /**
    * Work a menu row deferred until the menu modal has finished dismissing.
@@ -514,9 +518,6 @@ export function useTerminalAgentActions({
         case 'disconnect':
           if (activeTab !== null) requestCloseTab(activeTab);
           return;
-        case 'killSession':
-          requestKillSession();
-          return;
         case 'skills':
           // A second menu cannot present while the first is still dismissing on iOS (see attachPath).
           if (Platform.OS === 'ios') {
@@ -534,7 +535,6 @@ export function useTerminalAgentActions({
       navigation,
       promptAttachmentSource,
       requestCloseTab,
-      requestKillSession,
       runAgentFork,
       runAgentFullReload,
       runAgentSleep,
@@ -559,6 +559,7 @@ export function useTerminalAgentActions({
     handleRefresh,
     handleMenuAction,
     handleMenuDismissed,
+    requestKillSession,
     pickSkill,
     configureSkills,
   };

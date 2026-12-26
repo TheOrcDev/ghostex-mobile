@@ -1,11 +1,12 @@
 /**
- * The last rows of the Settings list: Star Ghostex on GitHub, always there, and after a star from this
+ * Settings › About: Star Ghostex on GitHub, always there, and after a star from this
  * phone, Post about Ghostex on X, from the next day until it is used. Both open the phone's own browser
  * (Linking), never the app's Web Preview, so GitHub and X find the reader signed in.
  *
  * CDXC:Growth 2026-11-14 DECISION: User (star request page, Q3094): the phone gets "a Settings row only",
  * no card; the post row follows the desktop's rule ("another day and just once"). The state is this
- * phone's own; the desktop keeps its own per computer.
+ * phone's own; the desktop keeps its own per computer. It moved from the end of the Settings list to About on
+ * 2026-12-24 (AboutPage.tsx).
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -68,9 +69,17 @@ export function StarRequestRows() {
 
   return (
     <>
-      <LinkRow title={StarRequestCopy.starTitle} description={StarRequestCopy.starDescription} onPress={star} />
+      <LinkRow
+        title={StarRequestCopy.starTitle}
+        external
+        onPress={star}
+      />
       {postDue ? (
-        <LinkRow title={StarRequestCopy.postTitle} description={StarRequestCopy.postDescription} onPress={post} />
+        <LinkRow
+          title={StarRequestCopy.postTitle}
+          external
+          onPress={post}
+        />
       ) : null}
     </>
   );

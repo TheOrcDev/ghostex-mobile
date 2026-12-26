@@ -11,7 +11,7 @@
  *   would masquerade as the old one.
  */
 
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
 import type { FailureReasonCode } from '../inventory/client';
@@ -19,7 +19,7 @@ import { useInventoryStore } from '../inventory/store';
 import { chatLinkKeptInBackground, onChatLinkCutOff, onChatLinkStuck } from '../chat/rust/machine-link';
 import { hasEasyConnectRoute, tailscaleOnPhone, useMachineRoutes } from '../machines/easyConnectRoute';
 import { enabledMachines, useMachinesStore } from '../machines/store';
-import { cancelConnectionAttempt, ensureConnected } from '../remote/connection';
+import { cancelConnectionAttempt, ensureConnected, isDialling } from '../remote/connection';
 import { isDemoMachineId } from '../demo/identity';
 import { useSettingsStore } from '../settings/store';
 import { restoreAttachTabs, useTerminalStore } from '../terminal/sessions';
@@ -51,6 +51,30 @@ const permanentFailures = new Set<string>();
 const attemptsByMachineId = new Map<string, number>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const recovering = new Map<string, Promise<void>>();
+/** Computers on the short ladder of `redialAfterServerStop`, which no other automatic retry interrupts. */
+const restarting = new Set<string>();
+
+/**
+ * Refused sign-ins in a row of a computer that signed in before in this app run.
+ *
+ * CDXC:RemoteMachines 2026-12-24 WHY:
+ * On Android a connection that drops while it signs in arrives as `E_AUTH_FAILED`, like a real refusal: SSHJ wraps
+ * the dropped connection in a `UserAuthException`, which `mapSshError` (GhostexErrors.kt) tests first (iOS tells the
+ * two apart itself). One bad moment on the way back then read as "Can't sign in", and nothing dialled again until
+ * the person tapped Retry. A computer that signed in earlier in this run is therefore tried again before the refusal
+ * counts. No more than that: a computer can lock an account after a few wrong passwords.
+ */
+const signInRefusals = new Map<string, number>();
+const SIGN_IN_RETRIES = 2;
+const signedInThisRun = new Set<string>();
+
+/** Whether a refused sign-in may only have been a dropped connection, and is tried again. */
+function signInMayRetry(machineId: string): boolean {
+  if (Platform.OS !== 'android' || !signedInThisRun.has(machineId)) return false;
+  const refusals = (signInRefusals.get(machineId) ?? 0) + 1;
+  signInRefusals.set(machineId, refusals);
+  return refusals <= SIGN_IN_RETRIES;
+}
 
 function foreground(): boolean {
   return AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
@@ -68,6 +92,7 @@ function cancelRetry(machineId: string): void {
   const timer = retryTimers.get(machineId);
   if (timer !== undefined) clearTimeout(timer);
   retryTimers.delete(machineId);
+  restarting.delete(machineId);
 }
 
 function machineTarget(machineId: string) {
@@ -91,7 +116,7 @@ function canRecover(machineId: string): boolean {
 }
 
 function scheduleReconnect(machineId: string): void {
-  if (retryTimers.has(machineId) || !canRecover(machineId)) return;
+  if (retryTimers.has(machineId) || restarting.has(machineId) || !canRecover(machineId)) return;
   const attempt = attemptsByMachineId.get(machineId) ?? 0;
   attemptsByMachineId.set(machineId, attempt + 1);
   // A computer that did not answer its last dials is tried again when its wait ends (dialBackoff.ts), not before.
@@ -210,9 +235,12 @@ export function redialAfterServerStop(machineId: string): void {
   // A Tailscale computer on its Easy Connect route rides the same helper (`easyConnectRoute.ts`).
   if (!onTunnel(target)) return;
   cancelRetry(machineId);
+  // A failed dial reports its own `failed` first, which would put the computer on the slower usual ladder.
+  restarting.add(machineId);
   const redial = (attempt: number): void => {
     const delay = RESTART_REDIAL_DELAYS_MS[attempt];
     if (delay === undefined) {
+      restarting.delete(machineId);
       scheduleReconnect(machineId);
       return;
     }
@@ -221,7 +249,10 @@ export function redialAfterServerStop(machineId: string): void {
       setTimeout(() => {
         retryTimers.delete(machineId);
         const current = machineTarget(machineId);
-        if (current === undefined || !canRecover(machineId)) return;
+        if (current === undefined || !canRecover(machineId)) {
+          restarting.delete(machineId);
+          return;
+        }
         void (async () => {
           try {
             if (attempt === 0) await GhostexNative.stopTailcatForward(machineId).catch(() => undefined);
@@ -229,7 +260,8 @@ export function redialAfterServerStop(machineId: string): void {
             attemptsByMachineId.delete(machineId);
             await recoverMachine(machineId);
           } catch {
-            if (!retryTimers.has(machineId)) redial(attempt + 1);
+            if (restarting.has(machineId)) redial(attempt + 1);
+            else scheduleReconnect(machineId);
           }
         })();
       }, delay),
@@ -311,12 +343,15 @@ export function recoverConnections(
   reason = 'back in front',
   machineIds?: readonly string[],
   awayMs: number | null = null,
+  /** The network changed: a dial still running is replaced, not joined. */
+  replaceDials = false,
 ): void {
   const filter = machineIds === undefined ? null : new Set(machineIds);
   for (const machine of enabledMachines(useMachinesStore.getState())) {
     if (filter !== null && !filter.has(machine.id)) continue;
     // Back in front, a network change or a new start may reach a computer that did not answer before.
     clearDialBackoff(machine.id, reason);
+    attemptsByMachineId.delete(machine.id);
     const target = machineTarget(machine.id);
     if (
       awayMs !== null &&
@@ -327,6 +362,14 @@ export function recoverConnections(
       !chatLinkKeptInBackground(machine.id)
     ) {
       void redialFresh(machine.id, `${reason} after ${Math.round(awayMs / 1000)} s away`);
+      continue;
+    }
+    // A dial begun on the network before this one can't arrive any more, and joining it would wait out its time
+    // limit (up to half a minute) before the first dial on the new network.
+    if (replaceDials && isDialling(machine.id)) {
+      cancelConnectionAttempt(machine.id);
+      freshDials.delete(machine.id);
+      void redialFresh(machine.id, reason);
       continue;
     }
     void recoverMachine(machine.id, true, reason);
@@ -418,11 +461,16 @@ export function initAutoReconnect(): void {
       attemptsByMachineId.delete(event.machineId);
       manualDisconnects.delete(event.machineId);
       permanentFailures.delete(event.machineId);
+      signedInThisRun.add(event.machineId);
+      signInRefusals.delete(event.machineId);
       if (canRecover(event.machineId)) void recoverMachine(event.machineId, false, 'connected');
       return;
     }
     if (event.state !== 'disconnected' && event.state !== 'failed') return;
-    if (event.errorCode === 'E_AUTH_FAILED' || event.errorCode === 'E_HOST_KEY_MISMATCH') {
+    if (
+      event.errorCode === 'E_HOST_KEY_MISMATCH' ||
+      (event.errorCode === 'E_AUTH_FAILED' && !signInMayRetry(event.machineId))
+    ) {
       permanentFailures.add(event.machineId);
       cancelRetry(event.machineId);
       return;
@@ -446,23 +494,30 @@ export function initAutoReconnect(): void {
       const code = inventory.lastErrorCode;
       if (code === null || code === previous.inventoriesByMachineId[machineId]?.lastErrorCode) continue;
       if (!CONNECTION_FAILURES.has(code)) continue;
+      if (restarting.has(machineId)) continue;
       if (canRecover(machineId)) void recoverMachine(machineId, true, `sessions list failed: ${code}`);
     }
   });
   // An open chat that went silent is the earliest sign of a stalled tunnel (CDXC:RemoteMachines 2026-11-07 in
   // chat/rust/machine-link.ts): check and replace the connection now, as the Sessions poll's failure would later.
   onChatLinkCutOff((machineId) => {
-    if (canRecover(machineId)) void recoverMachine(machineId, true, 'chat went silent');
+    if (canRecover(machineId) && !restarting.has(machineId)) void recoverMachine(machineId, true, 'chat went silent');
   });
   // An open chat still reconnecting after a while: give up on the old connection and dial again from nothing
   // (`onChatLinkStuck`). A plain terminal over Tailscale or SSH would end with it, so that one keeps its Retry.
   onChatLinkStuck((machineId) => {
     const target = machineTarget(machineId);
-    if (target === undefined || !canRecover(machineId)) return;
+    if (target === undefined || !canRecover(machineId) || restarting.has(machineId)) return;
     if (!onTunnel(target) && plainShellsOpen(machineId) > 0) return;
     void redialFresh(machineId, 'the chat kept reconnecting');
   });
 }
 
 /** Inventory failures that mean the SSH connection itself may be dead. */
-const CONNECTION_FAILURES: ReadonlySet<FailureReasonCode> = new Set(['timeout', 'noRoute', 'sshRefused', 'unknown']);
+const CONNECTION_FAILURES: ReadonlySet<FailureReasonCode> = new Set([
+  'timeout',
+  'connectionDropped',
+  'noRoute',
+  'sshRefused',
+  'unknown',
+]);

@@ -10,7 +10,7 @@
  * CDXC:GBots 2026-11-09 WHY: the phone's commands reach the computer over SSH, which gxserver treats as your own
  * terminal, and only your computer's app may let a GBot do more than ask first (server/src/gbots/endpoint.rs
  * `check_approval`). So the phone says that in plain words as soon as a level above Ask is picked, and never sends
- * it: from here a level can only go back to Ask. A gxserver answer that still refuses it is said the same way.
+ * it: from here a level can only go back to Ask. Following the computer counts as above Ask (server/src/gbots/level.rs). A gxserver answer that still refuses it is said the same way.
  *
  * CDXC:GBots 2026-11-09 WHY: the agent choices are the ones gxserver accepts for a GBot (server/src/gbots/session.rs
  * `bot_agent_rows`, every agent turned on since 2026-11-30), read from `gbotAgents` of `ghostex chief status --json`
@@ -133,7 +133,12 @@ function screenToolsHeld(agents: GbotAgentChoice[], agentId: string): boolean {
  * The line under the approval level for a GBot on `agent`: Edits is an accept-edits mode only Claude Code and Codex
  * get, and Full only stops an agent asking when Ghostex has a switch for it. An older computer keeps the old line.
  */
-function approvalHint(agent: GbotAgentChoice | undefined): string {
+function approvalHint(agent: GbotAgentChoice | undefined, draft: GbotApproval, saved: GbotDetails): string {
+  if (draft === 'follow') {
+    return saved.runsElsewhere
+      ? "Its chats run on another computer, so they start at that computer's own permission level."
+      : `New chats start at this computer's permission level: ${saved.followedLevel} now. Change it in Settings > Agent Permissions on the computer.`;
+  }
   const ask = 'Ask: it asks before acting.';
   const full = "Full permissions: the agent won't ask for permission before edits or commands. At your own risk.";
   if (agent === undefined || agent.skipsAsking === null) return `${ask} Edits: it may change files. ${full}`;
@@ -314,17 +319,19 @@ export default function GbotSettingsSheet(props: GbotSettingsSheetProps): ReactE
           />
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>Approval level</Text>
-            <SegmentedRow<GbotApproval>
+            <GbotChoiceChips
               label="Approval level"
-              options={GBOT_APPROVALS}
+              options={GBOT_APPROVALS.filter((entry) => entry.value !== 'follow' || saved.followedLevel.length > 0)}
               value={draft.approval}
-              onChange={(value) => set('approval', value)}
+              onChange={(value) => set('approval', value as GbotApproval)}
             />
             <Text style={raisingApproval ? styles.warning : styles.hint}>
-              <Masked text={raisingApproval ? approvalFromComputer(name) : approvalHint(draftAgent)} />
+              <Masked text={raisingApproval ? approvalFromComputer(name) : approvalHint(draftAgent, draft.approval, saved)} />
             </Text>
             <Text style={styles.hint}>{GBOT_SECRET_FOLDERS_NOTE}</Text>
-            {draftAgent === undefined || draftAgent.family === 'codex' ? (
+            {(draftAgent === undefined || draftAgent.family === 'codex') &&
+            draft.approval !== 'full' &&
+            (draft.approval !== 'follow' || (!saved.runsElsewhere && saved.followedLevel !== 'Skip permissions')) ? (
               <Text style={styles.hint}>{GBOT_CODEX_APPROVAL_NOTE}</Text>
             ) : null}
           </View>

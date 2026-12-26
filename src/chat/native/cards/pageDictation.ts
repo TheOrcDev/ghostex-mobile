@@ -256,7 +256,7 @@ export function usePageDictation(
         setPhase('idle');
         tell({
           error: "Couldn't restore the dictation",
-          message: 'Find it on your computer in Settings > Dictation > Past recordings.',
+          message: 'Find it in Settings > Voice > Past recordings.',
         });
       }
       return;

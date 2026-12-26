@@ -19,19 +19,18 @@ import { ActivityIndicator, BackHandler, StyleSheet, View } from 'react-native';
 import { showToast } from '../../components/common/appToast';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { AgentsHubCopy } from '../../copy/agentsHub';
-import { isDemoMachine } from '../../demo/identity';
 import { useInventoryStore } from '../../inventory/store';
 import { UpdateComputerCard } from '../../machines/UpdateComputerCard';
-import { isMachineEnabled, machineDisplayLabel, machineNameById, useMachinesStore } from '../../machines/store';
+import { machineNameById } from '../../machines/store';
 import type { RootStackParamList } from '../../navigation/types';
 import {
-  pickAgentsHubComputer,
   pickAgentsHubProject,
   readAgentsHub,
   takeAgentsHubSkillToOpen,
   useAgentsHubTarget,
   type AgentsHub,
 } from '../../settings/agentsHub';
+import { useSettingsComputer } from '../../settings/settingsComputer';
 import { useAppearance } from '../../theme/useAppearance';
 import { AddSkillView, PreviewView, WriteView } from './agentsHub/AddSkillView';
 import { EditorView } from './agentsHub/EditorView';
@@ -131,16 +130,8 @@ function ViewBody({ view }: { view: HubView }) {
 export default function AgentsHubPage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const appearance = useAppearance();
-  const all = useMachinesStore((state) => state.machines);
-  const selectedId = useMachinesStore((state) => state.selectedMachineId);
-  const pickedId = useAgentsHubTarget((state) => state.pickedId);
+  const { machine } = useSettingsComputer();
   const pickedProjects = useAgentsHubTarget((state) => state.projects);
-  const machines = useMemo(() => all.filter((entry) => isMachineEnabled(entry) && !isDemoMachine(entry)), [all]);
-  const machine =
-    machines.find((entry) => entry.id === pickedId) ??
-    machines.find((entry) => entry.id === selectedId) ??
-    machines[0] ??
-    null;
   const picked = machine === null ? '' : (pickedProjects[machine.id] ?? '');
   const projectPath = picked.length > 0 ? picked : null;
   const projectOptions = useProjectOptions(machine?.id ?? null, picked);
@@ -259,12 +250,6 @@ export default function AgentsHubPage() {
     <SettingsScreenLayout key={`${stack.length}:${top.kind}`}>
       {top.kind === 'home' ? (
         <SettingsSection name="settings:agentsHub:computer">
-          <PickerRow
-            label={AgentsHubCopy.computerLabel}
-            options={machines.map((entry) => ({ value: entry.id, label: machineDisplayLabel(entry) }))}
-            value={machine.id}
-            onChange={pickAgentsHubComputer}
-          />
           <PickerRow
             label={AgentsHubCopy.projectLabel}
             options={projectOptions}

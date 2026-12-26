@@ -8,8 +8,8 @@
  * fish's config) lands before SFTP's first packet and the upload fails, for every file (measured with sshj 0.40 and
  * OpenSSH, 2026-12-24). This route reads only what follows its marker, checks the length after each piece, and needs
  * no native code, so it ships over the air. macOS keeps the native upload, which checks the length too
- * but still fails when that computer's login prints text; so does the iPhone's, whose `cat >` fallback reads nothing the
- * login prints.
+ * but still fails when that computer's login prints text. The iPhone sends its large files to both in
+ * pieces of its own (posixUpload.ts), and the others natively.
  */
 
 import { shellQuote } from '../commands/ghostexCli';

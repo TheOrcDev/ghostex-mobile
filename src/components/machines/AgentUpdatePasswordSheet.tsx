@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { AGENT_ICONS } from '../../assets/agentIcons.generated';
-import { agentIconTint, resolveAgentIconId } from '../../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId } from '../../contract/mobileSummary';
 import { EditMachineCopy } from '../../copy/machines';
 import {
   installedAgents,
@@ -306,9 +306,10 @@ export default function AgentUpdatePasswordSheet({
 }
 
 function Logo({ agent, size }: { agent: OfferedUpdate; size: number }) {
+  const { light, foreground } = useAppearance();
   const iconId = resolveAgentIconId(agent.id, agent.name);
   const Icon = AGENT_ICONS[iconId];
-  return Icon === undefined ? null : <Icon size={size} color={agentIconTint(iconId)} />;
+  return Icon === undefined ? null : <Icon size={size} color={agentIconColor(iconId, light, foreground)} />;
 }
 
 /** The agent's logo, what is happening and one quiet line under it, and a mark at the right. */

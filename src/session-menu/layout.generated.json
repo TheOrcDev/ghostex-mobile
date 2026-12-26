@@ -170,7 +170,7 @@
       "label": "Links"
     },
     "makeCoordinator": {
-      "icon": "users-group",
+      "icon": "coordinator-crown-points",
       "label": "Make Coordinator"
     },
     "markThreadDone": {
@@ -203,9 +203,13 @@
       "icon": "layout-sidebar-right-expand",
       "label": "Move to Group"
     },
+    "moveToOtherProject": {
+      "icon": "folders",
+      "label": "Move to Project"
+    },
     "moveToProject": {
       "icon": "folders",
-      "label": "Move to project"
+      "label": "Move to Project"
     },
     "moveToTop": {
       "icon": "arrow-bar-to-up",
@@ -304,7 +308,7 @@
     },
     "renameProject": {
       "icon": "pencil",
-      "label": "Rename Project"
+      "label": "Edit Project"
     },
     "searchConversation": {
       "icon": "search",
@@ -1194,6 +1198,9 @@
           },
           {
             "row": "moveToGroup"
+          },
+          {
+            "row": "moveToOtherProject"
           },
           {
             "row": "sleepBelow"

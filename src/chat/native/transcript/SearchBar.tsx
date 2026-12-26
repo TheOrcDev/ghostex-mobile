@@ -1,7 +1,7 @@
 /**
  * Transcript search (desktop `search.rs`): a find bar above the list while `transcriptSearch` is
  * open, with the core's match label and previous / next. The screen opens it with `searchOpen`
- * (the terminal header's Search Conversation). The bar's own open request wins until the document
+ * (the terminal header's Find). The bar's own open request wins until the document
  * catches up, so the field it just focused is not dropped for a frame.
  */
 
@@ -72,7 +72,7 @@ export function TranscriptSearchBar({ chat }: { chat: RustChat }) {
             chat.dispatch({ type: 'searchQuery', query: text });
           }}
           onSubmitEditing={() => chat.dispatch({ type: 'searchNext' })}
-          placeholder="Search"
+          placeholder="Find"
           placeholderTextColor={theme.muted}
           returnKeyType="search"
           autoCorrect={false}
@@ -83,7 +83,7 @@ export function TranscriptSearchBar({ chat }: { chat: RustChat }) {
         {label.length > 0 ? <Text style={[styles.label, { color: theme.muted }]}>{label}</Text> : null}
         {button('arrow-up', 'Previous match', 'searchPrevious')}
         {button('arrow-down', 'Next match', 'searchNext')}
-        {button('x', 'Close search', 'searchClose')}
+        {button('x', 'Close find', 'searchClose')}
       </View>
     </View>
   );

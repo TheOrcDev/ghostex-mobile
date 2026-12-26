@@ -5,6 +5,8 @@
 
 import Svg, { Path, Rect } from 'react-native-svg';
 
+import { COORDINATOR_CROWN_PATHS } from '../../../components/sessions/icons';
+
 /** `fills`: extra paths drawn filled in the stroke colour, as `circle-half.svg`'s half disc. */
 type GlyphSpec = { paths: string[]; filled?: boolean; fills?: string[] };
 
@@ -37,7 +39,7 @@ const GLYPHS = {
     ],
   },
   'coordinator-crown-points': {
-    paths: ['M5 18.5 3.5 8.5 8.5 12.5 12 5.5 15.5 12.5 20.5 8.5 19 18.5Z'],
+    paths: COORDINATOR_CROWN_PATHS,
   },
   // The voice agent's headset (`titlebar/headset.svg`), for Voice call about this chat.
   headset: {

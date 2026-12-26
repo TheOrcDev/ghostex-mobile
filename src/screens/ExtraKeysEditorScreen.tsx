@@ -8,10 +8,12 @@
  */
 
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AppSwitch } from '../components/common/AppSwitch';
+import Modal from '../components/common/AppModal';
 import {
   EXTRA_KEYS_MAX_PER_ROW,
   EXTRA_KEY_LABEL_MAX_LENGTH,
@@ -24,7 +26,7 @@ import {
   type ExtraKeyStored,
   type ExtraKeysLayout,
 } from '../settings/extraKeys';
-import {
+import { GhostexUiScale,
   destructiveButtonFills,
   GhostexPalette,
   GhostexRadii,
@@ -403,18 +405,9 @@ export default function ExtraKeysEditorScreen() {
                         {(['ctrl', 'alt', 'shift'] as const).map((modifier) => (
                           <View key={modifier} style={styles.modifierRow}>
                             <Text style={styles.modalRowLabel}>{modifier.toUpperCase()}</Text>
-                            <Switch
+                            <AppSwitch
                               value={customDraft[modifier]}
                               onValueChange={(value) => setCustomDraft({ ...customDraft, [modifier]: value })}
-                              trackColor={{ false: appearance.control, true: appearance.accent }}
-                              thumbColor={
-                                customDraft[modifier]
-                                  ? appearance.light
-                                    ? '#ffffff'
-                                    : appearance.foreground
-                                  : appearance.controlThumb
-                              }
-                              ios_backgroundColor={appearance.control}
                             />
                           </View>
                         ))}
@@ -459,7 +452,7 @@ function createStyles(appearance: Appearance) {
   return StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.page,
     },
     list: {
       padding: 12,
@@ -482,10 +475,10 @@ function createStyles(appearance: Appearance) {
       flexWrap: 'wrap',
       gap: 6,
       padding: 10,
-      borderRadius: GhostexRadii.row,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     chip: {
       minWidth: 52,
@@ -598,7 +591,7 @@ function createStyles(appearance: Appearance) {
     modalCard: {
       width: '100%',
       maxHeight: '80%',
-      borderRadius: 14,
+      borderRadius: GhostexUiScale.chat,
       padding: 16,
       gap: 8,
       backgroundColor: appearance.card,

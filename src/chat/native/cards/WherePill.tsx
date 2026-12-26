@@ -405,28 +405,32 @@ export function WhereSheet({
       onClose={onClose}
       title={movable ? 'Where this chat is' : (pill?.card.title ?? '')}
       subtitle={movable ? '' : (pill?.card.subtitle ?? '')}
+      nested={
+        <>
+          <ProjectPickerSheet
+            visible={open && list === 'project'}
+            title="Move to Project"
+            choices={projects}
+            computer={chat?.machineId ?? null}
+            onClose={() => setList(null)}
+            onPick={(choice, machineIndex) =>
+              move(choice.machines[machineIndex], choice.machines[machineIndex]?.projectId ?? '', choice.label)
+            }
+            onPickWorktree={(choice, worktree) =>
+              move(choice.machines[choice.selected], worktree.projectId, worktree.label)
+            }
+          />
+          <MachinePickerSheet
+            visible={open && list === 'computer'}
+            title="Move to Computer"
+            machines={computers?.machines ?? []}
+            currentMachineId={chat?.machineId ?? null}
+            onClose={() => setList(null)}
+            onPick={(machine) => move(machine, machine.projectId, computers?.project ?? '')}
+          />
+        </>
+      }
     >
-      <ProjectPickerSheet
-        visible={open && list === 'project'}
-        title="Move to project"
-        choices={projects}
-        computer={chat?.machineId ?? null}
-        onClose={() => setList(null)}
-        onPick={(choice, machineIndex) =>
-          move(choice.machines[machineIndex], choice.machines[machineIndex]?.projectId ?? '', choice.label)
-        }
-        onPickWorktree={(choice, worktree) =>
-          move(choice.machines[choice.selected], worktree.projectId, worktree.label)
-        }
-      />
-      <MachinePickerSheet
-        visible={open && list === 'computer'}
-        title="Move to computer"
-        machines={computers?.machines ?? []}
-        currentMachineId={chat?.machineId ?? null}
-        onClose={() => setList(null)}
-        onPick={(machine) => move(machine, machine.projectId, computers?.project ?? '')}
-      />
       {pill ? (
         <View style={styles.body}>
           {movable ? placeRow('project', pill.card.title) : null}

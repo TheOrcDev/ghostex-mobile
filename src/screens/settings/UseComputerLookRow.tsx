@@ -6,9 +6,10 @@
  * colours) and leaves the phone's own fonts and size alone". The row reads the selected computer's
  * theme with `fetchComputerTheme` (the same reader as the Copy sheet) and applies its colours, artwork
  * and chat/terminal palettes at once, locally only (like the sheet, never written back to computers);
- * fonts, text size and every other phone setting stay. Undo puts back what the tap replaced. With more
- * than one computer, "Other computer…" opens the Copy sheet to pick one. The button names the computer
- * ("Use MacBook Pro's look"), never "this computer" (CDXC:RemoteMachines 2026-11-19).
+ * fonts, text size and every other phone setting stay. Undo puts back what the tap replaced. The button names the
+ * computer ("Use MacBook Pro's look"), never "this computer" (CDXC:RemoteMachines 2026-11-19).
+ *
+ * CDXC:Theming 2026-12-24 DECISION: User (phone Settings page 2), of "One row that asks which computer when you have more than one.": with more than one computer the row opens the Copy sheet, which replaces one tap for the selected computer plus an "Other computer…" row.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -23,10 +24,14 @@ import { fetchComputerTheme, type ComputerThemePreview } from '../../theme/compu
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance } from '../../theme/useAppearance';
 import { useSettingsStyles } from './SettingsControls';
+import { CopyComputerThemeSheet } from './CopyComputerThemeSheet';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
+import Chevron from '../../components/common/Chevron';
 
 type Applied = {
   readonly machineId: string;
+  /** The computer whose look it is. */
+  readonly computer: string;
   readonly themeName: string;
   /** The phone's values of the keys the tap replaced, for Undo. */
   readonly before: Partial<GhostexSettings>;
@@ -77,7 +82,7 @@ function phoneMatches(settings: GhostexSettings, patch: Partial<GhostexSettings>
   );
 }
 
-export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void }) {
+export function UseComputerLookRow() {
   const settingsStyles = useSettingsStyles();
   const appearance = useAppearance();
   const settings = useSettingsStore((state) => state.settings);
@@ -89,6 +94,29 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
   const [preview, setPreview] = useState<ComputerThemePreview | null>(null);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const abortRef = useRef<AbortController | null>(null);
+  const asks = count > 1;
+  const [asking, setAsking] = useState(false);
+  /** The phone's settings when the sheet opened, for Undo after it copied a look. */
+  const beforeSheet = useRef<GhostexSettings | null>(null);
+  const ask = () => {
+    beforeSheet.current = useSettingsStore.getState().settings;
+    setAsking(true);
+  };
+  const copiedInSheet = (computer: string, themeName: string) => {
+    const before = beforeSheet.current;
+    if (before === null || targetId === null) return;
+    const now = useSettingsStore.getState().settings;
+    const changed = (Object.keys(now) as (keyof GhostexSettings)[]).filter((key) => now[key] !== before[key]);
+    setStatus({
+      kind: 'applied',
+      applied: {
+        machineId: targetId,
+        computer,
+        themeName,
+        before: Object.fromEntries(changed.map((key) => [key, before[key]])) as Partial<GhostexSettings>,
+      },
+    });
+  };
 
   // Read the computer's look when the page opens (and when the computer changes or comes online) so the
   // swatch shows what a tap will bring. A tap reads it again, so a change made meanwhile is not missed.
@@ -131,7 +159,7 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
       setPreview(fresh);
       setStatus({
         kind: 'applied',
-        applied: { machineId: target.id, themeName: fresh.themeName, before: before as Partial<GhostexSettings> },
+        applied: { machineId: target.id, computer: name, themeName: fresh.themeName, before: before as Partial<GhostexSettings> },
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -165,14 +193,17 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
 
   const matches = preview !== null && phoneMatches(settings, preview.patch);
   const applying = status.kind === 'applying';
+  const enabled = asks || online;
   const description =
     status.kind === 'applied'
-      ? `Now using ${name}'s look${status.applied.themeName !== 'Custom' ? ` (${status.applied.themeName})` : ''}. Your fonts and text size stayed.`
+      ? `Now using ${status.applied.computer}'s look${status.applied.themeName !== 'Custom' ? ` (${status.applied.themeName})` : ''}. Your fonts and text size stayed.`
       : status.kind === 'undone'
         ? "This phone's earlier colours are back."
         : status.kind === 'error'
           ? status.message
-          : !online
+          : asks
+            ? "Copies a computer's colours and artwork to this phone. Your fonts and text size stay."
+            : !online
             ? `${name} is offline. Connect to it to copy its colours.`
             : matches
               ? `This phone already uses ${name}'s colours.`
@@ -183,7 +214,7 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
       <ComputerIcon />
       <View style={settingsStyles.linkText}>
         <Text style={settingsStyles.linkTitle} numberOfLines={1}>
-          Use {name}&apos;s look
+          {asks ? "Use a computer's look" : `Use ${name}'s look`}
         </Text>
         <Text
           style={[
@@ -222,20 +253,22 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Use ${name}'s look`}
+            accessibilityLabel={asks ? "Use a computer's look" : `Use ${name}'s look`}
             accessibilityHint="Copies the computer's colours to this phone. Fonts and text size stay."
-            accessibilityState={{ disabled: !online || applying, busy: applying }}
-            disabled={!online || applying}
-            onPress={() => void apply()}
+            accessibilityState={{ disabled: !enabled || applying, busy: applying }}
+            disabled={!enabled || applying}
+            onPress={() => (asks ? ask() : void apply())}
             style={({ pressed }) => [
               settingsStyles.row,
-              !online && settingsStyles.rowDisabled,
+              !enabled && settingsStyles.rowDisabled,
               pressed && settingsStyles.rowPressed,
             ]}
           >
             {body}
             {applying ? (
               <ActivityIndicator size="small" color={appearance.muted} />
+            ) : asks ? (
+              <Chevron down />
             ) : preview !== null ? (
               <View style={[styles.swatch, { borderColor: colorWithOpacity(appearance.foreground, 18) }]}>
                 <View style={[styles.swatchSide, { backgroundColor: preview.sidebar }]} />
@@ -247,19 +280,7 @@ export function UseComputerLookRow({ onPickOther }: { onPickOther: () => void })
           </Pressable>
         )}
       </SettingsSearchAnchor>
-      {count > 1 ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Other computer"
-          onPress={onPickOther}
-          style={({ pressed }) => [settingsStyles.row, pressed && settingsStyles.rowPressed]}
-        >
-          <View style={settingsStyles.linkText}>
-            <Text style={settingsStyles.linkTitle}>Other computer…</Text>
-          </View>
-          <Text style={settingsStyles.chevron}>›</Text>
-        </Pressable>
-      ) : null}
+      <CopyComputerThemeSheet visible={asking} onClose={() => setAsking(false)} onCopied={copiedInSheet} />
     </>
   );
 }

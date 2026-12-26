@@ -17,6 +17,7 @@ import type { MacPermissionGroup, MacPermissionId } from '../copy/macPermissions
 import { isDemoMachine } from '../demo/identity';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { isMachineEnabled, machineNameById, useMachinesStore, type MachineRecord } from '../machines/store';
+import { settingsComputerAmong, useSettingsComputerPick } from './settingsComputer';
 import {
   parseMacPermissions,
   type MacPermissionRow,
@@ -57,15 +58,9 @@ export async function readMacPermissions(machine: MachineConnectionTarget): Prom
 type ProbeState = {
   /** Per computer: whether it is a Mac with a list, and when it was asked. */
   probes: Record<string, { isMac: boolean; at: number }>;
-  pickedId: string | null;
-  pick: (machineId: string) => void;
 };
 
-const useMacProbe = create<ProbeState>((set) => ({
-  probes: {},
-  pickedId: null,
-  pick: (machineId) => set({ pickedId: machineId }),
-}));
+const useMacProbe = create<ProbeState>(() => ({ probes: {} }));
 
 const probing = new Set<string>();
 
@@ -103,27 +98,23 @@ export function useMacPermissionsListed(): boolean {
   return usableMachines(all).some((machine) => probes[machine.id]?.isMac === true);
 }
 
-/** The Macs the page offers, and the one it shows: the picked one, else the selected computer, else the first. */
-export function useMacPermissionsComputer(): {
+/**
+ * The Macs the page offers, and the one it shows: the computer Settings changes, while it is one of them. `probe` off
+ * reads what is already known, without asking the computers.
+ */
+export function useMacPermissionsComputer(probe = true): {
   machine: MachineRecord | null;
   machines: MachineRecord[];
-  pick: (machineId: string) => void;
 } {
   const all = useMachinesStore((state) => state.machines);
   const selectedId = useMachinesStore((state) => state.selectedMachineId);
   const probes = useMacProbe((state) => state.probes);
-  const pickedId = useMacProbe((state) => state.pickedId);
-  const pick = useMacProbe((state) => state.pick);
+  const pickedId = useSettingsComputerPick();
   useEffect(() => {
-    probeMacs(all);
-  }, [all]);
+    if (probe) probeMacs(all);
+  }, [all, probe]);
   return useMemo(() => {
     const machines = usableMachines(all).filter((entry) => probes[entry.id]?.isMac === true);
-    const machine =
-      machines.find((entry) => entry.id === pickedId) ??
-      machines.find((entry) => entry.id === selectedId) ??
-      machines[0] ??
-      null;
-    return { machine, machines, pick };
-  }, [all, probes, pickedId, selectedId, pick]);
+    return { machine: settingsComputerAmong(machines, pickedId, selectedId), machines };
+  }, [all, probes, pickedId, selectedId]);
 }

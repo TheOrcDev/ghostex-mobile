@@ -7,7 +7,7 @@
  * User: "i want a 2 line toast that has undo button and green", then "maybe we also need to tone that green down
  * please just do a dot with the color of each toast instead of coloring bg of the toast which i think looks worse".
  * On the toast options page they picked "Dot" and "Text button"; the phone matches the desktop. The phone has no
- * hover to show a cut detail in full, so a detail keeps two lines here where the desktop keeps one.
+ * hover to show a cut text in full: a tap on it does (`ToastCard.tsx`).
  */
 
 /** What a toast is about: its dot's colour. */

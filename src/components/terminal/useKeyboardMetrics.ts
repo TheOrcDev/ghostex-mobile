@@ -38,18 +38,35 @@ export type KeyboardMetricsOptions = {
   onAppear?: () => void;
 };
 
+/**
+ * Android's keyboard as last reported, up or not.
+ *
+ * CDXC:Mobile 2026-12-25 WHY:
+ * A screen can mount while the keyboard is already up: a new chat's starting screen (`StartingChatScreen`) opens it, and
+ * the chat that takes its place keeps it. Android reports a keyboard once, as it comes up, so a hook that started from
+ * "no keyboard" and waited for the next event never learned of it, and the message box stayed behind the keyboard until
+ * it was closed and opened again.
+ */
+function androidKeyboardNow(): { keyboardVisible: boolean; height: number } {
+  const up = Platform.OS === 'android' ? Keyboard.metrics() : undefined;
+  return up == null ? { keyboardVisible: false, height: 0 } : { keyboardVisible: true, height: up.height };
+}
+
+/** The window's height without a keyboard. Mounted under one, a window the system shrank for it already ends at its top. */
+function restingHeightAtMount(viewportHeight: number): number {
+  const up = Platform.OS === 'android' ? Keyboard.metrics() : undefined;
+  return up != null && viewportHeight <= up.screenY ? viewportHeight + up.height : viewportHeight;
+}
+
 export function useKeyboardMetrics({ slides = false, onAppear }: KeyboardMetricsOptions = {}): KeyboardMetrics {
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
-  const restingViewport = useRef({ width: viewportWidth, height: viewportHeight });
+  const restingViewport = useRef({ width: viewportWidth, height: restingHeightAtMount(viewportHeight) });
   const reduceMotion = useReduceMotion();
   // iOS: the shared keyboard store is the one source (visibility, frame, and the one writer of the layout
   // animation; the terminal's layout change is expected to land in the commit it is requested for, see keyboardMotion.ts).
   const shared = useKeyboardState();
   // Android: its own events (viewport-resize logic below).
-  const [android, setAndroid] = useState<{ keyboardVisible: boolean; height: number }>({
-    keyboardVisible: false,
-    height: 0,
-  });
+  const [android, setAndroid] = useState(androidKeyboardNow);
   const [visibleWindowBottom, setVisibleWindowBottom] = useState<number | null>(null);
   const reportAppear = useEffectEvent(() => onAppear?.());
   const ios = Platform.OS === 'ios';
@@ -88,6 +105,11 @@ export function useKeyboardMetrics({ slides = false, onAppear }: KeyboardMetrics
       Keyboard.addListener('keyboardDidShow', onShow),
       Keyboard.addListener('keyboardDidHide', onHide),
     ];
+    // It may have come up or gone between this hook's first render and these listeners.
+    setAndroid((known) => {
+      const now = androidKeyboardNow();
+      return now.keyboardVisible === known.keyboardVisible && now.height === known.height ? known : now;
+    });
     return () => {
       for (const subscription of subscriptions) subscription.remove();
     };

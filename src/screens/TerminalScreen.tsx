@@ -42,12 +42,14 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexNative, GhostexTerminalView } from '../../modules/ghostex-native/src';
+import { keepScreenOn } from '../app/keepScreenOn';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import BroadcastCover from '../components/common/BroadcastCover';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { reportTerminalSurface } from '../analytics/clientView';
 import ProgressOverlay from '../components/common/ProgressOverlay';
 import PromptDialog from '../components/common/PromptDialog';
+import { letGoOfKeyboard } from '../components/common/keyboard/letGoOfKeyboard';
 import { useKeyboardState, useKeyboardTop } from '../components/common/keyboard/keyboardFrame';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
@@ -139,6 +141,7 @@ import { terminalChrome } from '../theme/terminalColours';
 import { useTerminalColours } from '../theme/useTerminalColours';
 import { useAppearance } from '../theme/useAppearance';
 import { HeaderBackdrop } from '../theme/HeaderBackdrop';
+import { ChatArtTopContext, ScreenArtBackdrop, useHasScreenArtBackdrop } from '../theme/ScreenArtBackdrop';
 import { machineNameById, useMachinesStore } from '../machines/store';
 import { RemoteScreenIcon } from '../remoteScreen/ui';
 import { useTerminalScreenEntry } from '../remoteScreen/useRemoteScreenHealthAndEntry';
@@ -179,6 +182,7 @@ import { boxMachineRecord, useCloudBoxesStore } from '../cloudBoxes/store';
 import { boxIdOfMachine } from '../cloudBoxes/types';
 import CloudBoxPill from '../components/terminal/CloudBoxPill';
 import CoordinatorPlaybookSheet, { loadCoordinatorPlaybook } from './sessions-screen/CoordinatorPlaybookSheet';
+import { getCachedCoordinatorPlaybook } from '../coordinators/coordinatorCache';
 import type { MachineConnectionTarget } from '../machines/credentials';
 import { showAlert } from '../components/common/dialog/alert';
 import { Masked } from '../broadcast/Masked';
@@ -253,7 +257,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
   } = useHeaderMenu();
   const contentTop = useContentTop();
   const bar = useVerticalBarSpace();
-  // Each pick of the menu's Search Conversation row opens the chat screen's own
+  // Each pick of the menu's Find row opens the chat screen's own
   // search box; the screen has no search button of its own.
   const [chatSearchRequestId, setChatSearchRequestId] = useState(0);
   const [chatSessionNoteRequestId, setChatSessionNoteRequestId] = useState(0);
@@ -567,9 +571,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // Keep the display awake only while this terminal screen is active.
   useEffect(() => {
     const keepAwake = isFocused && settings.keepScreenOn;
-    void GhostexNative.setKeepScreenOn(keepAwake).catch(() => undefined);
+    keepScreenOn('terminal screen', keepAwake);
     return () => {
-      if (keepAwake) void GhostexNative.setKeepScreenOn(false).catch(() => undefined);
+      if (keepAwake) keepScreenOn('terminal screen', false);
     };
   }, [isFocused, settings.keepScreenOn]);
 
@@ -889,22 +893,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // does (the editor closes, its draft stays, the keyboard stays up) and leaves the pad closed. Read from the room on
   // every render, as for a layer.
   const editorStandsAlone = editorShown && !pad.open && padReach === null;
-  // While a finger is on the pad's toggle, from its first touch until it is up or its touch is cancelled, the stack's
-  // swipe back to Sessions does not start, so neither the hold nor the drag is taken for it (`useTerminalPanes` writes
-  // it, with a question opened from the attention list pane). The native stack reads its two options at different
-  // times: `gestureEnabled` only as a touch begins, so turning it off keeps every touch that begins meanwhile (another
-  // finger) from starting the swipe, but not the toggle's own touch, which began before; `gestureResponseDistance` as
-  // the full-width swipe is about to begin, after the finger has moved, so an empty band keeps the toggle's own touch
-  // from starting it. The swipe from the screen's very left edge reads neither once the touch is down; the toggle's
-  // place on the left stands farther in to stay clear of it (`PAD_LEFT_MARGIN`). The finger going up, its touch being
-  // cancelled, the pad going away and leaving the screen turn the swipe back on, and so does a session switch (the
-  // touch belonged to the session it began in). At every other time the swipe works as before.
-  const [padHeld, setPadHeld] = useState(false);
-  const [heldSessionKey, setHeldSessionKey] = useState(padSessionKey);
-  if (heldSessionKey !== padSessionKey) {
-    setHeldSessionKey(padSessionKey);
-    setPadHeld(false);
-  }
 
   // The round buttons with the pad switched off stand above what covers the terminal (in the laptop pose: the fold).
   const floatingLift =
@@ -992,13 +980,17 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
   const requestCloseTab = useCallback(
     (tab: TerminalTab): void => {
+      const close = async (): Promise<void> => {
+        if (tab.sessionKey === useTerminalStore.getState().selectedSessionKey) await letGoOfKeyboard();
+        await closeTab(tab.sessionKey);
+      };
       if (!settings.confirmTabClose) {
-        void closeTab(tab.sessionKey);
+        void close();
         return;
       }
       showAlert('Close Tab?', `This will disconnect "${tab.title}".`, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Close', style: 'destructive', onPress: () => void closeTab(tab.sessionKey) },
+        { text: 'Close', style: 'destructive', onPress: () => void close() },
       ]);
     },
     [closeTab, settings.confirmTabClose],
@@ -1011,6 +1003,14 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const shownAgentProgress = useWasmMaskedText(agentProgress ?? '');
 
   // What a touch, a pick, the Panes button and Back do with the two panes; the keyboard follows the active one.
+  // `holdSwipeBack`: while a finger is on the pad or one of its layers, from its first touch until it is up, its touch
+  // is cancelled or what it touched is gone, the stack's swipe back to Sessions or the Inbox does not start, also when
+  // the session changes meanwhile. The native stack reads its two options at different times: `gestureEnabled` only as
+  // a touch begins, so turning it off keeps every touch that begins meanwhile (another finger) from starting the swipe,
+  // but not the pad's own touch, which began before; `gestureResponseDistance` as the full-width swipe is about to
+  // begin, after the finger has moved, so an empty band keeps the pad's own touch from starting it. The swipe from the
+  // screen's very left edge reads neither once the touch is down; the toggle's place on the left stands farther in to
+  // stay clear of it (`PAD_LEFT_MARGIN`). At every other time the swipe works as before.
   const {
     goBack,
     activatePane,
@@ -1023,6 +1023,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     showsTwoPanes,
     chooserSlot,
     selectedPaneSlot,
+    holdSwipeBack,
   } = useTerminalPanes({
     panes,
     navigation,
@@ -1042,7 +1043,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
     dismissKeyboard,
     showSessions,
     setProgress: setAgentProgress,
-    padHeld,
     padOpen: keyboardEntry.padOpen,
     touchSelected: keyboardEntry.touchSelected,
   });
@@ -1071,6 +1071,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
     handleRefresh,
     handleMenuAction,
     handleMenuDismissed,
+    requestKillSession,
     pickSkill,
     configureSkills,
     runAgentFork,
@@ -1112,10 +1113,12 @@ export default function TerminalScreen({ navigation, route }: Props) {
   const handleSessionMenuCommand = useCallback(
     (command: SidebarMenuCommand, target: SessionMenuTarget): void => {
       setMenuVisible(false);
-      if (Platform.OS === 'ios') pendingSessionMenuCommand.current = { target, command };
+      // Kill Session, the menu's own row, presents nothing over the closing card.
+      if (command.type === 'killSession') requestKillSession(target);
+      else if (Platform.OS === 'ios') pendingSessionMenuCommand.current = { target, command };
       else sessionMenu.run(target, command);
     },
-    [sessionMenu, setMenuVisible],
+    [requestKillSession, sessionMenu, setMenuVisible],
   );
   const handleTerminalMenuDismissed = useCallback((): void => {
     handleMenuDismissed();
@@ -1159,6 +1162,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         bottomInset={insets.bottom}
         onHeightChange={setLayerHeight}
         onClose={padGivesWay ? closePadLayer : undefined}
+        onHold={holdSwipeBack}
       />
     ) : null;
   const broadcastMode = useBroadcastMode();
@@ -1184,7 +1188,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   // terminal's own background (palette, Terminal background, its appearance) in the terminal, so the header, the
   // strip under the iPhone Duo's rail and the status bar sit on the same surface; their ink follows it.
   const appearance = useAppearance();
-  const chatBackground = useTranscriptTheme().background;
+  const { background: chatBackground, light: chatLight } = useTranscriptTheme();
+  const chatHasArt = useHasScreenArtBackdrop(chatLight);
   const terminalSurface = useTerminalColours().chrome;
   const surfaceBackground = chatModeActive ? chatBackground : terminalSurface.background;
   const headerChrome = chatModeActive ? terminalChrome(chatBackground) : terminalSurface;
@@ -1277,6 +1282,9 @@ export default function TerminalScreen({ navigation, route }: Props) {
     </Pressable>
   );
   const inRail = headerPlacement.kind === 'rail';
+  // One chat with its header on top: the chat's artwork reaches up behind the clock and the tabs, as on every other page.
+  const chatArtTop =
+    chatModeActive && chatHasArt && headerPlacement.kind === 'top' && sideBySide === null ? (terminalArea?.y ?? 0) : 0;
   /*
    * CDXC:SessionChat 2026-10-29 DECISION:
    * User, asked "drops the chat box's bottom spacer, so on Android (and iPhones with the keyboard down) the
@@ -1433,7 +1441,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
   }, [handleSelectTab, tabs.length, twoPanes]);
 
   // What the chat's More actions rows and cards ask of the screen: the terminal menu's own actions, on the selected
-  // session (a touch in a chat pane selects its session before its rows are reached).
+  // session (a touch in a chat pane selects its session before its rows are reached). Kill Session and the rows shared
+  // with the long-press menu name the session they act on: the chat's own.
   const chatHostAction = (action: string, params: Record<string, unknown> = {}): void => {
     if (action === 'sessionMenu') {
       // A row the chat's ⋯ shares with the long-press menu, for the session it was built for (`sessionMenuRows`).
@@ -1442,6 +1451,10 @@ export default function TerminalScreen({ navigation, route }: Props) {
       if (command !== undefined && typeof machineId === 'string' && typeof sessionId === 'string') {
         sessionMenu.run({ machineId, sessionId }, command);
       }
+    } else if (action === 'killSession') {
+      // The session of the chat whose menu asked, which need not be the selected one.
+      const { machineId, sessionId } = params;
+      if (typeof machineId === 'string' && typeof sessionId === 'string') requestKillSession({ machineId, sessionId });
     } else if (action === 'closeAfterDone') void toggleCloseAfterDone();
     // A prompt's or a reply's Fork from here: the session's fork, ending at that message.
     else if (action === 'forkFromMessage') {
@@ -1537,6 +1550,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
         };
 
   return (
+    <ChatArtTopContext.Provider value={chatArtTop}>
     <View
       style={[
         styles.container,
@@ -1555,10 +1569,19 @@ export default function TerminalScreen({ navigation, route }: Props) {
         },
       ]}
     >
+      {chatArtTop > 0 && terminalArea !== null ? (
+        <View pointerEvents="none" style={[styles.chatArtBand, { height: chatArtTop }]}>
+          <View style={{ height: chatArtTop + terminalArea.height }}>
+            <ChatArtTopContext.Provider value={0}>
+              <ScreenArtBackdrop baseColor={surfaceBackground} area="chat" lightOverride={chatLight} />
+            </ChatArtTopContext.Provider>
+          </View>
+        </View>
+      ) : null}
       <View
         style={[
           styles.header,
-          { backgroundColor: surfaceBackground, overflow: 'hidden' },
+          { backgroundColor: chatArtTop > 0 ? 'transparent' : surfaceBackground, overflow: 'hidden' },
           // No Back on Android and no buttons in the chat view: the tab strip keeps the chat's side margin there.
           headerPlacement.kind === 'top'
             ? {
@@ -1579,7 +1602,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             : null,
         ]}
       >
-        <HeaderBackdrop baseColor={surfaceBackground} />
+        {chatArtTop > 0 ? null : <HeaderBackdrop baseColor={surfaceBackground} />}
         {/* Android's own Back (gesture and button) goes back to Sessions (`BackHandler` above): no arrow there. The
             iPhone has no system Back, so it keeps the arrow. */}
         {inRail || Platform.OS === 'android' ? null : backButton(styles.headerButton)}
@@ -1888,7 +1911,7 @@ export default function TerminalScreen({ navigation, route }: Props) {
             gaps={padRoomGaps}
             placement={pad.placement}
             onMove={pad.movePad}
-            onHold={setPadHeld}
+            onHold={holdSwipeBack}
             layer={pad.layer}
             onLayer={pad.selectLayer}
             agentAvailable={pad.agentAvailable}
@@ -1990,6 +2013,8 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
       {playbook !== null ? (
         <CoordinatorPlaybookSheet
+          key={`${playbook.machine.id}:${playbook.projectId}`}
+          initialGuide={getCachedCoordinatorPlaybook(playbook.machine.id, playbook.projectId)?.guide ?? null}
           load={() => loadCoordinatorPlaybook(playbook.machine, playbook.projectId)}
           computer={machineNameById(playbook.machine.id)}
           onClose={() => setPlaybook(null)}
@@ -2064,5 +2089,6 @@ export default function TerminalScreen({ navigation, route }: Props) {
 
       <ProgressOverlay visible={agentProgress !== null} message={shownAgentProgress} />
     </View>
+    </ChatArtTopContext.Provider>
   );
 }

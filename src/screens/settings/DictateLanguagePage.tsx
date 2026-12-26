@@ -1,6 +1,6 @@
 /**
- * Settings › Voice › Language: the language Dictate listens for on the computer picked in
- * Settings › Voice ("auto" lets the recognizer tell). With a local model, the languages it doesn't
+ * Settings › Dictation › Language: the language Dictate listens for on the computer picked in
+ * Settings › Dictation ("auto" lets the recognizer tell). With a local model, the languages it doesn't
  * know say so.
  */
 
@@ -10,17 +10,20 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import type { RootStackParamList } from '../../navigation/types';
 
+import { useSettingsComputer } from '../../settings/settingsComputer';
 import { changeDictate, useDictateStore } from '../../voice/dictateSettings';
 import { SettingsSection } from './SectionBoundary';
 import { openAddComputer } from './openAddComputer';
-import { ChoiceRow, NoticeCard, SectionHeader, SettingsScreenLayout } from './SettingsControls';
-import { computerName, useVoiceComputer } from './voiceComputer';
+import { ChoiceRow, NoticeCard, SettingsGroup, SettingsScreenLayout } from './SettingsControls';
+import { computerName } from './voiceComputer';
 
 export default function DictateLanguagePage() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { machine } = useVoiceComputer();
-  const overview = useDictateStore((state) => (machine !== null && state.loadedFor === machine.id ? state.overview : null));
-  // Only a failed language change belongs here; another setting's shows on Settings › Voice.
+  const { machine } = useSettingsComputer(true);
+  const overview = useDictateStore((state) =>
+    machine !== null && state.loadedFor === machine.id ? state.overview : null,
+  );
+  // Only a failed language change belongs here; another setting's shows on Settings › Dictation.
   const problem = useDictateStore((state) => (state.failedChange === 'language' ? state.problem : null));
   // The language last tapped: a failed change shows in its row.
   const [tried, setTried] = useState<string | null>(null);
@@ -39,8 +42,8 @@ export default function DictateLanguagePage() {
           <NoticeCard
             icon="microphone"
             title="Languages not read yet"
-            detail={`Settings › Voice reads the languages from ${computerName(machine)}. Open it first, then come back.`}
-            action={{ label: 'Open Voice', onPress: () => navigation.navigate('SettingsPage', { page: 'voice' }) }}
+            detail={`Settings › Computer › Dictation reads the languages from ${computerName(machine)}. Open it first, then come back.`}
+            action={{ label: 'Open Dictation', onPress: () => navigation.navigate('SettingsPage', { page: 'dictation' }) }}
           />
         )}
       </SettingsScreenLayout>
@@ -55,7 +58,7 @@ export default function DictateLanguagePage() {
     });
   };
 
-  // In the tapped language's row, else the picked one's (a change made on Settings › Voice).
+  // In the tapped language's row, else the picked one's (a change made on Settings › Dictation).
   const problemRow =
     problem === null
       ? null
@@ -66,20 +69,21 @@ export default function DictateLanguagePage() {
   return (
     <SettingsScreenLayout>
       <SettingsSection name="settings:dictateLanguage:list">
-        <SectionHeader title={`Dictate on ${computerName(machine)}`} />
-        {overview.languages.map((language) => (
-          <ChoiceRow
-            key={language.code}
-            label={language.label}
-            selected={settings.language === language.code}
-            onPress={() => choose(language.code)}
-            card={
-              problem !== null && problemRow === language.code
-                ? { tone: 'error', title: "Couldn't change the language", detail: problem }
-                : null
-            }
-          />
-        ))}
+        <SettingsGroup>
+          {overview.languages.map((language) => (
+            <ChoiceRow
+              key={language.code}
+              label={language.label}
+              selected={settings.language === language.code}
+              onPress={() => choose(language.code)}
+              card={
+                problem !== null && problemRow === language.code
+                  ? { tone: 'error', title: "Couldn't change the language", detail: problem }
+                  : null
+              }
+            />
+          ))}
+        </SettingsGroup>
       </SettingsSection>
     </SettingsScreenLayout>
   );

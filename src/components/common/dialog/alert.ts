@@ -37,6 +37,8 @@ export type DateTimeRequest = {
   readonly confirm?: string;
   /** The line above the wheels reads "Back Thu 24 Dec, 09:00": when something put away returns. */
   readonly returns?: boolean;
+  /** Only a time of day, without a day. */
+  readonly timeOnly?: boolean;
   readonly value: Date;
   readonly min: Date;
   readonly max: Date;

@@ -179,7 +179,6 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: P.border,
-    backgroundColor: P.composerBackground,
   },
   busy: { opacity: 0.7 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },

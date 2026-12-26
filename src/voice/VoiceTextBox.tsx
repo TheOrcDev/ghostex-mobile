@@ -10,7 +10,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 
 import { Masked } from '../broadcast/Masked';
 import { Glyph } from '../chat/native/transcript/icons';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { sendVoiceText, useVoiceStore } from './conversation';
 
@@ -87,8 +87,8 @@ const createStyles = (appearance: Appearance) =>
       flexDirection: 'row',
       alignItems: 'flex-end',
       gap: 8,
-      backgroundColor: appearance.card,
-      borderRadius: GhostexRadii.section,
+      backgroundColor: appearance.panel,
+      borderRadius: GhostexUiScale.chat,
       paddingLeft: 14,
       paddingRight: 6,
       paddingVertical: 6,

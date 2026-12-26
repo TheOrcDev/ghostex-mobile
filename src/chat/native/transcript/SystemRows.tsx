@@ -6,6 +6,7 @@
  * cards area's (`../cards/QuestionExchangeCards.tsx`). Which card a row is comes from the core; this file only lays it out.
  */
 
+import { coreText } from '../../../i18n/coreText';
 import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 
@@ -15,7 +16,7 @@ import type { UserAction } from '../../rust/actions';
 import { MenuSheet, type MenuRow } from '../composer/MenuSheet';
 import type { ProjectedMessage } from '../../rust/document';
 import { useNativeChatUi, useOpenAutopilotSettings, useTranscriptEnv, useTranscriptFlags } from './context';
-import { DisclosureHeading, LaneMarker } from './Disclosure';
+import { DisclosureHeading } from './Disclosure';
 import { Glyph, type GlyphName } from './icons';
 import { arr, obj, str, type JsonRecord } from './json';
 import { useDisclosure } from './state';
@@ -418,27 +419,28 @@ function autopilotGlyph(icon: string): GlyphName {
   return icon === 'block' ? 'ban' : 'plane';
 }
 
-/** The menu row of one of the card's actions, with the glyph the core names. */
+/** One of the menu's rows, with the glyph the core names. */
 function autopilotMenuRow(action: JsonRecord): MenuRow {
+  if (action.separator === true) return { separator: true };
+  const icon = str(action, 'icon');
   return {
     label: str(action, 'label'),
-    iconPath: `titlebar/${str(action, 'icon') === 'settings' ? 'settings' : 'plane'}.svg`,
+    iconPath: `titlebar/${icon === 'settings' ? 'settings' : icon === 'message' ? 'message-circle' : 'plane'}.svg`,
     command: obj(action.command) ?? {},
   };
 }
 
 /**
- * What Autopilot did in this chat (gx-chat-core `transcript/autopilot_runs.rs`, desktop `autopilot_cards.rs`): the
- * one-line card ("Autopilot did 3 things", or the one action's own sentence) with its time, which opens on a tap to
- * a row each: the plane for what it did, the block for what it declined or left for the user, then what was asked,
- * the answer and why. Its actions ("Turn off for this chat", "Open Autopilot log") are in the menu a hold opens, as
- * every transcript row's actions are on the phone.
+ * What Autopilot did in this chat (gx-chat-core `transcript/autopilot_runs.rs`, desktop `autopilot_cards.rs`): a title
+ * with its time and the reason under it. A run of several opens on a tap to a line each: the plane for what it did, the
+ * block for what it declined or left for the user. The desktop's "Turn off" menu (This chat, Always, Configure) is the
+ * sheet a hold opens, as every transcript row's actions are on the phone.
  */
 function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
   const { theme, dispatch } = useTranscriptEnv();
   const { disclosures } = useNativeChatUi();
   const openSettings = useOpenAutopilotSettings();
-  const [open, toggle] = useDisclosure(disclosures, `autopilot-run:${id}`);
+  const [disclosed, toggle] = useDisclosure(disclosures, `autopilot-run:${id}`);
   const [menu, setMenu] = useState(false);
   /** Settings navigates away; on iOS that waits for the menu's sheet to go. */
   const settingsAfterDismiss = useRef(false);
@@ -455,44 +457,61 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
         .map((action) => obj(action))
         .filter((action): action is JsonRecord => action !== null)
         .filter((action) => str(obj(action.command), 'type') !== 'openAutopilotSettings' || openSettings !== null)
+        // A separator with nothing after it, once Configure is left out.
+        .filter((action, index, kept) => action.separator !== true || index < kept.length - 1)
         .map(autopilotMenuRow),
     [card, openSettings],
   );
+  // A command too long for its title stands whole at the top of the menu (the desktop's tooltip).
+  const commands = rows
+    .map((row) => str(row, 'fullTitle'))
+    .filter((command) => command.length > 0)
+    .map((command): MenuRow => ({ heading: true, label: command }));
+  const opens = rows.length > 1;
+  const open = opens && disclosed;
   const glyph = rows.length === 1 ? autopilotGlyph(str(rows[0], 'icon')) : 'plane';
   const time = str(card, 'time');
-  const run = (row: MenuRow) => {
-    const command = obj(row.command);
-    if (command === null) return;
+  // Open, the list says it.
+  const under = open ? '' : str(card, 'under');
+  const shared = str(card, 'sharedWhy');
+  /** The sheet hands over the row's `command` itself. */
+  const run = (command: MenuRow) => {
     if (str(command, 'type') === 'openAutopilotSettings') {
       if (Platform.OS === 'ios') settingsAfterDismiss.current = true;
       else openSettings?.();
     } else dispatch(command as unknown as UserAction);
   };
-  const detail = (label: string, words: string) =>
-    words.length > 0 ? (
-      <View style={styles.autopilotDetail}>
-        <Text style={[styles.small, styles.autopilotDetailLabel, { color: theme.muted }]}>{label}</Text>
-        <Text style={[styles.small, styles.autopilotDetailText, { color: theme.cardMuted }]}>{words}</Text>
-      </View>
-    ) : null;
   return (
     <View style={[styles.advisorCard, singleLineShell(theme)]}>
       <Pressable
-        onPress={toggle}
+        onPress={opens ? toggle : undefined}
         {...(menuRows.length > 0 ? { ...steadyHold(() => setMenu(true)), nativeID: OWNS_HOLD } : {})}
         accessibilityRole="button"
-        accessibilityLabel={str(card, 'title')}
+        accessibilityLabel={under.length > 0 ? `${str(card, 'title')}. ${under}` : str(card, 'title')}
         accessibilityHint={menuRows.length > 0 ? 'Hold for Autopilot actions' : undefined}
-        accessibilityState={{ expanded: open }}
-        style={({ pressed }) => [styles.advisorRow, pressed && singleLinePressed(theme)]}
+        accessibilityState={opens ? { expanded: open } : undefined}
+        style={({ pressed }) => [
+          under.length > 0 ? styles.autopilotHeader : styles.autopilotHeaderAlone,
+          pressed && singleLinePressed(theme),
+        ]}
       >
-        <SingleLineTile glyph={glyph} />
-        <Text style={[SINGLE_LINE_TITLE, styles.autopilotTitle, { color: theme.foreground }]} numberOfLines={1}>
-          {str(card, 'title')}
-        </Text>
-        {time.length > 0 ? (
-          <Text style={[styles.small, { color: theme.muted }]} numberOfLines={1}>
-            {time}
+        <View style={styles.autopilotTop}>
+          <SingleLineTile glyph={glyph} />
+          <Text style={[SINGLE_LINE_TITLE, styles.autopilotTitle, { color: theme.foreground }]} numberOfLines={3}>
+            {str(card, 'title')}
+          </Text>
+          {time.length > 0 ? (
+            <Text style={[styles.small, { color: theme.muted }]} numberOfLines={1}>
+              {time}
+            </Text>
+          ) : null}
+        </View>
+        {under.length > 0 ? (
+          <Text
+            style={[styles.small, styles.autopilotUnder, { color: theme.muted }]}
+            numberOfLines={opens ? 1 : undefined}
+          >
+            {under}
           </Text>
         ) : null}
       </Pressable>
@@ -504,23 +523,22 @@ function AutopilotRunCard({ id, card }: { id: string; card: JsonRecord }) {
                 <Glyph name={autopilotGlyph(str(row, 'icon'))} size={15} color={theme.cardMuted} />
               </View>
               <View style={styles.autopilotRowBody}>
-                <View style={styles.autopilotRowHead}>
-                  <Text style={[styles.prose, styles.autopilotTitle, { color: theme.foreground }]} numberOfLines={2}>
-                    {str(row, 'title')}
-                  </Text>
-                  <Text style={[styles.small, { color: theme.muted }]}>{str(row, 'time')}</Text>
-                </View>
-                {detail('Asked', str(row, 'asked'))}
-                {detail('Answer', str(row, 'answer'))}
-                {detail('Why', str(row, 'why'))}
+                <Text style={[styles.prose, { color: theme.foreground }]} numberOfLines={3}>
+                  {str(row, 'title')}
+                </Text>
+                {str(row, 'why').length > 0 ? (
+                  <Text style={[styles.small, { color: theme.muted }]}>{str(row, 'why')}</Text>
+                ) : null}
               </View>
+              <Text style={[styles.small, { color: theme.muted }]}>{str(row, 'time')}</Text>
             </View>
           ))}
+          {shared.length > 0 ? <Text style={[styles.small, { color: theme.muted }]}>{shared}</Text> : null}
         </SingleLineOpenBody>
       ) : null}
       <MenuSheet
-        rows={menu ? menuRows : null}
-        title={str(card, 'title')}
+        rows={menu ? [...commands, ...menuRows] : null}
+        title={str(card, 'actionsTitle')}
         onClose={() => setMenu(false)}
         onCommand={run}
         onDismissed={() => {
@@ -562,8 +580,8 @@ export const SuppressedRow = memo(function SuppressedRow({ message }: { message:
     case 'status': {
       const compaction = obj(suppressed.compaction);
       if (compaction !== null) return <CompactionRow id={message.id} suppressed={suppressed} compaction={compaction} />;
-      // A model Claude changed by itself says why under its row too (gx-chat-core `transcript/model_change.rs`).
-      if (str(suppressed, 'note').length > 0) {
+      // A model change names both models, so its title may wrap, with the way back under it and, when Claude changed it, why (gx-chat-core `transcript/model_change.rs`).
+      if (suppressed.goBack !== undefined || str(suppressed, 'note').length > 0) {
         return (
           <CompactionRow
             id={message.id}
@@ -701,8 +719,7 @@ function InlineSuppressed({ suppressed }: { suppressed: JsonRecord }) {
   }
   return (
     <View style={[styles.lane, gapBelow !== LANE_GAP_BELOW && { paddingBottom: gapBelow }]}>
-      <LaneMarker color={theme.muted} />
-      <Text style={[styles.prose, styles.laneText, { color: theme.muted }]}>
+      <Text style={[styles.prose, { color: theme.muted }]}>
         <Text style={styles.semibold}>
           {body.length > 0 ? `${str(suppressed, 'label')} · ` : str(suppressed, 'label')}
         </Text>
@@ -766,7 +783,7 @@ export function StartupDelivery({
     const sending = reason.startsWith('Sending');
     return (
       <View style={[styles.delivery, !end && styles.deliveryStart]} accessibilityRole="text">
-        <Text style={[styles.small, { color: theme.muted }]}>{reason}</Text>
+        <Text style={[styles.small, { color: theme.muted }]}>{coreText(reason)}</Text>
         {sending ? null : (
           <Pressable
             accessibilityRole="button"
@@ -803,7 +820,7 @@ export function StartupDelivery({
         : 'Waiting for agent…';
   return (
     <View style={[styles.delivery, !end && styles.deliveryStart]} accessibilityRole="text">
-      <Text style={[styles.small, { color: theme.muted }]}>{status}</Text>
+      <Text style={[styles.small, { color: theme.muted }]}>{coreText(status)}</Text>
       {failed ? (
         <>
           {onCard ? null : (
@@ -944,14 +961,18 @@ const styles = chatTextSheet({
   /** Bounded beside the severity, so a long code name in a note wraps inside the card. */
   advisorNoteText: { flex: 1, minWidth: 0 },
   autopilotTitle: { flex: 1, minWidth: 0 },
-  autopilotRows: { borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 10, paddingBottom: 10, gap: 12 },
+  autopilotHeader: { paddingHorizontal: SINGLE_LINE_CARD.paddingX, paddingVertical: 6, gap: 1 },
+  autopilotHeaderAlone: {
+    minHeight: SINGLE_LINE_HEADER_HEIGHT,
+    paddingHorizontal: SINGLE_LINE_CARD.paddingX,
+    justifyContent: 'center',
+  },
+  autopilotTop: { flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
+  autopilotUnder: { paddingLeft: SINGLE_LINE_CARD.tile.size + 10 },
+  autopilotRows: { borderTopWidth: 1, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 8, gap: 8 },
   autopilotRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, minWidth: 0 },
   autopilotRowGlyph: { height: PROSE_LINE, justifyContent: 'center' },
-  autopilotRowBody: { flex: 1, minWidth: 0, gap: 3 },
-  autopilotRowHead: { flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 },
-  autopilotDetail: { flexDirection: 'row', gap: 6, minWidth: 0 },
-  autopilotDetailLabel: { width: 52 },
-  autopilotDetailText: { flex: 1, minWidth: 0 },
+  autopilotRowBody: { flex: 1, minWidth: 0 },
   markerRow: { paddingBottom: 8 },
   statusColumn: { gap: ROW_GAP, minWidth: 0 },
   statusCard: {
@@ -976,8 +997,7 @@ const styles = chatTextSheet({
     borderWidth: 1,
   },
   statusBubbleText: { fontSize: 13, lineHeight: 18 },
-  lane: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingBottom: LANE_GAP_BELOW },
-  laneText: { flex: 1 },
+  lane: { paddingBottom: LANE_GAP_BELOW },
   collapsed: { gap: 6, paddingBottom: 8 },
   suppressedBody: { maxHeight: 400, padding: 10, borderRadius: 8, borderWidth: 1 },
   delivery: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },

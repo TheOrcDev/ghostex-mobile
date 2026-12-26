@@ -154,14 +154,14 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderRadius: GhostexRadii.section,
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
-    backgroundColor: appearance.input,
+    backgroundColor: appearance.field,
     overflow: 'hidden',
   },
   accordion: {
     borderRadius: GhostexRadii.section,
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
-    backgroundColor: appearance.input,
+    backgroundColor: appearance.field,
     overflow: 'hidden',
   },
   accordionRowDivided: {

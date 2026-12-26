@@ -19,12 +19,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
-  "agentSessionMode": {
-    "title": "Session mode",
-    "subtitle": "Native is best for most people. Ghostex talks to the agent directly, so it's more stable. It's the default.\n\nTerminal-based is best if you prefer the terminal. It runs the agent's own CLI with all its options, and you can switch between Chat and Terminal at any time. Applies to new or resumed sessions.",
-    "options": [],
-    "keywords": []
-  },
   "analyticsEnabled": {
     "title": "Share 100% Fully Anonymous Usage Analytics to Support Ghostex Development",
     "subtitle": "Zero personal data. Helps us continue supporting and building Ghostex. Turning this off stops all usage tracking and keeps only 1 anonymous weekly active count (stop all with DO_NOT_TRACK=1 or --no-analytics).",
@@ -85,6 +79,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "autopilotCheckup": {
+    "title": "Supervisor check-up",
+    "subtitle": "Off, or every 10 (the default), 20 or 30 minutes, or every hour: Ghostex looks for sessions that seem stuck in ways its rules don't settle (silent after a reload, told to carry on but doing nothing, failing again and again, saying the same thing in a loop, waiting on nothing) and wakes the supervisor only when it finds one, so a quiet check-up costs nothing. Also ghostex autopilot checkup.",
+    "options": [],
+    "keywords": []
+  },
   "autopilotEnabled": {
     "title": "Autopilot",
     "subtitle": "On or off. Turn it on when you go to sleep or step away. It keeps sessions going while you are away: carries on a session that stopped mid-task or while its background job finished, interrupts one stuck on a hung command, reloads one that stays frozen, moves one at a usage limit to an account with room, restarts one whose terminal ended. While it looks at a card, the card says so, with Leave it to keep that one card for yourself. Stays on until you turn it off. Also from a coordinator's chat (its Autopilot pill) and ghostex autopilot on|off.",
@@ -109,6 +109,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "autopilotReadOnlyLeavePlan": {
+    "title": "Let read-only helper threads leave plan mode",
+    "subtitle": "Off by default. When on, a read-only helper's request to stop planning and start changing files is approved instead of keeping it in plan mode.",
+    "options": [],
+    "keywords": []
+  },
   "autopilotScope": {
     "title": "Which sessions",
     "subtitle": "Every session, only the projects you pick (and their worktrees), or only sessions you pick one by one. A session's Autopilot pill in its chat takes it out or puts it back; a project's right-click menu, More > Autopilot, does the same for the project and its worktrees. The projects and sessions left out are listed here, each with a switch to put it back.",
@@ -121,33 +127,21 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "autopilotSupervisorFallback": {
+    "title": "When it's at its limit",
+    "subtitle": "What the supervisor moves to when its pick is at its usage limit: any agent, model and effort, or Automatic (Opus 5.6 at medium, then GPT 6.2 Sol at high, whichever has room).",
+    "options": [],
+    "keywords": []
+  },
   "autopilotSweep": {
     "title": "Look at every session every",
     "subtitle": "How often Autopilot sweeps every session it covers, from 1 to 10 minutes (2 by default). A session whose turn ends is looked at right away.",
     "options": [],
     "keywords": []
   },
-  "backgroundModelAutoNameSessions": {
-    "title": "Auto-name sessions & coordinators",
-    "subtitle": "Automatically name sessions when their agent doesn't, and name coordinators from their first request. On-demand Generate name still works while this is off.",
-    "options": [],
-    "keywords": []
-  },
-  "backgroundModelCommitMessages": {
-    "title": "Git commit messages",
-    "subtitle": "Write commit messages with the Background model when you commit without typing one. Off uses the agent for Ghostex's own prompts instead.",
-    "options": [],
-    "keywords": []
-  },
-  "backgroundModelGbotMemory": {
-    "title": "GBot memory reflection",
-    "subtitle": "A few minutes after a GBot finishes a turn, reflect on the conversation and save up to three lasting notes.",
-    "options": [],
-    "keywords": []
-  },
-  "backgroundModelNameBoardItems": {
-    "title": "Name untitled board items",
-    "subtitle": "Generate a short task title when you create a board or Beads item without one.",
+  "autopilotUseLimitResets": {
+    "title": "Use a limit reset when an account hits its limit",
+    "subtitle": "Off by default. When a session Autopilot covers waits on its Claude account's usage limit and no other account has room, Autopilot uses one of that account's limit resets: the soonest-expiring one that clears the limit, once Anthropic confirms the account is at that limit. It waits if the limit lifts on its own within 30 minutes. Each use is in the Activity log and the bell. Only you can turn it on (agents are refused). Also ghostex autopilot limit-resets on|off.",
     "options": [],
     "keywords": []
   },
@@ -307,6 +301,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "closeFinishedWorkers": {
+    "title": "Close finished workers",
+    "subtitle": "A worker's chat closes by itself two hours after it finishes. Its coordinator first gets anything still open and asks you what it can't settle. Pinned chats and chats with unmerged work stay open, and a closed chat opens again with its history.",
+    "options": [],
+    "keywords": []
+  },
   "collabEnabled": {
     "title": "Ghostex Collab",
     "subtitle": "Collab is installed on this computer (Settings > Extensions installs it; this page shows only once it is). Share is in each chat's header. Uninstall ends every share at once and removes Collab from this computer.",
@@ -328,6 +328,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   "collabMode": {
     "title": "Guest messages",
     "subtitle": "What a guest's message does: Ask me (you approve each one with Send, Edit or Decline), Send (straight to the agent, labelled with their name) or View only. Ask me by default; change it for one chat in its Share popover.",
+    "options": [],
+    "keywords": []
+  },
+  "collabOwnerName": {
+    "title": "Your name",
+    "subtitle": "The name guests see for you (\"Shared by …\", \"Waiting for …\"). Empty uses this computer's user name.",
     "options": [],
     "keywords": []
   },
@@ -453,6 +459,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "coordinatorLowUsageAgent": {
+    "title": "Switch to",
+    "subtitle": "With Switch agent: the agent new threads move to, on its model and effort for each kind of work.",
+    "options": [],
+    "keywords": []
+  },
   "coordinatorUseV2": {
     "title": "Use Coordinator v2",
     "subtitle": "New coordinators start on Coordinator v2: work items, an Inbox for what needs you, and Live pages for status. Off, they start on v1. Coordinators you already have keep their version; while this is on, a v1 coordinator shows Coordinator v2 is out! above its chat box.",
@@ -523,6 +535,21 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "custom"
     ],
     "keywords": []
+  },
+  "defaultAgentId": {
+    "title": "Default agent",
+    "subtitle": "New chats start with this agent, in every project where you haven't picked another one.",
+    "options": [],
+    "keywords": [
+      "default",
+      "new chat agent",
+      "new session agent",
+      "starting agent",
+      "main agent",
+      "preferred agent",
+      "which agent",
+      "change agent"
+    ]
   },
   "dictateEngine": {
     "title": "Engine",
@@ -644,6 +671,29 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "subtitle": "Move sessions into a collapsed Working section under their project while their agent works; they return to Sessions when it stops or needs you. Also in the sidebar's Sort & Filter menu.",
     "options": [],
     "keywords": []
+  },
+  "hideLastActiveTimeOnSessionCards": {
+    "title": "Card details: last active time",
+    "subtitle": "Hide Last Active timestamps from session-card title rows.",
+    "options": [],
+    "keywords": []
+  },
+  "hideSessionAgentIconUntilHover": {
+    "title": "Card details: agent icon",
+    "subtitle": "Hide session agent icons until a session row is hovered.",
+    "options": [],
+    "keywords": []
+  },
+  "keepAwakeAlways": {
+    "title": "Always keep this computer awake",
+    "subtitle": "It does not go to sleep by itself while Ghostex is open, even with no session running, so your phone and other computers can always reach it. The screen still turns off and locks as usual, and closing a laptop's lid still puts it to sleep.",
+    "options": [],
+    "keywords": [
+      "stay awake",
+      "prevent sleep",
+      "caffeinate",
+      "insomnia"
+    ]
   },
   "language": {
     "title": "Language",
@@ -830,6 +880,19 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "launch at login"
     ]
   },
+  "markedHandovers": {
+    "title": "Marked handovers",
+    "subtitle": "Which agents start each part of the reply they hand back with a marker such as ✅ Done or 🧪 Untested, and end it with what needs you (⚠️ Read this, 🛑 Blocked, 💡 Suggestions, ❓ Needs you), so you never miss it. Coordinators only: your coordinators do. Every session: every other agent session too. Off: coordinators answer in plain prose. A coordinator's threads mark the reports they send it under all three. A coordinator follows a change from the next message it gets, other sessions once they are started or resumed.",
+    "options": [
+      "Off",
+      "off",
+      "Coordinators only",
+      "coordinators",
+      "Every session",
+      "all"
+    ],
+    "keywords": []
+  },
   "markedHandoversEmoji": {
     "title": "Show marker emojis",
     "subtitle": "Not recommended. Show the marker emoji (❓ ✅ ⚠️ and the rest) at the start of each coloured section, in every style. Off: the colour and the label show the kind. Shown while Marked handovers is not Off.",
@@ -847,6 +910,18 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
       "Coloured badge",
       "badge"
     ],
+    "keywords": []
+  },
+  "mediaGenConfirmAbove": {
+    "title": "Confirm paid calls above ($)",
+    "subtitle": "Show a confirmation card in chat before running a paid generation estimated above this amount (default $0.25). Plan-included workers never trip this limit.",
+    "options": [],
+    "keywords": []
+  },
+  "mediaGenDailyCap": {
+    "title": "Daily spending cap ($)",
+    "subtitle": "Maximum daily paid Media Gen spend before asking for explicit approval (default $5.00).",
+    "options": [],
     "keywords": []
   },
   "memoryGuardEnabled": {
@@ -883,12 +958,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   "opencodeIdleCompaction": {
     "title": "Compact idle OpenCode chats automatically",
     "subtitle": "A long OpenCode chat that has sat idle for 25 minutes is compacted automatically, before it drops out of the cache, so your next message costs less. The chat says when this happened, and the three dots there turn it off. Only chats at or above its Compact chats above. Auto Sleep waits for it.",
-    "options": [],
-    "keywords": []
-  },
-  "orchestratorPlaybook": {
-    "title": "Customize coordinator",
-    "subtitle": "Switch between Ghostex Coordinator v2 and a Custom Coordinator, edit playbook sections, extra and worker rules, reply-length and reminder guards, per project or for all projects, or edit as markdown files.",
     "options": [],
     "keywords": []
   },
@@ -1029,9 +1098,21 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
+  "sessionsBoldCoordinatorTitle": {
+    "title": "Bold coordinator title",
+    "subtitle": "Draw each coordinator's title in bold in the sidebar. Off, a coordinator stands apart from its threads by its crown, its brighter title and its threads' dimmer titles.",
+    "options": [],
+    "keywords": []
+  },
   "showMacOSAttentionNotifications": {
     "title": "System notification when a session needs you",
     "subtitle": "Show a system notification when a session needs attention.",
+    "options": [],
+    "keywords": []
+  },
+  "showProjectIcons": {
+    "title": "Card details: project icons",
+    "subtitle": "Show project artwork or a square with the project’s first letter beside project names.",
     "options": [],
     "keywords": []
   },
@@ -2280,36 +2361,6 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
     "options": [],
     "keywords": []
   },
-  "titleGenerationAgent": {
-    "title": "Background model",
-    "subtitle": "The agent, model and effort Ghostex uses for small automatic and on-demand jobs: naming sessions & coordinators, Generate name, Git commit messages, Catch Me Up, untitled board items, GBot memory reflection and script extensions. Automatically falls back to another enabled agent if your pick isn't available here. Hover the info icon to see the exact command Ghostex sends.",
-    "options": [
-      "Automatic",
-      "auto",
-      "Codex",
-      "codex",
-      "Claude",
-      "claude",
-      "Grok Build",
-      "grok",
-      "Pi Agent",
-      "pi",
-      "Empryo",
-      "empryo",
-      "Custom",
-      "custom",
-      "Off",
-      "off"
-    ],
-    "keywords": [
-      "title agent",
-      "title generation",
-      "quick tasks",
-      "quick tasks model",
-      "helper model",
-      "auto title"
-    ]
-  },
   "unifiedGroupByProject": {
     "title": "Group by project",
     "subtitle": "Put every machine's sessions of one repository under one header, with its Moving, Snoozed and Parked sections inside it. Drag the headers to arrange them. Drafts stay above the groups. While Group sessions by tags is on, each group lists its sessions under their projects' headings instead, and Pinned, Snoozed and Parked stay above and below the groups. Also in the sidebar's Sort & Filter menu. Shown while the Unified sidebar is selected.",
@@ -2435,6 +2486,12 @@ export const DESKTOP_SETTINGS_WORDS: Readonly<Record<string, DesktopSettingWords
   "voiceAgentTurnWords": {
     "title": "Turn words",
     "subtitle": "The words that end your turn, separated by commas, for one language at a time: English \"reply\", \"over\" and \"go ahead\", German \"fertig\" and \"antworte\", and the English ones for any other language until you set some. Up to 8, each up to 40 characters. Reset to defaults puts that language's own words back.",
+    "options": [],
+    "keywords": []
+  },
+  "windowArtDim": {
+    "title": "Art dimming",
+    "subtitle": "How much the artwork is darkened, in percent, so text over it stays easy to read.",
     "options": [],
     "keywords": []
   },

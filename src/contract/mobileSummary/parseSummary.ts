@@ -9,6 +9,7 @@ import { parseExtensionPanels } from '../extensionPanels';
 import { parsePathProblem } from '../folderProblem';
 import { boolValue, firstNonEmpty, isObject, trimmedValue, type JsonObject } from './json';
 import { scanJsonObjects } from './jsonScan';
+import { isChosenIcon } from './model';
 import type {
   GhostexAgentLauncher,
   GhostexCustomSessionTag,
@@ -73,8 +74,23 @@ function parseProjects(value: unknown): GhostexProject[] {
       extraFolders: parseExtraFolders(entry.extraFolders),
     });
   }
+  showChosenIconsOnWorktrees(projects);
   parsedProjectsCache.set(value, projects);
   return projects;
+}
+
+/**
+ * A worktree shows the icon chosen for its project, whatever logo was found in the folder: it has no Edit Project of its
+ * own. The desktop's half is `for_worktree_of` in packages/gx-core/src/sidebar_view/projects.rs.
+ */
+function showChosenIconsOnWorktrees(projects: GhostexProject[]): void {
+  const byId = new Map(projects.map((project) => [project.projectId, project]));
+  for (const project of projects) {
+    const parent = byId.get(project.worktreeParentProjectId);
+    if (parent === undefined || !isChosenIcon(parent.icon)) continue;
+    const { imageDataUrl, chosenIconRef, letter, glyph, glyphColor } = parent.icon;
+    project.icon = { ...project.icon, imageDataUrl, chosenIconRef, letter, letterOf: parent.name, glyph, glyphColor };
+  }
 }
 
 /** `extraFolders: [path, …]`, the non-empty strings kept, or undefined when there are none. */
@@ -155,10 +171,12 @@ function parseProjectIcon(entry: Record<string, unknown>): GhostexProjectIcon {
       kind === 'image' && icon !== null ? trimmedValue(icon, 'dataUrl') : '',
       trimmedValue(entry, 'iconDataUrl'),
     ),
+    chosenIconRef: trimmedValue(entry, 'iconRef'),
     discoveredIconDataUrl: trimmedValue(entry, 'discoveredIconDataUrl'),
     discoveredIconRef: trimmedValue(entry, 'discoveredIconRef'),
+    letter: kind === 'letter',
     glyph: kind === 'tabler' && icon !== null ? trimmedValue(icon, 'icon') : '',
-    glyphColor: kind === 'tabler' && icon !== null ? normalizedHexColor(trimmedValue(icon, 'color')) : '',
+    glyphColor: (kind === 'tabler' || kind === 'letter') && icon !== null ? normalizedHexColor(trimmedValue(icon, 'color')) : '',
     isWorktree:
       isObject(worktree) || (typeof worktree === 'string' && worktree.trim().length > 0 && worktree.trim() !== 'null'),
   };

@@ -168,7 +168,7 @@ export async function exportLogs(entries: readonly AppLogEntry[]): Promise<void>
   const stamp = formatLogDateTime(Date.now()).replace(/[: ]/gu, '-');
   const file = new File(folder, `ghostex-phone-logs-${stamp}.txt`);
   file.create();
-  file.write(text);
+  await file.write(text);
   try {
     await GhostexNative.shareFile(file.uri);
   } finally {

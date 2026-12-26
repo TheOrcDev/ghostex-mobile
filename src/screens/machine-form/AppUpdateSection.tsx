@@ -10,7 +10,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
@@ -24,6 +24,7 @@ import {
   useAppUpdateStore,
   type AppUpdateView,
 } from '../../machines/appUpdate';
+import { AppSwitch } from '../../components/common/AppSwitch';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import type { MachineConnectionTarget } from '../../machines/credentials';
 import { machineNameById } from '../../machines/store';
@@ -176,12 +177,10 @@ export default function AppUpdateSection({ machine }: { machine: MachineConnecti
               <Text style={formStyles.rowLabel}>{copy.autoUpdate}</Text>
               <Text style={formStyles.rowDetail}>{copy.autoUpdateDetail}</Text>
             </View>
-            <Switch
+            <AppSwitch
               value={view.autoUpdate}
               disabled={update.busy}
               onValueChange={(enabled) => setAppAutoUpdate(machine, enabled)}
-              trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-              thumbColor={appearance.foreground}
             />
           </SwitchRow>
         ) : null}

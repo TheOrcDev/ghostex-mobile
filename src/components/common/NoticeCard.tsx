@@ -19,7 +19,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, t
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
 import { t } from '../../i18n';
-import { GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
+import { GhostexRadii, GhostexStrokeWidth, GhostexUiScale } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
 export type NoticeAction = {
@@ -181,10 +181,10 @@ function NoticeButton({
 const noticeStyles = (appearance: Appearance) =>
   StyleSheet.create({
     card: {
-      borderRadius: GhostexRadii.row,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
       padding: 14,
       gap: 0,
     },

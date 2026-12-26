@@ -6,11 +6,11 @@
  */
 
 import * as Clipboard from 'expo-clipboard';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 // CDXC:ScreenshotMode 2026-12-17 WHY: the transcript draws through the masked `Text` too, although the chat core already
 // masked its Markdown: the core masks the source, where `**` splits a value (`**Password:** abc123`, `10.20.**30**.40`),
 // and the masked `Text` reads the drawn runs as one string (Astra sixteenth check).
-import { Pressable, Text, View, type TextStyle } from 'react-native';
+import { Pressable, Text, View, type TextProps, type TextStyle } from 'react-native';
 
 import { CODE_BLOCK, CODE_SPAN, commandText, RUNNABLE_CODE } from '../../../../broadcast/drawnRegistry';
 import { runnableLanguage } from '../../../../broadcast/markup';
@@ -54,6 +54,7 @@ import type { MentionTarget } from '../mentionedSession';
 import { openQuestionReply, useQuestionReplyOwner } from '../QuestionReply';
 import { chatTextSheet, scaledSize } from '../chatText';
 import { steadyHold } from '../steadyHold';
+import { BlockWithArrow, WordsWithArrow, type WordsArrow } from '../wordsArrow';
 
 /** One `markdownReferences` entry; `record` is the whole entry (a `session` pill reads its logo and state). */
 type Reference = { label: string; kind: string; state: string; title: string; record: JsonRecord };
@@ -944,7 +945,7 @@ function Table({
   realSource?: string;
   context: InlineContext;
 }) {
-  const { theme } = useTranscriptEnv();
+  const { theme, previews } = useTranscriptEnv();
   // The table renders again on its own once its columns are measured; its occurrences keep their
   // numbers then (`useOwnFind`), and the invisible measuring copy marks none.
   const [find, findDone] = useOwnFind(rowContext.find);
@@ -1114,7 +1115,7 @@ function Table({
           label="Open table"
           glyph="maximize"
           theme={theme}
-          onPress={() => openChatTablePreview(block.source, realSource)}
+          onPress={() => (previews?.openTable ?? openChatTablePreview)(block.source, realSource)}
         />
         <TableAction
           label={collapsed ? 'Expand cells' : 'Collapse cells'}
@@ -1268,6 +1269,16 @@ function orderedLabel(value: number, depth: number): string {
   return `${value}.`;
 }
 
+/** A paragraph's or a heading's text, with `arrow` behind its last word when it has one. */
+function withArrow(key: string, arrow: WordsArrow | undefined, inlines: Inline[], text: ReactElement<TextProps>) {
+  if (arrow === undefined) return text;
+  return (
+    <WordsWithArrow key={key} arrow={arrow} rtl={startsRightToLeft(inlineText(inlines))}>
+      {text}
+    </WordsWithArrow>
+  );
+}
+
 type BlockProps = {
   blocks: Block[];
   context: InlineContext;
@@ -1276,9 +1287,31 @@ type BlockProps = {
   listDepth: { ordered: number; bullet: number };
   /** The marker of the list item these blocks open, drawn by the first block's flow (`leadsFlow`). */
   lead?: ReactNode;
+  /** The arrow behind the last word of these blocks, which end in words (`endInWords`). */
+  arrow?: WordsArrow;
 };
 
-function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) {
+/** Whether `blocks` end in words an arrow can stand behind, not in code, a table, a picture or a card. */
+function endInWords(blocks: readonly Block[]): boolean {
+  const last = blocks.at(-1);
+  switch (last?.t) {
+    case 'p':
+      return !last.c.some((inline) => inline.t === 'image');
+    case 'h':
+      return true;
+    case 'quote':
+    case 'alert':
+      return endInWords(last.c);
+    case 'list':
+      return endInWords(last.items.at(-1)?.c ?? []);
+    case 'section':
+      return endInWords(last.all) && endInWords(last.rest.length > 0 ? last.rest : last.first);
+    default:
+      return false;
+  }
+}
+
+function Blocks({ blocks, context, color, depth, listDepth, lead, arrow: endArrow }: BlockProps) {
   const { theme } = context;
   const markedStyle = useMarkedStyle();
   const markedEmoji = useMarkedEmoji();
@@ -1287,6 +1320,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
       {blocks.map((block, index) => {
         const key = `${depth}.${index}`;
         const spacing = index === 0 ? null : block.t === 'h' ? styles.headingGap : styles.blockGap;
+        const arrow = index === blocks.length - 1 ? endArrow : undefined;
         switch (block.t) {
           case 'p':
             if (block.c.some((inline) => inline.t === 'image')) {
@@ -1311,17 +1345,23 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                 </View>
               );
             }
-            return (
+            return withArrow(
+              key,
+              arrow,
+              block.c,
               <Text
                 key={key}
                 selectable={context.selectable}
                 style={[styles.prose, { color }, spacing, startsRightToLeft(inlineText(block.c)) && RIGHT_TO_LEFT_TEXT]}
               >
                 {renderInlines(block.c, context, key)}
-              </Text>
+              </Text>,
             );
           case 'h':
-            return (
+            return withArrow(
+              key,
+              arrow,
+              block.c,
               <Text
                 key={key}
                 selectable={context.selectable}
@@ -1339,7 +1379,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                 ]}
               >
                 {renderInlines(block.c, context, key)}
-              </Text>
+              </Text>,
             );
           case 'code':
             return (
@@ -1413,6 +1453,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                       color={color}
                       depth={depth + 1}
                       listDepth={listDepth}
+                      arrow={arrow}
                     />
                   }
                   rest={
@@ -1424,6 +1465,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                           color={color}
                           depth={depth + 1}
                           listDepth={listDepth}
+                          arrow={arrow}
                         />
                       </View>
                     ) : null
@@ -1436,6 +1478,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                       color={color}
                       depth={depth + 1}
                       listDepth={listDepth}
+                      arrow={block.rest.length === 0 ? arrow : undefined}
                     />
                   }
                 />
@@ -1458,6 +1501,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                   color={theme.muted}
                   depth={depth + 1}
                   listDepth={listDepth}
+                  arrow={arrow}
                 />
               </View>
             );
@@ -1471,7 +1515,14 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                   <Glyph name={alert.glyph} size={15} color={accent} />
                   <Text style={[styles.alertTitleText, { color: accent }]}>{alert.label}</Text>
                 </View>
-                <Blocks blocks={block.c} context={context} color={color} depth={depth + 1} listDepth={listDepth} />
+                <Blocks
+                  blocks={block.c}
+                  context={context}
+                  color={color}
+                  depth={depth + 1}
+                  listDepth={listDepth}
+                  arrow={arrow}
+                />
               </View>
             );
           }
@@ -1490,6 +1541,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
             return (
               <View key={key} style={spacing}>
                 {block.items.map((item, itemIndex) => {
+                  const itemArrow = itemIndex === block.items.length - 1 ? arrow : undefined;
                   // An item that starts right to left keeps its bullet or number on the right (its words read
                   // right to left, desktop `dir="auto"`), unless it opens with a picture flow, which stays left.
                   const rtl = !leadsFlow(item.c[0], context.strips) && blocksStartRightToLeft(item.c);
@@ -1543,6 +1595,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                               color={itemColor}
                               depth={depth + 1}
                               listDepth={nested}
+                              arrow={itemArrow}
                             />
                           </View>
                         ) : null}
@@ -1562,6 +1615,7 @@ function Blocks({ blocks, context, color, depth, listDepth, lead }: BlockProps) 
                           color={itemColor}
                           depth={depth + 1}
                           listDepth={nested}
+                          arrow={itemArrow}
                         />
                       </View>
                     </View>
@@ -1595,6 +1649,8 @@ export type MarkdownProps = {
   wrapCode?: boolean;
   /** False in a sent prompt, whose pictures keep their small thumbnails instead of a filmstrip. */
   strips?: boolean;
+  /** The arrow of the line these words are, behind the last of them (`wordsArrow.tsx`). */
+  arrow?: WordsArrow;
 };
 
 export const Markdown = memo(function Markdown({
@@ -1608,6 +1664,7 @@ export const Markdown = memo(function Markdown({
   selectable = true,
   wrapCode = false,
   strips = true,
+  arrow,
 }: MarkdownProps) {
   const { theme, dispatch } = useTranscriptEnv();
   const find = useRowFind();
@@ -1679,15 +1736,20 @@ export const Markdown = memo(function Markdown({
     }),
     [codeColor, color, find, headingColor, issueLinkBase, openLink, realPairs, referencesMap, selectable, strips, theme, wrapCode],
   );
+  const arrowInWords = arrow !== undefined && endInWords(blocks);
+  const body = (
+    <Blocks
+      blocks={blocks}
+      context={context}
+      color={color ?? theme.prose}
+      depth={0}
+      listDepth={{ ordered: 0, bullet: 0 }}
+      arrow={arrowInWords ? arrow : undefined}
+    />
+  );
   return (
     <View style={styles.root}>
-      <Blocks
-        blocks={blocks}
-        context={context}
-        color={color ?? theme.prose}
-        depth={0}
-        listDepth={{ ordered: 0, bullet: 0 }}
-      />
+      {arrow !== undefined && !arrowInWords ? <BlockWithArrow arrow={arrow}>{body}</BlockWithArrow> : body}
     </View>
   );
 });

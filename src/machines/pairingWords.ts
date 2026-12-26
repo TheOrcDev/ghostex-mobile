@@ -12,7 +12,9 @@ import { sha256 } from './sha256';
 
 export const PAIRING_WORDS_DOMAIN = 'ghostex-pairing-words-v1';
 export const PAIRING_PIN_DOMAIN = 'ghostex-pairing-pin-v1';
-export const PAIRING_PIN_LENGTH = 4;
+export const PAIRING_PIN_LENGTH = 6;
+/** What a computer from 13.7.0 until the PIN of six shows: the first ones of the same PIN. */
+export const SHORT_PAIRING_PIN_LENGTH = 4;
 /** 31 unambiguous uppercase alphanumeric characters (skips 0/O/1/I/L). Matches packages/gx-protocol/src/pairing.rs. */
 export const PAIRING_PIN_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const PAIRING_STATUS_DOMAIN = 'ghostex-pairing-status-v1';
@@ -68,7 +70,7 @@ export function pairingPinInput(nonce: string, devicePublicKey: string): string 
   return `${PAIRING_PIN_DOMAIN}\n${nonce}\n${devicePublicKey}`;
 }
 
-/** 4-character unambiguous uppercase PIN derived from 4 big-endian u32 chunks of SHA-256. */
+/** The PIN: one character for each of the first six big-endian u32 chunks of the SHA-256. */
 export function pairingMatchPin(digest: Uint8Array): string {
   const len = PAIRING_PIN_ALPHABET.length;
   let out = '';
@@ -83,17 +85,14 @@ export function pairingMatchPin(digest: Uint8Array): string {
   return out;
 }
 
-/** The 4-character PIN for the QR's nonce and this phone's device public key (base64, as sent). */
+/** The PIN for the QR's nonce and this phone's device public key (base64, as sent). */
 export function matchPin(nonce: string, devicePublicKey: string): string {
   return pairingMatchPin(sha256(new TextEncoder().encode(pairingPinInput(nonce, devicePublicKey))));
 }
 
-/** Whether two 4-character pairing PINs match. */
-export function samePin(a: string | undefined, b: string | undefined): boolean {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const na = a.trim().toUpperCase();
-  const nb = b.trim().toUpperCase();
-  return na.length === PAIRING_PIN_LENGTH && na === nb;
+/** Whether `theirs`, the computer's PIN, is `ours`: whole, or its first four from an older Ghostex. */
+export function samePin(ours: string, theirs: string): boolean {
+  return ours.length === PAIRING_PIN_LENGTH && (theirs === ours || theirs === ours.slice(0, SHORT_PAIRING_PIN_LENGTH));
 }
 
 /** What a pending phone signs to ask for its status. */

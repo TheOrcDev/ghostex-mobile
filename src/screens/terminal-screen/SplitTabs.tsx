@@ -139,7 +139,7 @@ export type SplitPaneChatProps = {
   onSelect: (sessionKey: string) => void;
   hostActions: readonly string[];
   onHostAction: NativeChatScreenProps['onHostAction'];
-  /** The screen's Search Conversation and Session Note requests: only the focused side's chat takes them. */
+  /** The screen's Find and Session Note requests: only the focused side's chat takes them. */
   openSearchRequestId: number;
   openSessionNoteRequestId: number;
   onQueueCountChange?: (count: number) => void;

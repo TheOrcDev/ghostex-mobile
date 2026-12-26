@@ -4,9 +4,11 @@
  * element tree.
  */
 
+import { useMemo } from 'react';
 import { Keyboard, Pressable, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
+import NoticeToast from '../../components/common/NoticeToast';
 import { RemoteScreenCopy } from '../../copy';
 import { t } from '../../i18n';
 import { HeldKeysRibbon, KeyboardAccessory, SpecialKeysDeck } from '../keyboard';
@@ -396,22 +398,19 @@ export function renderViewerDeck(ctx: ViewerRenderContext) {
 /** The short notice at the bottom. Drawn beside the deck, so a card over the deck does not hide it. */
 export function renderViewerToast({ core, layout, showV2Chrome }: ViewerRenderContext) {
   const { inputRefusedState, backAgainHintState, toastState } = core;
-  if (inputRefusedState.value === null && backAgainHintState.value === null && toastState.value === null) return null;
   return (
-    <View
-      style={[
-        styles.toast,
-        { bottom: showV2Chrome && !layout.isLandscape ? layout.deckBottom + 12 : layout.bottomInset + 16 },
-      ]}
-      pointerEvents="none"
-    >
-      <Text style={styles.legacyPillText}>
-        {inputRefusedState.value !== null
-          ? inputRefusedState.value
-          : backAgainHintState.value !== null
-            ? RemoteScreenCopy.pressBackAgainToClose
-            : toastState.value}
-      </Text>
-    </View>
+    <ViewerNotice
+      text={
+        inputRefusedState.value ??
+        (backAgainHintState.value !== null ? RemoteScreenCopy.pressBackAgainToClose : toastState.value)
+      }
+      bottom={showV2Chrome && !layout.isLandscape ? layout.deckBottom + 12 : layout.bottomInset + 16}
+    />
   );
+}
+
+/** The shared toast for as long as the viewer has something to say (`useTimedNotice` times it). */
+function ViewerNotice({ text, bottom }: { text: string | null; bottom: number }) {
+  const notice = useMemo(() => (text === null ? null : { id: 0, message: text, error: false, lasting: true, kind: 'info' as const }), [text]);
+  return <NoticeToast notice={notice} bottom={bottom} />;
 }

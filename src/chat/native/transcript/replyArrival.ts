@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { FlatList, ViewInstance } from 'react-native';
 
 import { transcriptItemKey, type TranscriptItem } from '../../rust/document';
+import { foldIsEasing } from './foldMotion';
 
 /** The streaming reply's row id (gx-chat-core `STREAMING_ID`). */
 const STREAMING_ID = 'streaming';
@@ -116,7 +117,9 @@ export function useReplyArrival({
         if (Math.abs(moved) < 1) return;
         const offset = Math.max(0, listOffset.current + moved);
         listOffset.current = offset;
-        listRef.current?.scrollToOffset({ offset, animated: false });
+        // A jump would land past a row that is still easing open (`foldIsEasing`). A shutting one is the other way round:
+        // easing takes longer than the row does, so it would run past the row's end, where a jump lands right.
+        listRef.current?.scrollToOffset({ offset, animated: moved > 0 && foldIsEasing() });
       });
     });
   }, [listOffset, listRef, margin, rootRef]);

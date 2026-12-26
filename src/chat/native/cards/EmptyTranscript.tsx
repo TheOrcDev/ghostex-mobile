@@ -5,15 +5,15 @@
  * - `loadingStage` set (or no status yet): the loading hold, blank; the skeleton rows while
  *   Ghostex is not answering (`transcriptSkeleton`, no text: the core retries every 2 s), or the
  *   core's `loadingNotice` (a read running long) and its Try now button;
- * - `newSessionWelcome`: the agent mark and "What should we build with X?", with the starter task chips under it;
+ * - `newSessionWelcome`: the agent mark and "What should we build with X?";
  * - a ready transcript with no rows: nothing (React's empty message list);
  * - otherwise `emptyState`'s title and detail in the shared notice card, with its retry button when the chat errored.
  *
  * The transcript screen renders this in place of its list when `items` is empty.
  */
 
-import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { Animated, Easing, Text, View } from 'react-native';
 
 import type { ChatDocument } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
@@ -24,10 +24,15 @@ import { NoticeCard } from '../../../components/common/NoticeCard';
 import { ChiefWelcome } from './ChiefWelcome';
 import { useChatShown } from '../chatShown';
 
+/**
+ * CDXC:SessionChat 2026-12-26 DECISION:
+ * User, about the three starter tasks under a new chat's headline (Explore this folder, Plan something new, Fix a bug):
+ * "please remove these 3 here on mobile, no need for them". The phone shows only the mark and the headline; the desktop
+ * keeps its own (`STARTER_TASKS` in apps/desktop/src/app/native_chat/new_session_welcome.rs). Replaces the phone part of
+ * the 2026-12-06 decision that offered the same three on both.
+ */
 export function EmptyTranscript({ chat, document }: { chat: RustChat; document: ChatDocument | null }) {
   const styles = useStyles();
-  // The welcome's height: the starter chips leave a short chat area (StarterTasks).
-  const [welcomeHeight, setWelcomeHeight] = useState(0);
   const retry = () => chat.dispatch({ type: 'retry' });
   const stage =
     document === null ? 'indicator' : (document.loadingStage ?? (document.status == null ? 'indicator' : null));
@@ -56,10 +61,7 @@ export function EmptyTranscript({ chat, document }: { chat: RustChat; document: 
   const welcome = document.newSessionWelcome;
   if (welcome !== null && welcome !== undefined) {
     return (
-      <View
-        style={[styles.region, styles.welcome]}
-        onLayout={(event) => setWelcomeHeight(event.nativeEvent.layout.height)}
-      >
+      <View style={[styles.region, styles.welcome]}>
         <View style={styles.markCard}>
           <AgentMark icon={welcome.icon} size={28} />
         </View>
@@ -70,8 +72,6 @@ export function EmptyTranscript({ chat, document }: { chat: RustChat; document: 
             {(welcome.title || 'What should we work on?').replace(/\n/g, ' ')}
           </Text>
         ) : null}
-        {/* Under a regular new chat's headline only; a coordinator's welcome hides the headline. */}
-        {welcome.showTitle !== false ? <StarterTasks chat={chat} areaHeight={welcomeHeight} /> : null}
       </View>
     );
   }
@@ -89,59 +89,6 @@ export function EmptyTranscript({ chat, document }: { chat: RustChat; document: 
         }
         alreadyMasked
       />
-    </View>
-  );
-}
-
-/**
- * Starter tasks under a regular new chat's headline: a tap puts the task in the chat box (focused, ready to send or
- * edit), so a first prompt takes one tap. Labels and prompts match the desktop's `STARTER_TASKS`.
- *
- * CDXC:SessionChat 2026-12-06 DECISION:
- * User (approved `finish_in_live_chat`, and Q6 `phone_ready_chat` on the phone): setup and pairing end in a live chat,
- * so its empty screen offers clean starter tasks, the same three on the desktop and the phone. The chips hide once the
- * chat box has text, and in a chat area shorter than 360pt (the keyboard up on a small phone), as on the desktop.
- * SEE-ALSO: apps/desktop/src/app/native_chat/new_session_welcome.rs (`STARTER_TASKS`, `MIN_STARTER_PANE_HEIGHT`).
- */
-export const STARTER_TASKS: readonly { id: string; label: string; prompt: string }[] = [
-  {
-    id: 'starter-explore',
-    label: 'Explore this folder',
-    prompt: "Look around this folder and give me a short overview of what's here and what I could do with it.",
-  },
-  {
-    id: 'starter-plan',
-    label: 'Plan something new',
-    prompt: 'Help me plan something new. Ask me a few short questions first, then suggest the first steps.',
-  },
-  {
-    id: 'starter-bug',
-    label: 'Fix a bug',
-    prompt: 'Help me find and fix a bug. Ask me what goes wrong and where, then investigate.',
-  },
-];
-
-/** Below this chat area height the chips are left out (the desktop's `MIN_STARTER_PANE_HEIGHT`). */
-const MIN_STARTER_AREA_HEIGHT = 360;
-
-function StarterTasks({ chat, areaHeight }: { chat: RustChat; areaHeight: number }) {
-  const styles = useStyles();
-  const typed = (chat.state?.composer.text ?? '').trim().length > 0;
-  const composer = chat.composer;
-  if (typed || composer === null || (areaHeight > 0 && areaHeight < MIN_STARTER_AREA_HEIGHT)) return null;
-  return (
-    <View style={styles.starterRow}>
-      {STARTER_TASKS.map((task) => (
-        <Pressable
-          key={task.id}
-          accessibilityRole="button"
-          accessibilityLabel={task.label}
-          onPress={() => composer.replace(task.prompt)}
-          style={({ pressed }) => [styles.starterChip, pressed && styles.starterChipPressed]}
-        >
-          <Text style={styles.starterLabel}>{task.label}</Text>
-        </Pressable>
-      ))}
     </View>
   );
 }
@@ -249,29 +196,6 @@ const useStyles = themedStyles((P) => ({
     lineHeight: 27.5,
     fontWeight: '600',
     textAlign: 'center',
-  },
-  starterRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 6,
-    maxWidth: 520,
-  },
-  starterChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: P.ink(P.light ? 0.09 : 0.1),
-    backgroundColor: P.ink(P.light ? 0.04 : 0.05),
-  },
-  starterChipPressed: {
-    backgroundColor: P.ink(P.light ? 0.08 : 0.1),
-  },
-  starterLabel: {
-    color: P.ink(0.88),
-    fontSize: 13,
-    fontWeight: '500',
   },
   empty: {
     paddingBottom: 24,

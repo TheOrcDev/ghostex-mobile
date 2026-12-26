@@ -1,6 +1,6 @@
 /**
  * The crash reports the phone kept (modules/ghostex-native GhostexCrashReports), read back for the
- * next-launch prompt, Send Bug / Feedback and Settings › Connection › Crash reports, and the cleaned text a report
+ * next-launch prompt, Send Bug / Feedback and Settings › Devices › Crash reports, and the cleaned text a report
  * adds to the issue, puts on the clipboard (Copy) or hands to the share sheet (Share).
  *
  * CDXC:Feedback 2026-10-21 DECISION:
@@ -18,7 +18,7 @@ import { FEEDBACK_BODY_MAX_UNITS } from './feedbackDraft';
 import { scrubPersonalData, scrubShortNames } from './crashReportScrub';
 
 /**
- * Whether Settings › Connection lists the crash reports: on iOS. Android keeps what it had (the launch prompt and Send
+ * Whether Settings › Devices lists the crash reports: on iOS. Android keeps what it had (the launch prompt and Send
  * Bug / Feedback), as its app cannot share a file or stop keeping reports.
  */
 export const CRASH_REPORTS_IN_SETTINGS = Platform.OS === 'ios';

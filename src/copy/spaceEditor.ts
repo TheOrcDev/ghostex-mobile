@@ -1,0 +1,38 @@
+/** Making, changing and deleting a Space on the phone, in the words of the desktop's Space editor. */
+
+import { localized, t } from '../i18n';
+
+export const SpaceEditorCopy = localized({
+  createTitle: 'New Space',
+  editTitle: 'Edit Space',
+  create: 'Create',
+  save: 'Save',
+  delete: 'Delete Space',
+  name: 'Name',
+  namePlaceholder: 'For example: Work',
+  color: 'Color',
+  icon: 'Icon',
+  allIcons: 'Show all icons',
+  fewerIcons: 'Show fewer icons',
+  keepsLogo: 'It shows the logo you uploaded. Pick an icon to show that instead.',
+  followsProject: 'It shows the icon of its first project. Pick an icon to show that instead.',
+  projects: 'Projects',
+  projectsOn: (computer: string) => t('Projects on {computer}').replace('{computer}', () => computer),
+  projectsHint: 'A project is in one Space at a time. Other shows the ones in no Space.',
+  noProjects: 'This computer has no projects yet.',
+  inSpace: (space: string) => t('Now in {space}').replace('{space}', () => space),
+  createFailed: "Couldn't create the Space",
+  saveFailed: "Couldn't save the Space",
+  deleteFailed: "Couldn't delete the Space",
+  missingName: 'Give it a name.',
+  computerGone: 'That computer is not connected any more.',
+  gone: 'This Space was deleted on the computer.',
+  noAnswer: 'The computer did not send its Spaces. Update Ghostex there, then try again.',
+  leaveAsk: 'Leave without saving?',
+  leaveNew: "This Space isn't saved yet.",
+  leaveDetail: (name: string) => t("Your changes to {name} aren't saved.").replace('{name}', () => name),
+  leave: 'Leave',
+  keepEditing: 'Keep editing',
+  deleteAsk: 'Delete this Space?',
+  deleteDetail: 'Its projects and chats stay. The projects move to Other.',
+});

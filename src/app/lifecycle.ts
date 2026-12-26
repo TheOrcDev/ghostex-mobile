@@ -61,7 +61,7 @@ export function initAppLifecycle(): void {
   if (networkChangesHeard(Platform.OS, GhostexNative)) {
     GhostexNative.addListener('onNetworkChanged', () => {
       logAppEvent('App: the network changed');
-      recoverConnections('the network changed');
+      recoverConnections('the network changed', undefined, null, true);
     });
   }
   // Runs for the app's lifetime, like the listeners above. The handle type is whatever the platform's timer

@@ -71,7 +71,7 @@ export type Overlay =
   | { kind: 'delayedSend'; ctx: SessionContext }
   /** A session's links sheet, from its long-press menu's Links row. */
   | { kind: 'sessionLinks'; ctx: SessionContext }
-  /** Move to project's project sheet, for a chat in No project (./move-to-project.ts). */
+  /** Move to Project's project sheet, for a chat in No project (./move-to-project.ts). */
   | { kind: 'moveToProject'; ctx: SessionContext }
   /** An orchestrator's Goal & Instructions or Memory editor (./CoordinatorDetailsSheet.tsx). */
   | { kind: 'coordinatorDetails'; ctx: SessionContext; mode: 'goal' | 'memory' }
@@ -93,14 +93,13 @@ export type Overlay =
   | { kind: 'newSessionProject'; currentMachineId: string }
   | { kind: 'newCoordinator'; ctx: ProjectContext }
   | { kind: 'actionsMenu'; ctx: ProjectContext }
-  | { kind: 'projectRename'; ctx: ProjectContext; error: string | null }
   | { kind: 'collectionMenu'; ctx: CollectionContext; view: 'root' | 'colors' }
   | { kind: 'collectionRename'; ctx: CollectionContext; error: string | null }
   | { kind: 'groupMenu'; ctx: GroupContext }
   | { kind: 'parkedMenu'; ctx: ParkedContext }
   | { kind: 'machineMenu'; ctx: MachineContext }
   | { kind: 'machinePicker'; purpose: 'select' | 'addProject' }
-  /** Header hamburger: Search Prompts, Settings, Logout; at its button on the iPhone Duo (`anchor`). */
+  /** Header hamburger: Search Prompts, Settings, More; at its button on the iPhone Duo (`anchor`). */
   | { kind: 'appMenu'; anchor?: MenuAnchor }
   /** The ☰ menu's More: Automations, Import from computer, Links, Send Bug / Feedback, Logs. */
   | { kind: 'appMenuMore'; anchor?: MenuAnchor }

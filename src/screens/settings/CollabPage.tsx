@@ -22,31 +22,31 @@
 import { Masked } from '../../broadcast/Masked';
 import { plural } from '../../plural';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import Modal from '../../components/common/AppModal';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 
 import { collabCall } from '../../chat/native/cards/collabCall';
-import {
-  isMachineEnabled,
-  machineDisplayLabel,
-  machineName,
-  useMachinesStore,
-  type MachineRecord,
-} from '../../machines/store';
+import { machineName, type MachineRecord } from '../../machines/store';
 import { MASK_SHORT_DOTS } from '../../broadcast/mask';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../broadcast/wasmMask';
 import { useBroadcastMode } from '../../settingsSync/broadcastMode';
+import { useSettingsComputer } from '../../settings/settingsComputer';
 import { useAppearance } from '../../theme/useAppearance';
 import { openAddComputer } from './openAddComputer';
+import { useRowHelp } from './rowHelp';
+import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
+  LinkRow,
   NoticeCard,
   PickerRow,
-  LinkRow,
   SectionHeader,
   SegmentedRow,
+  SettingsGroup,
   SettingsScreenLayout,
+  useRowStyle,
   useSettingsStyles,
 } from './SettingsControls';
 
@@ -105,25 +105,25 @@ async function call(
 
 /** `computer` is the computer's name (`machineName`). */
 function installStatus(component: Component | undefined, computer: string): string {
-  if (component === undefined) return `Collab isn't installed on ${computer}.`;
+  if (component === undefined) return `Shared Chats isn't installed on ${computer}.`;
   switch (component.phase) {
     case 'downloading': {
       const done = component.doneBytes ?? 0;
       const total = component.totalBytes ?? 0;
       return total > 0
-        ? `Downloading Collab… ${Math.floor((done / total) * 100)}% of ${Math.round(total / 1_000_000)} MB`
-        : 'Downloading Collab…';
+        ? `Downloading Shared Chats… ${Math.floor((done / total) * 100)}% of ${Math.round(total / 1_000_000)} MB`
+        : 'Downloading Shared Chats…';
     }
     case 'installing':
-      return 'Installing Collab…';
+      return 'Installing Shared Chats…';
     case 'removing':
-      return 'Uninstalling Collab…';
+      return 'Uninstalling Shared Chats…';
     case 'failed':
-      return `Couldn't install Collab. ${component.error ?? ''}`;
+      return `Couldn't install Shared Chats. ${component.error ?? ''}`;
     default:
-      if (component.installed) return 'Collab is installed and starting…';
-      if (component.canInstall === false) return `Ghostex on ${computer} has no Collab component to install.`;
-      return `Collab isn't installed on ${computer}. Installing it downloads the Collab component and asks for your approval.`;
+      if (component.installed) return 'Shared Chats is installed and starting…';
+      if (component.canInstall === false) return `Ghostex on ${computer} can't install Shared Chats.`;
+      return `Shared Chats isn't installed on ${computer}. Installing it downloads it and asks for your approval.`;
   }
 }
 
@@ -151,15 +151,7 @@ const OUTCOMES: Record<string, string> = {
 };
 
 export default function CollabPage() {
-  const all = useMachinesStore((state) => state.machines);
-  const selectedId = useMachinesStore((state) => state.selectedMachineId);
-  const machines = useMemo(() => all.filter(isMachineEnabled), [all]);
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const machine =
-    machines.find((entry) => entry.id === pickedId) ??
-    machines.find((entry) => entry.id === selectedId) ??
-    machines[0] ??
-    null;
+  const { machine } = useSettingsComputer();
   const [view, setView] = useState<View_ | null>(null);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -201,7 +193,7 @@ export default function CollabPage() {
         <NoticeCard
           icon="device-desktop"
           title="No computer yet"
-          detail="Ghostex Collab shares chats from your computer. Add one to set it up."
+          detail="Your computer shares the chats. Add one to set it up."
           action={{ label: 'Add a computer', onPress: openAddComputer }}
         />
       </SettingsScreenLayout>
@@ -220,16 +212,6 @@ export default function CollabPage() {
 
   return (
     <SettingsScreenLayout intro="Share a chat through a link that opens it in any browser. Share is the pill above a chat's chat box.">
-      {machines.length > 1 ? (
-        <SettingsSection name="settings:collab:computer">
-          <PickerRow
-            label="Computer"
-            options={machines.map((entry) => ({ value: entry.id, label: machineDisplayLabel(entry) }))}
-            value={machine.id}
-            onChange={setPickedId}
-          />
-        </SettingsSection>
-      ) : null}
       {waiting !== null ? (
         <Caption>
           Approve on your computer or this phone: <Masked text={waiting} />.
@@ -238,7 +220,7 @@ export default function CollabPage() {
       {error !== null ? (
         <NoticeCard
           tone="error"
-          title="Collab didn't go through"
+          title="That didn't go through"
           detail={error}
           action={view === null ? { label: 'Try again', onPress: () => void send({ op: 'read' }) } : null}
         />
@@ -250,7 +232,7 @@ export default function CollabPage() {
       ) : null}
       {view === null ? (
         error === null ? (
-          <Caption>Reading Ghostex Collab…</Caption>
+          <Caption>Reading Shared Chats…</Caption>
         ) : null
       ) : view.installed === false || view.config === undefined ? (
         <SettingsSection name="settings:collab:install">
@@ -259,12 +241,13 @@ export default function CollabPage() {
             <Masked text={installStatus(view.component, machineName(machine))} />
           </Caption>
           {view.component?.installed !== true && view.component?.canInstall !== false && waiting === null ? (
-            <LinkRow title="Install Collab" onPress={() => void component('install')} />
+            <SettingsGroup>
+              <LinkRow title="Install Shared Chats" onPress={() => void component('install')} />
+            </SettingsGroup>
           ) : null}
         </SettingsSection>
       ) : (
         <CollabBody
-          computer={machine !== null ? machineDisplayLabel(machine) : ''}
           computerName={machine !== null ? machineName(machine) : 'the computer'}
           view={view}
           config={view.config}
@@ -279,7 +262,6 @@ export default function CollabPage() {
 }
 
 function CollabBody({
-  computer,
   computerName,
   view,
   config,
@@ -288,8 +270,6 @@ function CollabBody({
   send,
   uninstall,
 }: {
-  /** The computer the page shows, by name. */
-  computer: string;
   /** Its plain name for a sentence (`machineName`). */
   computerName: string;
   view: View_;
@@ -310,70 +290,85 @@ function CollabBody({
   return (
     <>
       <SettingsSection name="settings:collab:switch">
-        {/* The computer by its name, never "This computer" (CDXC:RemoteMachines 2026-11-19 in packages/gx-chat-core/src/extras/where_pill.rs). */}
-        <SectionHeader title={computer.length > 0 ? computer : 'Collab'} />
-        <LinkRow
-          title="Uninstall Collab"
-          description={`Installed${view.version ? ` (${view.version})` : ''}. Each share needs your approval. Uninstalling ends every share at once and removes Collab from ${computerName}.`}
-          onPress={uninstall}
-        />
-        <NameRow
-          value={config.ownerName}
-          placeholder={shownOwnerDisplayName}
-          computer={computerName}
-          onSave={(ownerName) => set({ ownerName })}
-        />
+        <SettingsGroup>
+          <NameRow
+            value={config.ownerName}
+            placeholder={shownOwnerDisplayName}
+            computer={computerName}
+            onSave={(ownerName) => set({ ownerName })}
+          />
+        </SettingsGroup>
       </SettingsSection>
       <SettingsSection name="settings:collab:newShares">
         <SectionHeader title="New shares start with" />
-        <SegmentedRow
-          label="Guest messages"
-          options={[
-            { value: 'approve', label: 'Ask me' },
-            { value: 'view', label: 'View only' },
-          ]}
-          value={config.mode}
-          onChange={(mode) => set({ mode })}
-        />
-        <SegmentedRow
-          label="Link ends after"
-          options={[
-            { value: 'hour', label: '1 hour' },
-            { value: 'fourHours', label: '4 hours' },
-            { value: 'day', label: '24 hours' },
-            { value: 'untilStopped', label: 'Until I stop it' },
-          ]}
-          value={config.expiry}
-          onChange={(expiry) => set({ expiry })}
-        />
-        <Caption>
-          Until I stop it keeps a link live until you stop sharing or delete the chat. Guests always type the
-          eight-digit code that comes with the link, and you get a notification when one joins. Send straight to the
-          agent is turned on per chat, in its Share sheet.
-        </Caption>
+        <SettingsGroup>
+          <SegmentedRow
+            label="Guest messages"
+            help="Ask me: you see each message before the agent does. View only: guests can read, not write. To send straight to the agent, turn that on for one chat in its Share sheet."
+            options={[
+              { value: 'approve', label: 'Ask me' },
+              { value: 'view', label: 'View only' },
+            ]}
+            value={config.mode}
+            onChange={(mode) => set({ mode })}
+          />
+          <PickerRow
+            label="Link ends after"
+            help={[
+              'Until I stop it keeps a link live until you stop sharing or delete the chat.',
+              'Guests always type the eight-digit code that comes with the link, and you get a notification when one joins.',
+            ]}
+            options={[
+              { value: 'hour', label: '1 hour' },
+              { value: 'fourHours', label: '4 hours' },
+              { value: 'day', label: '24 hours' },
+              { value: 'untilStopped', label: 'Until I stop it' },
+            ]}
+            value={config.expiry}
+            onChange={(expiry) => set({ expiry })}
+          />
+        </SettingsGroup>
       </SettingsSection>
       {
         <SettingsSection name="settings:collab:shared">
           <SectionHeader title="Shared now" />
           {shares.length === 0 ? <Caption>No chat is shared right now.</Caption> : null}
-          {shares.map((share) => (
-            <LinkRow
-              key={share.shareId}
-              title={maskShareTitle(share.title)}
-              description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
-              onPress={() => void send({ op: 'stop', shareId: share.shareId })}
-            />
-          ))}
-          {shares.length > 1 ? <LinkRow title="Stop all" onPress={() => void send({ op: 'stopAll' })} /> : null}
+          {shares.length > 0 ? (
+            <SettingsGroup>
+              {shares.map((share) => (
+                <LinkRow
+                  key={share.shareId}
+                  title={maskShareTitle(share.title)}
+                  description={`${share.viewers.length} watching · link ${ends(share.expiresAtMs)} · Tap to stop sharing`}
+                  onPress={() => void send({ op: 'stop', shareId: share.shareId })}
+                />
+              ))}
+              {shares.length > 1 ? <LinkRow title="Stop all" onPress={() => void send({ op: 'stopAll' })} /> : null}
+            </SettingsGroup>
+          ) : null}
         </SettingsSection>
       }
       <SettingsSection name="settings:collab:log">
-        <SectionHeader title="Guest messages log" />
-        <LinkRow
-          title="Open log"
-          description={log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode, latestLogText)}` : 'Nothing yet'}
-          onPress={() => setLogOpen(true)}
-        />
+        <SettingsGroup>
+          <LinkRow
+            title="Guest messages log"
+            description={
+              log[0] !== undefined ? `Latest: ${logTitle(log[0], broadcastMode, latestLogText)}` : 'Nothing yet'
+            }
+            choices
+            onPress={() => setLogOpen(true)}
+          />
+        </SettingsGroup>
+      </SettingsSection>
+      <SettingsSection name="settings:collab:uninstall">
+        {/* The computer by its name, never "This computer" (CDXC:RemoteMachines 2026-11-19 in packages/gx-chat-core/src/extras/where_pill.rs). */}
+        <SettingsGroup>
+          <LinkRow
+            title="Uninstall Shared Chats"
+            help={`Ends every share at once and removes Shared Chats${view.version ? ` ${view.version}` : ''} from ${computerName}.`}
+            onPress={uninstall}
+          />
+        </SettingsGroup>
       </SettingsSection>
       <LogSheet visible={logOpen} log={log} broadcastMode={broadcastMode} onClose={() => setLogOpen(false)} />
     </>
@@ -395,6 +390,11 @@ function NameRow({
   const styles = useSettingsStyles();
   const appearance = useAppearance();
   const broadcastMode = useBroadcastMode();
+  const row = useRowStyle();
+  const { button, sheet } = useRowHelp(
+    'Your name',
+    `What guests see for you. Leave it empty to use your user name on ${computer}.`,
+  );
   const [text, setText] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => setText(value), [value]);
@@ -405,37 +405,42 @@ function NameRow({
     [],
   );
   return (
-    <View style={styles.row}>
-      <View style={{ flex: 1, gap: 6 }}>
-        <Text style={styles.rowLabel}>Your name</Text>
-        {broadcastMode ? (
-          <>
-            <Text style={{ color: appearance.muted, fontSize: 15, paddingVertical: 4 }}>
-              {text.length > 0 || placeholder.length > 0 ? MASK_SHORT_DOTS : 'Hidden in Broadcast mode'}
-            </Text>
-            <Caption>Hidden in Broadcast mode. Turn Broadcast mode off to view or edit.</Caption>
-          </>
-        ) : (
-          <>
-            <TextInput
-              accessibilityLabel="Your name"
-              value={text}
-              placeholder={placeholder}
-              placeholderTextColor={appearance.muted}
-              maxLength={40}
-              autoCorrect={false}
-              style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4 }}
-              onChangeText={(next) => {
-                setText(next);
-                if (timer.current) clearTimeout(timer.current);
-                timer.current = setTimeout(() => onSave(next), 700);
-              }}
-            />
-            <Caption>{`What guests see for you. Empty uses your user name on ${computer}.`}</Caption>
-          </>
-        )}
+    <SettingsSearchAnchor label="Your name">
+      <View style={row}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <View style={styles.titleLine}>
+            <Text style={styles.cardLabel}>Your name</Text>
+            {button}
+          </View>
+          {sheet}
+          {broadcastMode ? (
+            <>
+              <Text style={{ color: appearance.muted, fontSize: 15, paddingVertical: 4 }}>
+                {text.length > 0 || placeholder.length > 0 ? MASK_SHORT_DOTS : 'Hidden in Broadcast mode'}
+              </Text>
+              <Text style={styles.linkDescription}>Turn Broadcast mode off to view or edit.</Text>
+            </>
+          ) : (
+            <>
+              <TextInput
+                accessibilityLabel="Your name"
+                value={text}
+                placeholder={placeholder}
+                placeholderTextColor={appearance.muted}
+                maxLength={40}
+                autoCorrect={false}
+                style={{ color: appearance.foreground, fontSize: 15, paddingVertical: 4, paddingHorizontal: 0 }}
+                onChangeText={(next) => {
+                  setText(next);
+                  if (timer.current) clearTimeout(timer.current);
+                  timer.current = setTimeout(() => onSave(next), 700);
+                }}
+              />
+            </>
+          )}
+        </View>
       </View>
-    </View>
+    </SettingsSearchAnchor>
   );
 }
 

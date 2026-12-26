@@ -25,20 +25,33 @@ import { create } from 'zustand';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import type { RpcAnswer } from '../chat/rust/transport';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { approvalSigningPayload, type ApprovalRequest } from './approvalPayload';
+import { NoAnswer, NotConfirmedHere } from '../machines/linkRun';
+import { approvalSigningPayload, MESH_CHANGE, type ApprovalRequest } from './approvalPayload';
 import { APPROVER_KEY_ALGORITHM, approverKeyPublic, approverKeySign } from './approverKey';
 
 const RPC_TIMEOUT_MS = 15_000;
+const CALL_LIMIT_MS = 45_000;
 const ENROLL_WAIT_MS = 10 * 60 * 1000;
 
 async function rpc(machine: MachineConnectionTarget, method: string, params: Record<string, unknown>): Promise<RpcAnswer> {
   const link = chatMachineLink(machine);
-  await link.route();
-  return link.rpc(method, params, RPC_TIMEOUT_MS);
+  // The request's own limit starts once it is sent; making the connection it goes over has none.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new NoAnswer('The computer did not answer in time.')), CALL_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([link.route().then(() => link.rpc(method, params, RPC_TIMEOUT_MS)), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function failed(answer: RpcAnswer): Error | null {
-  return answer.error === null ? null : new Error(answer.error.message);
+  if (answer.error === null) return null;
+  return answer.error.code === 'unreachable'
+    ? new NoAnswer(answer.error.message)
+    : new Error(answer.error.message);
 }
 
 /**
@@ -119,7 +132,7 @@ export async function listApprovals(machine: MachineConnectionTarget): Promise<A
   const error = failed(answer);
   if (error !== null) throw error;
   const requests = (answer.result as { requests?: ApprovalRequest[] } | null)?.requests;
-  return Array.isArray(requests) ? requests : [];
+  return Array.isArray(requests) ? requests.filter((request) => request.action !== MESH_CHANGE) : [];
 }
 
 export async function denyRequest(machine: MachineConnectionTarget, id: string): Promise<void> {
@@ -198,23 +211,36 @@ async function ensureEnrolled(machine: MachineConnectionTarget, onWaiting: () =>
  */
 const UNDERSTANDS = ['serverLink'];
 
-/** Signs `request` after the system prompt and approves it on `machine`. */
+/** The system prompt, whose cancelled or refused end is `NotConfirmedHere`. */
+async function confirmHere(payload: string, reason: string): Promise<string> {
+  try {
+    return await approverKeySign(payload, reason);
+  } catch (error) {
+    throw new NotConfirmedHere(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Signs `request` after the system prompt and approves it on `machine`; `choice` is one of its other ways to say yes. */
 export async function approveRequest(
   machine: MachineConnectionTarget,
   request: ApprovalRequest,
   onWaitingForComputer: () => void = () => {},
+  choice?: string,
 ): Promise<void> {
+  const answer =
+    choice === undefined ? request.approveLabel : request.choices?.find((other) => other.id === choice)?.label;
+  const words = answer === undefined ? request.summary : `${request.summary} (${answer})`;
   const mode = await approvalMode(machine);
   if (mode.plain) {
     // The computer's Face ID switch: the system prompt first (the approver key's own prompt, over a
     // payload nobody checks), then the same one-tap approval.
-    if (mode.requirePresence) await approverKeySign(`ghostex-approve-check\n${request.id}`, request.summary);
-    const error = failed(await rpc(machine, 'approveApprovalRequest', { id: request.id, understands: UNDERSTANDS }));
+    if (mode.requirePresence) await confirmHere(`ghostex-approve-check\n${request.id}`, words);
+    const error = failed(await rpc(machine, 'approveApprovalRequest', { id: request.id, understands: UNDERSTANDS, choice }));
     if (error !== null) throw error;
     return;
   }
   const { keyId, serverId } = await ensureEnrolled(machine, onWaitingForComputer);
-  const signature = await approverKeySign(approvalSigningPayload(serverId, request), request.summary);
-  const error = failed(await rpc(machine, 'approveApprovalRequest', { id: request.id, keyId, signature, understands: UNDERSTANDS }));
+  const signature = await confirmHere(approvalSigningPayload(serverId, request), words);
+  const error = failed(await rpc(machine, 'approveApprovalRequest', { id: request.id, keyId, signature, understands: UNDERSTANDS, choice }));
   if (error !== null) throw error;
 }

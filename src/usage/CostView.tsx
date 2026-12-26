@@ -31,7 +31,7 @@ import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import { useComputerUpdateAction } from '../machines/UpdateComputerCard';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
 import {
@@ -935,7 +935,7 @@ function Tile({ label, value, styles }: { label: string; value: string; styles: 
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    scroll: { flex: 1, backgroundColor: appearance.background },
+    scroll: { flex: 1, backgroundColor: appearance.page },
     content: { paddingTop: 4, paddingBottom: 28, gap: 12 },
     bleed: { marginHorizontal: -PADDING },
     periodRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -961,7 +961,7 @@ const createStyles = (appearance: Appearance) =>
     /** Inside the total block, which is already inset. */
     flush: { paddingHorizontal: 0 },
     link: { color: appearance.foreground, textDecorationLine: 'underline' },
-    card: { gap: 8, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
+    card: { gap: 8, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     cardHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
     cardTitle: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     legend: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -976,7 +976,7 @@ const createStyles = (appearance: Appearance) =>
       paddingHorizontal: 4,
       marginBottom: -4,
     },
-    list: { borderRadius: GhostexRadii.section, backgroundColor: appearance.card, overflow: 'hidden' },
+    list: { borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel, overflow: 'hidden' },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1000,8 +1000,8 @@ const createStyles = (appearance: Appearance) =>
       flexGrow: 1,
       paddingVertical: 10,
       paddingHorizontal: 12,
-      borderRadius: GhostexRadii.card,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
     },
     tileLabel: { color: appearance.muted, fontSize: 12 },
     tileValue: { color: appearance.foreground, fontSize: 18, fontWeight: '700', marginTop: 2 },

@@ -6,16 +6,18 @@
  * along with the request. Send closes the sheet on the tap; {@link sendWhenReady} then waits for the pictures and
  * files still on their way and hands the request to the phone's queue (pageAnswers.ts).
  *
+ * CDXC:LivePages 2026-12-26 DECISION: User picked "B. The chat box, floating" on the page "Ask for changes: 8 ways it could look" (Q3014), "but with nice animatino please! for fade in and out": only the chat box, with an x that closes it, no title, no line about picks, no Cancel. The whole decision is in server/src/visual_pages/kit/setup.js in the Ghostex repo.
+ *
  * CDXC:LivePages 2026-12-24 WHY:
  * The page's HTML comes from an agent. It never hears what is typed, picked or attached here, and which chat the box belongs to comes from the computer (`readVisualPageSource`), not from the page's message.
  * SEE-ALSO: apps/desktop/src/app/page_change_box.rs in the Ghostex repo, the same box on the desktop and the web.
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { showToast } from '../../../components/common/appToast';
-import { Masked } from '../../../broadcast/Masked';
+import { useWasmMaskedText } from '../../../broadcast/wasmMask';
 import { useInventoryStore } from '../../../inventory/store';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { machineTargetFor } from '../../../screens/terminal-screen/session-lookups';
@@ -27,7 +29,14 @@ import { chatMachineLink } from '../../rust/machine-link';
 import { useRustChat } from '../../rust/useRustChat';
 import { NativeComposer } from '../composer/NativeComposer';
 import { themedStyles } from '../transcript/theme';
-import { notePageChange, queuePageChange } from './pageAnswers';
+import {
+  cancelledChange,
+  forgetCancelledChange,
+  notePageChange,
+  queuePageChange,
+  type PageSentFrom,
+} from './pageAnswers';
+import { PageAnswersCopy } from '../../../copy';
 
 /** How long a sent request waits for its files before its words go back to the box. */
 const GIVE_UP_AFTER_MS = 10 * 60_000;
@@ -46,8 +55,8 @@ export type PageChangePlace = {
   target: RustChatTarget;
   /** "PM v2 · working", from the computer. */
   hint: string;
-  /** An earlier request of this page that was not sent. */
-  unsent: { note: string; reason: string } | null;
+  /** An earlier request of this page that was not sent; `cancelled` on this phone. */
+  unsent: { note: string; reason: string; cancelled: boolean } | null;
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -83,13 +92,18 @@ export async function pageChangePlace(
   const chat = chatOfTarget(machine, status);
   if (chat === null) return null;
   const unsent = record(status.changeUnsent);
+  const cancelled = await cancelledChange(machine.id, pageId);
   return {
     machine,
     page,
     pageId,
     target: { ...chat, pageBox: pageId },
     hint: text(record(status.target).hint),
-    unsent: text(unsent.note) ? { note: text(unsent.note), reason: text(unsent.reason) } : null,
+    unsent: cancelled
+      ? { note: cancelled, reason: PageAnswersCopy.youCancelled, cancelled: true }
+      : text(unsent.note)
+        ? { note: text(unsent.note), reason: text(unsent.reason), cancelled: false }
+        : null,
   };
 }
 
@@ -103,9 +117,15 @@ export function answersOf(value: unknown): PageChangeAnswers {
  * Follows a sent request after the sheet closed: the chat core hands its text over once its files are in, and it
  * goes to the phone's queue. A file that could not be attached, or that takes too long, leaves the words in the box.
  */
-function sendWhenReady(place: PageChangePlace, title: string, answers: PageChangeAnswers): void {
+function sendWhenReady(
+  place: PageChangePlace,
+  title: string,
+  answers: PageChangeAnswers,
+  sentFrom: PageSentFrom | undefined,
+): void {
   const { machine, page, pageId, target } = place;
   const { host, release } = acquireRustChatHost(target);
+  const editedAt = Date.now();
   let over = false;
   const finish = (): void => {
     if (over) return;
@@ -127,7 +147,12 @@ function sendWhenReady(place: PageChangePlace, title: string, answers: PageChang
     if (request.action !== 'pageChangeReady') return;
     const { text: note, changeId } = record(request.params);
     if (typeof note !== 'string' || typeof changeId !== 'string') return;
-    queuePageChange(machine, page, pageId, JSON.stringify({ ...answers, changeId, note }), title, { id: changeId, note });
+    const body = JSON.stringify({ ...answers, changeId, note });
+    const draft = record(answers.draft);
+    queuePageChange(machine, page, pageId, body, title, { id: changeId, note }, {
+      ...(Object.keys(draft).length > 0 ? { typed: { draft, editedAt } } : {}),
+      ...(sentFrom === undefined ? {} : { from: sentFrom }),
+    });
     finish();
   });
   notePageChange(machine, pageId, title, true);
@@ -137,7 +162,9 @@ export type PageChangeBoxProps = {
   place: PageChangePlace;
   title: string;
   answers: PageChangeAnswers;
-  /** The most height the box may take, its header included. */
+  /** The chat the page is open in. */
+  sentFrom?: PageSentFrom;
+  /** The most height the box may take. */
   room: number;
   /** Bumped each time the page asks for the box: the field takes the keyboard. */
   focusRequestId: number;
@@ -146,8 +173,8 @@ export type PageChangeBoxProps = {
   onCancel: () => void;
 };
 
-/** Between the header and the page's edge, and the line under the header. */
-const HEADER_HEIGHT = 62;
+/** Two lines of why the last request was not sent, over the box. */
+const FAILURE_HEIGHT = 42;
 /** The box is not the chat's screen: nothing in it leads elsewhere in the app. */
 const NO_HOST_ACTIONS: readonly string[] = [];
 
@@ -155,6 +182,7 @@ export function PageChangeBox({
   place,
   title,
   answers,
+  sentFrom,
   room,
   focusRequestId,
   onSent,
@@ -162,9 +190,11 @@ export function PageChangeBox({
 }: PageChangeBoxProps) {
   const styles = useStyles();
   const chat = useRustChat(place.target);
-  const latest = useRef({ place, title, answers, onSent });
-  latest.current = { place, title, answers, onSent };
+  const latest = useRef({ place, title, answers, sentFrom, onSent });
+  latest.current = { place, title, answers, sentFrom, onSent };
   const [failure, setFailure] = useState(place.unsent?.reason ?? '');
+  const goesTo = useWasmMaskedText(place.hint);
+  const hint = goesTo.slice(0, 1).toUpperCase() + goesTo.slice(1);
 
   const { onViewRequest, composer } = chat;
   useEffect(
@@ -179,7 +209,7 @@ export function PageChangeBox({
           });
         } else if (request.kind === 'hostAction' && request.action === 'pageChangeSent') {
           const now = latest.current;
-          sendWhenReady(now.place, now.title, now.answers);
+          sendWhenReady(now.place, now.title, now.answers, now.sentFrom);
           now.onSent();
         }
       }),
@@ -192,52 +222,27 @@ export function PageChangeBox({
   useEffect(() => {
     if (!ready || composer === null || restored.current) return;
     restored.current = true;
-    const note = latest.current.place.unsent?.note ?? '';
-    if (note.length > 0 && (chat.state?.composer.text ?? '').trim().length === 0) composer.replace(note);
+    const { unsent, machine, pageId } = latest.current.place;
+    if (unsent === null || (chat.state?.composer.text ?? '').trim().length > 0) return;
+    composer.replace(unsent.note);
+    // The box keeps them from here on.
+    if (unsent.cancelled) forgetCancelledChange(machine.id, pageId);
   }, [ready, composer, chat.state]);
 
-  const picks = Object.keys(record(answers.pickedSoFar)).length;
-  const carries =
-    picks === 0
-      ? 'The new version takes this page’s place.'
-      : picks === 1
-        ? 'Your pick carries over when replaced.'
-        : `Your ${picks} picks carry over when replaced.`;
   return (
     <View style={styles.box}>
-      <View style={styles.header}>
-        <View style={styles.words}>
-          <Text numberOfLines={1} style={styles.title}>
-            Ask for changes
-            {place.hint.length > 0 ? (
-              <Text style={styles.hint}>
-                {' · '}
-                <Masked text={place.hint} />
-              </Text>
-            ) : null}
-          </Text>
-          <Text
-            numberOfLines={2}
-            style={[styles.note, failure.length > 0 && styles.failure]}
-            accessibilityRole={failure.length > 0 ? 'alert' : undefined}
-          >
-            {failure.length > 0 ? `Not sent: ${failure}` : carries}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={() => {
-            setFailure('');
-            onCancel();
-          }}
-          style={styles.cancel}
-        >
-          <Text style={styles.cancelText}>Cancel</Text>
-        </Pressable>
-      </View>
+      {failure.length > 0 ? (
+        <Text numberOfLines={2} style={styles.failure} accessibilityRole="alert">
+          {`Not sent: ${failure}`}
+        </Text>
+      ) : null}
       <NativeComposer
         pageBox
+        pageBoxHint={hint}
+        onClosePageBox={() => {
+          setFailure('');
+          onCancel();
+        }}
         chat={chat}
         projectId={place.target.projectId}
         sessionId={place.target.sessionId}
@@ -246,28 +251,22 @@ export function PageChangeBox({
         onHostAction={(action, params) => {
           if (action === 'toast') showToast(text(params.message), { error: params.level === 'error' });
         }}
-        room={Math.max(120, room - HEADER_HEIGHT)}
+        room={Math.max(120, room - (failure.length > 0 ? FAILURE_HEIGHT : 0))}
       />
     </View>
   );
 }
 
 const useStyles = themedStyles((P) => ({
-  box: { borderTopWidth: 1, borderTopColor: P.border, backgroundColor: P.background },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingLeft: 16,
-    paddingRight: 8,
-    paddingTop: 8,
+  // No fill, line or title: the box stands on the sheet, where the page's own buttons were.
+  box: { paddingTop: 6 },
+  failure: {
+    // The chat box's own margin (`dock` in NativeComposer.tsx).
+    paddingHorizontal: 12,
     paddingBottom: 6,
+    color: P.light ? '#b42318' : '#f0a3a3',
+    fontSize: 12,
+    lineHeight: 18,
+    includeFontPadding: false,
   },
-  words: { flex: 1, minWidth: 0, gap: 2 },
-  title: { color: P.foreground, fontSize: 14, fontWeight: '600', includeFontPadding: false },
-  hint: { color: P.muted, fontWeight: '400' },
-  note: { color: P.muted, fontSize: 12, includeFontPadding: false },
-  failure: { color: P.light ? '#b42318' : '#f0a3a3' },
-  cancel: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center' },
-  cancelText: { color: P.primary, fontSize: 13 },
 }));

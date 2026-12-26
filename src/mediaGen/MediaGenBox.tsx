@@ -5,13 +5,14 @@
  */
 
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Glyph, type GlyphName } from '../chat/native/cards/icons';
 import ActionSheet from '../components/common/ActionSheet';
 import BottomSheet from '../components/common/BottomSheet';
 import { DialogButton, DialogRow, DialogTitle } from '../components/common/dialog/DialogParts';
 import WideSwitch from '../components/common/WideSwitch';
+import { AppSwitch } from '../components/common/AppSwitch';
 import { SwitchRow } from '../components/common/SwitchRow';
 import { MediaGenCopy } from '../copy/mediaGen';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
@@ -217,15 +218,7 @@ export default function MediaGenBox({
             style={styles.everyTime}
           >
             <Text style={styles.everyTimeLabel}>{MediaGenCopy.everyTime}</Text>
-            <Switch
-              value={models.everyTime.on}
-              onValueChange={models.everyTime.onChange}
-              trackColor={{ false: appearance.control, true: appearance.accent }}
-              thumbColor={
-                models.everyTime.on ? (appearance.light ? '#ffffff' : appearance.foreground) : appearance.controlThumb
-              }
-              ios_backgroundColor={appearance.control}
-            />
+            <AppSwitch value={models.everyTime.on} onValueChange={models.everyTime.onChange} />
           </SwitchRow>
         )}
         <Text style={styles.heading}>{MediaGenCopy.otherModel}</Text>
@@ -316,9 +309,9 @@ const createStyles = (appearance: Appearance) =>
       paddingTop: 10,
       paddingBottom: 6,
       paddingHorizontal: 8,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     pressed: { backgroundColor: appearance.neutralFill },
     addPicture: {

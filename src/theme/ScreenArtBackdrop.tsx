@@ -9,13 +9,13 @@
  * while downloading, renders nothing so the screen stays solid in the theme's colour.
  */
 
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { Animated, Image, StyleSheet, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useSettingsStore } from '../settings/store';
 import { isKnownArtworkId, useArtworkSource } from './artworks';
-import { useAppearanceIsLight } from './useAppearance';
+import { screenArtShown, useAppearanceIsLight } from './useAppearance';
 
 export type ScreenArtArea = 'sidebar' | 'chat' | 'preview';
 
@@ -42,6 +42,12 @@ const SURFACE_TINT_ALPHA: Readonly<Record<ScreenArtArea, { dark: number; light: 
 };
 
 const FADE_IN_MS = 320;
+
+/**
+ * How far the chat's artwork reaches up past the chat, behind the clock and the tabs over it: `TerminalScreen.tsx` draws
+ * that part, and every piece of the chat that paints the artwork again (`DockStick.tsx`) lines up with it through this.
+ */
+export const ChatArtTopContext = createContext(0);
 
 function parseColorRgb(color: string): readonly [number, number, number] | null {
   const trimmed = color.trim();
@@ -92,15 +98,28 @@ export function combineArtTint(
   return `rgba(${r},${g},${b},${alpha.toFixed(3)})`;
 }
 
+/** An opaque colour of any spelling as `rgba(…)`. */
+export function colorTint(color: string): string {
+  const [r = 0, g = 0, b = 0] = parseColorRgb(color) ?? [];
+  return `rgba(${r},${g},${b},1)`;
+}
+
+/** One `rgba(…)` that looks like the see-through `top` painted over `bottom`. */
+export function layerOverTint(top: string, bottom: string): string {
+  const parts = (color: string) => (color.match(/[\d.]+/gu) ?? []).map(Number);
+  const [tr = 0, tg = 0, tb = 0, ta = 1] = parts(top);
+  const [br = 0, bg = 0, bb = 0, ba = 1] = parts(bottom);
+  const alpha = ta + ba * (1 - ta);
+  if (alpha <= 1e-6) return 'rgba(0,0,0,0)';
+  const mix = (over: number, under: number) => Math.round((over * ta + under * ba * (1 - ta)) / alpha);
+  return `rgba(${mix(tr, br)},${mix(tg, bg)},${mix(tb, bb)},${alpha.toFixed(3)})`;
+}
+
 /** Whether a still artwork backdrop is active for the given appearance (`lightOverride` defaults to app appearance). */
 export function useHasScreenArtBackdrop(lightOverride?: boolean): boolean {
   const appLight = useAppearanceIsLight();
   const light = lightOverride ?? appLight;
-  return useSettingsStore((state) => {
-    if (!state.settings.showHeaderArtworkBackdrop) return false;
-    const artId = light ? state.settings.windowArtLight : state.settings.windowArt;
-    return isKnownArtworkId(artId);
-  });
+  return useSettingsStore((state) => screenArtShown(state.settings, light));
 }
 
 export function ScreenArtBackdrop({
@@ -121,6 +140,7 @@ export function ScreenArtBackdrop({
     })),
   );
 
+  const chatTop = useContext(ChatArtTopContext);
   const enabled = enabledOverride ?? stored.enabled;
   const artId = artIdOverride ?? stored.artId;
   const activeArtId = enabled && isKnownArtworkId(artId) ? artId : null;
@@ -158,7 +178,7 @@ export function ScreenArtBackdrop({
   const tintAlpha = light ? SURFACE_TINT_ALPHA[area].light : SURFACE_TINT_ALPHA[area].dark;
 
   return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity }]}>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, area === 'chat' ? { top: -chatTop } : null, { opacity }]}>
       <Image source={source} resizeMode="cover" style={StyleSheet.absoluteFill} />
       <View
         style={[

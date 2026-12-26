@@ -1,29 +1,42 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Pressable, Text } from 'react-native';
 
+import { t } from '../../i18n';
+import type { RootStackParamList } from '../../navigation/types';
 import {
-  TERMINAL_BACKGROUND_STARTING_COLOR,
   TERMINAL_FONT_SIZE_MAX,
   TERMINAL_FONT_SIZE_MIN,
   useSettingsStore,
-  type TerminalBackgroundMode,
 } from '../../settings/store';
-import { patchThemeSettings } from '../../settingsSync/settingsSync';
 import { useTerminalStore } from '../../terminal/sessions';
-import { useAppearanceIsLight } from '../../theme/useAppearance';
 import {
-  Caption,
-  PickerRow,
-  HexColourField,
-  SectionHeader,
+  LinkRow,
+  SettingsGroup,
   SettingsScreenLayout,
   SettingToggle,
   StepperRow,
+  useRowStyle,
   useSettingsStyles,
 } from './SettingsControls';
 import { SettingsSection } from './SectionBoundary';
+import { TERMINAL_BUTTONS } from './terminalButtons';
+
+function ResetZoomRow() {
+  const styles = useSettingsStyles();
+  const row = useRowStyle();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      style={({ pressed }) => [row, pressed && styles.rowPressed]}
+      onPress={() => useTerminalStore.getState().clearFontSizeOverrides()}
+    >
+      <Text style={styles.rowLabel}>Reset pinch-zoom sizes to default</Text>
+    </Pressable>
+  );
+}
 
 function FontSizeSection() {
-  const styles = useSettingsStyles();
   const fontSize = useSettingsStore((state) => state.settings.fontSize);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const hasFontOverrides = useTerminalStore((state) => Object.keys(state.fontSizeBySessionKey).length > 0);
@@ -33,8 +46,7 @@ function FontSizeSection() {
   };
 
   return (
-    <>
-      <SectionHeader title="Font size" />
+    <SettingsGroup>
       <StepperRow
         label="Font size"
         value={`${fontSize}`}
@@ -42,88 +54,25 @@ function FontSizeSection() {
         canIncrease={fontSize < TERMINAL_FONT_SIZE_MAX}
         onStep={stepFontSize}
       />
-      <Caption>Applies immediately to terminals without a pinch-zoom size of their own.</Caption>
-      {hasFontOverrides && (
-        <Pressable
-          accessibilityRole="button"
-          style={styles.row}
-          onPress={() => useTerminalStore.getState().clearFontSizeOverrides()}
-        >
-          <Text style={styles.rowLabel}>Reset pinch-zoom sizes to default</Text>
-        </Pressable>
-      )}
-    </>
+      {hasFontOverrides ? <ResetZoomRow /> : null}
+    </SettingsGroup>
   );
 }
 
 function BehaviorSection() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const shown = useSettingsStore(({ settings }) => TERMINAL_BUTTONS.filter(({ key }) => settings[key]).length);
   return (
-    <>
-      <SectionHeader title="Behavior" />
+    <SettingsGroup>
       <SettingToggle settingKey="keepScreenOn" label="Keep screen on" />
-      <Caption>Keeps the screen awake while a terminal is open.</Caption>
       <SettingToggle settingKey="confirmTabClose" label="Confirm before closing tabs" />
-    </>
-  );
-}
-
-/** The desktop's Terminal background choices (General › Terminal), in its order. */
-const TERMINAL_BACKGROUND_ROWS: ReadonlyArray<{ value: TerminalBackgroundMode; label: string }> = [
-  { value: 'pure', label: 'Black / white' },
-  { value: 'theme', label: 'Follow theme' },
-  { value: 'custom', label: 'Custom color' },
-];
-
-/**
- * Terminal background and, for Custom, its colour (`terminalBackgroundMode`, `workspaceBackgroundColor`), of the setup
- * Ghostex shows now: the Dark setup's, or the Light setup's twins (CDXC:Theming 2026-12-03 in ../../theme/setups.ts).
- * Choosing Custom while no colour is set seeds #111111 in the same save, as the desktop does.
- */
-function BackgroundSection() {
-  const light = useAppearanceIsLight();
-  const mode = useSettingsStore((state) =>
-    light ? state.settings.terminalBackgroundModeLight : state.settings.terminalBackgroundMode,
-  );
-  const colour = useSettingsStore((state) =>
-    light ? state.settings.workspaceBackgroundColorLight : state.settings.workspaceBackgroundColor,
-  );
-  const modeKey = light ? 'terminalBackgroundModeLight' : 'terminalBackgroundMode';
-  const colourKey = light ? 'workspaceBackgroundColorLight' : 'workspaceBackgroundColor';
-
-  return (
-    <>
-      <SectionHeader title="Terminal background" />
-      <PickerRow
-        label="Background"
-        sheetTitle="Terminal background"
-        options={TERMINAL_BACKGROUND_ROWS}
-        value={mode}
-        onChange={(value) =>
-          patchThemeSettings(
-            value === 'custom' && colour === ''
-              ? { [modeKey]: value, [colourKey]: TERMINAL_BACKGROUND_STARTING_COLOR }
-              : { [modeKey]: value },
-          )
-        }
+      <SettingToggle settingKey="openUrlsOnTap" label="Open URLs on tap" />
+      <LinkRow
+        title="Buttons in the terminal"
+        value={t('{count} of {total}').replace('{count}', String(shown)).replace('{total}', String(TERMINAL_BUTTONS.length))}
+        onPress={() => navigation.navigate('SettingsPage', { page: 'terminalButtons' })}
       />
-      <Caption>
-        {light
-          ? 'Only changes the terminal, in the Light setup. Black / white is pure white.'
-          : 'Only changes the terminal, in the Dark setup. Black / white is pure black.'}
-      </Caption>
-      {mode === 'custom' ? (
-        <>
-          <HexColourField
-            label="Terminal background color"
-            value={colour}
-            onChange={(hex) => patchThemeSettings({ [colourKey]: hex })}
-          />
-          <Caption>
-            {light ? 'Painted behind terminal text in light mode.' : 'Painted behind terminal text in dark mode.'}
-          </Caption>
-        </>
-      ) : null}
-    </>
+    </SettingsGroup>
   );
 }
 
@@ -132,9 +81,6 @@ export default function TerminalPage() {
     <SettingsScreenLayout>
       <SettingsSection name="settings:terminal:font-size">
         <FontSizeSection />
-      </SettingsSection>
-      <SettingsSection name="settings:terminal:background">
-        <BackgroundSection />
       </SettingsSection>
       <SettingsSection name="settings:terminal:behavior">
         <BehaviorSection />

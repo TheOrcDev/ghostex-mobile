@@ -184,3 +184,17 @@ export function shelfOpen(shelf: UnifiedShelf, toggled: readonly string[], repoK
   const key = repoKey === null ? shelf : `${repoKey}|${shelf}`;
   return toggled.includes(key) !== (shelf === 'drafts' || shelf === 'pinned');
 }
+
+/** How long after its start a session is revealed as a new one (the desktop's `NEW_SESSION_WINDOW`). */
+const STARTED_WINDOW_MS = 30_000;
+let started: { key: string; at: number } | null = null;
+
+/** A session was just started on this phone (`attachSessionKey`). */
+export function noteStarted(sessionKey: string): void {
+  started = { key: sessionKey, at: Date.now() };
+}
+
+/** Whether a session was just started on this phone, so its project joins the filter (`joiningFilter`). */
+export function startedJustNow(sessionKey: string): boolean {
+  return started !== null && started.key === sessionKey && Date.now() - started.at < STARTED_WINDOW_MS;
+}

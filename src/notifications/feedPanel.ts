@@ -20,7 +20,7 @@
  */
 
 import { NotificationsCopy } from '../copy';
-import { isAccountPoolRow, isAccountRow, isComputerRow, isSecurityRow, type FeedKind, type FeedRow } from './feedContract';
+import { isAccountPoolRow, isAccountRow, isComputerRow, isSecurityRow, isSignInEndsRow, type FeedKind, type FeedRow } from './feedContract';
 
 /** One computer's feed as the store holds it. */
 export type PanelMachineFeed = {
@@ -114,14 +114,14 @@ export function feedRowMeta(row: FeedRow): string {
   return row.subtitle.length === 0 ? label : `${row.subtitle} · ${label}`;
 }
 
-/** The card's title: the session's title, "Session" without one. */
+/** The card's title: the chat title, "Chat" without one. */
 export function feedRowTitle(row: FeedRow): string {
   return row.title.length === 0 ? NotificationsCopy.untitledSession : row.title;
 }
 
-/** An exhausted-pool account row (`account:pool:<provider>`): a tap marks it read and opens Accounts. */
+/** An exhausted-pool account row (`account:pool:<provider>`) or a sign-in that ends soon: a tap marks it read and opens Accounts. */
 export function feedRowOpensAccounts(row: FeedRow): boolean {
-  return isAccountPoolRow(row);
+  return isAccountPoolRow(row) || isSignInEndsRow(row);
 }
 
 /** A low disk or memory row: a tap starts the fix chat on that computer (`computerLoadFix.ts`). */
@@ -131,7 +131,7 @@ export function feedRowStartsFix(row: FeedRow): boolean {
 
 /** A row with no screen to open (a banked-reset account row): a tap does nothing. */
 export function feedRowOpensNothing(row: FeedRow): boolean {
-  return isAccountRow(row) && !isAccountPoolRow(row);
+  return isAccountRow(row) && !feedRowOpensAccounts(row);
 }
 
 /** A "Check this was you" row: a tap opens that computer's activity log (`security/ActivityLogSheet.tsx`). */

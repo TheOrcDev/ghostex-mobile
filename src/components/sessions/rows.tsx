@@ -12,7 +12,7 @@
  * is the only thing separating them from a session title of the same size.
  */
 
-import { useDiscoveredIconUri } from '../../inventory/projectIcons';
+import { useChosenIconUri, useDiscoveredIconUri } from '../../inventory/projectIcons';
 import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 import { SvgXml } from 'react-native-svg';
@@ -25,7 +25,7 @@ import { computerLook, useComputerIconsStore } from '../../machines/computerIcon
 import { ComputerIconGlyph } from './ComputerIconGlyph';
 import { HOME_LABEL } from '../../contract/chief';
 import {
-  agentIconTint,
+  agentIconColor,
   resolveAgentArtId,
   type GhostexAgentLauncher,
   type GhostexProjectIcon,
@@ -35,6 +35,7 @@ import { GhostexPalette, GhostexUiScale, mixHexColors, SidebarPalette } from '..
 import { isLightBackground, readableSecondaryText } from '../../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { measureInWindow as measurePress } from '../common/measureInWindow';
+import { PictureTile, ProjectTile } from './ProjectTile';
 import StatusDotStack from './StatusDotStack';
 import { useSettingsStore } from '../../settings/store';
 import type { MenuAnchor } from './ContextMenu';
@@ -294,8 +295,8 @@ const branchStyles = StyleSheet.create({
 
 // ---------------------------------------------------------------------------
 // Project identity icon, mirroring SidebarV2ProjectIcon's resolution chain:
-// a user-attached image, then the icon the project's own repository ships,
-// then a typed Tabler glyph, then the folder / worktree fallback.
+// the letter, icon or picture chosen for it, then the icon the project's own
+// repository ships, then the first letter of its name.
 // ---------------------------------------------------------------------------
 
 /**
@@ -314,45 +315,14 @@ function svgXmlFromDataUrl(uri: string): string | null {
   }
 }
 
-/** Default glyph tint: the same muted header color the desktop glyph uses (text 72%, muted 28%). */
-const PROJECT_GLYPH_COLOR = {
-  dark: mixHexColors(SidebarPalette.FOREGROUND, SidebarPalette.MUTED, 72),
-  light: mixHexColors(LIGHT_INK.text, LIGHT_INK.muted, 72),
-};
-
-/**
- * The first letter of a name on a muted square, in the project icon's slot (desktop project_header.rs `letter_tile`: muted at 12%, the muted letter, 10px semibold, 3px corners).
- */
+/** The first letter of a name on glass, in the project icon's slot. */
 export function LetterTile({ title, size = ds(16) }: { title: string; size?: number }) {
-  const letter = title.trim().charAt(0).toUpperCase() || '?';
-  const styles = letterStyles(useSidebarInk());
-  return (
-    <View style={[styles.tile, { width: size, height: size }]}>
-      <Text style={styles.letter}>{letter}</Text>
-    </View>
-  );
+  return <ProjectTile title={title} size={size} light={useSidebarInk().light} />;
 }
 
-const letterStyles = inkStyleSheets((ink) =>
-  StyleSheet.create({
-    tile: {
-      borderRadius: ds(3),
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: ink.light ? 'rgba(107,114,128,0.12)' : 'rgba(124,130,140,0.12)',
-    },
-    letter: {
-      color: ink.muted,
-      fontSize: ds(10),
-      lineHeight: ds(16),
-      fontWeight: '600',
-    },
-  }),
-);
-
 /**
- * A project's icon: its image, the icon its repository ships, a typed glyph, else the first letter of
- * its name (desktop CDXC:Icons 2026-09-24, which replaced the folder for a project with no icon).
+ * A project's icon: the letter, icon or picture chosen for it, the icon its repository ships, else the first letter of
+ * its name.
  */
 export function ProjectIcon({
   icon,
@@ -364,40 +334,47 @@ export function ProjectIcon({
   size?: number;
 }) {
   const imageUri = useProjectPictureUri(icon);
-  const ink = useSidebarInk();
-  const Glyph = icon.glyph.length > 0 ? COMMAND_ICONS[icon.glyph] : undefined;
-  const color = icon.glyphColor.length > 0 ? icon.glyphColor : PROJECT_GLYPH_COLOR[ink.light ? 'light' : 'dark'];
-  const fallback =
-    Glyph === undefined ? <LetterTile title={title} size={size} /> : <Glyph size={size} color={color} strokeWidth={1.8} />;
-  return <ProjectPicture uri={imageUri} size={size} fallback={fallback} />;
+  const tile = (
+    <ProjectTile title={icon.letterOf ?? title} glyph={icon.glyph} color={icon.glyphColor} size={size} light={useSidebarInk().light} />
+  );
+  return hasChosenTile(icon) ? tile : <ProjectPicture uri={imageUri} size={size} fallback={tile} />;
+}
+
+/** Whether a letter or an icon was chosen for the project, which is drawn in place of any picture. */
+export function hasChosenTile(icon: GhostexProjectIcon): boolean {
+  return icon.letter || COMMAND_ICONS[icon.glyph] !== undefined;
 }
 
 /** The picture of a project's icon, attached or found in its repository; "" when it has none (yet). */
 export function useProjectPictureUri(icon: GhostexProjectIcon | undefined): string {
   const discoveredUri = useDiscoveredIconUri(icon ?? { discoveredIconDataUrl: '', discoveredIconRef: '' });
-  return icon !== undefined && icon.imageDataUrl.length > 0 ? icon.imageDataUrl : discoveredUri;
+  const chosenUri = useChosenIconUri(icon ?? { imageDataUrl: '', chosenIconRef: '' });
+  // Never the logo while the chosen picture is on its way.
+  return chosenUri.length > 0 || (icon?.chosenIconRef ?? '').length > 0 ? chosenUri : discoveredUri;
 }
 
 /** A project's picture, SVG ones too, or `fallback` while there is none or it does not load. */
 export function ProjectPicture({ uri, size, fallback }: { uri: string; size: number; fallback: ReactElement }) {
   const [failedUri, setFailedUri] = useState('');
   const svgXml = useMemo(() => svgXmlFromDataUrl(uri), [uri]);
+  const light = useSidebarInk().light;
   if (uri.length === 0 || failedUri === uri) return fallback;
-  if (svgXml !== null) {
-    return (
-      <View style={{ width: size, height: size, borderRadius: ds(3), overflow: 'hidden' }}>
-        <SvgXml xml={svgXml} width={size} height={size} onError={() => setFailedUri(uri)} />
-      </View>
-    );
-  }
   return (
-    <Image
-      accessibilityIgnoresInvertColors
-      source={{ uri }}
-      style={{ width: size, height: size, borderRadius: ds(3) }}
-      resizeMode="contain"
-      onError={() => setFailedUri(uri)}
-    />
+    <PictureTile size={size} light={light}>
+      {(side) =>
+        svgXml !== null ? (
+          <SvgXml xml={svgXml} width={side} height={side} onError={() => setFailedUri(uri)} />
+        ) : (
+          <Image
+            accessibilityIgnoresInvertColors
+            source={{ uri }}
+            style={{ width: side, height: side }}
+            resizeMode="contain"
+            onError={() => setFailedUri(uri)}
+          />
+        )
+      }
+    </PictureTile>
   );
 }
 
@@ -609,7 +586,7 @@ function AgentSplitButton({
         onPress={onLaunchPrimary}
       >
         {/* The agent's own colored logo, as gx-core `colored_agent_logo` gives the desktop's split. */}
-        <Icon size={ds(14)} color={agentIconTint(iconId)} />
+        <Icon size={ds(14)} color={agentIconColor(iconId, ink.light, ink.text)} />
       </HeaderButton>
       <HeaderButton accessibilityLabel="Select agent" width={ds(17)} shape="end" onAnchorPress={onOpenMenu}>
         <ChevronDownGlyph size={ds(14)} color={ink.muted} />

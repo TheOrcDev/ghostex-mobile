@@ -37,6 +37,7 @@ import type { UserAction } from '../../rust/actions';
 import type { RustChat } from '../../rust/useRustChat';
 import { RemoteScreenCopy } from '../../../copy';
 import type { GhostexSessionLinks } from '../../../contract/mobileSummary';
+import { showAlert } from '../../../components/common/dialog/alert';
 import { FlowerGlyph } from '../../../components/sessions/icons';
 import { Glyph as ComposerGlyph } from '../composer/icons';
 import { sessionLinksChatPill } from '../sessionLinks';
@@ -44,7 +45,7 @@ import { SessionDetailsPill, sessionDetailsRingOf } from './SessionDetailsSheet'
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { LinksPill, PagePill, Pill, QUALITY_PILL, QualityPill, QuestionPill } from './ChatPills';
 import type { HiddenPage } from './hiddenPages';
-import { BoostPill, BoostSheet, registerBoostSheetOpener } from './Boosts';
+import { BoostPill, BoostSheet } from './Boosts';
 import { NativeSwitchPill } from './NativeSwitchPill';
 import { SavedDraftPill, SavedDraftSheet } from './SavedDraftPill';
 import { SentHistoryPill, SentHistorySheet } from './SentHistorySheet';
@@ -222,19 +223,10 @@ export function PillsStrip({
   const boosts = document.boosts ?? null;
   const [boostOpen, setBoostOpen] = useState(false);
   const closeBoost = useCallback(() => setBoostOpen(false), []);
-  // Opening the sheet reads the Boosts again (the computer's Settings may have changed them) and is
-  // what the one-time callout asked for.
+  // Opening the sheet reads the Boosts again (the computer's Settings may have changed them).
   const openBoosts = useCallback(() => {
-    if (boosts?.hint != null) chat.dispatch({ type: 'dismissBoostHint' });
     chat.dispatch({ type: 'refreshBoosts' });
     setBoostOpen(true);
-  }, [boosts, chat]);
-  useEffect(() => {
-    registerBoostSheetOpener(() => {
-      chat.dispatch({ type: 'refreshBoosts' });
-      setBoostOpen(true);
-    });
-    return () => registerBoostSheetOpener(null);
   }, [chat]);
   useEffect(() => {
     if (boosts === null) setBoostOpen(false);
@@ -503,6 +495,15 @@ export function PillsStrip({
 }
 
 /**
+ * What a long press on the Coordinator pill says, on or off (the desktop's `DRAFT_COORDINATOR_SAYS` tooltip).
+ *
+ * CDXC:Coordinators 2026-12-26 DECISION:
+ * User, of the line under the pills ("Coordinator · you talk to it, it hands the work to threads" and its ⓘ): "please remove this line, make hovering over the coordinator pill say what it does instead". A phone has no hover, so holding the pill says it. Supersedes the 2026-12-08 line (Coordinator start card options, Q2 "A"); the hidden first line (`FIRST_LINE`) is still sent and not shown. SEE-ALSO: apps/desktop/src/app/native_chat/pills_strip.rs.
+ */
+const DRAFT_COORDINATOR_SAYS =
+  'You talk to one agent, it hands the work to threads.\n\nNeeds a very good model, e.g. Opus 5.6 at high or xhigh.';
+
+/**
  * The new-chat "No project" and "Coordinator" toggle pills at the strip's left end, matching the
  * existing 25pt strip pills and neutral active style (Q4833 A, Q4834 C; desktop `pills_strip.rs`).
  */
@@ -543,7 +544,9 @@ function DraftTogglePills({ toggles }: { toggles: DraftStripToggles }) {
           accessibilityState={{ checked: toggles.coordinatorOn, disabled: toggles.busy }}
           disabled={toggles.busy}
           hitSlop={4}
+          accessibilityHint={DRAFT_COORDINATOR_SAYS}
           onPress={toggles.onToggleCoordinator}
+          onLongPress={() => showAlert('Coordinator', DRAFT_COORDINATOR_SAYS)}
           style={({ pressed }) => [
             styles.draftPill,
             toggles.coordinatorOn ? styles.draftPillActive : null,
@@ -783,8 +786,8 @@ const useStyles = themedStyles((P) => ({
     fontSize: 13,
     lineHeight: 19,
   },
+  // No bolder text when on: it is wider, and the pills beside it would move.
   draftPillLabelActive: {
     color: P.foreground,
-    fontWeight: '500',
   },
 }));

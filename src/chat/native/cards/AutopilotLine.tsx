@@ -15,6 +15,7 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { ANSWER_TOUCH } from './AnswerGuard';
 import type { UserAction } from '../../rust/actions';
 import { useTranscriptTheme } from '../transcript/theme';
 import { Glyph } from './icons';
@@ -73,6 +74,7 @@ export function AutopilotLine({
       />
     ) : (
       <Pressable
+        {...ANSWER_TOUCH}
         key="autopilot-leave"
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -102,7 +104,9 @@ export type AutopilotLeave = { label: string; onPress: () => void };
 function Lead({ text, color }: { text: string; color: string }) {
   return (
     <View style={styles.lead}>
-      <Glyph name="plane" size={13} color={color} />
+      <View style={styles.plane}>
+        <Glyph name="plane" size={13} color={color} />
+      </View>
       <Text style={[styles.text, { color }]}>{text}</Text>
     </View>
   );
@@ -120,7 +124,9 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   // Its least room before the buttons drop under it.
-  lead: { flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  lead: { flexGrow: 1, flexShrink: 1, flexBasis: 140, minWidth: 0, flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  // Beside the first line, however many the words take.
+  plane: { marginTop: 2 },
   text: { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17 },
   // One row at the right end; never wider than the card: a card with many long choices wraps them onto more rows,
   // still right aligned.

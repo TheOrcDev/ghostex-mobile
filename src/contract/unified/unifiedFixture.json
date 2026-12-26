@@ -1617,8 +1617,8 @@
         "moves": [],
         "newSessionTarget": {
           "machineId": "local",
-          "projectId": "ac",
-          "repoKey": "github.com/o/acme"
+          "projectId": "zeb",
+          "repoKey": "github.com/o/zebra"
         },
         "options": {
           "machines": [
@@ -1953,8 +1953,8 @@
         "moves": [],
         "newSessionTarget": {
           "machineId": "local",
-          "projectId": "ac",
-          "repoKey": "github.com/o/acme"
+          "projectId": "zeb",
+          "repoKey": "github.com/o/zebra"
         },
         "options": {
           "machines": [
@@ -2205,7 +2205,7 @@
           ]
         }
       ],
-      "name": "machine chips start on the last used machine, and New session aims at the filtered repository",
+      "name": "machine chips start on the last used machine, and New session stays in the open project, not the filtered repository",
       "nowMs": 10000000,
       "settings": {
         "parking": true,
@@ -2641,9 +2641,9 @@
         "lines": {},
         "moves": [],
         "newSessionTarget": {
-          "machineId": "studio",
-          "projectId": "only-wt",
-          "repoKey": "github.com/o/tools"
+          "machineId": "local",
+          "projectId": "zeb",
+          "repoKey": "github.com/o/zebra"
         },
         "options": {
           "machines": [

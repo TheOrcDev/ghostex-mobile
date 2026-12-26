@@ -17,6 +17,7 @@ import { Platform } from 'react-native';
 import { GhostexNotificationSettings } from '../../modules/ghostex-notification-settings/src/GhostexNotificationSettings';
 import { logAppEvent } from '../app/appLog';
 import { useSettingsStore } from '../settings/store';
+import { ANDROID_ALERTS_ON } from './androidAlerts';
 import { alertChannels, ensureAlertChannels } from './androidChannels';
 import type { BackgroundPushResult } from './backgroundPush';
 import { HOST_EVENT_KINDS } from './events';
@@ -27,7 +28,7 @@ import type { NotificationCentre, NotificationData } from './notify';
 import { parsePushScreenTarget } from './screenTarget';
 import { effectiveSound, notificationSoundName } from './sounds';
 
-export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios' || Platform.OS === 'android';
+export const NOTIFICATIONS_SUPPORTED = Platform.OS === 'ios' || (Platform.OS === 'android' && ANDROID_ALERTS_ON);
 
 /**
  * Whether the system runs the app's background task for a push (`BACKGROUND_PUSH_TASK`): iOS, for the Live Activity,
@@ -221,6 +222,7 @@ function tapData(response: Notifications.NotificationResponse): Partial<Notifica
     ...(kind !== undefined ? { kind } : {}),
     ...(typeof data.url === 'string' ? { url: data.url } : {}),
     ...(typeof data.notificationId === 'string' ? { notificationId: data.notificationId } : {}),
+    ...(typeof data.inboxItem === 'string' && data.inboxItem.length > 0 ? { inboxItem: data.inboxItem } : {}),
     ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
 }

@@ -197,7 +197,7 @@ export default function AddProjectRepositoryScreen({ navigation, route }: Props)
   // hold hundreds of rows) scrolling under them. Until a list arrives, or on a computer that does
   // not offer one, the list is empty and the screen reads as the plain field.
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: appearance.background }]} edges={['bottom']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: appearance.page }]} edges={['bottom']}>
       <KeyboardAvoidingContainer style={styles.container}>
         <View style={[styles.header, headerEdges.scroll, headerEdges.content]}>{field(onSubmit, onAction)}</View>
         <SectionList

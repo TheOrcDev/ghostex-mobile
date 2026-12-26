@@ -9,7 +9,8 @@
  * bar's pages did. Sections stand side by side where the panel is wide enough (the iPhone Duo unfolded in
  * landscape) and one under the other elsewhere. A layer that stands in for the open pad (it leaves the open pad no
  * room above it, even over the header) has its own close button at the head's end, a 44 pt target
- * (`CommandPadCloseButton`, which the text editor uses in the same state).
+ * (`CommandPadCloseButton`, which the text editor uses in the same state). While a finger is anywhere on a layer, the
+ * screen keeps its swipe back from starting (`onHold`), as for the pad itself.
  */
 
 import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ import { CommandPadPalette } from '../../theme/palette';
 import { ArrowIcon, CloseIcon, GearIcon, ReturnIcon } from './icons';
 import { agentKeyPage, EXTRA_KEYS_PAGE, type KeyPageItem } from './keyBarPages';
 import { pressFromTouch, type ModifierState, type TerminalKeyInput } from './terminalKeyInput';
+import { useKeyPress, useSwipeBackHold } from './useTerminalKeyInput';
 
 export type CommandPadLayerKind = 'keys' | 'agent';
 
@@ -52,6 +54,8 @@ export type CommandPadLayerProps = {
    * button, since the pad's ring is not shown then. Without it the layer closes from the ring as always.
    */
   onClose?: () => void;
+  /** A finger is on the layer (true), or no longer (false; `useSwipeBackHold`). */
+  onHold: (held: boolean) => void;
 };
 
 export default function CommandPadLayer({
@@ -64,7 +68,9 @@ export default function CommandPadLayer({
   bottomInset,
   onHeightChange,
   onClose,
+  onHold,
 }: CommandPadLayerProps) {
+  const hold = useSwipeBackHold(onHold);
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
   const layout = useExtraKeysStore((state) => state.layout);
@@ -124,30 +130,7 @@ export default function CommandPadLayer({
         </Pressable>
       );
     }
-    return (
-      <Pressable
-        key={item.id}
-        accessibilityRole="button"
-        accessibilityLabel={item.returnGlyph === true ? CommandPadCopy.newLine : item.label}
-        style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
-        onPressIn={() => input.pressKey(item.key, item.mods, item.repeatable === true)}
-        onPressOut={() => input.stopRepeat()}
-        // A touch sent on touch-down; an activation without one (VoiceOver, Switch Control) sends here, once.
-        onPress={(event) => {
-          if (!pressFromTouch(event)) input.pressKey(item.key, item.mods, false);
-        }}
-      >
-        {item.arrow !== undefined ? (
-          <ArrowIcon direction={item.arrow} size={14} color={appearance.muted} />
-        ) : item.returnGlyph === true ? (
-          <ReturnIcon size={15} color={appearance.muted} />
-        ) : (
-          <Text style={styles.pillLabel} numberOfLines={1}>
-            {item.label}
-          </Text>
-        )}
-      </Pressable>
-    );
+    return <KeyPill key={item.id} item={item} input={input} />;
   };
 
   /** Page keys and agent hotkeys send on release; the hold belongs to the hint, so they do not repeat. */
@@ -180,6 +163,7 @@ export default function CommandPadLayer({
     <View
       style={[styles.panel, { height, paddingBottom: bottomInset + 8 }]}
       onLayout={(event) => onHeightChange(event.nativeEvent.layout.height)}
+      {...hold}
     >
       <View style={styles.head}>
         <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
@@ -241,6 +225,37 @@ export default function CommandPadLayer({
         )}
       </ScrollView>
     </View>
+  );
+}
+
+/** An extra key that sends on touch-down; its own component, as each key has a press of its own (`useKeyPress`). */
+function KeyPill({ item, input }: { item: Extract<ResolvedExtraKey, { kind: 'key' }>; input: TerminalKeyInput }) {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const press = useKeyPress(input);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={item.returnGlyph === true ? CommandPadCopy.newLine : item.label}
+      style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}
+      {...press.touch}
+      onPressIn={() => press.send(() => input.pressKey(item.key, item.mods, item.repeatable === true))}
+      onPressOut={press.end}
+      // A touch sent on touch-down; an activation without one (VoiceOver, Switch Control) sends here, once.
+      onPress={(event) => {
+        if (!pressFromTouch(event)) input.pressKey(item.key, item.mods, false);
+      }}
+    >
+      {item.arrow !== undefined ? (
+        <ArrowIcon direction={item.arrow} size={14} color={appearance.muted} />
+      ) : item.returnGlyph === true ? (
+        <ReturnIcon size={15} color={appearance.muted} />
+      ) : (
+        <Text style={styles.pillLabel} numberOfLines={1}>
+          {item.label}
+        </Text>
+      )}
+    </Pressable>
   );
 }
 

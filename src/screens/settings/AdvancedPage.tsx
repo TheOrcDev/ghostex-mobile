@@ -1,5 +1,4 @@
 import { pluralWord } from '../../plural';
-import { Fragment } from 'react';
 import { Platform } from 'react-native';
 
 import type { CursorStyle } from '../../../modules/ghostex-native/src/GhostexNative.types';
@@ -14,14 +13,10 @@ import {
   SCROLLBACK_ROWS_MIN,
   SCROLLBACK_ROWS_STEP,
   SESSION_CHAT_TRANSCRIPT_WIDTH_PERCENT_STEP,
-  SIDEBAR_SURFACE_OPACITY_MAX,
-  SIDEBAR_SURFACE_OPACITY_MIN,
   useSettingsStore,
   type BellBehavior,
 } from '../../settings/store';
-import { overallPreset } from '../../settings/experience';
-import { editSyncedEntry } from '../../settingsSync/settingsSync';
-import { QUEUE_WHILE_WORKING_KEY, queueWhileWorking, useSyncedEntriesStore } from '../../settingsSync/syncedEntries';
+import { useIsTablet } from '../../chat/native/transcript/rowWidth';
 import { MAX_WARM_SESSIONS } from '../../terminal/sessions';
 import { warmTerminalsFor } from '../../terminal/warmBudget';
 import { foldDivisionsSummary } from '../../components/common/verticalBar/layout';
@@ -30,17 +25,16 @@ import { paneLayoutSummary } from '../../panes/layout';
 import { usePaneStore } from '../../panes/store';
 import { SettingsSection } from './SectionBoundary';
 import {
+  type BooleanSettingKey,
   Caption,
   PickerRow,
   SectionHeader,
+  SettingsGroup,
   SettingsScreenLayout,
   SettingsSlider,
-  SettingBoolChoice,
   SettingToggle,
-  ToggleRow,
   StepperRow,
   ValueRow,
-  type BooleanSettingKey,
 } from './SettingsControls';
 
 /**
@@ -77,7 +71,7 @@ function PaneLayoutDebugRow() {
 }
 
 /**
- * Terminal toggles carried over from the older Android app, in its order. `iosNote` stands under the row on iOS.
+ * Terminal toggles carried over from the older Android app, in its order. `iosNote` is behind the row's i on iOS.
  *
  * CDXC:Settings 2026-11-21 DECISION:
  * User: on the iPhone no tap on a terminal brings the keyboard, so "Soft keyboard" changes nothing there; the row
@@ -86,11 +80,7 @@ function PaneLayoutDebugRow() {
 const LEGACY_TERMINAL_TOGGLES: { key: BooleanSettingKey; label: string; iosNote?: string }[] = [
   { key: 'autoScroll', label: 'Auto scroll' },
   { key: 'softKeyboardEnabled', label: 'Soft keyboard', iosNote: AdvancedSettingsCopy.softKeyboardIosNote },
-  { key: 'refreshButtonVisible', label: 'Show refresh button' },
-  { key: 'fileUploadButtonVisible', label: 'Show file upload button' },
-  { key: 'keyboardButtonVisible', label: 'Show keyboard button' },
   { key: 'hideKeyboardOnStartup', label: 'Hide keyboard on startup' },
-  { key: 'openUrlsOnTap', label: 'Open URLs on tap' },
 ];
 
 const CURSOR_STYLE_ROWS: { value: CursorStyle; label: string }[] = [
@@ -113,7 +103,9 @@ export default function AdvancedPage() {
   const settings = useSettingsStore((state) => state.settings);
   const setSetting = useSettingsStore((state) => state.setSetting);
 
-  const queues = useSyncedEntriesStore(queueWhileWorking);
+  const tablet = useIsTablet();
+  // A width set on a phone stays changeable there.
+  const showTranscriptWidth = tablet || settings.sessionChatCustomTranscriptWidthEnabled;
   const stepKeepAliveInterval = (delta: number): void => {
     const next = Math.min(
       KEEP_ALIVE_INTERVAL_MAX_SEC,
@@ -126,85 +118,73 @@ export default function AdvancedPage() {
     <SettingsScreenLayout intro="Older and rarely needed settings. The defaults suit most people.">
       <SettingsSection name="settings:advanced:terminal">
         <SectionHeader title="Terminal" />
-        {LEGACY_TERMINAL_TOGGLES.map((toggle) => (
-          <Fragment key={toggle.key}>
-            <SettingToggle settingKey={toggle.key} label={toggle.label} />
-            {Platform.OS === 'ios' && toggle.iosNote !== undefined ? <Caption>{toggle.iosNote}</Caption> : null}
-          </Fragment>
-        ))}
+        <SettingsGroup>
+          {LEGACY_TERMINAL_TOGGLES.map((toggle) => (
+            <SettingToggle
+              key={toggle.key}
+              settingKey={toggle.key}
+              label={toggle.label}
+              help={Platform.OS === 'ios' ? toggle.iosNote : undefined}
+            />
+          ))}
+        </SettingsGroup>
       </SettingsSection>
       <SettingsSection name="settings:advanced:cursor">
         <SectionHeader title="Cursor" />
-        <PickerRow
-          label="Style"
-          sheetTitle="Cursor style"
-          options={CURSOR_STYLE_ROWS}
-          value={settings.cursorStyle}
-          onChange={(value) => setSetting('cursorStyle', value)}
-        />
-        <SettingToggle settingKey="cursorBlink" label="Blink" />
+        <SettingsGroup>
+          <PickerRow
+            label="Style"
+            sheetTitle="Cursor style"
+            options={CURSOR_STYLE_ROWS}
+            value={settings.cursorStyle}
+            onChange={(value) => setSetting('cursorStyle', value)}
+          />
+          <SettingToggle settingKey="cursorBlink" label="Blink" />
+        </SettingsGroup>
       </SettingsSection>
       <SettingsSection name="settings:advanced:scrollback">
-        <SectionHeader title="Scrollback" />
-        <SettingsSlider
-          label="Scrollback"
-          maximumValue={SCROLLBACK_ROWS_MAX}
-          minimumValue={SCROLLBACK_ROWS_MIN}
-          step={SCROLLBACK_ROWS_STEP}
-          value={settings.scrollbackRows}
-          valueLabel={formatRows(settings.scrollbackRows)}
-          onValueChange={(value) => setSetting('scrollbackRows', value)}
-        />
-        <Caption>Applies to newly opened terminals.</Caption>
+        <SettingsGroup>
+          <SettingsSlider
+            label="Scrollback"
+            help="How many lines a terminal keeps to scroll back to. Applies to terminals you open from now on."
+            maximumValue={SCROLLBACK_ROWS_MAX}
+            minimumValue={SCROLLBACK_ROWS_MIN}
+            step={SCROLLBACK_ROWS_STEP}
+            value={settings.scrollbackRows}
+            valueLabel={formatRows(settings.scrollbackRows)}
+            onValueChange={(value) => setSetting('scrollbackRows', value)}
+          />
+        </SettingsGroup>
         {warmTerminalsCaption(settings.scrollbackRows) !== null ? (
           <Caption>{warmTerminalsCaption(settings.scrollbackRows)}</Caption>
         ) : null}
       </SettingsSection>
       <SettingsSection name="settings:advanced:terminal-bell">
-        <SectionHeader title="Terminal bell" />
-        <PickerRow
-          label="When the bell rings"
-          sheetTitle="Terminal bell"
-          options={BELL_ROWS}
-          value={settings.bellBehavior}
-          onChange={(value) => setSetting('bellBehavior', value)}
-        />
-      </SettingsSection>
-      {overallPreset(settings) === 'advanced' ? (
-        <SettingsSection name="settings:advanced:chat">
-          <SectionHeader title="Chat" />
-          <ToggleRow
-            label="Queue while working"
-            value={queues}
-            onValueChange={(on) => void editSyncedEntry(QUEUE_WHILE_WORKING_KEY, on)}
+        <SettingsGroup>
+          <PickerRow
+            label="When the bell rings"
+            sheetTitle="Terminal bell"
+            options={BELL_ROWS}
+            value={settings.bellBehavior}
+            onChange={(value) => setSetting('bellBehavior', value)}
           />
-          <Caption>
-            While the agent works, Send and your keyboard shortcut save your message for its next turn. Hold the clock
-            and choose Send now to send it right away. Syncs with your computers.
-          </Caption>
-        </SettingsSection>
-      ) : null}
+        </SettingsGroup>
+      </SettingsSection>
+      {/* CDXC:Settings 2026-12-24 DECISION: User (phone Settings page 2), of "Shown only on tablets. A phone screen has no spare width." */}
+      {showTranscriptWidth ? (
       <SettingsSection name="settings:advanced:chat-transcript">
         <SectionHeader title="Chat transcript" />
         {/* CDXC:Settings 2026-11-02 SEE-ALSO: the user's words (an Advanced row) are in the desktop's packages/settings-catalog/src/general/chat.rs. */}
-        <SettingBoolChoice
-          settingKey="sessionChatDetailedView"
-          label="New chats open in"
-          choices={[
-            ['Normal view', false],
-            ['Detailed view', true],
-          ]}
-        />
-        <Caption>
-          Detailed view shows the work under each agent reply. More actions &gt; View in a chat picks Summary, Normal or
-          Detailed for that chat.
-        </Caption>
-        <SettingToggle settingKey="sessionChatCustomTranscriptWidthEnabled" label="Custom Transcript Width" />
-        <Caption>Lets the transcript use a different width from the prompt composer.</Caption>
-        {settings.sessionChatCustomTranscriptWidthEnabled ? (
-          <>
+        <SettingsGroup>
+          <SettingToggle
+            settingKey="sessionChatCustomTranscriptWidthEnabled"
+            label="Custom Transcript Width"
+            help="Makes the messages narrower or wider. The chat box keeps its width."
+          />
+          {settings.sessionChatCustomTranscriptWidthEnabled ? (
             <SettingsSlider
               label="Transcript width"
+              dependent
               maximumValue={MAX_SESSION_CHAT_TRANSCRIPT_WIDTH_PERCENT}
               minimumValue={MIN_SESSION_CHAT_TRANSCRIPT_WIDTH_PERCENT}
               step={SESSION_CHAT_TRANSCRIPT_WIDTH_PERCENT_STEP}
@@ -212,40 +192,30 @@ export default function AdvancedPage() {
               valueLabel={`${settings.sessionChatTranscriptWidthPercent}%`}
               onValueChange={(value) => setSetting('sessionChatTranscriptWidthPercent', value)}
             />
-            <Caption>Adjusts messages only. The prompt composer keeps its current width.</Caption>
-          </>
-        ) : null}
+          ) : null}
+        </SettingsGroup>
       </SettingsSection>
-      <SettingsSection name="settings:advanced:sessions-list">
-        <SectionHeader title="Sessions list" />
-        <SettingsSlider
-          label="Sidebar groups opacity"
-          maximumValue={SIDEBAR_SURFACE_OPACITY_MAX}
-          minimumValue={SIDEBAR_SURFACE_OPACITY_MIN}
-          step={1}
-          value={settings.sidebarGroupsOpacityPercent}
-          valueLabel={`${settings.sidebarGroupsOpacityPercent}%`}
-          onValueChange={(value) => setSetting('sidebarGroupsOpacityPercent', value)}
-        />
-        <Caption>Changes only group backgrounds and borders.</Caption>
-        {/* CDXC:Coordinators 2026-11-15 DECISION (issue #618, Q3275): coordinators stand apart without bold; bold is opt-in. */}
-        <SettingToggle settingKey="sessionsBoldCoordinatorTitle" label="Bold coordinator title" />
-        <Caption>Draws each coordinator's title in bold in the Sessions list.</Caption>
-      </SettingsSection>
+      ) : null}
       <SettingsSection name="settings:advanced:ssh-connection">
         <SectionHeader title="SSH connection" />
-        <SettingToggle settingKey="keepAliveEnabled" label="Send keep-alive packets" />
-        {/* CDXC:Settings 2026-11-14 DECISION (AGENTS.md, Q3107): only while keep-alive is on. */}
-        {settings.keepAliveEnabled ? (
-          <StepperRow
-            label="Keep-alive interval"
-            value={`${settings.keepAliveIntervalSec} s`}
-            canDecrease={settings.keepAliveIntervalSec > KEEP_ALIVE_INTERVAL_MIN_SEC}
-            canIncrease={settings.keepAliveIntervalSec < KEEP_ALIVE_INTERVAL_MAX_SEC}
-            onStep={(delta) => stepKeepAliveInterval(delta * KEEP_ALIVE_INTERVAL_STEP_SEC)}
+        <SettingsGroup>
+          <SettingToggle
+            settingKey="keepAliveEnabled"
+            label="Send keep-alive packets"
+            help="Keeps an idle connection from being closed. Applies the next time a computer connects."
           />
-        ) : null}
-        <Caption>Applies the next time a machine connects.</Caption>
+          {/* CDXC:Settings 2026-11-14 DECISION (AGENTS.md, Q3107): only while keep-alive is on. */}
+          {settings.keepAliveEnabled ? (
+            <StepperRow
+              label="Keep-alive interval"
+              dependent
+              value={`${settings.keepAliveIntervalSec} s`}
+              canDecrease={settings.keepAliveIntervalSec > KEEP_ALIVE_INTERVAL_MIN_SEC}
+              canIncrease={settings.keepAliveIntervalSec < KEEP_ALIVE_INTERVAL_MAX_SEC}
+              onStep={(delta) => stepKeepAliveInterval(delta * KEEP_ALIVE_INTERVAL_STEP_SEC)}
+            />
+          ) : null}
+        </SettingsGroup>
       </SettingsSection>
       {__DEV__ ? (
         <SettingsSection name="settings:advanced:debug">

@@ -10,7 +10,14 @@
 
 export { NativeChatCards, type NativeChatCardsProps } from './NativeChatCards';
 export { NativeChatOverlays, type NativeChatOverlaysProps } from './NativeChatOverlays';
-export { PageSheet, type PageSheetProps } from './PageSheet';
+export { DeckCard, DeckPageCard, CatchUpBackdrop, CatchUpDeckCover } from './CatchUpDeck';
+export {
+  PageHostContext,
+  PageSheet,
+  type InlinePage,
+  type PagePlace,
+  type PageSheetProps,
+} from './PageSheet';
 export { ResourceSheet } from './ResourceSheet';
 export { questionReplacesComposer } from './QuestionCard';
 export { composerNotReady } from './ComposerNotReadyCard';

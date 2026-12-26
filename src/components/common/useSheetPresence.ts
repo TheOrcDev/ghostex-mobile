@@ -31,26 +31,35 @@ export function useSheetPresence(visible: boolean): {
   const measured = panelHeight > 0;
 
   useEffect(() => {
+    // False once the sheet was opened or closed again: the next animation decides then. An animation also ends early,
+    // with this still true, when the window's content leaves the screen (`openSheetPage` in AppModal.tsx).
+    let current = true;
     if (visible && mounted && measured) {
       Animated.timing(progress, {
         toValue: 1,
         duration: OPEN_MS,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
-      }).start();
+      }).start(({ finished }) => {
+        // Measured anew when the window is back, the panel slides in again.
+        if (!finished && current) setPanelHeight(0);
+      });
     } else if (!visible && mounted) {
       Animated.timing(progress, {
         toValue: 0,
         duration: CLOSE_MS,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
-      }).start(({ finished }) => {
-        if (!finished) return;
+      }).start(() => {
+        if (!current) return;
         setMounted(false);
         // The next open measures its own content.
         setPanelHeight(0);
       });
     }
+    return () => {
+      current = false;
+    };
   }, [visible, mounted, measured, progress]);
 
   const translateY = progress.interpolate({

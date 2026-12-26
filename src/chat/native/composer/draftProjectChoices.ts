@@ -32,10 +32,10 @@ import {
   noteNewSessionKeepSpace,
   projectChoicesNow,
 } from '../../../screens/sessions-screen/new-session-place';
-import { machineRecordFor } from '../../../screens/terminal-screen/session-lookups';
+import { holdSessionProject, machineRecordFor } from '../../../screens/terminal-screen/session-lookups';
 import { attachSessionKey, useTerminalStore } from '../../../terminal/sessions';
 import { retargetRustChatHost, type RustChatHost } from '../../rust/host';
-import { sessionChatRpc } from '../../rust/transport';
+import { sessionChatRpc, type RpcAnswer } from '../../rust/transport';
 import type { MachineConnectionTarget } from '../../../machines/credentials';
 import { createAgentWithFirstInputDraft, machineAgents, openSessionTab } from '../sessionShell';
 import { markDraftTouched } from '../untouchedDrafts';
@@ -108,13 +108,21 @@ export function mainHubMachineChoice(): UnifiedProjectChoice | null {
 }
 
 export function draftProjectChoices(currentMachineId: string): UnifiedProjectChoice[] {
-  return projectChoicesNow(currentMachineId);
+  const { inventoriesByMachineId } = useInventoryStore.getState();
+  // Its folder is called "no-project"; the list says what the bar and the sessions list say.
+  return projectChoicesNow(currentMachineId).map((choice) =>
+    choice.machines.some(
+      (machine) => noProjectIdIn(inventoriesByMachineId[machine.machineId]?.summary ?? null) === machine.projectId,
+    )
+      ? { ...choice, label: NO_PROJECT_NAME }
+      : choice,
+  );
 }
 
 // CDXC:Drafts 2026-12-21 WHY: Only a missing method on an older computer needs create + close.
 // A refused move or lost response must not send on a second draft's default model (#2001).
 // Matches is_move_draft_unsupported_error in the desktop's unified_new_session.rs.
-async function moveInPlace(machine: MachineConnectionTarget, params: unknown) {
+async function moveInPlace(machine: MachineConnectionTarget, params: MoveParams): Promise<RpcAnswer> {
   const moved = await sessionChatRpc(machine, 'moveDraftSession', params);
   const error = moved.error;
   if (
@@ -122,9 +130,48 @@ async function moveInPlace(machine: MachineConnectionTarget, params: unknown) {
     !['unsupportedClient', 'unsupportedOperation', 'unknownEndpoint'].includes(error.code ?? '') &&
     !/no gxserver endpoint for post \/api\/moveDraftSession|unknown endpoint/iu.test(error.message)
   ) {
+    if (await movedAnyway(() => chatHasMoved(machine, params))) return { result: null, error: null };
     throw new Error(error.message);
   }
   return moved;
+}
+
+type MoveParams = { projectId: string; sessionId: string; targetProjectId: string } & Record<string, unknown>;
+
+/** Whether the chat is in its new project now, or `null` while its computer does not say. */
+async function chatHasMoved(machine: MachineConnectionTarget, move: MoveParams): Promise<boolean | null> {
+  const record = machineRecordFor(machine.id);
+  if (record === null) return null;
+  await useInventoryStore.getState().refreshMachineFresh(record);
+  const now = useInventoryStore.getState().inventoriesByMachineId[machine.id];
+  if (now === undefined || now.fromCache || now.lastError !== null || now.serverSummary === null) return null;
+  const sessions = now.serverSummary.sessions;
+  const isIn = (projectId: string) =>
+    sessions.some((session) => session.sessionId === move.sessionId && session.projectId === projectId);
+  // Ids are unique in a project only, so another chat there can have this one's.
+  return isIn(move.targetProjectId) && !isIn(move.projectId);
+}
+
+const ASK_AGAIN_AFTER_MS = 2_000;
+/** About half a minute. The text stays in the box, and Send asks again. */
+const ASK_TIMES = 15;
+
+/**
+ * After a move that failed: whether the chat is in its new project all the same.
+ *
+ * CDXC:Drafts 2026-12-26 WHY: a move can succeed while its answer is lost, and the chat then stayed on screen as one that no longer exists, where nothing could be sent. "Not there" counts when it is said twice, because a slow move runs on after its line was cut.
+ * SEE-ALSO: apps/desktop/src/app/gx_store/draft_send_move.rs (the desktop's).
+ */
+export async function movedAnyway(ask: () => Promise<boolean | null>, pauseMs = ASK_AGAIN_AFTER_MS): Promise<boolean> {
+  let notThere = false;
+  for (let times = 0; times < ASK_TIMES; times += 1) {
+    if (times > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    const there = await ask().catch(() => null);
+    if (there === true) return true;
+    if (there === false && notThere) return false;
+    notThere = there === false;
+  }
+  return false;
 }
 
 export async function moveDraftToProject(input: {
@@ -209,6 +256,7 @@ export async function commitPendingDraftSend(input: {
   markDraftTouched(fromSessionKey);
 
   if (from.id === to.id) {
+    const letGo = holdSessionProject(from.id, input.fromSessionId, input.fromProjectId);
     const moved = await moveInPlace(from, {
       projectId: input.fromProjectId,
       sessionId: input.fromSessionId,
@@ -224,7 +272,12 @@ export async function commitPendingDraftSend(input: {
             },
           }
         : {}),
+    }).catch((error: unknown) => {
+      letGo();
+      throw error;
     });
+    // Let go in the same step as the hand-over below, which draws once.
+    letGo();
 
     if (moved.error === null) {
       const payload = (moved.result ?? {}) as { sessionId?: unknown; projectId?: unknown };

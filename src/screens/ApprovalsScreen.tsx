@@ -7,17 +7,20 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { SetupButton } from '../components/onboarding/SetupPrimitives';
+import PairingCode from '../components/security/PairingCode';
 import { ApprovalsCopy } from '../copy';
 import { machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
-import type { ApprovalRequest } from '../security/approvalPayload';
+import { askerNames, shownPin, type ApprovalRequest } from '../security/approvalPayload';
 import { approveRequest, denyRequest, listApprovals } from '../security/approvals';
 import { hasApproverKey } from '../security/approverKey';
 import { plainAsk } from '../security/plainAsk';
@@ -59,7 +62,7 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
     for (const request of requests) {
       const ask = plainAsk(request, computer);
       values.push(ask?.question ?? request.summary);
-      if (ask === null) values.push(request.requestedBy.label || request.requestedBy.kind);
+      if (ask === null) values.push(askerNames(request));
       else if (ask.body !== null) values.push(ask.body);
       if (ask === null && request.detail) values.push(request.detail);
       if (ask?.check) values.push(ask.check);
@@ -88,13 +91,13 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const decide = async (request: ApprovalRequest, approve: boolean) => {
+  const decide = async (request: ApprovalRequest, approve: boolean, choice?: string) => {
     if (machine === null) return;
     setBusy(request.id);
     setNotice(null);
     try {
       if (approve) {
-        await approveRequest(machine, request, () => setNotice(ApprovalsCopy.waitingForComputer(computer)));
+        await approveRequest(machine, request, () => setNotice(ApprovalsCopy.waitingForComputer(computer)), choice);
       } else {
         await denyRequest(machine, request.id);
       }
@@ -149,64 +152,26 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
           // The question the computer's own card asks (`security/plainAsk.ts`); a request it
           // doesn't know keeps gxserver's sentence, who asked and its words.
           const ask = plainAsk(request, computer);
-          const pinChars =
-            ask?.pin !== undefined
-              ? ask.pin.split('')
-              : typeof request.pin === 'string' && request.pin.trim().length > 0
-                ? request.pin.trim().toUpperCase().split('')
-                : null;
-          const words =
-            pinChars !== null
-              ? null
-              : ask !== null
-                ? ask.words.length > 0
-                  ? ask.words
-                  : null
-                : pairingWords(request.detail);
+          const pin = ask?.pin ?? shownPin(request);
+          const words = ask !== null ? ask.words : (pairingWords(request.detail) ?? []);
           return (
           <View key={request.id} style={styles.card}>
             <Text style={styles.summary}>{maskText(ask?.question ?? request.summary)}</Text>
             {ask === null ? (
               <Text style={styles.meta}>
-                {ApprovalsCopy.askedBy(maskText(request.requestedBy.label || request.requestedBy.kind))}
+                {ApprovalsCopy.askedBy(maskText(askerNames(request)))}
               </Text>
             ) : ask.body !== null ? (
               <Text style={styles.meta}>{maskText(ask.body)}</Text>
             ) : null}
-            {pinChars !== null ? (
-              <View style={styles.pinRow}>
-                {pinChars.map((ch, idx) => (
-                  <View key={idx} style={styles.pinBox}>
-                    <Text style={styles.pinChar}>{ch}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : words !== null ? (
-              <View style={styles.words}>
-                {words.map((word) => (
-                  <View key={word} style={styles.word}>
-                    <Text style={styles.wordText}>{word}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
+            <PairingCode pin={pin} words={words} size="card" />
             {ask === null && request.detail ? <Text style={styles.meta}>{maskText(request.detail)}</Text> : null}
             {ask?.check ? <Text style={styles.meta}>{maskText(ask.check)}</Text> : null}
-            {/* Deny, then Approve, as on the computer (the approval cards page). */}
             <View style={styles.buttons}>
-              <SetupButton
-                small
-                label={ApprovalsCopy.deny}
-                disabled={busy !== null}
-                onPress={() => void decide(request, false)}
-              />
-              <SetupButton
-                small
-                variant="primary"
-                label={ApprovalsCopy.approve}
-                busy={busy === request.id}
-                disabled={busy !== null || !hasApproverKey()}
-                onPress={() => void decide(request, true)}
+              <RequestAnswers
+                request={request}
+                busy={busy}
+                onDecide={(approve, choice) => void decide(request, approve, choice)}
               />
             </View>
           </View>
@@ -217,41 +182,62 @@ export default function ApprovalsScreen({ navigation, route }: Props) {
   );
 }
 
+/**
+ * Deny, then the request's own choices and Approve, as on the computer (the approval cards page). `busy`: the request
+ * being answered, which locks all.
+ */
+function RequestAnswers({
+  request,
+  busy,
+  onDecide,
+}: {
+  request: ApprovalRequest;
+  busy: string | null;
+  onDecide: (approve: boolean, choice?: string) => void;
+}) {
+  const choices = request.choices ?? [];
+  const approveLabel = request.approveLabel ?? ApprovalsCopy.approve;
+  const guard = useAnswerGuard(
+    request.id,
+    [ApprovalsCopy.deny, ...choices.flatMap((choice) => [choice.id, choice.label]), approveLabel],
+    useIsFocused(),
+  );
+  return (
+    <>
+      <SetupButton
+        small
+        label={ApprovalsCopy.deny}
+        disabled={busy !== null}
+        onPress={guard.press(() => onDecide(false))}
+      />
+      {choices.map((choice) => (
+        <SetupButton
+          key={choice.id}
+          small
+          label={choice.label}
+          disabled={busy !== null || !hasApproverKey()}
+          onPress={guard.press(() => onDecide(true, choice.id))}
+        />
+      ))}
+      <SetupButton
+        small
+        variant="primary"
+        label={approveLabel}
+        busy={busy === request.id}
+        disabled={busy !== null || !hasApproverKey()}
+        onPress={guard.press(() => onDecide(true))}
+      />
+    </>
+  );
+}
+
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: appearance.background },
+    container: { flex: 1, backgroundColor: appearance.page },
     content: { padding: 16, gap: 12 },
-    card: { borderRadius: 12, padding: 14, gap: 6, backgroundColor: appearance.card },
+    card: { borderRadius: 18, padding: 14, gap: 6, backgroundColor: appearance.panel },
     summary: { fontSize: 16, fontWeight: '600', color: appearance.foreground },
     meta: { fontSize: 13, color: appearance.muted },
-    pinRow: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginVertical: 6 },
-    pinBox: {
-      width: 52,
-      height: 56,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 10,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.muted,
-    },
-    pinChar: {
-      fontSize: 24,
-      fontWeight: '700',
-      color: appearance.foreground,
-      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
-    },
-    words: { flexDirection: 'row', gap: 8, marginVertical: 6 },
-    word: {
-      flex: 1,
-      minWidth: 0,
-      height: 56,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderRadius: 10,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.muted,
-    },
-    wordText: { fontSize: 18, fontWeight: '600', color: appearance.foreground },
-    buttons: { flexDirection: 'row', gap: 8, marginTop: 6 },
+    buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
     notice: { fontSize: 14, color: appearance.foreground },
   });

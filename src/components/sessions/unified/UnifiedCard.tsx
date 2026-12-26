@@ -22,7 +22,7 @@ import { AGENT_ICONS } from '../../../assets/agentIcons.generated';
 import { useWasmMaskedText, useWasmMaskedTexts } from '../../../broadcast/wasmMask';
 import type { UnifiedRow, UnifiedShelf, UnifiedStatus } from '../../../contract/unified/build';
 import {
-  agentIconTint,
+  agentIconColor,
   resolveAgentArtId,
   type GhostexProjectIcon,
   type GhostexSession,
@@ -195,7 +195,7 @@ export function RepoTile({ icon, label, dim = false }: { icon: GhostexProjectIco
   const styles = unifiedStyles(useSidebarInk());
   if (!useSettingsStore((state) => state.settings.sessionsShowProjectIcons)) return null;
   const tile =
-    icon === null ? <LetterTile title={label} size={ds(16)} /> : <ProjectIcon icon={{ ...icon, glyph: '' }} title={label} size={ds(16)} />;
+    icon === null ? <LetterTile title={label} size={ds(16)} /> : <ProjectIcon icon={icon} title={label} size={ds(16)} />;
   return <View style={dim ? styles.dim : null}>{tile}</View>;
 }
 
@@ -206,7 +206,7 @@ export function AgentIcon({ session }: { session: GhostexSession }) {
   if (!showAgentIcon) return null;
   const iconId = resolveAgentArtId(session.agentIcon, session.agentName.length > 0 ? session.agentName : session.agent);
   const Icon = AGENT_ICONS[iconId] ?? AGENT_ICONS.terminal;
-  return <Icon size={iconId === 'terminal' || iconId === 'browser' ? ds(15) : ds(13)} color={agentIconTint(iconId)} />;
+  return <Icon size={iconId === 'terminal' || iconId === 'browser' ? ds(15) : ds(13)} color={agentIconColor(iconId, ink.light, ink.text)} />;
 }
 
 function pullRequestColor(state: string, ink: SidebarInk): string {

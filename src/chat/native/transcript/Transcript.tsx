@@ -22,8 +22,7 @@ import {
 } from 'react-native';
 import { FlatList as GestureFlatList } from 'react-native-gesture-handler';
 
-import Animated, { FadeIn } from 'react-native-reanimated';
-
+import { FadeInView } from '../../../components/common/FadeInView';
 import { NestedVerticalScroll, useHorizontalSwipeGesture } from '../../../components/common/HorizontalSwipe';
 
 import { NO_BAR_INSETS } from '../../../components/common/verticalBar/layout';
@@ -192,6 +191,9 @@ export function TranscriptScope({ chat, main, children }: { chat: RustChat; main
           document.finalIds,
           document.answeredPages,
           document.answersBelow,
+          document.pageAnsweredAt,
+          document.pageAnswer,
+          document.pageSentAt,
           document.withdrawnPages,
           document.pageOpenQuestions,
           document.laterQuestions,
@@ -911,10 +913,11 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
   if (quiet?.hidden === true) return null;
   const bottom = quiet?.bottom ?? rowGap;
   return (
-    <Animated.View
+    <FadeInView
       ref={newest?.ref}
       onLayout={newest?.onLayout}
-      entering={fadeIn ? FadeIn.duration(REPLY_FADE_MS) : undefined}
+      fade={fadeIn}
+      duration={REPLY_FADE_MS}
       style={[styles.rowOuter, first && styles.rowFirst]}
     >
       <View
@@ -929,7 +932,7 @@ const TranscriptRowFrame = memo(function TranscriptRowFrame({
           )}
         </RowFindContext.Provider>
       </View>
-    </Animated.View>
+    </FadeInView>
   );
 });
 

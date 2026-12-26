@@ -19,12 +19,13 @@
  */
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { Animated, Modal, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppearance, type Appearance } from '../../../theme/useAppearance';
 import { GhostexRadii, mixHexColors } from '../../../theme/palette';
+import Modal from '../AppModal';
 import { useFoldSheetMaxHeight } from '../foldAvoidance';
 import { useKeyboardTop } from '../keyboard/keyboardFrame';
 import KeyboardAvoidingContainer from '../keyboard/KeyboardAvoidingContainer';

@@ -20,7 +20,7 @@ import { LockGlyph } from '../components/onboarding/SetupIcons';
 import { GitForkGlyph } from '../components/sessions/icons';
 import { AddProjectCopy } from '../copy';
 import type { MachineConnectionTarget } from '../machines/credentials';
-import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import {
   githubSignIn,
@@ -473,10 +473,10 @@ export function RepositoryRow({
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     card: {
-      borderRadius: GhostexRadii.card,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
       paddingHorizontal: 14,
       paddingVertical: 12,
       gap: 10,
@@ -528,8 +528,8 @@ const createStyles = (appearance: Appearance) =>
       minHeight: 44,
       paddingHorizontal: 12,
       paddingVertical: 10,
-      backgroundColor: appearance.card,
-      borderColor: appearance.border,
+      backgroundColor: appearance.panel,
+      borderColor: 'transparent',
       borderLeftWidth: GhostexStrokeWidth,
       borderRightWidth: GhostexStrokeWidth,
       borderTopWidth: GhostexStrokeWidth,

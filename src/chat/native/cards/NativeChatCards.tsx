@@ -6,7 +6,7 @@
  * 2. the terminal notice, then the core's own cards (Agent not responding with the error banners,
  *    Branch changed here) and any secret requests,
  * 3. the async questions,
- * 4. the blocking question.
+ * 4. the blocking question, or the card a safety check stop leaves (`SafetyStopCard`).
  *
  * An approval the agent waits on, the session's computer being offline, messages held behind a
  * failed model change and Ghostex Collab's held messages are rows of the dock above this stack
@@ -34,7 +34,8 @@ import { ComposerNotReadyCard } from './ComposerNotReadyCard';
 import { arr, obj, str } from './json';
 import { NoticeCard } from './NoticeCard';
 import { CARD_BAND_SHARE, QuestionCard } from './QuestionCard';
-import { SecretRequestCards } from './SecretRequestCard';
+import { SafetyStopCard } from './SafetyStopCard';
+import { SecretRequestCards, secretCardsApart } from './SecretRequestCard';
 import type { CardHostAction } from './types';
 
 /**
@@ -75,9 +76,10 @@ export function chatCardsShown(document: ChatDocument): boolean {
     !isErrorTerminalNotice(document);
   return (
     nonErrorNotice ||
-    arr(document.secretRequests).length > 0 ||
+    secretCardsApart(document).length > 0 ||
     composerCardsShown(document, false) ||
     typeof document.asyncQuestions?.question?.key === 'string' ||
+    obj(document.safetyStop) !== null ||
     (document.questionCard?.visible === true && document.approvalInDock !== 'prompt')
   );
 }
@@ -166,6 +168,7 @@ export function NativeChatCards({ chat, onHostAction }: NativeChatCardsProps) {
       <SecretRequestCards chat={chat} document={document} />
       <AsyncQuestionsCard chat={chat} document={document} />
       {document.approvalInDock === 'prompt' ? null : <QuestionCard chat={chat} document={document} />}
+      <SafetyStopCard chat={chat} document={document} />
     </ScrollView>
   );
 }

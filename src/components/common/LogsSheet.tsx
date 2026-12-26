@@ -1,5 +1,5 @@
 /**
- * Logs bottom sheet, opened from the Sessions ☰ menu, the Connections sheet and Settings › Connection: the
+ * Logs bottom sheet, opened from the Sessions ☰ menu, the Connections sheet and Settings › Devices: the
  * in-app event log (appLog.ts) as selectable timestamped lines, newest last, with a Copy button that puts the full
  * log on the clipboard with personal details replaced as in Export, Export, which shares it as a .txt file
  * (logExport.ts), and Send to developer, which opens its review step (SendLogsReview.tsx) in the same sheet and is the
@@ -15,9 +15,10 @@
 import { useMemo, useEffect, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Masked } from '../../broadcast/Masked';
+import Modal from './AppModal';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';
 import { useModalSafeArea } from './modalSafeArea';

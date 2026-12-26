@@ -26,6 +26,11 @@ export function sessionLinkText(globalRef: string): string {
   return `${SESSION_LINK_PAGE}${globalRef}`;
 }
 
+/** Whether `url` is a chat's link, a broken one too (`openChatLink` in src/links/chatLink.ts says so). */
+export function isSessionLinkText(url: string): boolean {
+  return url.startsWith(SESSION_LINK_PAGE);
+}
+
 const GLOBAL_REF = /^(S\d[a-z0-9]*):(P\d[a-z0-9]*):(G\d[a-z0-9]*)$/u;
 
 /** The session {@link sessionLinkText}'s page opens (gx-protocol `session_link_of_page`), or null for any other address. */

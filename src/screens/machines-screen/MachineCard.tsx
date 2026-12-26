@@ -17,7 +17,7 @@ import { ChevronRightGlyph, CloudGlyph, DownloadGlyph, TrashGlyph } from '../../
 import { MachinesCopy } from '../../copy/machines';
 import type { AppUpdateView } from '../../machines/appUpdate';
 import { useComputerTabIcon } from '../../machines/computerIcons';
-import { GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
 import { MACHINE_STATUS_BADGE_LABEL, MACHINE_STATUS_COLOR, type MachineCardStatus } from './machineCardModel';
 import SwipeRevealRow, { SWIPE_REVEAL_WIDTH, type SwipeRevealRowMethods } from './SwipeRevealRow';
 import { ComputerNameText } from '../../broadcast/ComputerName';
@@ -212,10 +212,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     borderRadius: GhostexRadii.section,
   },
   card: {
-    backgroundColor: appearance.card,
+    backgroundColor: appearance.panel,
     borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
-    borderRadius: GhostexRadii.section,
+    borderColor: 'transparent',
+    borderRadius: GhostexUiScale.chat,
     overflow: 'hidden',
   },
   cardHeader: {

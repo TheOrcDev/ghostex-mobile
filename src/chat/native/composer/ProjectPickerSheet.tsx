@@ -1,6 +1,6 @@
 /**
  * The phone's project list (`draft_project_picker.rs` and the New thread picker's project list on
- * desktop): Move to project, the composer's tray and the Sessions list's agent menu open it. With
+ * desktop): Move to Project, the composer's tray and the Sessions list's agent menu open it. With
  * one computer it is the list of projects, Recent first; a project with no open session says so.
  * Each opening starts with an empty search.
  *
@@ -21,7 +21,7 @@
  * `draft_project_picker.rs`).
  */
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useWasmMaskedTexts } from '../../../broadcast/wasmMask';
@@ -59,9 +59,10 @@ export function ProjectPickerSheet({
   visible,
   allComputers = false,
   choices,
-  title = 'Move to project',
+  title = 'Move to Project',
   newChat = null,
   computer: startComputer = null,
+  accessory,
   onClose,
   onDismissed,
   onPick,
@@ -78,6 +79,8 @@ export function ProjectPickerSheet({
   newChat?: UnifiedProjectChoice | null;
   /** The computer the picker starts on (the chat's own), when it is one of the choices' computers. */
   computer?: string | null;
+  /** Drawn at the right of the title (`Sheet`). */
+  accessory?: ReactNode;
   onClose: () => void;
   /** iOS: the sheet finished going away (`Sheet`). */
   onDismissed?: () => void;
@@ -204,6 +207,7 @@ export function ProjectPickerSheet({
       onClose={onClose}
       onDismissed={onDismissed}
       title={title}
+      accessory={accessory}
       maxHeight="70%"
     >
       <View style={styles.search}>
@@ -347,7 +351,7 @@ const useStyles = themedStyles((P) => ({
   /**
    * CDXC:Sidebar 2026-12-06 WHY: on Android a text field that carries its own border (and no background colour) keeps
    * the system's dark underline, and its own top and bottom padding pushed the placeholder out of a 36pt field (user's
-   * Android screenshot of Move to project). So the border lives on this wrapper and the field inside is bare with no
+   * Android screenshot of Move to Project). So the border lives on this wrapper and the field inside is bare with no
    * vertical padding, as the Sessions and Settings search fields do. `underlineColorAndroid="transparent"` alone was
    * tried on the emulator and the line stayed.
    */

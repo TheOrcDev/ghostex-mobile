@@ -41,7 +41,8 @@ import {
   tryFastPathServerEndpoint,
 } from './serverEndpoint';
 import { boxForward, boxHandshake, closeBoxForward, type BoxEndpoint } from '../../cloudBoxes/boxLink';
-import { isCloudBoxMachineId } from '../../cloudBoxes/types';
+import { cloudBoxEntryOfMachine, homeMachineOf } from '../../cloudBoxes/store';
+import { isCloudBoxMachineId, isReachable } from '../../cloudBoxes/types';
 import { isDemoMachine } from '../../demo/identity';
 import type { RpcAnswer } from './transport';
 import type { ChatRpcProblem } from './core-types';
@@ -127,6 +128,9 @@ const READ_ONLY_METHODS = new Set([
   'readSessionTerminalTail',
   'readSessionChatReport',
   'readSessionAgentNote',
+  'readCoordinator',
+  'readCoordinatorPlaybook',
+  'readCoordinatorGuide',
   'readCoordinatorThreads',
   'sessionForkBranches',
   'agentAccounts',
@@ -811,11 +815,12 @@ class ChatMachineLink {
     try {
       const box = await boxHandshake(this.machine.id);
       if (box === null) return { route: 'unavailable' };
-      await boxForward(this.machine.id, box);
+      const localPort = await boxForward(this.machine.id, box);
       return {
         route: 'socket',
         endpoint: {
           port: box.info.gxserverPort,
+          localPort,
           authToken: box.info.gxserverToken,
           // A box runs the gxserver its creator installed, which has the send ledger.
           sendLedger: true,
@@ -835,6 +840,13 @@ class ChatMachineLink {
    */
   forgetRoute(): void {
     if (this.state.kind !== 'probing') this.state = { kind: 'unknown' };
+  }
+
+  /** The route by a handshake that starts now: one still running may be with what the phone had there before. */
+  async newRoute(): Promise<ChatRoute> {
+    if (this.state.kind === 'probing') await this.state.done;
+    this.forgetRoute();
+    return this.route();
   }
 
   /** Forgets the endpoint so the next request or reconnect asks the computer again. */
@@ -892,6 +904,10 @@ class ChatMachineLink {
       const record = params as { pin?: unknown; unpin?: unknown } | null;
       return record?.pin === undefined && record?.unpin === undefined;
     }
+    if (method === 'coordinatorControlPanel') {
+      const op = (params as { op?: unknown } | null)?.op;
+      return op === 'read' || op === 'stamp' || op === 'ruleList' || op === 'preview';
+    }
     const sendRequestId = (params as { sendRequestId?: unknown } | null)?.sendRequestId;
     return LEDGER_SEND_METHODS.has(method) && endpoint.sendLedger && typeof sendRequestId === 'string';
   }
@@ -904,7 +920,9 @@ class ChatMachineLink {
   private async forward(endpoint: Endpoint): Promise<number> {
     if (endpoint.box !== undefined) {
       try {
-        return await boxForward(this.machine.id, endpoint.box);
+        const localPort = await boxForward(this.machine.id, endpoint.box);
+        endpoint.localPort = localPort;
+        return localPort;
       } catch (error) {
         this.recheck();
         throw error;
@@ -956,6 +974,80 @@ class ChatMachineLink {
       }
     }
     return { kind: 'fallBack' };
+  }
+
+  /**
+   * Already-established loopback port to this computer's gxserver for passive background work
+   * (such as preloading upcoming Inbox Live pages), or null if not currently live.
+   * Never calls `ensureConnected`, `startPortForward`, `boxHandshake`, `boxForward`, or `repair()`,
+   * so background prefetch cannot dial offline computers, open new SSH channels, or wake sleeping
+   * Cloud Boxes.
+   */
+  async passiveGxserverLocalPort(): Promise<number | null> {
+    const state = this.state;
+    if (state.kind !== 'socket') return null;
+    const { port, localPort, box } = state.endpoint;
+    if (!localPort) return null;
+    if (box !== undefined) {
+      const entry = cloudBoxEntryOfMachine(this.machine.id);
+      if (entry === null || !isReachable(entry.box.state)) return null;
+      if (box.info.transport === 'direct') {
+        const home = homeMachineOf(box.info.boxId);
+        if (home === null || !(await GhostexNative.isConnected(home.id).catch(() => false))) return null;
+        const forwards = await GhostexNative.listPortForwards(home.id).catch(() => []);
+        if (!forwards.some((f) => f.localPort === localPort)) return null;
+      }
+      return state === this.state && state.endpoint.localPort === localPort ? localPort : null;
+    }
+    if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return null;
+    const forwards = await GhostexNative.listPortForwards(this.machine.id).catch(() => []);
+    if (
+      state !== this.state ||
+      state.endpoint.localPort !== localPort ||
+      !forwards.some((f) => f.remotePort === port && f.localPort === localPort)
+    ) {
+      return null;
+    }
+    return localPort;
+  }
+
+  /**
+   * Passive, non-dialing, non-repairing HTTP request over an already-established forward.
+   * Never calls `ensureConnected`, `startPortForward`, `boxForward`, or `repair()`, so background
+   * prefetches cannot dial offline computers, open new forwards, trigger reconnect storms, or
+   * probe paused/stopped Cloud Boxes.
+   */
+  async passiveRequest(method: string, params: unknown, timeoutMs: number): Promise<LinkAnswer> {
+    const state = this.state;
+    if (state.kind !== 'socket') return { kind: 'fallBack' };
+    const { port, localPort, box } = state.endpoint;
+    if (!localPort) return { kind: 'fallBack' };
+    if (box !== undefined) {
+      const entry = cloudBoxEntryOfMachine(this.machine.id);
+      if (entry === null || !isReachable(entry.box.state)) return { kind: 'fallBack' };
+      if (box.info.transport === 'direct') {
+        const home = homeMachineOf(box.info.boxId);
+        if (home === null || !(await GhostexNative.isConnected(home.id).catch(() => false))) {
+          return { kind: 'fallBack' };
+        }
+        const forwards = await GhostexNative.listPortForwards(home.id).catch(() => []);
+        if (!forwards.some((f) => f.localPort === localPort)) return { kind: 'fallBack' };
+      }
+    } else {
+      if (!(await GhostexNative.isConnected(this.machine.id).catch(() => false))) return { kind: 'fallBack' };
+      const forwards = await GhostexNative.listPortForwards(this.machine.id).catch(() => []);
+      if (
+        state !== this.state ||
+        state.endpoint.localPort !== localPort ||
+        !forwards.some((f) => f.remotePort === port && f.localPort === localPort)
+      ) {
+        return { kind: 'fallBack' };
+      }
+    }
+    if (state !== this.state || state.endpoint.localPort !== localPort) return { kind: 'fallBack' };
+    const result = await this.attemptOnce(state.endpoint, method, params, timeoutMs, localPort);
+    if (state !== this.state || result.kind !== 'answered') return { kind: 'fallBack' };
+    return result;
   }
 
   /** Device checks observe the existing link. Never run request's repair or token recovery. */
@@ -1134,7 +1226,12 @@ class ChatMachineLink {
   /** Subscribes a followed conversation again, which makes gxserver send a fresh snapshot. */
   refresh(projectId: string, sessionId: string): void {
     const follower = this.followers.get(followerKey(projectId, sessionId));
-    if (follower === undefined || !this.socketOpen) return;
+    if (follower === undefined) return;
+    // Clear the stored stream cursor so `subscribeMessage` omits `resume` and gxserver sends a
+    // fresh authoritative snapshot + resets its per-socket `coordinatorThreadsPatch` base
+    // (matching desktop `native.rs` and `web.rs`).
+    follower.position = undefined;
+    if (!this.socketOpen) return;
     this.send(this.subscribeMessage(follower));
     this.oweSnapshot();
   }

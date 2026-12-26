@@ -1,8 +1,7 @@
 /**
- * The pieces every fold in the transcript is built from: the heading with its chevron in the
- * marker column (`disclosure` in desktop's `transcript.rs`), the rail that hangs an open body off
- * its heading (`disclosure_body.rs`, React's `SessionChatExpansion`), and the reply dot a plain
- * prose lane hangs from (`reply_marker` / `lane_marker`).
+ * The pieces every fold in the transcript is built from: the heading with its arrow behind the
+ * words (`disclosure` in desktop's `transcript.rs`, `wordsArrow.tsx`) and the rail that hangs an
+ * open body off its heading (`disclosure_body.rs`, React's `SessionChatExpansion`).
  */
 
 import { createContext, useContext, type ReactNode } from 'react';
@@ -12,6 +11,7 @@ import { useTranscriptEnv } from './context';
 import { MARKER_INSET, MARKER_SLOT, PROSE_LINE, PROSE_SIZE } from './theme';
 import { FoldChevron } from './foldChevron';
 import { chatTextSheet } from './chatText';
+import { WORDS_BLEED, WordsWithArrow } from './wordsArrow';
 
 /**
  * Where a row is drawn: inside a finished turn's work fold, rows keep their tool pairs as plain rows
@@ -30,20 +30,11 @@ export function useFoldPlace(): FoldPlace {
   return useContext(FoldContext);
 }
 
-/** The chevron slot in the marker column. */
+/** The chevron slot at the left of a control that opens and is not words ("Show more"). */
 export function Chevron({ open, color, size = 14 }: { open: boolean; color: string; size?: number }) {
   return (
     <View style={styles.markerSlot}>
       <FoldChevron open={open} size={size} color={color} />
-    </View>
-  );
-}
-
-/** The bullet a prose lane hangs its first line from. */
-export function LaneMarker({ color }: { color: string }) {
-  return (
-    <View style={styles.markerSlot}>
-      <View style={[styles.bullet, { backgroundColor: color }]} />
     </View>
   );
 }
@@ -57,8 +48,8 @@ export function DisclosureHeading({
   color,
   medium = false,
 }: {
-  label: ReactNode;
-  /** A string label's text with the find's words highlighted (`highlightLabel`). */
+  label: string;
+  /** The label's text with the find's words highlighted (`highlightLabel`). */
   highlighted?: ReactNode;
   open: boolean;
   onToggle(): void;
@@ -74,12 +65,9 @@ export function DisclosureHeading({
       accessibilityState={{ expanded: open }}
       style={({ pressed }) => [styles.heading, pressed && { backgroundColor: theme.pressed }]}
     >
-      <Chevron open={open} color={tone} />
-      {typeof label === 'string' ? (
+      <WordsWithArrow arrow={{ open, color: tone }}>
         <Text style={[styles.headingText, { color: tone }, medium && styles.medium]}>{highlighted ?? label}</Text>
-      ) : (
-        <View style={styles.headingBody}>{label}</View>
-      )}
+      </WordsWithArrow>
     </Pressable>
   );
 }
@@ -98,14 +86,18 @@ export function DisclosureBody({
   onCollapse(): void;
   label: string;
   gap?: number;
-  /** `work` is a finished turn's log under its "Worked" summary: a hairline, rows hung further off it. */
-  rail?: 'marker' | 'tool' | 'work';
+  /**
+   * `words` hangs off a line of words, whose arrow is behind them: the line stands under the first letter.
+   * `work` is a finished turn's log under its "Worked" summary: a hairline, rows hung further off it.
+   */
+  rail?: 'words' | 'marker' | 'tool' | 'work';
   children: ReactNode;
 }) {
   const { theme } = useTranscriptEnv();
-  // The line is centred under the chevron or glyph that opens the body, at every depth
-  // (`SLOT_CENTRE` in desktop's `disclosure_body.rs`); the content keeps its own column.
-  const contentX = rail === 'marker' ? 17 : rail === 'work' ? 23 : 29.5;
+  // The line is centred under the glyph that opens the body, at every depth (`SLOT_CENTRE` in
+  // desktop's `disclosure_body.rs`), or stands under the words that do; the content keeps its own column.
+  const contentX = rail === 'words' ? 8 : rail === 'marker' ? 17 : rail === 'work' ? 23 : 29.5;
+  const lineX = rail === 'words' ? 0.5 : SLOT_CENTRE;
   if (rail === 'work') {
     // CDXC:SessionChat 2026-11-12 DECISION: user, of the line down an opened Quiet View fold:
     // "please make clicking on the line there collapse". As on the desktop (`closing_rail` in
@@ -129,7 +121,7 @@ export function DisclosureBody({
     );
   }
   return (
-    <View style={[styles.body, { marginLeft: SLOT_CENTRE - RAIL_BOX / 2, gap: contentX - SLOT_CENTRE - RAIL_BOX / 2 }]}>
+    <View style={[styles.body, { marginLeft: lineX - RAIL_BOX / 2, gap: contentX - lineX - RAIL_BOX / 2 }]}>
       <Pressable onPress={onCollapse} accessibilityRole="button" accessibilityLabel={label} style={styles.railBox}>
         {({ pressed }) => (
           <View style={[styles.rail, { backgroundColor: pressed ? theme.foreground : theme.ink(RAIL_LINE_OPACITY) }]} />
@@ -161,10 +153,8 @@ const styles = chatTextSheet({
     justifyContent: 'center',
     flexShrink: 0,
   },
-  bullet: { width: 4, height: 4, borderRadius: 2 },
-  heading: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, borderRadius: 4 },
-  headingText: { flex: 1, minWidth: 0, fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
-  headingBody: { flex: 1, minWidth: 0 },
+  heading: { borderRadius: 4, marginHorizontal: -WORDS_BLEED, paddingHorizontal: WORDS_BLEED },
+  headingText: { fontSize: PROSE_SIZE, lineHeight: PROSE_LINE },
   medium: { fontWeight: '500' },
   body: { flexDirection: 'row', minWidth: 0 },
   railBox: { width: RAIL_BOX, alignItems: 'center', flexShrink: 0 },

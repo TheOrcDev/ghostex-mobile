@@ -32,7 +32,8 @@ type CredentialKind =
   | 'apitokenexpires'
   | 'easyconnectaddresses'
   | 'ecsshkey'
-  | 'ecpublickey';
+  | 'ecpublickey'
+  | 'before';
 
 /**
  * How the phone reaches a machine. `ssh` (or absent) dials host:port directly;
@@ -298,6 +299,15 @@ export function setEasyConnectPublicKey(machineId: string, publicKey: string): P
   return setCredential(machineId, 'ecpublickey', publicKey);
 }
 
+/** What this phone signed in with before it tried what another computer said (`groupTry.ts`), as JSON. */
+export function getCredentialsBefore(machineId: string): Promise<string | null> {
+  return getCredential(machineId, 'before');
+}
+
+export function setCredentialsBefore(machineId: string, encoded: string): Promise<void> {
+  return setCredential(machineId, 'before', encoded);
+}
+
 /** Remove every stored credential for a machine (used when deleting it). */
 export async function deleteAllCredentials(machineId: string): Promise<void> {
   clearCleanHealSignature();
@@ -313,6 +323,7 @@ export async function deleteAllCredentials(machineId: string): Promise<void> {
     deleteCredential(machineId, 'easyconnectaddresses'),
     deleteCredential(machineId, 'ecsshkey'),
     deleteCredential(machineId, 'ecpublickey'),
+    deleteCredential(machineId, 'before'),
   ]);
 }
 

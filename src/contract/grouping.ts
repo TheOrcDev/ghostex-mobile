@@ -24,6 +24,7 @@ import { isNewSidebarSession, isSidebarDraftSectionSession } from './sessionDraf
 import {
   displayStatus,
   hasQuestion,
+  NO_PROJECT_ICON,
   NO_SUMMARY_CAPABILITIES,
   type GhostexAgentLauncher,
   type GhostexMobileSummary,
@@ -525,7 +526,7 @@ function displayProjectName(session: GhostexSession): string {
   return 'Ungrouped';
 }
 
-function projectDisplayName(project: GhostexProject): string {
+export function projectDisplayName(project: GhostexProject): string {
   if (project.name !== undefined && project.name.length > 0) return project.name;
   if (project.path !== undefined && project.path.length > 0) return project.path;
   return 'Project';
@@ -1351,17 +1352,7 @@ export function buildDrawerItems(input: DrawerBuildInput): DrawerItem[] {
     const projectPath = project !== null ? (project.path ?? '') : first === null ? '' : first.projectPath;
     const legacyGroupId = first === null ? '' : first.groupId;
     const counts = countSessions(allProjectSessions, summary.capabilities);
-    const icon: GhostexProjectIcon =
-      project !== null
-        ? project.icon
-        : {
-            imageDataUrl: '',
-            discoveredIconDataUrl: '',
-            discoveredIconRef: '',
-            glyph: '',
-            glyphColor: '',
-            isWorktree: false,
-          };
+    const icon = project !== null ? project.icon : NO_PROJECT_ICON;
 
     const namedGroups = withMovedThreads(groupsForProject(summary, projectId), allProjectSessions, movedThreads);
     const groupedSessionIds = new Set(namedGroups.flatMap((group) => group.sessionIds));

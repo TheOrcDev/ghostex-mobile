@@ -1,4 +1,4 @@
-/** Settings › Permissions › Changes by agents: what agents changed on this computer, each with Undo. */
+/** Settings › Agent Permissions › Changes by agents: what agents changed on this computer, each with Undo. */
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useRef, useState } from 'react';
@@ -10,7 +10,15 @@ import type { MachineConnectionTarget } from '../../machines/credentials';
 import { readAgentChanges, undoAgentChange, type AgentChange } from '../../settings/agentChanges';
 import { useAppearance } from '../../theme/useAppearance';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, LinkRow, NoticeCard, SectionHeader, useRowStyle, useSettingsStyles } from './SettingsControls';
+import {
+  Caption,
+  LinkRow,
+  NoticeCard,
+  SectionHeader,
+  SettingsGroup,
+  useRowStyle,
+  useSettingsStyles,
+} from './SettingsControls';
 
 const copy = PermissionsCopy.agentChanges;
 const FIRST_SHOWN = 6;
@@ -57,15 +65,20 @@ export function AgentChangesSection({ machine }: { machine: MachineConnectionTar
   const shown = allShown ? changes : changes.slice(0, FIRST_SHOWN);
   return (
     <SettingsSection name="settings:permissions:agent-changes">
-      <SectionHeader title={copy.title} />
-      <Caption>{changes.length === 0 ? copy.empty : copy.intro}</Caption>
+      <SectionHeader title={copy.title} help={copy.intro} />
+      {changes.length === 0 ? <Caption>{copy.empty}</Caption> : null}
       {error !== null ? <NoticeCard tone="error" title={copy.failed} detail={error} /> : null}
-      <ChangeRows changes={shown} undoing={undoing} onUndo={(id) => void undo(id)} />
-      {changes.length > FIRST_SHOWN ? (
-        <LinkRow
-          title={allShown ? copy.fewer : copy.more(changes.length - FIRST_SHOWN)}
-          onPress={() => setAllShown(!allShown)}
-        />
+      {changes.length > 0 ? (
+        <SettingsGroup>
+          <ChangeRows changes={shown} undoing={undoing} onUndo={(id) => void undo(id)} />
+          {changes.length > FIRST_SHOWN ? (
+            <LinkRow
+              title={allShown ? copy.fewer : copy.more(changes.length - FIRST_SHOWN)}
+              choices
+              onPress={() => setAllShown(!allShown)}
+            />
+          ) : null}
+        </SettingsGroup>
       ) : null}
     </SettingsSection>
   );

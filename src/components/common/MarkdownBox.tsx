@@ -8,14 +8,22 @@
  * SEE-ALSO: apps/desktop/src/app/window/native_modal_kit/markdown_box.rs, the desktop's twin.
  */
 
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Linking, ScrollView } from 'react-native';
 
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { DiagramPreviewModal } from '../../chat/native/cards/DiagramPreview';
+import {
+  onPreviewsStale,
+  type DiagramPreviewSource,
+  type TablePreviewSource,
+} from '../../chat/native/cards/overlayStore';
+import { TablePreviewModal } from '../../chat/native/cards/TablePreview';
 import { TranscriptEnvProvider, type TranscriptEnv } from '../../chat/native/transcript/context';
 import { Markdown } from '../../chat/native/transcript/markdown/Markdown';
 import { useTranscriptTheme } from '../../chat/native/transcript/theme';
 import type { UserAction } from '../../chat/rust/actions';
+import { openChatLink } from '../../links/chatLink';
 import { useAppearance } from '../../theme/useAppearance';
 
 export type MarkdownBoxProps = {
@@ -28,10 +36,11 @@ export type MarkdownBoxProps = {
   onChat?: boolean;
 };
 
-/** There is no chat to answer a link, and the text may be an agent's, so only web and mail links open. */
+/** There is no chat to answer a link, and the text may be an agent's, so only web, mail and chat links open. */
 function openLink(action: UserAction): void {
   if (action.type !== 'openMarkdownLink') return;
   const { href } = action;
+  if (openChatLink(href)) return;
   if (/^(https?:\/\/|mailto:)/i.test(href)) void Linking.openURL(href).catch(() => undefined);
 }
 
@@ -39,6 +48,14 @@ export default function MarkdownBox({ text, breaks = false, maxHeight, onChat = 
   const appearance = useAppearance();
   const theme = useTranscriptTheme(onChat ? undefined : appearance.light);
   const shown = useWasmMaskedText(text, { chat: true });
+  // The larger table and diagram stand in the window this box is in: the chat's own would wait under that window.
+  const [table, setTable] = useState<TablePreviewSource | null>(null);
+  const [diagram, setDiagram] = useState<DiagramPreviewSource | null>(null);
+  const closePreviews = useCallback(() => {
+    setTable(null);
+    setDiagram(null);
+  }, []);
+  useEffect(() => onPreviewsStale(closePreviews), [closePreviews]);
   const env = useMemo<TranscriptEnv>(
     () => ({
       dispatch: openLink,
@@ -48,10 +65,16 @@ export default function MarkdownBox({ text, breaks = false, maxHeight, onChat = 
       filePreviews: false,
       mutedThinking: false,
       main: false,
+      previews: {
+        openTable: (source, realSource) => setTable(realSource !== undefined ? { source, realSource } : { source }),
+        openDiagram: (svg, source) => setDiagram({ svg, source }),
+      },
     }),
     [theme],
   );
-  const words = <Markdown text={shown} realText={text} breaks={breaks} color={onChat ? theme.prose : appearance.foreground} />;
+  const words = (
+    <Markdown text={shown} realText={text} breaks={breaks} color={onChat ? theme.prose : appearance.foreground} />
+  );
   return (
     <TranscriptEnvProvider value={env}>
       {maxHeight === undefined ? (
@@ -61,6 +84,8 @@ export default function MarkdownBox({ text, breaks = false, maxHeight, onChat = 
           {words}
         </ScrollView>
       )}
+      <TablePreviewModal preview={table} onClose={closePreviews} />
+      <DiagramPreviewModal preview={diagram} onClose={closePreviews} />
     </TranscriptEnvProvider>
   );
 }

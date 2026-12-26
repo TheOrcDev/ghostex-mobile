@@ -67,10 +67,11 @@ function projectFlag(projectId?: string): string {
  * Older computers ignore `--recent-preview` and send full history. Only a summary with
  * `moreRecentProjects` triggers another read when the sheet opens. A computer whose Ghostex predates
  * `--icon-refs` ignores the flag and sends its icons in the list as before; a newer one sends a ref per icon, which
- * `projectIconsCommand` resolves once (src/inventory/projectIcons.ts).
+ * `projectIconsCommand` resolves once (src/inventory/projectIcons.ts). `--chosen-icon-refs` is the same for the icons
+ * chosen in Edit Project, for a computer that knows it.
  */
 export function sessionsListCommand(): string {
-  return 'ghostex sessions --json --mobile-summary --icon-refs --recent-preview';
+  return 'ghostex sessions --json --mobile-summary --icon-refs --chosen-icon-refs --recent-preview';
 }
 
 /** The pictures behind icon refs a summary named: `ghostex sessions --json --project-icons <ref,…>`. */
@@ -145,7 +146,7 @@ export function renameSessionCommand(sessionId: string, title: string, projectId
   );
 }
 
-/** Rename Project: `ghostex rename-project --project-id <id> --new-name=<name> --json` (its name in Ghostex only). */
+/** Edit Project's name: `ghostex rename-project --project-id <id> --new-name=<name> --json` (its name in Ghostex only). */
 export function renameProjectCommand(projectId: string, name: string): string {
   return (
     `ghostex rename-project --project-id ${shellQuote(requireId(projectId, 'project id'))}` +
@@ -153,8 +154,28 @@ export function renameProjectCommand(projectId: string, name: string): string {
   );
 }
 
+/** The icon chosen in Edit Project; `color` is "#rrggbb", or "" for the letter's own colour. */
+export type ProjectIconChoice =
+  | { kind: 'automatic' }
+  | { kind: 'letter'; color: string }
+  | { kind: 'tabler'; icon: string; color: string }
+  | { kind: 'image'; dataUrl: string };
+
 /**
- * Move to project: `ghostex move-session-to-project --session-id <id> --project-id <id> --to <project id> --json`,
+ * `ghostex project-icon --project-id <id> [automatic|letter|<icon>] [--color=<hex>] [--picture=<data URL>] --json`.
+ * With no choice it looks for the project's logo again and answers `{source, discoveredIconDataUrl}`.
+ */
+export function projectIconCommand(projectId: string, choice: ProjectIconChoice | null): string {
+  const project = `ghostex project-icon --project-id ${shellQuote(requireId(projectId, 'project id'))}`;
+  if (choice === null) return `${project} --json`;
+  if (choice.kind === 'image') return `${project} --picture=${shellQuote(choice.dataUrl)} --json`;
+  const icon = choice.kind === 'tabler' ? choice.icon : choice.kind;
+  const color = choice.kind === 'automatic' || choice.color.length === 0 ? '' : ` --color=${shellQuote(choice.color)}`;
+  return `${project} ${shellQuote(icon)}${color} --json`;
+}
+
+/**
+ * Move to Project: `ghostex move-session-to-project --session-id <id> --project-id <id> --to <project id> --json`,
  * for a chat in No project (screens/sessions-screen/move-to-project.ts). Answers `{ok, session}`, the chat where it is
  * now.
  */
@@ -1146,6 +1167,16 @@ export function updateProjectCollectionsCommand(state: unknown): string {
   return 'ghostex update-sidebar-project-collections --state-json ' + `${shellQuote(JSON.stringify(state))} --json`;
 }
 
+/** `ghostex read-sidebar-spaces --json`: the computer's own Spaces document. */
+export function readSidebarSpacesCommand(): string {
+  return 'ghostex read-sidebar-spaces --json';
+}
+
+/** `ghostex update-sidebar-spaces --state-json <json> --json`: saves the whole Spaces document. */
+export function updateSidebarSpacesCommand(state: unknown): string {
+  return `ghostex update-sidebar-spaces --state-json ${shellQuote(JSON.stringify(state))} --json`;
+}
+
 /** Reorder: `ghostex move-project --json --project-id <id> --direction <up|down>`. */
 export function moveProjectCommand(projectId: string, direction: 'up' | 'down'): string {
   if (direction !== 'up' && direction !== 'down') {
@@ -1408,6 +1439,22 @@ export function automationSetEnabledCommand(
   );
 }
 
+/** `ghostex automation-save --definition-json <json> [--project-id <id>] [--project-path <path>]` */
+export function automationSaveCommand(
+  definition: Record<string, unknown>,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-save --definition-json ${shellQuote(JSON.stringify(definition))}${automationProjectFlags(project)}`;
+}
+
+/** `ghostex automation-delete --automation-id <id> [--project-id <id>] [--project-path <path>]` */
+export function automationDeleteCommand(
+  automationId: string,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-delete --automation-id ${shellQuote(requireId(automationId, 'automation id'))}${automationProjectFlags(project)}`;
+}
+
 /** `ghostex automation-run-now --automation-id <id> [--project-id <id>] [--project-path <path>]` */
 export function automationRunNowCommand(
   automationId: string,
@@ -1422,6 +1469,14 @@ export function automationMarkRunReadCommand(
   project?: { projectId?: string; projectPath?: string },
 ): string {
   return `ghostex automation-mark-run-read --run-id ${shellQuote(requireId(runId, 'run id'))}${automationProjectFlags(project)}`;
+}
+
+/** `ghostex automation-cancel-reminder <id> [--project-id <id>] [--project-path <path>]` (gxserver 12.16+). */
+export function automationCancelReminderCommand(
+  reminderId: string,
+  project?: { projectId?: string; projectPath?: string },
+): string {
+  return `ghostex automation-cancel-reminder ${shellQuote(requireId(reminderId, 'reminder id'))}${automationProjectFlags(project)}`;
 }
 
 /** `ghostex automation-archive-run --run-id <id> --remove-worktree false [--project-id <id>] [--project-path <path>]` */

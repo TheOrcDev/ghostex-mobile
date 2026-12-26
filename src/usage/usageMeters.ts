@@ -10,7 +10,7 @@
 
 import { usageColumns, type UsageColumn } from '../chat/native/composer/accountUsage';
 import { arr, isTrue, num, obj, str } from '../chat/native/composer/json';
-import { agentIconTint, resolveAgentIconId, type AgentIconId } from '../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId, type AgentIconId } from '../contract/mobileSummary';
 import { maskAccountSlot } from '../broadcast/mask';
 import { UsageCopy } from '../copy';
 
@@ -130,25 +130,14 @@ export type LimitsAccount = UsageAccount & {
   readonly limitsKey: string;
 };
 
-const LIGHT_MONOCHROME_ICONS = new Set<AgentIconId>([
-  'amp-cli',
-  'codex',
-  'copilot',
-  'cursor-cli',
-  'freebuff',
-  'grok-build',
-  'terminal',
-  'zcode',
-]);
-
 /** Maps an account provider (`claude`, `codex`, `cursor`, `copilot`, ...) to its agent icon id. */
 export function usageProviderIconId(provider: string): AgentIconId {
   return resolveAgentIconId(provider);
 }
 
-/** Brand tint for dark mode; uses foreground ink in light mode for white/monochrome provider glyphs. */
+/** The provider logo's colour, as `agentIconColor` gives every agent logo. */
 export function usageProviderIconColor(iconId: AgentIconId, light: boolean, foreground: string): string {
-  return light && LIGHT_MONOCHROME_ICONS.has(iconId) ? foreground : agentIconTint(iconId);
+  return agentIconColor(iconId, light, foreground);
 }
 
 /** Display label for any account provider (`Claude`, `Codex`, `Cursor`, `Copilot`, ...). */

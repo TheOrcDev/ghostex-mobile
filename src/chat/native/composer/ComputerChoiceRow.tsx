@@ -14,6 +14,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ComputerNameText } from '../../../broadcast/ComputerName';
 import { Masked } from '../../../broadcast/Masked';
+import Chevron from '../../../components/common/Chevron';
 import { HostedDialogSheet } from '../../../components/common/dialog/AlertHost';
 import { DialogTitle } from '../../../components/common/dialog/DialogParts';
 import { CoordinatorComputerCopy } from '../../../copy/coordinatorComputer';
@@ -109,7 +110,7 @@ export function ComputerChoiceRow({
         <Text style={[row.value, styles.value]} numberOfLines={1}>
           <Masked text={label} />
         </Text>
-        <Text style={[row.chevron, styles.chevron]}>›</Text>
+        <Chevron down />
       </Pressable>
       <HostedDialogSheet visible={open} onDismiss={() => setOpen(false)} accessibilityLabel={copy.title}>
         <DialogTitle>{copy.title}</DialogTitle>
@@ -161,7 +162,6 @@ const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     /** A long computer's name gives way to the label, never the other way round. */
     value: { flexShrink: 1 },
-    chevron: { transform: [{ rotate: '90deg' }] },
     scroll: { flexGrow: 0, flexShrink: 1, marginTop: 12 },
     group: { borderRadius: 14, overflow: 'hidden', backgroundColor: appearance.neutralFill },
     heading: {

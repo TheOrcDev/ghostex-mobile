@@ -15,16 +15,17 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { Masked } from '../broadcast/Masked';
+import { AppSwitch } from '../components/common/AppSwitch';
 import { SwitchRow } from '../components/common/SwitchRow';
 import { AgentReadsCopy } from '../copy';
 import { pairingDeviceName } from '../machines/pairing';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { usageProviderIconColor, usageProviderIconId } from '../usage/usageMeters';
 
@@ -198,18 +199,9 @@ export function AgentReadsSection({
           <Text style={styles.title}>{AgentReadsCopy.outsideChatsTitle}</Text>
           <Text style={styles.paragraph}>{AgentReadsCopy.outsideChatsLine}</Text>
         </View>
-        <Switch
+        <AppSwitch
           value={values.readChatsOutsideGhostex}
           onValueChange={(next) => change({ readChatsOutsideGhostex: next }, { readChatsOutsideGhostex: next })}
-          trackColor={{ false: appearance.control, true: appearance.accent }}
-          thumbColor={
-            values.readChatsOutsideGhostex
-              ? appearance.light
-                ? '#ffffff'
-                : appearance.foreground
-              : appearance.controlThumb
-          }
-          ios_backgroundColor={appearance.control}
         />
       </SwitchRow>
       {saveError !== null ? (
@@ -233,7 +225,7 @@ const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     section: { gap: 8 },
     heading: { color: appearance.muted, fontSize: 12, fontWeight: '600', paddingLeft: 4 },
-    card: { gap: 10, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
+    card: { gap: 10, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     switchRow: { flexDirection: 'row', alignItems: 'center' },
     pressed: { backgroundColor: appearance.cardActive },
     titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -9,18 +9,18 @@
  */
 
 import { GhostexNative } from '../../modules/ghostex-native/src';
-import {
-  getDeviceApiToken,
-  getDeviceTokenExpiresAt,
-  setDeviceApiToken,
-  setDeviceTokenExpiresAt,
-} from './credentials';
+import { getDeviceApiToken, getDeviceTokenExpiresAt, setDeviceApiToken, setDeviceTokenExpiresAt } from './credentials';
 import { deviceKeySign, hasDeviceKey } from './deviceKey';
 import { deviceTokenNeedsRenewal } from './deviceTokenModel';
 import { deviceTokenRenewPayload } from './pairingWords';
 import { useMachinesStore } from './store';
 
 const RENEW_TIMEOUT_MS = 15_000;
+/**
+ * Kept in place of a token for a computer that knows this phone's device key but hasn't given it a token yet
+ * (`groupComputers.ts`). The phone gets one with its key before it calls anything there.
+ */
+const NO_TOKEN_YET = 'none-yet';
 /** Mirrors `GXSERVER_PROTOCOL_VERSION` in the gxserver crate. */
 const GXSERVER_PROTOCOL_VERSION = 1;
 
@@ -30,6 +30,18 @@ function readExpiry(text: string | null): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+/** This phone is `deviceId` on the computer `machineId`, which gives it a token at the next handshake. */
+export async function awaitDeviceToken(machineId: string, deviceId: string): Promise<void> {
+  await Promise.all([setDeviceApiToken(machineId, NO_TOKEN_YET), setDeviceTokenExpiresAt(machineId, '0')]);
+  useMachinesStore.getState().setMachineDeviceId(machineId, deviceId);
+}
+
+/** Whether the computer `machineId` gave this phone a token since {@link awaitDeviceToken}. */
+export async function hasDeviceToken(machineId: string): Promise<boolean> {
+  const token = await getDeviceApiToken(machineId);
+  return Boolean(token) && token !== NO_TOKEN_YET;
+}
+
 /**
  * This machine's device token, renewed first when it is close to lapsing. `port` is the computer's
  * gxserver port, `forwardHost` the address its end of the forward dials. Returns the stored token
@@ -37,6 +49,13 @@ function readExpiry(text: string | null): number | null {
  * handshake tries again).
  */
 export async function freshDeviceToken(machineId: string, port: number, forwardHost: string): Promise<string | null> {
+  const token = await renewedDeviceToken(machineId, port, forwardHost);
+  // The next handshake asks again.
+  if (token === NO_TOKEN_YET) throw new Error('The computer gave this phone no token yet.');
+  return token;
+}
+
+async function renewedDeviceToken(machineId: string, port: number, forwardHost: string): Promise<string | null> {
   const token = await getDeviceApiToken(machineId);
   if (!token) return token;
   const expiresAtMs = readExpiry(await getDeviceTokenExpiresAt(machineId));

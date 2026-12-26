@@ -85,9 +85,9 @@ export function linkTransferVersion(machineId: string): number {
  * CDXC:RemoteMachines 2026-11-14 WHY:
  * A check used to wait as long as any transfer lasted (an upload may run 10 minutes), so a 5 s check took 30 to 50 s
  * in Sebastian's exports while the connection may already have been dead. After 15 s with nothing delivered the check
- * runs anyway. Uploads report no progress to JavaScript, so a check that runs while a transfer is under way never
- * calls the link stalled (a slow upload is not a dead link): it can only find it answering, gone or unknown
- * (src/remote/connection.ts `probeConnection`).
+ * runs anyway. The native upload reports no progress to JavaScript (an upload in pieces does, once per piece), so a
+ * check that runs while a transfer is under way never calls the link stalled (a slow upload is not a dead link): it can
+ * only find it answering, gone or unknown (src/remote/connection.ts `probeConnection`).
  */
 export const TRANSFER_SILENCE_MS = 15_000;
 

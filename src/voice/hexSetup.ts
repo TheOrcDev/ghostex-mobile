@@ -73,7 +73,7 @@ function take(machine: MachineConnectionTarget, view: HexSetupView): void {
     showToast(`Press the microphone in a chat on ${computer}, and talk.`, { title: 'Dictation is ready' });
   // A cancelled setup needs no notice: whoever pressed Cancel knows.
   else if (view.phase === 'failed')
-    showToast('Open Settings › Voice to see why.', {
+    showToast('Open Settings › Computer › Dictation to see why.', {
       title: `Dictation isn't set up on ${computer}`,
       error: true,
     });

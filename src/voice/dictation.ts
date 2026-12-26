@@ -466,7 +466,7 @@ function outcome(answer: { result: Record<string, unknown> } | { error: string }
       : {
           kind: 'nothing',
           id: dictation.id || id,
-          message: 'No words were heard in the recording. It is kept on your computer in Settings > Dictation > Past recordings.',
+          message: 'No words were heard in the recording. It is kept in Settings > Voice > Past recordings.',
         };
   }
   return { kind: 'failed', ...failureOf(dictation, kept) };

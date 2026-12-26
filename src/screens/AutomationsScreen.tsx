@@ -1,6 +1,6 @@
 /**
- * Automations screen (GitHub #708): view, pause/resume, and run each connected computer's
- * scheduled automations, plus Runs and Triage like the desktop Automate view.
+ * Automations screen (GitHub #708): view, create, edit, delete, pause/resume, and run each connected computer's
+ * scheduled automations, plus Runs and Triage like the desktop Automate view. The form is AutomationEditorScreen.
  *
  * Every read and write is addressed directly to the computer that owns the project (local,
  * Tailscale, Easy Connect, Direct, or Cloud Box), never falling back to another computer.
@@ -29,9 +29,12 @@ import {
   statusColorFor,
   type DetailSheetTarget,
 } from '../automations/AutomationSheets';
+import { ReminderCard, reminderSetBy } from '../automations/ReminderCard';
 import {
   AutomationsClientError,
   archiveAutomationRun,
+  cancelAgentReminder,
+  deleteAutomation,
   markAutomationRunRead,
   readAllAutomationStates,
   readProjectAutomationState,
@@ -55,19 +58,24 @@ import {
   unreadCountForAutomation,
   visibleRuns,
   type AutomationDefinition,
+  type AutomationReminder,
   type AutomationRun,
   type AutomationState,
   type AutomationTab,
   type AutomationsScope,
 } from '../automations/model';
+import { onAutomationSaved } from '../automations/saved';
 import { Glyph } from '../chat/native/transcript/icons';
 import ActionSheet from '../components/common/ActionSheet';
+import { showAlert } from '../components/common/dialog/alert';
+import HeaderButton from '../components/common/HeaderButton';
 import { NoticeCard } from '../components/common/NoticeCard';
 import SegmentedStrip, { type SegmentedStripItem } from '../components/common/SegmentedStrip';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { ChevronDownGlyph, RefreshGlyph } from '../components/sessions/icons';
+import { ChevronDownGlyph, PlusGlyph, RefreshGlyph } from '../components/sessions/icons';
 import { gbotProjectIds, isHiddenProject } from '../contract/gbotsFilter';
 import { AutomationsCopy } from '../copy';
+import { AutomationEditorCopy } from '../copy/automationEditor';
 import { useInventoryStore } from '../inventory/store';
 import {
   enabledMachines,
@@ -77,7 +85,7 @@ import {
   useMachinesStore,
 } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
-import { GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
 import { type Appearance } from '../theme/useAppearance';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 import { machineTargetFor } from './terminal-screen/session-lookups';
@@ -129,7 +137,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
   const machines = useMemo(() => allMachines.filter(isMachineEnabled), [allMachines]);
   const [machineId, setMachineId] = useState<string>(() => initialMachineId(route.params?.machineId));
   const [scope, setScope] = useState<AutomationsScope>(() => initialScope(route.params));
-  const [tab, setTab] = useState<AutomationTab>('automations');
+  const [pickedTab, setTab] = useState<AutomationTab>('automations');
   const [runFilter, setRunFilter] = useState<{ readonly automationId: string; readonly unreadOnly: boolean } | null>(
     null,
   );
@@ -257,23 +265,6 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     }, [load]),
   );
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: AutomationsCopy.title,
-      headerRight: () => (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={AutomationsCopy.refresh}
-          hitSlop={10}
-          onPress={() => void load({ pull: true })}
-          style={({ pressed }) => [styles.headerButton, pressed && styles.pressed]}
-        >
-          <RefreshGlyph size={18} color={appearance.foreground} />
-        </Pressable>
-      ),
-    });
-  }, [appearance.foreground, load, navigation, styles.headerButton, styles.pressed]);
-
   /** Resolves the project reference on the selected computer for a mutation. */
   const projectRefFor = useCallback(
     (projectId: string): AutomationProjectRef => {
@@ -323,6 +314,92 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       } finally {
         setBusyId((current) => (current === automation.id ? null : current));
       }
+    },
+    [applyMutationResult, machineId, projectRefFor],
+  );
+
+  // The form saved: its project's part of the list is replaced at once. A move between projects, or a project the list
+  // isn't narrowed to, is read again.
+  useEffect(
+    () =>
+      onAutomationSaved((saved) => {
+        if (saved.machineId !== machineId) return;
+        const shown = scope.kind === 'all' || scope.projectId === saved.state.projectId;
+        if (shown) applyMutationResult(saved.state);
+        if (!shown || saved.movedFrom) void load({ silent: true });
+      }),
+    [applyMutationResult, load, machineId, scope],
+  );
+
+  const openEditor = useCallback(
+    (automation: AutomationDefinition | null) => {
+      const current = stateRef.current;
+      if (current === null) return;
+      const projects = current.projects
+        .filter((project) => project.projectId !== 'quick-automations' && !hiddenProjectIds.has(project.projectId))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      setDetailSheet(null);
+      navigation.navigate('AutomationEditor', {
+        machineId,
+        automation,
+        agents: current.agents,
+        projects,
+        projectId: scope.kind === 'project' ? scope.projectId : null,
+        defaultAgentId: current.defaultAgentId,
+      });
+    },
+    [hiddenProjectIds, machineId, navigation, scope],
+  );
+
+  const canCreate = state !== null && state.agents.length > 0 && state.projects.length > 0;
+  // Another computer may be too old to list reminders.
+  const tab = pickedTab === 'reminders' && state !== null && !state.listsReminders ? 'automations' : pickedTab;
+  // An empty list says it with a button of its own.
+  const emptyCardOffersIt = tab === 'automations' && state?.automations.length === 0;
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      title: AutomationsCopy.title,
+      headerRight: () => (
+        <View style={styles.headerButtons}>
+          <HeaderButton
+            label={AutomationsCopy.refresh}
+            icon={<RefreshGlyph size={18} color={appearance.foreground} />}
+            onPress={() => void load({ pull: true })}
+          />
+          {canCreate && !emptyCardOffersIt ? (
+            <HeaderButton
+              label={AutomationEditorCopy.add}
+              icon={<PlusGlyph size={20} color={appearance.foreground} />}
+              onPress={() => openEditor(null)}
+            />
+          ) : null}
+        </View>
+      ),
+    });
+  }, [appearance.foreground, canCreate, emptyCardOffersIt, load, navigation, openEditor, styles.headerButtons]);
+
+  const handleDelete = useCallback(
+    (automation: AutomationDefinition) => {
+      const remove = async (): Promise<void> => {
+        const target = machineTargetFor(machineId);
+        if (target === null) return;
+        setBusyId(automation.id);
+        setNotice(null);
+        try {
+          const next = await deleteAutomation(target, projectRefFor(automationProjectId(automation)), automation.id);
+          setDetailSheet(null);
+          applyMutationResult(next);
+        } catch (error) {
+          setDetailSheet(null);
+          setNotice(error instanceof Error ? error.message : AutomationEditorCopy.deleteFailed);
+        } finally {
+          setBusyId((current) => (current === automation.id ? null : current));
+        }
+      };
+      showAlert(AutomationEditorCopy.deleteAsk, AutomationEditorCopy.deleteDetail, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: AutomationEditorCopy.delete, style: 'destructive', onPress: () => void remove() },
+      ]);
     },
     [applyMutationResult, machineId, projectRefFor],
   );
@@ -385,6 +462,24 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         setNotice(error instanceof Error ? error.message : AutomationsCopy.markReadFailed);
       } finally {
         setBusyId((currentBusy) => (currentBusy === automationId ? null : currentBusy));
+      }
+    },
+    [applyMutationResult, machineId, projectRefFor],
+  );
+
+  const handleCancelReminder = useCallback(
+    async (reminder: AutomationReminder) => {
+      const target = machineTargetFor(machineId);
+      if (target === null) return;
+      setBusyId(reminder.id);
+      setNotice(null);
+      try {
+        const next = await cancelAgentReminder(target, projectRefFor(reminder.projectId), reminder.id);
+        applyMutationResult(next);
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : AutomationsCopy.reminderCancelFailed);
+      } finally {
+        setBusyId((current) => (current === reminder.id ? null : current));
       }
     },
     [applyMutationResult, machineId, projectRefFor],
@@ -501,8 +596,23 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       { key: 'automations', label: AutomationsCopy.tabAutomations, count: currentState.automations.length },
       { key: 'runs', label: AutomationsCopy.tabRuns, count: allVisibleRuns.length },
       { key: 'triage', label: AutomationsCopy.tabTriage, count: triageList.length },
+      ...(currentState.listsReminders
+        ? [
+            {
+              key: 'reminders' as const,
+              label: AutomationsCopy.tabReminders,
+              count: currentState.reminders.filter((reminder) => reminder.status === 'pending').length,
+            },
+          ]
+        : []),
     ],
-    [allVisibleRuns.length, currentState.automations.length, triageList.length],
+    [
+      allVisibleRuns.length,
+      currentState.automations.length,
+      currentState.listsReminders,
+      currentState.reminders,
+      triageList.length,
+    ],
   );
 
   const detailSheetTarget = useMemo<DetailSheetTarget | null>(() => {
@@ -523,7 +633,9 @@ export default function AutomationsScreen({ navigation, route }: Props) {
   const masked = useWasmMaskedTexts([
     ...automationNameById.values(),
     ...projectNameById.values(),
-    ...currentState.runs.flatMap((run) => [run.automationId, runSummary(run)]),
+    AutomationEditorCopy.deletedName,
+    ...currentState.runs.map(runSummary),
+    ...currentState.reminders.flatMap((reminder) => [reminder.message, reminderSetBy(reminder)]),
     realScopeLabel,
     notice ?? '',
   ]);
@@ -648,7 +760,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
 
   const renderRunRow = useCallback(
     ({ item }: { item: AutomationRun }) => {
-      const realName = automationNameById.get(item.automationId) ?? item.automationId;
+      const realName = automationNameById.get(item.automationId) ?? AutomationEditorCopy.deletedName;
       const name = masked(realName);
       const realProjectLabel = scope.kind === 'all' ? projectNameById.get(item.projectId) : undefined;
       const projectLabel = realProjectLabel !== undefined ? masked(realProjectLabel) : undefined;
@@ -707,6 +819,24 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     [appearance, automationNameById, handleOpenRunSession, masked, nowMs, projectNameById, scope.kind, styles],
   );
 
+  const renderReminderRow = useCallback(
+    ({ item }: { item: AutomationReminder }) => {
+      const projectName = scope.kind === 'all' ? projectNameById.get(item.projectId) : undefined;
+      return (
+        <ReminderCard
+          reminder={item}
+          message={masked(item.message)}
+          setBy={masked(reminderSetBy(item))}
+          projectName={projectName !== undefined ? masked(projectName) : undefined}
+          busy={busyId === item.id}
+          appearance={appearance}
+          onCancel={(reminder) => void handleCancelReminder(reminder)}
+        />
+      );
+    },
+    [appearance, busyId, handleCancelReminder, masked, projectNameById, scope.kind],
+  );
+
   const controlsHeader = (
     <View style={styles.controls}>
       <View style={styles.pickers}>
@@ -750,6 +880,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
       <SegmentedStrip
         accessibilityLabel={AutomationsCopy.tabsLabel}
         items={tabs}
+        dense={tabs.length > 3}
         selected={tab}
         onSelect={handleSelectTab}
       />
@@ -820,8 +951,33 @@ export default function AutomationsScreen({ navigation, route }: Props) {
               icon="clock"
               title={AutomationsCopy.emptyAutomationsTitle}
               detail={AutomationsCopy.emptyAutomationsBody(scopeLabel)}
-              action={{ label: AutomationsCopy.refreshList, onPress: () => void load({ pull: true }) }}
+              action={
+                canCreate
+                  ? { label: AutomationEditorCopy.add, onPress: () => openEditor(null) }
+                  : { label: AutomationsCopy.refreshList, onPress: () => void load({ pull: true }) }
+              }
               secondaryAction={switchComputer}
+            />
+          }
+        />
+      );
+    }
+
+    if (tab === 'reminders') {
+      return (
+        <FlatList
+          data={currentState.reminders}
+          keyExtractor={(item) => item.id}
+          renderItem={renderReminderRow}
+          refreshControl={refreshControl}
+          style={listEdges.scroll}
+          contentContainerStyle={[styles.listContent, listEdges.content, { paddingBottom: insets.bottom + 24 }]}
+          ListEmptyComponent={
+            <NoticeCard
+              icon="clock"
+              title={AutomationsCopy.emptyRemindersTitle}
+              detail={AutomationsCopy.emptyRemindersBody}
+              action={{ label: AutomationsCopy.refreshList, onPress: () => void load({ pull: true }) }}
             />
           }
         />
@@ -840,7 +996,7 @@ export default function AutomationsScreen({ navigation, route }: Props) {
     const runs = tab === 'triage' ? triageList : filteredRuns;
     const filteredName =
       activeFilter !== null
-        ? masked(automationNameById.get(activeFilter.automationId) ?? activeFilter.automationId)
+        ? masked(automationNameById.get(activeFilter.automationId) ?? AutomationEditorCopy.deletedName)
         : '';
     const filterBusy = activeFilter !== null && busyId === activeFilter.automationId;
     const filterHasUnread = activeFilter !== null && runs.some((run) => run.isUnread);
@@ -926,6 +1082,8 @@ export default function AutomationsScreen({ navigation, route }: Props) {
         busyId={busyId}
         onToggleEnabled={(automation, enabled) => void handleToggleEnabled(automation, enabled)}
         onRunNow={(automation) => void handleRunNow(automation)}
+        onEdit={openEditor}
+        onDelete={handleDelete}
         onSelectRun={(run, fromAutomationId) => setDetailSheet({ kind: 'run', id: run.id, fromAutomationId })}
         onBackToAutomation={(automationId) => setDetailSheet({ kind: 'automation', id: automationId })}
         onOpenSession={handleOpenRunSession}
@@ -1003,11 +1161,11 @@ const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     screen: {
       flex: 1,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.page,
     },
-    headerButton: {
-      padding: 6,
-      borderRadius: GhostexRadii.control,
+    headerButtons: {
+      flexDirection: 'row',
+      alignItems: 'center',
     },
     controls: {
       paddingTop: 10,
@@ -1030,9 +1188,9 @@ const createStyles = (appearance: Appearance) =>
       height: 36,
       paddingHorizontal: 10,
       borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     pickerPressed: {
       backgroundColor: appearance.cardActive,
@@ -1076,10 +1234,10 @@ const createStyles = (appearance: Appearance) =>
     card: {
       paddingHorizontal: 12,
       paddingVertical: 11,
-      borderRadius: GhostexRadii.section,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
       gap: 5,
     },
     cardPressed: {
@@ -1135,10 +1293,10 @@ const createStyles = (appearance: Appearance) =>
       gap: 10,
       paddingHorizontal: 12,
       paddingVertical: 9,
-      borderRadius: GhostexRadii.control,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     filterBannerLabel: {
       flex: 1,

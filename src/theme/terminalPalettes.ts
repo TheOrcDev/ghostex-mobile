@@ -1,5 +1,5 @@
 /**
- * The terminal palettes the phone offers (Settings › Interface › Terminal palette in dark mode / light mode) and their
+ * The terminal palettes the phone offers (Settings › Themes › Terminal palette in dark mode / light mode) and their
  * colours: Ghostex's own twenty palettes in `./ghostexPalettes.json` (the `Ghostex …` names, such as the defaults
  * Ghostex Nord and Ghostex Everforest Light; their sources and licences are their entries in the third-party notices)
  * plus the Ghostty themes in `./ghosttyThemes.json`

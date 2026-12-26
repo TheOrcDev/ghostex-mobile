@@ -1,8 +1,8 @@
 /**
  * GitHub #495, 11.1.0: the card for the computers this phone is pairing with over SSH
  * (`machines/sshPairing.ts`). It floats at the top of whatever screen is open, so it shows on the
- * first sign-in and right where an action would have waited: what to do on the computer, the three
- * words to compare there, what waits until then, and the outcome (paired, denied, lapsed) with
+ * first sign-in and right where an action would have waited: what to do on the computer, the PIN
+ * to compare there, what waits until then, and the outcome (paired, denied, lapsed) with
  * Ask again. Mounting it also registers pairing over SSH with the chat link (the module's import).
  *
  * CDXC:RemotePairing 2026-11-09 WHY: one compact card for every computer waiting, not one tall card
@@ -15,10 +15,8 @@ import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { maskCode } from '../../broadcast/mask';
 import { Masked } from '../../broadcast/Masked';
-import { useBroadcastMode } from '../../settingsSync/broadcastMode';
-import { SshPairingCopy } from '../../copy';
+import { PairingCodeCopy, SshPairingCopy } from '../../copy';
 import {
   hideSshPairing,
   shownSshPairings,
@@ -28,6 +26,7 @@ import {
 } from '../../machines/sshPairing';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
+import PairingCode from './PairingCode';
 
 function canAskAgain(pairing: SshPairing): boolean {
   return pairing.phase === 'denied' || pairing.phase === 'lapsed' || pairing.phase === 'failed';
@@ -58,11 +57,6 @@ export default function SshPairingNotices() {
   const insets = useSafeAreaInsets();
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  // CDXC:ScreenshotMode 2026-12-20 WHY: the pairing words work like a pairing code, which Broadcast mode hides (the
-  // desktop registers its pairing words as private values, app/broadcast_known_values.rs); they show as dots while
-  // Broadcast mode is on. Failure messages are masked like any drawn text.
-  const broadcastMode = useBroadcastMode();
-  const words = (list: readonly string[]) => (broadcastMode ? maskCode(list.join(' ')) : list.join(' · '));
   const shown = shownSshPairings({ pairings, hidden, unreachable });
   if (shown.length === 0) return null;
   const askAgain = (machineId: string) => {
@@ -112,9 +106,8 @@ export default function SshPairingNotices() {
                     ? SshPairingCopy.pendingStepsEasyConnect(single.computer)
                     : SshPairingCopy.pendingSteps(single.computer)}
                 </Text>
-                <Text style={styles.words} testID="ssh-pairing-words">
-                  {single.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(single.pin) : single.pin}` : words(single.words)}
-                </Text>
+                <PairingCode pin={single.pin} words={single.words} size="card" testID="ssh-pairing-words" />
+                {single.pin === undefined && <Text style={styles.why}>{PairingCodeCopy.olderThere(single.computer)}</Text>}
               </>
             )}
             {single.phase === 'lapsed' && <Text style={styles.body}>{SshPairingCopy.lapsedSteps(single.computer)}</Text>}
@@ -130,15 +123,16 @@ export default function SshPairingNotices() {
         ) : (
           <>
             {anyWaiting && <Text style={styles.body}>{SshPairingCopy.pendingStepsMany}</Text>}
+            {shown.some((pairing) => pairing.phase === 'pending' && pairing.pin === undefined) && (
+              <Text style={styles.why}>{PairingCodeCopy.older}</Text>
+            )}
             {shown.map((pairing) => (
               <View key={pairing.machineId} style={styles.row} testID="ssh-pairing-row">
                 <Text style={styles.rowName} numberOfLines={1}>
                   {pairing.computer}
                 </Text>
                 {pairing.phase === 'pending' ? (
-                  <Text style={styles.rowWords} testID="ssh-pairing-words">
-                    {pairing.pin !== undefined ? `PIN: ${broadcastMode ? maskCode(pairing.pin) : pairing.pin}` : words(pairing.words)}
-                  </Text>
+                  <PairingCode pin={pairing.pin} words={pairing.words} size="small" testID="ssh-pairing-words" />
                 ) : (
                   <View style={styles.rowStatus}>
                     <Text style={styles.rowStatusText} numberOfLines={2}>
@@ -192,7 +186,6 @@ function createStyles(appearance: Appearance) {
     buttonLabel: { fontSize: 13, fontWeight: '600', color: appearance.foreground },
     askAgain: { alignSelf: 'flex-start', marginTop: 2 },
     body: { fontSize: 14, lineHeight: 19, color: appearance.foreground },
-    words: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: appearance.foreground, textAlign: 'center', marginVertical: 2 },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -203,7 +196,6 @@ function createStyles(appearance: Appearance) {
       borderTopColor: appearance.border,
     },
     rowName: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: appearance.foreground },
-    rowWords: { fontSize: 15, fontWeight: '700', color: appearance.foreground },
     rowStatus: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
     rowStatusText: { flexShrink: 1, fontSize: 13, color: appearance.muted, textAlign: 'right' },
     why: { fontSize: 12.5, lineHeight: 17, color: appearance.muted },

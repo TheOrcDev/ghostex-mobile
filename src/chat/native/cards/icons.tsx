@@ -44,6 +44,27 @@ const GLYPHS = {
   },
   'chevron-down': { paths: ['M6 9l6 6l6-6'] },
   /** The coordinator tips' pill and their cards (desktop `titlebar/<name>.svg`, CoordinatorIntro.tsx). */
+  /** A suggestion's types (desktop `titlebar/bug.svg`, `bolt.svg`, `eraser.svg`). */
+  bug: {
+    paths: [
+      'M9 9v-1a3 3 0 0 1 6 0v1',
+      'M8 9h8a6 6 0 0 1 1 3v3a5 5 0 0 1 -10 0v-3a6 6 0 0 1 1 -3',
+      'M3 13l4 0',
+      'M17 13l4 0',
+      'M12 20l0 -6',
+      'M4 19l3.35 -2',
+      'M20 19l-3.35 -2',
+      'M4 7l3.75 2.4',
+      'M20 7l-3.75 2.4',
+    ],
+  },
+  bolt: { paths: ['M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11'] },
+  eraser: {
+    paths: [
+      'M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3',
+      'M18 13.3l-6.3 -6.3',
+    ],
+  },
   bulb: {
     paths: [
       'M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7',
@@ -146,10 +167,7 @@ const GLYPHS = {
   clock: { paths: ['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0', 'M12 7v5l3 3'] },
   /** The Session Inbox header glyph (desktop `titlebar/inbox.svg`). */
   inbox: {
-    paths: [
-      'M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12',
-      'M4 13h3l3 3h4l3 -3h3',
-    ],
+    paths: ['M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12', 'M4 13h3l3 3h4l3 -3h3'],
   },
   /** A blocked ping in the Inbox of every project (desktop `titlebar/barrier-block.svg`). */
   'barrier-block': {
@@ -202,7 +220,12 @@ const GLYPHS = {
   },
   /** Opens a picture over the whole screen. */
   maximize: {
-    paths: ['M4 8v-2a2 2 0 0 1 2 -2h2', 'M4 16v2a2 2 0 0 0 2 2h2', 'M16 4h2a2 2 0 0 1 2 2v2', 'M16 20h2a2 2 0 0 0 2 -2v-2'],
+    paths: [
+      'M4 8v-2a2 2 0 0 1 2 -2h2',
+      'M4 16v2a2 2 0 0 0 2 2h2',
+      'M16 4h2a2 2 0 0 1 2 2v2',
+      'M16 20h2a2 2 0 0 0 2 -2v-2',
+    ],
   },
   /** Uses the same words again. */
   repeat: {
@@ -229,9 +252,33 @@ const GLYPHS = {
   crop: { paths: ['M8 5v10a1 1 0 0 0 1 1h10', 'M5 8h10a1 1 0 0 1 1 1v10'] },
   rectangle: { paths: ['M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z'] },
   text: { paths: ['M6 4h12', 'M12 4v16'] },
+  /** Star page (desktop `titlebar/star.svg`); `star` is the filled one. */
+  'star-outline': {
+    paths: [
+      'M12 17.75l-6.172 3.245l1.179 -6.873l-5 -4.867l6.9 -1l3.086 -6.253l3.086 6.253l6.9 1l-5 4.867l1.179 6.873l-6.158 -3.245',
+    ],
+  },
+  'file-down': {
+    paths: [
+      'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z',
+      'M14 2v5a1 1 0 0 0 1 1h5',
+      'M12 18v-6',
+      'm9 15 3 3 3-3',
+    ],
+  },
+  'file-up': {
+    paths: [
+      'M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z',
+      'M14 2v5a1 1 0 0 0 1 1h5',
+      'M12 12v6',
+      'm15 15-3-3-3 3',
+    ],
+  },
   'arrow-back-up': { paths: ['M9 14l-4 -4l4 -4', 'M5 10h11a4 4 0 1 1 0 8h-1'] },
   /** An already-opened page row's read indicator (desktop `titlebar/mail-opened.svg`). */
-  'mail-opened': { paths: ['M3 9l9 6l9 -6l-9 -6l-9 6', 'M21 9v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10', 'M3 19l6 -6', 'M15 13l6 6'] },
+  'mail-opened': {
+    paths: ['M3 9l9 6l9 -6l-9 -6l-9 6', 'M21 9v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-10', 'M3 19l6 -6', 'M15 13l6 6'],
+  },
   /** A Needs you row's Jump to context (desktop `titlebar/focus-2.svg`). */
   'focus-2': {
     paths: [
@@ -299,6 +346,10 @@ const GLYPHS = {
     ],
     strokeWidth: 1.8,
   },
+  list: {
+    paths: ['M9 6l11 0', 'M9 12l11 0', 'M9 18l11 0', 'M5 6l0 .01', 'M5 12l0 .01', 'M5 18l0 .01'],
+    strokeWidth: 2,
+  },
   'list-check': {
     paths: [
       'M3.5 5.5l1.5 1.5l2.5 -2.5',
@@ -310,6 +361,13 @@ const GLYPHS = {
     ],
   },
   loader: { paths: ['M12 3a9 9 0 1 0 9 9'], strokeWidth: 1.8 },
+  /** Urgent in the Inbox (desktop `titlebar/flame-filled.svg`). */
+  'flame-filled': {
+    paths: [
+      'M10 2c0 -.88 1.056 -1.331 1.692 -.722c1.958 1.876 3.096 5.995 1.75 9.12l-.08 .174l.012 .003c.625 .133 1.203 -.43 2.303 -2.173l.14 -.224a1 1 0 0 1 1.582 -.153c1.334 1.435 2.601 4.377 2.601 6.27c0 4.265 -3.591 7.705 -8 7.705s-8 -3.44 -8 -7.706c0 -2.252 1.022 -4.716 2.632 -6.301l.605 -.589c.241 -.236 .434 -.43 .618 -.624c1.43 -1.512 2.145 -2.924 2.145 -4.78',
+    ],
+    filled: true,
+  },
   'circle-check-filled': {
     paths: [
       'M17 3.34a10 10 0 1 1 -14.995 8.984l-.005 -.324l.005 -.324a10 10 0 0 1 14.995 -8.336zm-1.293 5.953a1 1 0 0 0 -1.32 -.083l-.094 .083l-3.293 3.292l-1.293 -1.292l-.094 -.083a1 1 0 0 0 -1.403 1.403l.083 .094l2 2l.094 .083a1 1 0 0 0 1.226 0l.094 -.083l4 -4l.083 -.094a1 1 0 0 0 -.083 -1.32z',
@@ -320,6 +378,18 @@ const GLYPHS = {
     paths: ['M8 9h8', 'M8 13h5', 'M5 19l2.5 -2h9.5a3 3 0 0 0 3 -3v-6a3 3 0 0 0 -3 -3h-10a3 3 0 0 0 -3 3v10.5z'],
   },
   'switch-horizontal': { paths: ['M16 3l4 4l-4 4', 'M10 7l10 0', 'M8 13l-4 4l4 4', 'M4 17l9 0'] },
+  /** A computer that can't be reached (desktop `titlebar/unlink.svg`). */
+  unlink: {
+    paths: [
+      'M17 22v-2',
+      'M9 15l6 -6',
+      'M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464',
+      'M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463',
+      'M20 17h2',
+      'M2 7h2',
+      'M7 2v2',
+    ],
+  },
   refresh: { paths: ['M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4', 'M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4'] },
   /** Save to Markdown on a plan card (desktop `titlebar/device-floppy.svg`). */
   'device-floppy': {
@@ -522,7 +592,16 @@ const GLYPHS = {
   'loader-2': { paths: ['M12 3a9 9 0 1 0 9 9'] },
   /** Compact-before-sending card and button (desktop `titlebar/arrows-diagonal-minimize.svg`). */
   'arrows-diagonal-minimize': {
-    paths: ['M4 4l6 6', 'M4 10h6v-6', 'M20 20l-6 -6', 'M20 14h-6v6', 'M20 4l-6 6', 'M14 4v6h6', 'M4 20l6 -6', 'M10 20v-6h-6'],
+    paths: [
+      'M4 4l6 6',
+      'M4 10h6v-6',
+      'M20 20l-6 -6',
+      'M20 14h-6v6',
+      'M20 4l-6 6',
+      'M14 4v6h6',
+      'M4 20l6 -6',
+      'M10 20v-6h-6',
+    ],
   },
   /** Inbox icons (Q4755-Q4764 and Keep desktop parity, desktop `titlebar/<name>.svg`). */
   'message-question': {
@@ -633,11 +712,7 @@ const GLYPHS = {
   },
   search: { paths: ['M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0', 'M21 21l-6 -6'] },
   'mail-check': {
-    paths: [
-      'M11 19h-6a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v6',
-      'M3 7l9 6l9 -6',
-      'M15 19l2 2l4 -4',
-    ],
+    paths: ['M11 19h-6a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v6', 'M3 7l9 6l9 -6', 'M15 19l2 2l4 -4'],
   },
   markdown: {
     paths: [

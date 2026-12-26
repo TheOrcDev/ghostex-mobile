@@ -9,7 +9,13 @@
  * Kept free of React Native and Expo imports so it is directly benchmarkable under `bun`.
  */
 
-import type { GhostexMobileSummary, GhostexProject, GhostexSession, GhostexSidebarSpaces } from '../contract/mobileSummary';
+import {
+  NO_PROJECT_ICON,
+  type GhostexMobileSummary,
+  type GhostexProject,
+  type GhostexSession,
+  type GhostexSidebarSpaces,
+} from '../contract/mobileSummary';
 
 export const INVENTORY_CACHE_VERSION = 1;
 /** Skip persisting an abnormally huge slim summary rather than blocking flash I/O. */
@@ -141,6 +147,8 @@ export function decodeCachedSummary(raw: string, nowMs: number): CachedMachineSu
       savedAt: record.savedAt,
       summary: {
         ...summary,
+        // The app version that saved it may not have had every icon field, and a row reads them all as it draws.
+        projects: summary.projects.map((project) => ({ ...project, icon: { ...NO_PROJECT_ICON, ...project.icon } })),
         globalQuickActions: [],
         globalQuickActionsSupported: false,
       },

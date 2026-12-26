@@ -22,7 +22,7 @@ import { MASK_DOTS } from '../broadcast/mask';
 import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { AccountsCopy } from '../copy';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
 import type { AntigravitySignIn } from './client';
@@ -213,7 +213,7 @@ export function AntigravitySignInCard({
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    card: { gap: 10, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
+    card: { gap: 10, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     strong: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     body: { color: appearance.foreground, fontSize: 13, lineHeight: 18 },
     paragraph: { color: appearance.muted, fontSize: 13, lineHeight: 18 },
@@ -238,7 +238,7 @@ const createStyles = (appearance: Appearance) =>
       minHeight: 36,
       paddingHorizontal: 10,
       borderRadius: GhostexRadii.input,
-      backgroundColor: appearance.input,
+      backgroundColor: appearance.field,
       color: appearance.foreground,
       fontSize: 14,
     },

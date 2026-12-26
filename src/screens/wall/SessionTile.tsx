@@ -29,7 +29,7 @@ import {
 } from '../../components/sessions/sessionStatus';
 import { OverlappedDots } from '../../components/sessions/StatusDotStack';
 import type { SessionItem } from '../../contract/grouping';
-import { agentIconTint, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId, type GhostexSession } from '../../contract/mobileSummary';
 import { SessionCopy, WallCopy } from '../../copy';
 import { GhostexRadii, neutralButtonFills } from '../../theme/palette';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
@@ -179,7 +179,7 @@ function TileFrame({
         ) : session.isCoordinator ? (
           <CoordinatorGlyph size={18} color={session.isMainCoordinator ? ink.mainCrown : ink.crown} />
         ) : (
-          <Icon size={18} color={agentIconTint(iconId)} />
+          <Icon size={18} color={agentIconColor(iconId, ink.light, ink.text)} />
         )}
         <View style={styles.name}>
           <Text style={[styles.title, { color: appearance.foreground }]} numberOfLines={1}>

@@ -42,5 +42,5 @@ export default function UsageScreen({ navigation, route }: Props) {
 }
 
 const createStyles = (appearance: Appearance) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: appearance.background },
+  container: { flex: 1, backgroundColor: appearance.page },
 });

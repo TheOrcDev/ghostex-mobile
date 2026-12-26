@@ -14,11 +14,12 @@ import { Platform } from 'react-native';
  * Where the stack's full-width swipe back may begin: from `start` to `end` points across the screen. A start past the
  * end leaves no point, so the swipe does not begin anywhere (used while the swipe is off).
  */
-export const NO_SWIPE_BACK_START = { start: 1, end: 0 } as const;
+const NO_SWIPE_BACK_START = { start: 1, end: 0 } as const;
 
-const SWIPE_OFF = { gestureEnabled: false, gestureResponseDistance: NO_SWIPE_BACK_START };
+/** These two also serve the terminal screen, which counts who holds its swipe off (`useTerminalPanes`). */
+export const SWIPE_OFF = { gestureEnabled: false, gestureResponseDistance: NO_SWIPE_BACK_START };
 /** The stack's own swipe: a page that sets one of the two options itself would lose its setting to this. */
-const STACK_SWIPE = { gestureEnabled: undefined, gestureResponseDistance: undefined };
+export const STACK_SWIPE = { gestureEnabled: undefined, gestureResponseDistance: undefined };
 
 /**
  * Answers what to call with whether a finger holds the caller, from its touch handlers: the options then reach the

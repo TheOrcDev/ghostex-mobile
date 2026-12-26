@@ -32,6 +32,7 @@ import { fromMarkdown, type Extension } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 
+import { cjkEmphasis } from './cjkEmphasis';
 import { CODE_CLOSE, CODE_OPEN, drawnMaskState } from './drawnRegistry';
 import { isWhitespace, linkSpans, mergeScreenSpans, type ScreenMaskSpan } from './screenSpans';
 import { shellWords, type CodeRange, type ReRead } from './shellWords';
@@ -511,7 +512,12 @@ function drawnOf(source: string): Drawn {
     }
   };
 
-  stack.push(fromMarkdown(source, { extensions: MICROMARK_EXTENSIONS, mdastExtensions: MDAST_EXTENSIONS }));
+  stack.push(
+    fromMarkdown(source, {
+      extensions: [...MICROMARK_EXTENSIONS, cjkEmphasis(source)],
+      mdastExtensions: MDAST_EXTENSIONS,
+    })
+  );
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     if (typeof next === 'function') next();
     else enter(next);

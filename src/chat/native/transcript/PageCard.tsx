@@ -23,6 +23,8 @@ import { str, type JsonRecord } from './json';
 import { answeredColor } from './PageAnswersCard';
 import { askColor } from '../cards/askCard';
 import { CardMoreMenu, pageMenuRows } from '../cards/CardMoreMenu';
+import { OWNS_HOLD } from './messageSelection';
+import { steadyHold } from './steadyHold';
 import {
   askedPageThumbnail,
   pageThumbnailKey,
@@ -104,6 +106,7 @@ function PageCardBody({
   const canShare = useShareLinksSupported(machine);
   const { pages: sharedPages } = useMachineShares(homeMachineId);
   const [shareOpen, setShareOpen] = useState(false);
+  const [held, setHeld] = useState(false);
   const flags = useTranscriptFlags();
   const url = str(answer, 'url');
   const file = str(answer, 'file');
@@ -200,6 +203,43 @@ function PageCardBody({
   // again (Q2995, desktop `answers_right_below`).
   if (answered && flags.answersBelow.has(pageId)) return null;
   const open = () => dispatch({ type: 'openMarkdownLink', href: url, external: false });
+  const starred = pageId.length > 0 && flags.starredPages.has(pageId);
+  // CDXC:LivePages 2026-12-26 DECISION: User: "if we show 3 dots on hover on the answered page (long press on mobile) so i can do the actions that we have for it in finished ... same for unanswered". Holding a card anywhere opens its menu; the ⋯ stays too (2026-11-16 in CardMoreMenu.tsx).
+  const hold = pageId.length > 0 ? { ...steadyHold(() => setHeld(true)), nativeID: OWNS_HOLD } : {};
+  const sentAt = answered || resolved ? undefined : flags.pageSentAt[pageId];
+  const menu =
+    pageId.length > 0 ? (
+      // The rows are `cards/CardMoreMenu.tsx` `pageMenuRows`, with Reference in chat as on the desktop's card.
+      <CardMoreMenu
+        rows={pageMenuRows(pageId, {
+          snooze: waiting,
+          dismiss: waiting,
+          unread: canceled && !isReplaced && !isUserWithdrawn,
+          starred,
+          shared: canShare ? sharedPages.has(pageId) : null,
+          title: realTitle || title,
+          url,
+          referenceInChat: true,
+          answer: flags.pageAnswer[pageId] ?? null,
+        })}
+        dispatch={dispatch}
+        color={theme.muted}
+        size={16}
+        button={!collapsed}
+        held={held}
+        onHeldClose={() => setHeld(false)}
+        onShare={canShare ? () => setShareOpen(true) : undefined}
+      />
+    ) : null;
+  const shareSheet =
+    canShare && pageId.length > 0 ? (
+      <ShareLinkSheet
+        visible={shareOpen}
+        machine={machine}
+        target={{ kind: 'page', pageId, title }}
+        onClose={() => setShareOpen(false)}
+      />
+    ) : null;
   if (collapsed) {
     const countLabel = openQuestions === 1 ? '1 open question' : `${openQuestions} open questions`;
     return (
@@ -209,6 +249,7 @@ function PageCardBody({
           accessibilityState={{ expanded: false }}
           accessibilityLabel={`Expand page ${title}`}
           onPress={toggleExpanded}
+          {...hold}
           style={({ pressed }) => [styles.compactHead, pressed ? singleLinePressed(theme) : null]}
         >
           <SingleLineTile
@@ -219,6 +260,11 @@ function PageCardBody({
             {title}
           </Text>
           {openQuestions > 0 ? <SingleLinePill label={countLabel} color={askColor(theme.light)} /> : null}
+          {sentAt !== undefined ? (
+            <Text numberOfLines={1} style={[styles.answeredAt, { color: theme.muted }]}>
+              {sentAt.label}
+            </Text>
+          ) : null}
           <Pressable
             style={({ pressed }) => [styles.open, { backgroundColor: theme.controlPrimary }, pressed && { opacity: 0.8 }]}
             onPress={(event) => {
@@ -232,6 +278,8 @@ function PageCardBody({
             <Glyph name="arrow-up-right" size={13} color={theme.background} />
           </Pressable>
         </Pressable>
+        {menu}
+        {shareSheet}
       </View>
     );
   }
@@ -246,35 +294,8 @@ function PageCardBody({
   const previewSurface = transparent ? theme.background : cardSurface;
   const detail = file.length > 0 ? `Live page · ${file}` : 'Live page';
   const good = answeredColor(theme.light);
-  const starred = pageId.length > 0 && flags.starredPages.has(pageId);
-  const menu =
-    pageId.length > 0 ? (
-      // This page: Snooze while it waits, Star, Copy reference and Reference in chat; Share:
-      // optional Share link, Export page and Import answers (`cards/CardMoreMenu.tsx` `pageMenuRows`).
-      <CardMoreMenu
-        rows={pageMenuRows(pageId, {
-          snooze: waiting,
-          starred,
-          shared: canShare ? sharedPages.has(pageId) : null,
-          title: realTitle || title,
-          url,
-        })}
-        dispatch={dispatch}
-        color={theme.muted}
-        size={16}
-        onShare={canShare ? () => setShareOpen(true) : undefined}
-      />
-    ) : null;
-  const shareSheet =
-    canShare && pageId.length > 0 ? (
-      <ShareLinkSheet
-        visible={shareOpen}
-        machine={machine}
-        target={{ kind: 'page', pageId, title }}
-        onClose={() => setShareOpen(false)}
-      />
-    ) : null;
   if (resolved) {
+    const answeredAt = answered ? flags.pageAnsweredAt[pageId] : undefined;
     const label = answered ? (seenOnly ? 'Seen' : 'Answered') : withdrawn?.label;
     const color = answered || label === 'Seen' ? good : theme.muted;
     const shared = canShare && sharedPages.has(pageId);
@@ -285,11 +306,12 @@ function PageCardBody({
       >
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={[`Open page ${title}`, label, starred && 'Starred', shared && 'Shared']
+          accessibilityLabel={[`Open page ${title}`, label, answeredAt?.title, starred && 'Starred', shared && 'Shared']
             .filter(Boolean)
             .join(', ')}
           accessibilityHint={withdrawn?.hint}
           onPress={open}
+          {...hold}
           style={({ pressed }) => [styles.doneLink, pressed && { opacity: 0.8 }]}
         >
           {picture ? (
@@ -310,6 +332,11 @@ function PageCardBody({
           {menu}
           {starred ? <ComposerGlyph name="star-filled" size={12} color={STAR_YELLOW} /> : null}
           {shared ? <Glyph name="world" size={12} color={good} /> : null}
+          {answeredAt !== undefined ? (
+            <Text numberOfLines={1} style={[styles.answeredAt, { color: theme.muted }]}>
+              {answeredAt.label}
+            </Text>
+          ) : null}
           <View style={[styles.answered, { backgroundColor: `${color}24` }]}>
             <Text numberOfLines={1} style={[styles.answeredText, { color }]}>
               {label}
@@ -366,21 +393,23 @@ function PageCardBody({
         { backgroundColor: cardSurface, borderColor: pressed ? theme.muted : theme.border },
       ]}
       onPress={open}
+      {...hold}
       accessibilityRole="link"
-      accessibilityLabel={`Open page ${title}`}
+      accessibilityLabel={[`Open page ${title}`, sentAt?.title].filter(Boolean).join(', ')}
       onLayout={onLayout}
     >
       {collapsible ? (
         <Pressable
           style={({ pressed }) => [
             styles.bar,
-            { backgroundColor: theme.cardPanel, borderBottomColor: theme.border },
+            { backgroundColor: theme.panel, borderBottomColor: theme.border },
             pressed ? singleLinePressed(theme) : null,
           ]}
           onPress={(event) => {
             event.stopPropagation();
             toggleExpanded();
           }}
+          {...hold}
           accessibilityRole="button"
           accessibilityState={{ expanded: true }}
           accessibilityLabel="Collapse page preview"
@@ -388,7 +417,7 @@ function PageCardBody({
           {barContent}
         </Pressable>
       ) : (
-        <View style={[styles.bar, { backgroundColor: theme.cardPanel, borderBottomColor: theme.border }]}>
+        <View style={[styles.bar, { backgroundColor: theme.panel, borderBottomColor: theme.border }]}>
           {barContent}
         </View>
       )}
@@ -429,6 +458,11 @@ function PageCardBody({
             {detail}
           </Text>
         </View>
+        {sentAt !== undefined ? (
+          <Text numberOfLines={1} style={[styles.answeredAt, { color: theme.muted }]}>
+            {sentAt.label}
+          </Text>
+        ) : null}
         {withdrawn !== null ? (
           <View
             style={[styles.answered, { backgroundColor: `${theme.muted}24` }]}
@@ -548,6 +582,8 @@ const styles = chatTextSheet({
     paddingVertical: 2,
     borderRadius: 999,
   },
+  /** When it was answered, left of the chip (desktop `page_card.rs`). */
+  answeredAt: { fontSize: 11, flexShrink: 0 },
   answeredText: { fontSize: 11, fontWeight: '600' },
   open: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 28, paddingHorizontal: 11, borderRadius: 8 },
   openText: { fontSize: 12.5, fontWeight: '600' },

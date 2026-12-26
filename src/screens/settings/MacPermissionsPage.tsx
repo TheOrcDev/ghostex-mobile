@@ -9,6 +9,7 @@ import { AppState, StyleSheet, Text, View } from 'react-native';
 
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { MacPermissionsCopy } from '../../copy/macPermissions';
+import type { MachineRecord } from '../../machines/store';
 import { MAC_PERMISSION_GROUPS, macPermissionGroup, macPermissionWord } from '../../settings/macPermissionRows';
 import {
   noteMacPermissionsReading,
@@ -24,8 +25,8 @@ import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
   NoticeCard,
-  PickerRow,
   SectionHeader,
+  SettingsGroup,
   SettingsScreenLayout,
   useRowStyle,
   useSettingsStyles,
@@ -36,12 +37,12 @@ import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
 const READ_EVERY_MS = 5_000;
 
 export default function MacPermissionsPage() {
-  const selection = useMacPermissionsComputer();
+  const { machine } = useMacPermissionsComputer();
   // A read that was still on its way belongs only to the Mac it was for.
-  return <MacPermissions key={selection.machine?.id} {...selection} />;
+  return <MacPermissions key={machine?.id} machine={machine} />;
 }
 
-function MacPermissions({ machine, machines, pick }: ReturnType<typeof useMacPermissionsComputer>) {
+function MacPermissions({ machine }: { machine: MachineRecord | null }) {
   const label = usePermissionLabels();
   const [reading, setReading] = useState<MacPermissionsReading | null>(null);
   const [round, setRound] = useState(0);
@@ -89,14 +90,6 @@ function MacPermissions({ machine, machines, pick }: ReturnType<typeof useMacPer
   const rows = reading?.kind === 'rows' ? reading.rows : [];
   return (
     <SettingsScreenLayout>
-      <SettingsSection name="settings:macPermissions:computer">
-        <PickerRow
-          label={MacPermissionsCopy.computerLabel}
-          options={machines.map((entry) => ({ value: entry.id, label: label(entry, true) }))}
-          value={machine.id}
-          onChange={pick}
-        />
-      </SettingsSection>
       {reading?.kind === 'failed' ? (
         <NoticeCard
           tone="error"
@@ -115,9 +108,11 @@ function MacPermissions({ machine, machines, pick }: ReturnType<typeof useMacPer
           return (
             <View key={group} style={styles.group}>
               <SectionHeader title={MacPermissionsCopy.groups[group]} />
-              {shown.map((row) => (
-                <PermissionRow key={row.id} row={row} />
-              ))}
+              <SettingsGroup>
+                {shown.map((row) => (
+                  <PermissionRow key={row.id} row={row} />
+                ))}
+              </SettingsGroup>
             </View>
           );
         })}

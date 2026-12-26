@@ -1,9 +1,8 @@
 /**
- * Run with `bun test src/screens/triage/waiting.test.ts`: where the card of "Waiting for you" stands on every phone, and
- * which session's card is in front once the waiting sessions change. Expected places are written out from the rule.
+ * Run with `bun test src/screens/triage/waiting.test.ts`: where the Inbox line stands on every phone. Expected places are written out from the rule.
  */
 
-import { cardPlace, foldInSection, frontAfterChange } from './layout';
+import { cardPlace, foldInSection } from './layout';
 
 // The globals `bun test` gives a test file, typed here for `bunx tsc --noEmit` (the repo has no test types).
 type Matchers = {
@@ -63,14 +62,5 @@ describe('where the card stands', () => {
       left: 0,
       width: 441.5,
     });
-  });
-});
-
-describe('which card is in front once the cards changed', () => {
-  test('the same one while it waits, then the next, then the nearest before it', () => {
-    expect(frontAfterChange('b', ['a', 'b', 'c'], ['new', 'a', 'b', 'c'])).toBe('b');
-    expect(frontAfterChange('b', ['a', 'b', 'c'], ['a', 'c'])).toBe('c');
-    expect(frontAfterChange('c', ['a', 'b', 'c'], ['a', 'b'])).toBe('b');
-    expect(frontAfterChange('a', ['a'], ['z'])).toBeNull();
   });
 });

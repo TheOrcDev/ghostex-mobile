@@ -500,6 +500,10 @@ export default function ViewerChrome({
               </View>
             </View>
             {canPickSource ? <RemoteScreenIcon name="chevron-down" size={15} color={fg55} strokeWidth={2.2} /> : null}
+            {/* CDXC:RemoteScreen 2026-12-24 DECISION:
+                User: "the pill in the remote-control screen must show the computer icon (the monitor button at its
+                right end), as on the computer". */}
+            <RemoteScreenIcon name="device-desktop" size={16} color={fg55} />
           </Pressable>
         </View>
 

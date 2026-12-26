@@ -380,9 +380,7 @@ const useStyles = themedStyles((P) => ({
   pill: {
     height: 40,
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: P.composerBorder,
-    backgroundColor: P.composerBackground,
+    backgroundColor: P.panel,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -390,9 +388,7 @@ const useStyles = themedStyles((P) => ({
   heardStack: { gap: 6 },
   heardBox: {
     borderRadius: 18,
-    borderWidth: 1,
-    borderColor: P.composerBorder,
-    backgroundColor: P.composerBackground,
+    backgroundColor: P.panel,
     paddingHorizontal: 15,
     paddingVertical: 10,
   },
@@ -413,9 +409,7 @@ const useStyles = themedStyles((P) => ({
   pressed: { backgroundColor: P.border },
   card: {
     borderRadius: 18,
-    borderWidth: 1,
-    borderColor: P.composerBorder,
-    backgroundColor: P.composerBackground,
+    backgroundColor: P.panel,
     paddingHorizontal: 15,
     paddingTop: 11,
     paddingBottom: 11,

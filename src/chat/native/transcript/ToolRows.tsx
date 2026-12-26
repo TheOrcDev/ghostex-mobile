@@ -285,12 +285,12 @@ function ToolRunRows({ message, boxed = false }: { message: ProjectedMessage; bo
       <View style={styles.column}>
         <DisclosureHeading label={headingLabel} open={simpleOpen} onToggle={toggleSimple} />
         {simpleOpen ? (
-          <DisclosureBody onCollapse={toggleSimple} label="Collapse tool calls" gap={ROW_GAP}>
+          <DisclosureBody onCollapse={toggleSimple} label="Collapse tool calls" gap={ROW_GAP} rail="words">
             {rows(visible)}
           </DisclosureBody>
         ) : (
           // The closed group keeps the pictures its calls read in view (gx-chat-core `read_images.rs`).
-          <ReadImageStrip images={message.readImages} inset={FOLDED_CALLS_INSET} />
+          <ReadImageStrip images={message.readImages} inset={0} />
         )}
       </View>
     );

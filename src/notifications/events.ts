@@ -52,6 +52,8 @@ export type HostEvent = {
   awaitingApproval?: boolean;
   /** Coordinator-owned `needsInput` row fired directly from a worker question in Inbox (`coordinatorAsk`). */
   coordinatorAsk?: boolean;
+  /** The line of the Inbox a tap opens (`FeedRow.inboxItem`). */
+  inboxItem?: string;
   /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
   openSessionId?: string;
   /** Optional waiting-window target carried from the feed row or push payload. */
@@ -106,6 +108,8 @@ export type AttentionEvent = {
   worker?: boolean;
   /** The session a tap opens when it differs from `sessionId` (a worker's approval opens its coordinator). */
   openSessionId?: string;
+  /** The line of the Inbox a tap opens (`FeedRow.inboxItem`). */
+  inboxItem?: string;
   /** Optional waiting-window target for landing on the fresh snapshot viewer. */
   screenTarget?: PushScreenTarget | ScreenTarget;
 };
@@ -153,6 +157,7 @@ export function hostEventFromFeedRow(machineId: string, row: FeedRow): HostEvent
     occurredAt: row.createdAt,
     ...(row.awaitingApproval === true ? { awaitingApproval: true } : {}),
     ...(row.coordinatorAsk === true ? { coordinatorAsk: true } : {}),
+    ...(row.inboxItem !== undefined ? { inboxItem: row.inboxItem } : {}),
     ...(row.openSessionId !== undefined && row.openSessionId.length > 0 ? { openSessionId: row.openSessionId } : {}),
     ...(row.screenTarget !== undefined ? { screenTarget: row.screenTarget } : {}),
   };
@@ -189,6 +194,7 @@ export function mapEvent(event: HostEvent, facts: SessionFacts | undefined): Att
     ...(event.openSessionId !== undefined && event.openSessionId.length > 0
       ? { openSessionId: event.openSessionId }
       : {}),
+    ...(event.inboxItem !== undefined ? { inboxItem: event.inboxItem } : {}),
     ...(event.screenTarget !== undefined ? { screenTarget: event.screenTarget } : {}),
   };
 }

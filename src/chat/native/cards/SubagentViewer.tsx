@@ -11,8 +11,9 @@
  */
 
 import type { ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldSheetTop } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import {

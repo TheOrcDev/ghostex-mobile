@@ -16,13 +16,14 @@ import { useWasmMaskedText } from '../broadcast/wasmMask';
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
 import { UsageRow } from '../chat/native/composer/AccountsPanel';
 import { useBroadcastMode } from '../settingsSync/broadcastMode';
+import Chevron from '../components/common/Chevron';
 import ActionSheet from '../components/common/ActionSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import { CliProxyCopy } from '../copy';
 import { isMachineEnabled, machineDisplayLabel, useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
 import { machineTargetFor } from '../screens/terminal-screen/session-lookups';
-import { GhostexRadii } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { usageProviderIconColor, usageProviderIconId, usageProviderLabel } from '../usage/usageMeters';
 
@@ -142,7 +143,7 @@ export default function CliProxyStatusScreen({ navigation, route }: Props) {
   }, [picking, machines]);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: appearance.background }} edges={['bottom']}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: appearance.page }} edges={['bottom']}>
       <CliProxyStatusBody
         computer={computer}
         canPick={machines.length > 1}
@@ -217,7 +218,7 @@ export function CliProxyStatusBody({
             </Text>
             <Text style={styles.paragraph}>{CliProxyCopy.computerDescription}</Text>
           </View>
-          {canPick ? <Text style={styles.chevron}>⌄</Text> : null}
+          {canPick ? <Chevron down /> : null}
         </Pressable>
 
         <Pressable
@@ -512,7 +513,7 @@ function HubAccountRow({
 
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
-    scroll: { flex: 1, backgroundColor: appearance.background },
+    scroll: { flex: 1, backgroundColor: appearance.page },
     content: { padding: 12, gap: 12, paddingBottom: 28 },
     topRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
     computer: {
@@ -521,8 +522,8 @@ const createStyles = (appearance: Appearance) =>
       alignItems: 'center',
       gap: 10,
       padding: 12,
-      borderRadius: GhostexRadii.section,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
     },
     computerText: { flex: 1, minWidth: 0, gap: 2 },
     computerTitle: { color: appearance.foreground, fontSize: 15, fontWeight: '600' },
@@ -530,20 +531,20 @@ const createStyles = (appearance: Appearance) =>
     refreshBtn: {
       width: 48,
       borderRadius: GhostexRadii.section,
-      backgroundColor: appearance.card,
+      backgroundColor: appearance.panel,
       alignItems: 'center',
       justifyContent: 'center',
     },
     pressed: { backgroundColor: appearance.cardActive },
     dim: { opacity: 0.45 },
     pending: { alignItems: 'center', gap: 8, paddingVertical: 20 },
-    card: { gap: 10, padding: 12, borderRadius: GhostexRadii.section, backgroundColor: appearance.card },
+    card: { gap: 10, padding: 12, borderRadius: GhostexUiScale.chat, backgroundColor: appearance.panel },
     alertCard: {
       padding: 12,
-      borderRadius: GhostexRadii.section,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     strong: { color: appearance.foreground, fontSize: 14, fontWeight: '600' },
     body: { color: appearance.foreground, fontSize: 13, lineHeight: 18 },

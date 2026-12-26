@@ -10,10 +10,11 @@
 import { useMemo, useRef, type ReactNode, type Ref } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Animated, Modal, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import { Animated, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GhostexStrokeWidth, SetupPalette } from '../../theme/palette';
+import Modal from './AppModal';
 import { useFoldSheetMaxHeight } from './foldAvoidance';
 import { useKeyboardTop } from './keyboard/keyboardFrame';
 import KeyboardAvoidingContainer from './keyboard/KeyboardAvoidingContainer';

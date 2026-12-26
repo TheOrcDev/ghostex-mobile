@@ -36,7 +36,9 @@
  * page colour itself, so in a pane its text stands on the colour its ink is made for.
  */
 
+import { coreText } from '../i18n/coreText';
 import { PLAIN_COMPUTER } from '../machines/computerLook';
+import { useIsFocused } from '@react-navigation/native';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
@@ -54,17 +56,18 @@ import { accountsDeepLink } from '../app/deepLinkHandler';
 import { navigationRef, openDeepLink } from '../app/deepLinks';
 import { AGENT_ICONS } from '../assets/agentIcons.generated';
 import { useWasmMaskedTexts } from '../broadcast/wasmMask';
+import { ANSWER_TOUCH, useAnswerGuard } from '../chat/native/cards/AnswerGuard';
 import BottomSheet from '../components/common/BottomSheet';
 import { NoticeCard } from '../components/common/NoticeCard';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../components/sessions/ContextMenu';
 import { FoldListFrame } from '../components/common/foldGap';
 import { measureInWindow } from '../components/common/measureInWindow';
 import { ComputerIconGlyph } from '../components/sessions/ComputerIconGlyph';
-import { MoreGlyph } from '../components/sessions/icons';
+import { CoordinatorGlyph, MoreGlyph } from '../components/sessions/icons';
 import { useLaptopFold } from '../components/common/verticalBar/laptopFold';
 import { NO_BAR_INSETS } from '../components/common/verticalBar/layout';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
-import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId } from '../contract/mobileSummary';
 import { NotificationsCopy } from '../copy';
 import { ActivityLogCopy } from '../copy/activityLog';
 import { useInventoryStore } from '../inventory/store';
@@ -204,12 +207,18 @@ function questionKeys(inbox: AttentionInbox): Set<string> {
   return new Set(inbox.needsYou.filter((row) => row.kind === 'question').map((row) => row.key));
 }
 
-/** The agent's own logo when the row names one the phone draws, else the kind's icon (as the desktop's tile). */
+/** The coordinator icon for a coordinator's row, the agent's own logo when the row names one the phone draws, else the kind's icon (as the desktop's tile). */
 function TileIcon({ row, appearance }: { row: PanelRow; appearance: Appearance }) {
+  const coordinator = useInventoryStore((state) =>
+    state.inventoriesByMachineId[row.machineId]?.summary?.sessions.some(
+      (session) => session.sessionId === row.sessionId && session.isCoordinator && !session.isChief,
+    ),
+  );
+  if (coordinator === true) return <CoordinatorGlyph size={18} color={appearance.foreground} />;
   const iconId = row.agentName.length > 0 ? resolveAgentIconId(undefined, row.agentName) : null;
   const Icon = iconId !== null && (iconId !== 'terminal' || row.agentName === 'terminal') ? AGENT_ICONS[iconId] : null;
   if (Icon !== undefined && Icon !== null && iconId !== null) {
-    return <Icon size={18} color={agentIconTint(iconId)} />;
+    return <Icon size={18} color={agentIconColor(iconId, appearance.light, appearance.foreground)} />;
   }
   return <PanelGlyph name={feedKindGlyph(row.kind)} size={18} color={colorWithOpacity(appearance.foreground, 84)} />;
 }
@@ -261,7 +270,7 @@ function RowContent({
       ? row.subtitle
       : null;
   const rawTitle = feedRowTitle(row);
-  const rawBody = row.body ?? '';
+  const rawBody = notificationBody(row);
   const rawSubtitle = subtitle ?? '';
   const maskInputs = useMemo(() => [rawTitle, rawBody, rawSubtitle], [rawBody, rawSubtitle, rawTitle]);
   const maskText = useWasmMaskedTexts(maskInputs, { chat: true });
@@ -334,10 +343,16 @@ function RowContent({
 }
 
 /** What the card shows, in its order, with the read state in words (VoiceOver hears no colour). */
+function notificationBody(row: PanelRow): string {
+  const body = row.body ?? '';
+  return row.kind === 'sendFailed' || body.startsWith('A message has waited ') ? coreText(body) : body;
+}
+
 function rowLabel(row: PanelRow, now: number, maskText: (value: string) => string = (value) => value): string {
   const parts = [row.read ? null : NotificationsCopy.rowUnread, `${maskText(feedRowTitle(row))}.`];
   if (row.machineLabel !== null) parts.push(`${row.machineLabel}.`);
-  if ((row.body ?? '').length > 0) parts.push(sentence(maskText(row.body ?? '')));
+  const body = notificationBody(row);
+  if (body.length > 0) parts.push(sentence(maskText(body)));
   parts.push(sentence(maskText(feedRowMeta(row))));
   const time = feedRelativeTime(row.createdAt, now);
   if (time.length > 0) parts.push(`${time}.`);
@@ -390,6 +405,7 @@ const Row = memo(function Row({
   appearance,
   ink,
   held,
+  place,
   onOpen,
   onCheck,
   onMenu,
@@ -400,6 +416,8 @@ const Row = memo(function Row({
   appearance: Appearance;
   ink: RowInk;
   held: boolean;
+  /** Where the card stands in the list, for one with Remove while the list is in sight; null for every other. */
+  place: string | null;
   onOpen: (row: PanelRow) => void;
   onCheck: (row: PanelRow) => void;
   onMenu: (row: PanelRow, frame: MenuAnchor) => void;
@@ -410,10 +428,12 @@ const Row = memo(function Row({
   const accent = accentOf(row);
   const check = feedRowCanBeDone(row);
   const labelInputs = useMemo(
-    () => [feedRowTitle(row), row.body ?? '', feedRowMeta(row), row.removeDevice?.name ?? ''],
+    () => [feedRowTitle(row), notificationBody(row), feedRowMeta(row), row.removeDevice?.name ?? ''],
     [row],
   );
   const maskText = useWasmMaskedTexts(labelInputs, { chat: true });
+  // With its place: once the list has moved, another card may stand under the finger.
+  const guard = useAnswerGuard(row.key, [row.removeDevice?.id ?? '', place ?? ''], place !== null);
   return (
     <Pressable
       ref={ref}
@@ -442,7 +462,7 @@ const Row = memo(function Row({
               backgroundColor: colorWithOpacity(accent, ROW_WASH_OPACITY),
               borderColor: colorWithOpacity(accent, 30),
             }
-          : [styles.rowRead, { backgroundColor: appearance.card, borderColor: appearance.border }],
+          : [styles.rowRead, { backgroundColor: appearance.panel, borderColor: 'transparent' }],
         (pressed || held) && { backgroundColor: appearance.cardActive, opacity: 1 },
       ]}
     >
@@ -456,6 +476,7 @@ const Row = memo(function Row({
           <View style={styles.cardButtons}>
             {row.removeDevice !== undefined ? (
               <Pressable
+                {...ANSWER_TOUCH}
                 accessibilityRole="button"
                 accessibilityLabel={NotificationsCopy.feed.removeDeviceLabel(
                   maskText(row.removeDevice.name),
@@ -463,7 +484,7 @@ const Row = memo(function Row({
                 )}
                 testID={`attention-row-remove-${row.id}`}
                 hitSlop={6}
-                onPress={() => onRemove(row)}
+                onPress={guard.press(() => onRemove(row))}
                 style={({ pressed }) => [
                   styles.cardTextButton,
                   { backgroundColor: colorWithOpacity(appearance.foreground, pressed ? 20 : 10) },
@@ -934,21 +955,30 @@ export default function AttentionList({
   ].filter((section) => section.data.length > 0);
 
   const heldKey = menu?.row.key ?? null;
+  const inSight = useIsFocused();
+  // What stands above the unread and above the read cards; a change of it moves them.
+  const aboveUnread = [notices.length, panel.offlineNotice, failed].join(':');
+  const aboveRead = `${aboveUnread}:${panel.unread.length}`;
   const renderItem = useCallback(
-    ({ item }: SectionListRenderItemInfo<PanelRow, Section>) => (
+    ({ item, index, section }: SectionListRenderItemInfo<PanelRow, Section>) => (
       <Row
         row={item}
         now={now}
         appearance={appearance}
         ink={item.read ? inks.plain : inks.emphasis}
         held={heldKey === item.key}
+        place={
+          item.removeDevice !== undefined && inSight
+            ? `${index}:${section.key === 'read' ? aboveRead : aboveUnread}`
+            : null
+        }
         onOpen={open}
         onCheck={check}
         onMenu={showMenu}
         onRemove={remove}
       />
     ),
-    [now, appearance, inks, heldKey, open, check, showMenu, remove],
+    [now, appearance, inks, heldKey, inSight, aboveUnread, aboveRead, open, check, showMenu, remove],
   );
   const renderSectionHeader = useCallback(
     ({ section }: { section: SectionListData<PanelRow, Section> }) => (

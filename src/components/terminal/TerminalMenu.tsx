@@ -1,7 +1,7 @@
 /**
  * The terminal screen's single header menu (⋯): the `phoneTerminal` spot of the one session menu
  * (packages/gx-core/src/sidebar_menu/layout.rs, read from the chat core by session-menu/layout.ts), filled with this
- * screen's own rows (Rename, Search Conversation, Sleep, Fork, the project's Files, Changes and Beads,
+ * screen's own rows (Rename, Find, Sleep, Fork, the project's Files, Changes and Beads,
  * Send & Attach File, New Terminal, Settings, Disconnect, Kill Session…) and with the rows it shares with the
  * long-press session menu (Coordinator, Mark Thread Done, Copy, Tag As, Link to, Postpone By, Close…), which
  * screens/sessions-screen/sidebar-menus.ts builds for the session on screen.
@@ -19,7 +19,12 @@
 import { useEffect, useState } from 'react';
 
 import type { GhostexSession } from '../../contract/mobileSummary';
+import {
+  prefetchCoordinatorDetails,
+  prefetchCoordinatorPlaybook,
+} from '../../coordinators/coordinatorCache';
 import { useInventoryStore } from '../../inventory/store';
+import { machineRecordFor } from '../../screens/terminal-screen/session-lookups';
 import {
   assembleSessionMenu,
   entryDanger,
@@ -56,7 +61,6 @@ export type TerminalMenuActionId =
   | 'newTerminal'
   | 'settings'
   | 'disconnect'
-  | 'killSession'
   | 'skills';
 
 export type TerminalMenuProps = {
@@ -92,7 +96,7 @@ export type TerminalMenuProps = {
   skillsEnabled: boolean;
   onSelect: (id: TerminalMenuActionId) => void;
   /**
-   * A row shared with the long-press menu, with the computer and session it was built for
+   * A row shared with the long-press menu, or Kill Session, with the computer and session it was built for
    * (screens/terminal-screen/use-session-menu-runner.tsx).
    */
   onSessionCommand: (command: SidebarMenuCommand, target: { machineId: string; sessionId: string }) => void;
@@ -132,7 +136,6 @@ const OWN_ACTIONS: Readonly<Record<string, TerminalMenuActionId>> = {
   newTerminal: 'newTerminal',
   terminalSettings: 'settings',
   disconnect: 'disconnect',
-  killSession: 'killSession',
 };
 
 /** The places shared with the long-press menu, filled for the session (`sessionMenuPlaces`). */
@@ -172,15 +175,19 @@ function terminalMenu(props: TerminalMenuProps, layout: SessionMenuLayout): Side
     agentActionsEnabled && session !== null && machineId !== null
       ? sessionMenuPlaces(sessionMenuInputFromSummary(summary, session), layout)
       : null;
-  const own = (id: string, options: { alt?: boolean; disabled?: boolean } = {}): SidebarMenuItem[] => {
+  const own = (
+    id: string,
+    options: { alt?: boolean; disabled?: boolean; command?: SidebarMenuCommand } = {},
+  ): SidebarMenuItem[] => {
     const action = OWN_ACTIONS[id];
-    if (action === undefined) return [];
+    const command = options.command ?? (action === undefined ? undefined : { type: 'host' as const, action });
+    if (command === undefined) return [];
     const alt = options.alt === true;
     return [
       {
         label: entryLabel(layout, id, alt),
         icon: entryIcon(layout, id, alt),
-        command: { type: 'host', action },
+        command,
         checked: false,
         disabled: options.disabled === true,
         ...(entryDanger(layout, id) ? { danger: true as const } : {}),
@@ -227,7 +234,10 @@ function terminalMenu(props: TerminalMenuProps, layout: SessionMenuLayout): Side
       case 'disconnect':
         return own(id, { disabled: !disconnectEnabled });
       case 'killSession':
-        return killSessionEnabled ? own(id) : [];
+        // It names its session: the menu follows the selected one, and "Are you sure?" must not pass to the next.
+        return killSessionEnabled && session !== null && machineId !== null
+          ? own(id, { command: { type: 'killSession', target: { machineId, sessionId: session.sessionId } } })
+          : [];
       default:
         return [];
     }
@@ -241,16 +251,76 @@ export default function TerminalMenu(props: TerminalMenuProps) {
   const layout = useSessionMenuLayout();
   // The submenus opened so far (Coordinator, Copy, More…), each a page of the same card.
   const [menuPath, setMenuPath] = useState<readonly string[]>([]);
+  const sessionProjectId = props.session?.projectId ?? null;
+  const sessionSessionId = props.session?.sessionId ?? null;
+  const sessionGlobalRef = props.session?.globalRef ?? null;
+  const sessionIsCoordinator = props.session?.isCoordinator === true;
+  const sessionIsChief = props.session?.isChief === true;
   useEffect(() => {
-    if (!visible) setMenuPath([]);
-  }, [visible]);
+    if (!visible) {
+      setMenuPath([]);
+      return;
+    }
+    if (
+      props.machineId !== null &&
+      sessionProjectId !== null &&
+      sessionSessionId !== null &&
+      sessionGlobalRef !== null &&
+      (sessionIsCoordinator || sessionIsChief)
+    ) {
+      const target = machineRecordFor(props.machineId);
+      if (target !== null) {
+        prefetchCoordinatorDetails(target, {
+          projectId: sessionProjectId,
+          sessionId: sessionSessionId,
+          globalRef: sessionGlobalRef,
+        });
+      }
+    }
+  }, [
+    visible,
+    props.machineId,
+    sessionProjectId,
+    sessionSessionId,
+    sessionGlobalRef,
+    sessionIsCoordinator,
+    sessionIsChief,
+  ]);
 
   const view = sidebarMenuView(
     terminalMenu(props, layout),
     menuPath,
     {
-      openPath: setMenuPath,
+      openPath: (next) => {
+        if (
+          props.session !== null &&
+          props.machineId !== null &&
+          props.session.isCoordinator &&
+          next.length > 0 &&
+          next[next.length - 1] === entryLabel(layout, 'coordinator')
+        ) {
+          const target = machineRecordFor(props.machineId);
+          if (target !== null) {
+            prefetchCoordinatorPlaybook(target, props.session.projectId);
+            prefetchCoordinatorDetails(
+              target,
+              {
+                projectId: props.session.projectId,
+                sessionId: props.session.sessionId,
+                globalRef: props.session.globalRef,
+              },
+              { includeStandingRules: true },
+            );
+          }
+        }
+        setMenuPath(next);
+      },
       run: (command) => {
+        // The session the row asked about, from the command itself.
+        if (command.type === 'killSession') {
+          onSessionCommand(command, command.target);
+          return;
+        }
         if (command.type === 'host') onSelect(command.action as TerminalMenuActionId);
         else if (props.session !== null && props.machineId !== null) {
           onSessionCommand(command, { machineId: props.machineId, sessionId: props.session.sessionId });

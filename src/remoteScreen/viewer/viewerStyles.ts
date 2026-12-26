@@ -99,13 +99,4 @@ export const viewerStyles = StyleSheet.create({
   legacyTopBar: { position: 'absolute', flexDirection: 'row', justifyContent: 'space-between', zIndex: 20 },
   legacyPill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.55)' },
   legacyPillText: { color: '#fff', fontSize: 14, fontWeight: '600' },
-  toast: {
-    position: 'absolute',
-    alignSelf: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.78)',
-    zIndex: 25,
-  },
 });

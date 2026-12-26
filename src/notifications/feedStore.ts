@@ -53,7 +53,7 @@ import {
   sessionDeepLink,
 } from '../app/deepLinkHandler';
 import { openDeepLink, personNavigations, setSessionOpenedMarker, tapOpens } from '../app/deepLinks';
-import { chatMachineLink } from '../chat/rust/machine-link';
+import { chatMachineLink, onChatLinkHandshake } from '../chat/rust/machine-link';
 import { hasQuestion } from '../contract/mobileSummary';
 import { useInventoryStore } from '../inventory/store';
 import { enabledMachines, machineDisplayLabel, useMachinesStore, type MachineRecord } from '../machines/store';
@@ -772,6 +772,7 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
       : undefined;
   const openSessionId = push.openSessionId ?? row?.openSessionId;
   const screenTarget = row?.screenTarget ?? push.screenTarget;
+  const inboxItem = row?.inboxItem ?? push.inboxItem;
   return {
     machineId,
     sessionId: push.sessionId,
@@ -779,6 +780,7 @@ function pushHostEvent(push: PushEvent): HostEvent | null {
     eventId: push.notificationId,
     occurredAt: row?.createdAt ?? new Date().toISOString(),
     ...(row?.awaitingApproval === true ? { awaitingApproval: true } : {}),
+    ...(inboxItem !== undefined ? { coordinatorAsk: true, inboxItem } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
     ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
@@ -1567,7 +1569,9 @@ function openTapped(data: Partial<NotificationData>): void {
   else if (screenTargetUrl !== null) openDeepLink(screenTargetUrl, current);
   else if (typeof data.url === 'string' && !hasRemoteScreenUrl) openDeepLink(data.url, current, opening);
   else if (isAccount) openDeepLink(accountsDeepLink(machineId), current);
-  else if (data.kind === 'needsInput' && opening !== undefined) {
+  else if (data.inboxItem !== undefined) {
+    openDeepLink(sessionDeepLink({ machineId, sessionId, view: 'question', item: data.inboxItem }), current, opening);
+  } else if (data.kind === 'needsInput' && opening !== undefined) {
     whenComputersLoaded(() => void openWaitingPush(machineId, sessionId, current, opening));
   } else openDeepLink(sessionDeepLink({ machineId, sessionId }), current, opening);
   if (notificationId !== undefined && notificationId.length > 0) {
@@ -1697,4 +1701,9 @@ export function initAttentionNotifications(): void {
     void refreshNotificationPermission();
   });
   source.start();
+  // As the app opens, the first read can meet a link that is not up yet. The next one would be half a minute away, and
+  // until then the computer counts as out of reach and its Inbox stays unread.
+  onChatLinkHandshake(({ id }) => {
+    if (feedMachines().some((machine) => machine.id === id)) void source.refresh(id);
+  });
 }

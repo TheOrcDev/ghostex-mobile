@@ -16,7 +16,7 @@ import type { RootStackParamList } from '../../../navigation/types';
 import { removeAgentsHubSkill, type HubSkill } from '../../../settings/agentsHub';
 import { useAppearance } from '../../../theme/useAppearance';
 import { SettingsSection } from '../SectionBoundary';
-import { Caption, SectionHeader } from '../SettingsControls';
+import { Caption, SectionHeader, SettingsGroup } from '../SettingsControls';
 import {
   AgentLogo,
   agentNamed,
@@ -95,36 +95,38 @@ export function AllSkillsView() {
       {groups.map((group) => (
         <SettingsSection key={group.scope} name={`settings:agentsHub:skills:${group.scope}`}>
           <SectionHeader title={`${groupTitle(group.scope)} · ${group.skills.length}`} />
-          {group.skills.map((skill) => (
-            <HubRow
-              key={skill.name}
-              title={skill.name}
-              description={skillSubtitle(skill, hub.agents)}
-              chevron
-              onPress={() => open({ kind: 'skill', name: skill.name })}
-              onLongPress={() =>
-                setMenu({
-                  title: skill.name,
-                  subtitle: skill.skillFile,
-                  items: [
-                    { key: 'copy', label: AgentsHubCopy.copyPath, onPress: () => copyPath(skill.skillFile) },
-                    ...(skill.ghostex
-                      ? []
-                      : [
-                          {
-                            key: 'remove',
-                            label: AgentsHubCopy.remove,
-                            detail: AgentsHubCopy.removeDetail,
-                            destructive: true,
-                            confirm: true,
-                            onPress: () => void remove(skill),
-                          },
-                        ]),
-                  ],
-                })
-              }
-            />
-          ))}
+          <SettingsGroup>
+            {group.skills.map((skill) => (
+              <HubRow
+                key={skill.name}
+                title={skill.name}
+                description={skillSubtitle(skill, hub.agents)}
+                chevron
+                onPress={() => open({ kind: 'skill', name: skill.name })}
+                onLongPress={() =>
+                  setMenu({
+                    title: skill.name,
+                    subtitle: skill.skillFile,
+                    items: [
+                      { key: 'copy', label: AgentsHubCopy.copyPath, onPress: () => copyPath(skill.skillFile) },
+                      ...(skill.ghostex
+                        ? []
+                        : [
+                            {
+                              key: 'remove',
+                              label: AgentsHubCopy.remove,
+                              detail: AgentsHubCopy.removeDetail,
+                              destructive: true,
+                              confirm: true,
+                              onPress: () => void remove(skill),
+                            },
+                          ]),
+                    ],
+                  })
+                }
+              />
+            ))}
+          </SettingsGroup>
         </SettingsSection>
       ))}
       {skills.length === 0 ? <Caption>{AgentsHubCopy.noSkillsFound}</Caption> : null}
@@ -141,23 +143,25 @@ export function FoldersView() {
     <>
       <ViewTitle title={AgentsHubCopy.folderFiles(folders.length)} detail={projectName} />
       <SettingsSection name="settings:agentsHub:folders">
-        {folders.map((file) => (
-          <HubRow
-            key={file.path}
-            title={`${file.folder}/${file.name}`}
-            description={`${AgentsHubCopy.onlyFolder(file.folder)} · ${readersLine(file.readers, hub.agents)}`}
-            chevron
-            onPress={() =>
-              open({
-                kind: 'editor',
-                path: file.path,
-                title: `${file.folder}/${file.name}`,
-                strip: readThisLine(file.readers, hub.agents, file.folder),
-              })
-            }
-            onLongPress={() => setMenu(pathMenu(file.name, file.path))}
-          />
-        ))}
+        <SettingsGroup>
+          {folders.map((file) => (
+            <HubRow
+              key={file.path}
+              title={`${file.folder}/${file.name}`}
+              description={`${AgentsHubCopy.onlyFolder(file.folder)} · ${readersLine(file.readers, hub.agents)}`}
+              chevron
+              onPress={() =>
+                open({
+                  kind: 'editor',
+                  path: file.path,
+                  title: `${file.folder}/${file.name}`,
+                  strip: readThisLine(file.readers, hub.agents, file.folder),
+                })
+              }
+              onLongPress={() => setMenu(pathMenu(file.name, file.path))}
+            />
+          ))}
+        </SettingsGroup>
       </SettingsSection>
       <MenuSheet menu={menu} onClose={() => setMenu(null)} />
     </>
@@ -174,17 +178,21 @@ export function BuiltInView({ agentId }: { agentId: string }) {
     <>
       <ViewTitle title={name} detail={AgentsHubCopy.builtInDetail} />
       <SettingsSection name="settings:agentsHub:builtIn:list">
-        {(entry?.skills ?? []).map((skill) => (
-          <HubRow
-            key={`${skill.plugin ?? ''}:${skill.name}`}
-            title={skill.name}
-            description={skill.description || undefined}
-            value={skill.plugin ?? undefined}
-            chevron={skill.skillFile.length > 0}
-            onPress={skill.skillFile.length > 0 ? () => view(skill.skillFile) : undefined}
-            onLongPress={skill.skillFile.length > 0 ? () => setMenu(pathMenu(skill.name, skill.skillFile)) : undefined}
-          />
-        ))}
+        <SettingsGroup>
+          {(entry?.skills ?? []).map((skill) => (
+            <HubRow
+              key={`${skill.plugin ?? ''}:${skill.name}`}
+              title={skill.name}
+              description={skill.description || undefined}
+              value={skill.plugin ?? undefined}
+              chevron={skill.skillFile.length > 0}
+              onPress={skill.skillFile.length > 0 ? () => view(skill.skillFile) : undefined}
+              onLongPress={
+                skill.skillFile.length > 0 ? () => setMenu(pathMenu(skill.name, skill.skillFile)) : undefined
+              }
+            />
+          ))}
+        </SettingsGroup>
       </SettingsSection>
       <MenuSheet menu={menu} onClose={() => setMenu(null)} />
     </>
@@ -211,96 +219,106 @@ export function MoreView() {
       <ViewTitle title={AgentsHubCopy.moreRow} />
 
       <SettingsSection name="settings:agentsHub:hooks">
-        <SectionHeader title={AgentsHubCopy.hooks} />
-        <Caption>{AgentsHubCopy.hooksDetail}</Caption>
-        {hub.hooks.yours.map((hook) => (
-          <HubRow
-            key={`${hook.agentId}:${hook.event}:${hook.command}:${hook.path}`}
-            lead={logo(hook.agentId)}
-            title={hook.event}
-            description={`${agentNamed(agents, hook.agentId)} · ${hook.command}`}
-            chevron
-            onPress={() => open({ kind: 'editor', path: hook.path, title: fileName(hook.path), strip: null })}
-            onLongPress={() => setMenu(pathMenu(hook.event, hook.path))}
-          />
-        ))}
-        {hub.hooks.yours.length === 0 ? <Caption>{AgentsHubCopy.noHooks}</Caption> : null}
-        {hub.hooks.ghostex.length > 0 ? (
-          <HubRow
-            title={AgentsHubCopy.ghostexHooks}
-            description={
-              needing.length > 0
-                ? AgentsHubCopy.ghostexHooksNeed(joinNames(needing.map((entry) => agentNamed(agents, entry.agentId))))
-                : AgentsHubCopy.ghostexHooksWorking(working)
-            }
-          />
+        <SectionHeader title={AgentsHubCopy.hooks} help={AgentsHubCopy.hooksDetail} />
+        {hub.hooks.yours.length > 0 || hub.hooks.ghostex.length > 0 ? (
+          <SettingsGroup>
+            {hub.hooks.yours.map((hook) => (
+              <HubRow
+                key={`${hook.agentId}:${hook.event}:${hook.command}:${hook.path}`}
+                lead={logo(hook.agentId)}
+                title={hook.event}
+                description={`${agentNamed(agents, hook.agentId)} · ${hook.command}`}
+                chevron
+                onPress={() => open({ kind: 'editor', path: hook.path, title: fileName(hook.path), strip: null })}
+                onLongPress={() => setMenu(pathMenu(hook.event, hook.path))}
+              />
+            ))}
+            {hub.hooks.ghostex.length > 0 ? (
+              <HubRow
+                title={AgentsHubCopy.ghostexHooks}
+                description={
+                  needing.length > 0
+                    ? AgentsHubCopy.ghostexHooksNeed(
+                        joinNames(needing.map((entry) => agentNamed(agents, entry.agentId))),
+                      )
+                    : AgentsHubCopy.ghostexHooksWorking(working)
+                }
+              />
+            ) : null}
+          </SettingsGroup>
         ) : null}
+        {hub.hooks.yours.length === 0 ? <Caption>{AgentsHubCopy.noHooks}</Caption> : null}
       </SettingsSection>
 
       <SettingsSection name="settings:agentsHub:commands">
         <SectionHeader title={AgentsHubCopy.subagents} />
-        {hub.commands.map((command) => (
-          <HubRow
-            key={`${command.agentId}:${command.kind}:${command.name}:${command.path}`}
-            lead={logo(command.agentId)}
-            title={command.kind === 'command' ? `/${command.name}` : command.name}
-            description={[
-              command.kind === 'subagent' ? AgentsHubCopy.subagent : AgentsHubCopy.command,
-              agentNamed(agents, command.agentId),
-              command.scope === 'project' ? AgentsHubCopy.thisProject : '',
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-            chevron
-            onPress={() => view(command.path)}
-            onLongPress={() => setMenu(pathMenu(command.name, command.path))}
-          />
-        ))}
+        {hub.commands.length > 0 ? (
+          <SettingsGroup>
+            {hub.commands.map((command) => (
+              <HubRow
+                key={`${command.agentId}:${command.kind}:${command.name}:${command.path}`}
+                lead={logo(command.agentId)}
+                title={command.kind === 'command' ? `/${command.name}` : command.name}
+                description={[
+                  command.kind === 'subagent' ? AgentsHubCopy.subagent : AgentsHubCopy.command,
+                  agentNamed(agents, command.agentId),
+                  command.scope === 'project' ? AgentsHubCopy.thisProject : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                chevron
+                onPress={() => view(command.path)}
+                onLongPress={() => setMenu(pathMenu(command.name, command.path))}
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
         {hub.commands.length === 0 ? <Caption>{AgentsHubCopy.noSubagents}</Caption> : null}
       </SettingsSection>
 
       <SettingsSection name="settings:agentsHub:settingsFiles">
-        <SectionHeader title={AgentsHubCopy.settingsFiles} />
-        <Caption>{AgentsHubCopy.settingsFilesDetail}</Caption>
-        {ownFiles.map((file) => (
-          <HubRow
-            key={file.path}
-            lead={logo(file.agentId)}
-            title={file.name}
-            description={agentNamed(agents, file.agentId)}
-            chevron
-            onPress={() => open({ kind: 'editor', path: file.path, title: file.name, strip: null })}
-            onLongPress={() => setMenu(pathMenu(file.name, file.path))}
-          />
-        ))}
-        {internal.length > 0 ? (
-          <HubRow
-            title={AgentsHubCopy.internalFiles}
-            description={AgentsHubCopy.internalFilesDetail(
-              joinNames(
-                internal.map((file) => file.name),
-                2,
-              ),
-            )}
-            trailing={
-              <Glyph name={internalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={appearance.mutedGlyph} />
-            }
-            onPress={() => setInternalOpen((was) => !was)}
-          />
-        ) : null}
-        {internalOpen
-          ? internal.map((file) => (
-              <HubRow
-                key={file.path}
-                lead={logo(file.agentId)}
-                title={file.name}
-                description={agentNamed(agents, file.agentId)}
-                chevron
-                onPress={() => view(file.path)}
-                onLongPress={() => setMenu(pathMenu(file.name, file.path))}
-              />
-            ))
-          : null}
+        <SectionHeader title={AgentsHubCopy.settingsFiles} help={AgentsHubCopy.settingsFilesDetail} />
+        <SettingsGroup>
+          {ownFiles.map((file) => (
+            <HubRow
+              key={file.path}
+              lead={logo(file.agentId)}
+              title={file.name}
+              description={agentNamed(agents, file.agentId)}
+              chevron
+              onPress={() => open({ kind: 'editor', path: file.path, title: file.name, strip: null })}
+              onLongPress={() => setMenu(pathMenu(file.name, file.path))}
+            />
+          ))}
+          {internal.length > 0 ? (
+            <HubRow
+              title={AgentsHubCopy.internalFiles}
+              description={AgentsHubCopy.internalFilesDetail(
+                joinNames(
+                  internal.map((file) => file.name),
+                  2,
+                ),
+              )}
+              trailing={
+                <Glyph name={internalOpen ? 'chevron-up' : 'chevron-down'} size={18} color={appearance.mutedGlyph} />
+              }
+              onPress={() => setInternalOpen((was) => !was)}
+            />
+          ) : null}
+          {internalOpen
+            ? internal.map((file) => (
+                <HubRow
+                  key={file.path}
+                  lead={logo(file.agentId)}
+                  title={file.name}
+                  description={agentNamed(agents, file.agentId)}
+                  chevron
+                  onPress={() => view(file.path)}
+                  onLongPress={() => setMenu(pathMenu(file.name, file.path))}
+                />
+              ))
+            : null}
+        </SettingsGroup>
       </SettingsSection>
 
       <SettingsSection name="settings:agentsHub:connectors">

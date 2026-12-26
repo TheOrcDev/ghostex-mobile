@@ -142,10 +142,17 @@ export function computerLook(facts: ComputerIconFacts): ComputerLook {
 
 /** The phone's machine whose gxserver said it is `serverId`, or '' when none did. */
 export function useMachineIdOfServer(serverId: string): string {
-  return useComputerIconsStore((state) => {
-    if (serverId.length === 0) return '';
-    return Object.keys(state.facts).find((machineId) => state.facts[machineId].serverId === serverId) ?? '';
-  });
+  return useComputerIconsStore((state) => machineIdIn(state.facts, serverId));
+}
+
+/** The same, asked once. */
+export function machineIdOfServer(serverId: string): string {
+  return machineIdIn(useComputerIconsStore.getState().facts, serverId);
+}
+
+function machineIdIn(facts: ComputerIconsState['facts'], serverId: string): string {
+  if (serverId.length === 0) return '';
+  return Object.keys(facts).find((machineId) => facts[machineId].serverId === serverId) ?? '';
 }
 
 /** How the computer `machineId` looks: its own icon with its letters, else the plain computer. */

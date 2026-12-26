@@ -72,7 +72,8 @@ function* sourceFiles(path) {
 }
 
 function extract() {
-  const found = new Set(LOWER_CASE_WORDS);
+  // The chat core's words the phone draws (src/i18n/coreText.ts) are in no phone source: they are listed.
+  const found = new Set([...LOWER_CASE_WORDS, ...JSON.parse(readFileSync(join(root, 'src/i18n/core-strings.json'), 'utf8'))]);
   for (const source of SOURCES) {
     for (const file of sourceFiles(source)) {
       const text = readFileSync(join(root, file), 'utf8');

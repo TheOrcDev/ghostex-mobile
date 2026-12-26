@@ -36,7 +36,7 @@ function same(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /** Whether two words are at most one edit apart (a letter added, dropped, changed, or two neighbours swapped). */
-function withinOneEdit(a: readonly string[], b: readonly string[]): boolean {
+export function withinOneEdit(a: readonly string[], b: readonly string[]): boolean {
   if (same(a, b)) return true;
   const [short, long] = a.length <= b.length ? [a, b] : [b, a];
   if (long.length - short.length > 1) return false;

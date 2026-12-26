@@ -24,6 +24,7 @@ import { lookupMachineTarget, sendMobileClientEvent } from './recordEvent';
 
 export type MobileConnectFailureReason =
   | 'timeout'
+  | 'dropped'
   | 'unreachable'
   | 'auth_failed'
   | 'ssh_failed'
@@ -58,6 +59,8 @@ export function connectFailureReason(
   switch (code) {
     case 'timeout':
       return 'timeout';
+    case 'connectionDropped':
+      return 'dropped';
     case 'noRoute':
       return transport === 'tailcat' ? 'relay_failed' : 'unreachable';
     case 'authFailed':
@@ -106,6 +109,7 @@ async function restore(): Promise<void> {
 
 const connectFailureReasonNames = new Set<string>([
   'timeout',
+  'dropped',
   'unreachable',
   'auth_failed',
   'ssh_failed',

@@ -12,7 +12,7 @@ import type { SpeechVoice, SpeechVoices } from '../../../modules/ghostex-native/
 import { useSettingsStore } from '../../settings/store';
 import { previewReadAloudVoice, readAloudVoices } from '../../voice/readAloud';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, ChoiceRow, NoticeCard, SectionHeader, SettingsScreenLayout } from './SettingsControls';
+import { Caption, ChoiceRow, NoticeCard, SectionHeader, SettingsGroup, SettingsScreenLayout } from './SettingsControls';
 
 /** The short name a voice goes by within its language: Google's `en-us-x-iob-local` is "iob". */
 export function voiceVariant(voice: SpeechVoice): string {
@@ -124,18 +124,23 @@ export default function ReadAloudVoicePage() {
   return (
     <SettingsScreenLayout>
       <SettingsSection name="settings:readAloudVoice:default">
-        <ChoiceRow label="Phone's default voice" selected={selected === ''} onPress={() => choose('')} />
-        <Caption>{phoneVoiceSettings().defaultVoice}</Caption>
+        <SettingsGroup>
+          <ChoiceRow
+            label="Phone's default voice"
+            help={[
+              phoneVoiceSettings().defaultVoice,
+              'Picking a voice says a sentence with it. A voice marked online needs a connection; one that needs a download gets it the first time it speaks.',
+            ]}
+            selected={selected === ''}
+            onPress={() => choose('')}
+          />
+        </SettingsGroup>
       </SettingsSection>
       {[...byLocale.entries()].map(([locale, voices]) => (
         <SettingsSection key={locale} name={`settings:readAloudVoice:${locale}`}>
           <VoiceGroup title={locale} voices={voices} selected={selected} onChoose={choose} />
         </SettingsSection>
       ))}
-      <Caption>
-        Picking a voice says a sentence with it. A voice marked online needs a connection; one that needs a download is
-        fetched the first time it speaks.
-      </Caption>
     </SettingsScreenLayout>
   );
 }
@@ -154,14 +159,16 @@ function VoiceGroup({
   return (
     <>
       <SectionHeader title={title} />
-      {voices.map((voice) => (
-        <ChoiceRow
-          key={voice.name}
-          label={voiceLabel(voice)}
-          selected={selected === voice.name}
-          onPress={() => onChoose(voice.name)}
-        />
-      ))}
+      <SettingsGroup>
+        {voices.map((voice) => (
+          <ChoiceRow
+            key={voice.name}
+            label={voiceLabel(voice)}
+            selected={selected === voice.name}
+            onPress={() => onChoose(voice.name)}
+          />
+        ))}
+      </SettingsGroup>
     </>
   );
 }

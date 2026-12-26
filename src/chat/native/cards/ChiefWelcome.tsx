@@ -9,11 +9,12 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, AppState, Easing, Pressable, Text, View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
 
 import type { ChiefWelcome as ChiefWelcomeCard, ChiefWelcomePrompt } from '../../rust/document';
 import type { RustChat } from '../../rust/useRustChat';
+import { useChatShown } from '../chatShown';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { GHOST_ARMS, GHOST_BODY, GHOST_EYES } from './chiefGhost';
@@ -37,29 +38,90 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-/** The wave's arm frame and the blink's eyes at `ms` into their beats (the desktop's timings). */
-function frames(ms: number): { arm: number; eyes: keyof typeof GHOST_EYES } {
-  const wave = (ms % 4000) / 4000;
-  const phase = Math.floor(wave / 0.1);
-  const within = (wave / 0.1) % 1;
-  const swing = phase === 0 || phase === 2 ? within : phase === 1 || phase === 3 ? 1 - within : 0;
-  const blink = (ms % 4600) / 4600;
-  const eyes = blink < 0.9 ? 'open' : blink < 0.92 || blink >= 0.97 ? 'half' : 'closed';
-  return { arm: Math.min(3, Math.round(swing * 3)), eyes };
+function useAppActive(): boolean {
+  const [active, setActive] = useState(() => AppState.currentState === 'active');
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setActive(state === 'active'));
+    return () => subscription.remove();
+  }, []);
+  return active;
 }
 
+/**
+ * Discrete arm keyframes matching the desktop's 4000 ms wave beat: two swings across 0..1600 ms,
+ * then resting at arm 0 for 2534 ms until the next swing starts at 4067 ms.
+ */
+const WAVE_INITIAL_DELAY_MS = 67;
+const WAVE_STEPS: readonly (readonly [arm: number, holdMs: number])[] = [
+  [1, 133],
+  [2, 133],
+  [3, 134],
+  [2, 133],
+  [1, 133],
+  [0, 134],
+  [1, 133],
+  [2, 133],
+  [3, 134],
+  [2, 133],
+  [1, 133],
+  [0, 2534],
+];
+
+/** Discrete eye keyframes matching the desktop's 4600 ms blink beat (4140 ms open, 460 ms blink). */
+const BLINK_STEPS: readonly (readonly [eyes: keyof typeof GHOST_EYES, holdMs: number])[] = [
+  ['open', 4140],
+  ['half', 92],
+  ['closed', 230],
+  ['half', 138],
+];
+
 function Ghost({ size }: { size: number }) {
-  const still = useReducedMotion();
-  const [clock, setClock] = useState(0);
+  const reducedMotion = useReducedMotion();
+  const shown = useChatShown();
+  const appActive = useAppActive();
+  const animate = shown && appActive && !reducedMotion;
+  const [arm, setArm] = useState(0);
+  const [eyes, setEyes] = useState<keyof typeof GHOST_EYES>('open');
   const lift = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    if (still) {
-      setClock(0);
+    if (!animate) {
+      setArm(0);
+      setEyes('open');
       lift.setValue(0);
-      return;
+      return undefined;
     }
-    const started = Date.now();
-    const timer = setInterval(() => setClock(Date.now() - started), 90);
+    let cancelled = false;
+    let waveTimer: ReturnType<typeof setTimeout> | null = null;
+    let blinkTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleWave = (index: number) => {
+      const [nextArm, holdMs] = WAVE_STEPS[index];
+      setArm(nextArm);
+      waveTimer = setTimeout(() => {
+        if (!cancelled) {
+          scheduleWave((index + 1) % WAVE_STEPS.length);
+        }
+      }, holdMs);
+    };
+    const scheduleBlink = (index: number) => {
+      const [nextEyes, holdMs] = BLINK_STEPS[index];
+      setEyes(nextEyes);
+      blinkTimer = setTimeout(() => {
+        if (!cancelled) {
+          scheduleBlink((index + 1) % BLINK_STEPS.length);
+        }
+      }, holdMs);
+    };
+    waveTimer = setTimeout(() => {
+      if (!cancelled) {
+        scheduleWave(0);
+      }
+    }, WAVE_INITIAL_DELAY_MS);
+    blinkTimer = setTimeout(() => {
+      if (!cancelled) {
+        scheduleBlink(1);
+      }
+    }, BLINK_STEPS[0][1]);
+    lift.setValue(0);
     const float = Animated.loop(
       Animated.sequence([
         Animated.timing(lift, { toValue: 1, duration: 1700, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
@@ -68,11 +130,12 @@ function Ghost({ size }: { size: number }) {
     );
     float.start();
     return () => {
-      clearInterval(timer);
+      cancelled = true;
+      if (waveTimer !== null) clearTimeout(waveTimer);
+      if (blinkTimer !== null) clearTimeout(blinkTimer);
       float.stop();
     };
-  }, [still, lift]);
-  const { arm, eyes } = frames(clock);
+  }, [animate, lift]);
   const layer = { position: 'absolute' as const, top: 0, left: 0 };
   return (
     <View style={{ width: size, height: size }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

@@ -1,5 +1,5 @@
 /**
- * Every shown computer's link as the Sessions screen's notice line, the Connections sheet and Settings › Connection draw it:
+ * Every shown computer's link as the Sessions screen's notice line, the Connections sheet and Settings › Devices draw it:
  * its status, its live route, and for a problem the plain reason.
  */
 

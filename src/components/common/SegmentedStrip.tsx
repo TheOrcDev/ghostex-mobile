@@ -18,11 +18,14 @@ export default function SegmentedStrip<K extends string>({
   selected,
   onSelect,
   accessibilityLabel,
+  dense = false,
 }: {
   items: SegmentedStripItem<K>[];
   selected: K;
   onSelect: (key: K) => void;
   accessibilityLabel: string;
+  /** Narrower segments, so four short ones fit a phone's width. */
+  dense?: boolean;
 }) {
   const styles = useStyles();
   const scroll = useRef<ScrollViewInstance | null>(null);
@@ -52,6 +55,7 @@ export default function SegmentedStrip<K extends string>({
               onPress={() => onSelect(item.key)}
               style={({ pressed }) => [
                 styles.segment,
+                dense && styles.dense,
                 index > 0 && styles.divided,
                 on && styles.selected,
                 pressed && !on && styles.pressed,
@@ -79,6 +83,7 @@ const useStyles = themedStyles((t) => ({
     overflow: 'hidden',
   },
   segment: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 12 },
+  dense: { gap: 5, paddingHorizontal: 9 },
   divided: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: t.controlBorder },
   selected: { backgroundColor: t.selectedFill },
   pressed: { backgroundColor: t.pressedFill },

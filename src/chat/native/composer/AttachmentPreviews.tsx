@@ -162,14 +162,23 @@ export function AttachmentPreviews({
 /**
  * One chat box tile for a picture outside the draft (a queued message's, QueueList.tsx): the same 48pt
  * tile, loaded through the core like a transcript picture, and a tap opens the viewer on `images` at `index`.
+ * With `onRemove` it has the remove button (an answer's picture, answerPictures.tsx).
  */
-export function PictureTile({ images, index }: { images: readonly ChatImageSource[]; index: number }) {
+export function PictureTile({
+  images,
+  index,
+  onRemove,
+}: {
+  images: readonly ChatImageSource[];
+  index: number;
+  onRemove?: () => void;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const image = images[index] ?? {};
   const display = useImageDisplay(image);
   const label = typeof image.label === 'string' ? image.label : 'picture';
-  return (
+  const tile = (
     <Pressable
       onPress={() => openChatImageViewer(images as ChatImage[], index)}
       accessibilityRole="imagebutton"
@@ -184,6 +193,32 @@ export function PictureTile({ images, index }: { images: readonly ChatImageSourc
         <Glyph name="photo" size={18} color={P.muted} />
       )}
     </Pressable>
+  );
+  if (onRemove === undefined) return tile;
+  return (
+    <View style={styles.tileWrap}>
+      {tile}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Remove image"
+        hitSlop={8}
+        onPress={onRemove}
+        style={styles.remove}
+      >
+        <Glyph name="x" size={10} color={P.foreground} strokeWidth={2.4} />
+      </Pressable>
+    </View>
+  );
+}
+
+/** A picture still on its way to the computer. */
+export function SavingTile({ label }: { label: string }) {
+  const styles = useStyles();
+  const P = useTranscriptTheme();
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} style={styles.tile}>
+      <ActivityIndicator size="small" color={P.muted} />
+    </View>
   );
 }
 

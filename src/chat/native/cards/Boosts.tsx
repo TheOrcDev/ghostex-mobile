@@ -1,10 +1,10 @@
 /**
  * Boosts on the phone (gx-chat-core `extras/boosts.rs` has the user's decisions and the rules; desktop
  * `native_chat/boosts.rs`): the Boost pill at the right of the pill strip, its sheet of Boosts in Show,
- * Actions, Work and Custom tabs with every description in full, the prompt sheet a long press opens,
- * and the one-time callout above the pill. Everything is drawn from the core's
- * `boosts` key, which is null while the computer has no Boosts or they are switched off. `*` in the chat
- * box and Save as Boost come from the core (its suggestion list and its transcript menu rows).
+ * Actions, Work and Custom tabs with every description in full, and the prompt sheet a long press
+ * opens. Everything is drawn from the core's `boosts` key, which is null while the computer has no
+ * Boosts or they are switched off. `*` in the chat box and Save as Boost come from the core (its
+ * suggestion list and its transcript menu rows).
  *
  * CDXC:Boosts 2026-11-20 DECISION:
  * User (Q4253): Boosts on the phone too, over the air. Then (Q4257 to Q4261 and the Settings page):
@@ -13,6 +13,10 @@
  * takes it out; a long press shows its prompt, which Settings > Boosts on the computer edits. The
  * chat box's text field cannot take a press on a pill inside it, so the long press lives on the
  * sheet's rows.
+ *
+ * CDXC:Boosts 2026-12-25 DECISION:
+ * User: "Please remove the new boosts notice that appears for new users, or whatever. Just remove it."
+ * No one-time Boosts hint in or above the chat box; do not add one back.
  */
 
 import { useRef, useState } from 'react';
@@ -23,18 +27,6 @@ import type { BoostRow, BoostsDocument } from '../../rust/document';
 import { Glyph, type GlyphName } from '../composer/icons';
 import { Sheet } from '../composer/Sheet';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
-
-/** What opens the strip's Boost sheet, registered by the strip (`PillsStrip.tsx`), so the callout
- * above the chat box (drawn by the composer, outside the box that clips the strip) can open it. */
-let boostSheetOpener: (() => void) | null = null;
-
-export function registerBoostSheetOpener(open: (() => void) | null): void {
-  boostSheetOpener = open;
-}
-
-export function openBoostSheet(): void {
-  boostSheetOpener?.();
-}
 
 /** The Boosts' accent, the desktop's (`boosts.rs` `accent`): the main coordinator's gold on dark, a deeper gold on light. */
 function accent(light: boolean): string {
@@ -68,6 +60,8 @@ function boostGlyph(iconPath: string): GlyphName {
     case 'circle-dot':
     case 'rocket':
     case 'switch-horizontal':
+    case 'cloud':
+    case 'moon':
       return name;
     case 'device-desktop':
       return 'device-desktop';
@@ -272,66 +266,6 @@ function BoostPromptSheet({ row, onClose }: { row: BoostRow | null; onClose: () 
   );
 }
 
-/**
- * The one-time Boost suggestion chip inside the chat box at its top-right corner (`NativeComposer.tsx`,
- * matching desktop `boosts.rs` `boost_hint_chip`): a small neutral pill like the strip's Boost pill
- * (hairline, grey text; no gold, CDXC:DesignSystem 2026-12-09 on the desktop chip), with sparkles,
- * label, and an x.
- * Tapping the chip opens Boosts and dismisses it; tapping x dismisses it.
- */
-export function BoostHintChip({
-  hint,
-  dispatch,
-}: {
-  hint: { title: string; text: string } | null | undefined;
-  dispatch: (action: UserAction) => void;
-}) {
-  const styles = useStyles();
-  const P = useTranscriptTheme();
-  if (hint == null || (!hint.title?.trim() && !hint.text?.trim())) return null;
-  const tone = P.cardMuted;
-  const label = hint.title?.trim() || 'Try Boosts';
-  const accessibilityLabel = hint.text?.trim() ? `${label}. ${hint.text}` : label;
-  return (
-    <View
-      style={[
-        styles.hintChip,
-        {
-          borderColor: P.ink(0.1),
-        },
-      ]}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={accessibilityLabel}
-        hitSlop={{ top: 6, bottom: 6, left: 6, right: 2 }}
-        onPress={() => {
-          dispatch({ type: 'dismissBoostHint' });
-          openBoostSheet();
-        }}
-        style={({ pressed }) => [styles.hintChipBody, pressed ? styles.hintChipPressed : null]}
-      >
-        <Glyph name="sparkles" size={13} color={tone} />
-        <Text style={[styles.hintChipLabel, { color: tone }]} numberOfLines={1}>
-          {label}
-        </Text>
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss Boosts hint"
-        hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
-        onPress={() => dispatch({ type: 'dismissBoostHint' })}
-        style={({ pressed }) => [
-          styles.hintChipDismiss,
-          pressed ? { backgroundColor: P.ink(0.04) } : null,
-        ]}
-      >
-        <Glyph name="x" size={11} color={tone} />
-      </Pressable>
-    </View>
-  );
-}
-
 const useStyles = themedStyles((P) => ({
   /** The panel pills' shape (`ChatPills.tsx` `pill`). */
   pill: {
@@ -389,31 +323,5 @@ const useStyles = themedStyles((P) => ({
     borderRadius: 999,
     borderWidth: 1,
     borderColor: P.ink(0.1),
-  },
-  hintChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexShrink: 0,
-    height: 24,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingLeft: 8,
-    paddingRight: 3,
-    gap: 2,
-  },
-  hintChipBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingRight: 2,
-  },
-  hintChipPressed: { opacity: 0.72 },
-  hintChipLabel: { fontSize: 12, fontWeight: '500' },
-  hintChipDismiss: {
-    width: 18,
-    height: 18,
-    borderRadius: 999,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 }));

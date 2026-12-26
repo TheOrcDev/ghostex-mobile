@@ -7,24 +7,27 @@
  * them (`clearSettingsSearch`). In two columns both lists share them.
  */
 
-import { useMemo } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { Fragment, useMemo } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { create } from 'zustand';
 
+import Chevron from '../../../components/common/Chevron';
 import { SearchGlyph, XGlyph } from '../../../components/sessions/icons';
 import { SettingsSearchCopy } from '../../../copy';
-import { useInventoryStore } from '../../../inventory/store';
-import { useMachinesStore } from '../../../machines/store';
-import { overallPreset } from '../../../settings/experience';
-import { useSettingsStore } from '../../../settings/store';
-import { useSidebarOrganization } from '../../../settingsSync/sidebarOrganization';
+import type { RootStackParamList } from '../../../navigation/types';
+import { useSettingsComputer } from '../../../settings/settingsComputer';
 import { GhostexRadii, GhostexStrokeWidth } from '../../../theme/palette';
 import { useAppearance } from '../../../theme/useAppearance';
-import type { SettingsPageId } from '../pages';
-import { Caption, useSettingsStyles } from '../SettingsControls';
+import { settingsPageSide, type SettingsPageId, type SettingsSide } from '../pages';
+import { Caption, SectionHeader, SettingsGroup, useRowStyle, useSettingsStyles } from '../SettingsControls';
+import { ComputerOnlyResults } from './ComputerOnlyResults';
+import { searchComputerOnlySettings } from './computerOnlySettings';
 import { searchTrim } from './fuzzyMatch';
-import { searchSettings, type SettingsSearchResult } from './settingsSearchIndex';
+import type { SettingsSearchResult } from './settingsSearchIndex';
 import type { SettingsSearchFocus } from './settingsSearchFocus';
+import { useSettingsResults } from './useSettingsResults';
 
 const useSettingsSearchStore = create<{ query: string; setQuery: (query: string) => void }>((set) => ({
   query: '',
@@ -46,7 +49,7 @@ export function SettingsSearchField() {
   const query = useSettingsSearchStore((state) => state.query);
   const setQuery = useSettingsSearchStore((state) => state.setQuery);
   return (
-    <View style={[local.search, { backgroundColor: appearance.input, borderColor: appearance.border }]}>
+    <View style={[local.search, { backgroundColor: appearance.field, borderColor: appearance.border }]}>
       <SearchGlyph size={16} color={appearance.mutedGlyph} />
       <TextInput
         keyboardAppearance={appearance.light ? 'light' : 'dark'}
@@ -80,12 +83,13 @@ export function SettingsSearchField() {
 
 function ResultRow({ result, onPress }: { result: SettingsSearchResult; onPress: () => void }) {
   const styles = useSettingsStyles();
+  const row = useRowStyle();
   return (
     <Pressable
       accessibilityRole='button'
       accessibilityLabel={SettingsSearchCopy.resultLabel(result.title, result.breadcrumb)}
       accessibilityHint={result.description === '' ? undefined : result.description}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={({ pressed }) => [row, pressed && styles.rowPressed]}
       onPress={onPress}
     >
       <View style={styles.linkText}>
@@ -99,9 +103,14 @@ function ResultRow({ result, onPress }: { result: SettingsSearchResult; onPress:
           </Text>
         ) : null}
       </View>
-      <Text style={styles.chevron}>›</Text>
+      <Chevron />
     </Pressable>
   );
+}
+
+/** The screens outside Settings it finds, Automations and a computer's own page, are about the computer. */
+function resultSide(result: SettingsSearchResult): SettingsSide {
+  return result.page === undefined ? 'computer' : settingsPageSide(result.page);
 }
 
 /** What the search finds among `pages` (the pages the list shows), or "No settings match". */
@@ -116,19 +125,25 @@ export function SettingsSearchResults({
 }) {
   const styles = useSettingsStyles();
   const query = useSettingsSearchStore((state) => state.query);
-  // The sidebar chosen in Sessions, read as that page reads it: a Unified-only row leads elsewhere without it.
-  const selectedSummary = useInventoryStore((state) => {
-    const machineId = useMachinesStore.getState().selectedMachineId;
-    return machineId === null ? null : (state.inventoriesByMachineId[machineId]?.serverSummary ?? null);
-  });
-  const sidebarView = useSidebarOrganization(selectedSummary).sidebarView;
-  const advanced = useSettingsStore((store) => overallPreset(store.settings) === 'advanced');
-  const results = useMemo(
-    () => searchSettings(query, pages, sidebarView, advanced),
-    [query, pages, sidebarView, advanced],
-  );
+  const results = useSettingsResults(query, pages);
+  const computerOnly = useMemo(() => searchComputerOnlySettings(query), [query]);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const { machine } = useSettingsComputer();
 
-  if (results.length === 0) {
+  // The side with the best match first.
+  const sides = [...new Set(results.map(resultSide))];
+  const openResult = (result: SettingsSearchResult): void => {
+    Keyboard.dismiss();
+    if (result.route === 'ComputerPage') {
+      if (machine === null) onOpen('devices');
+      else navigation.navigate('MachineForm', { machineId: machine.id, at: 'power' });
+    } else if (result.route !== undefined) onOpenScreen?.(result.route);
+    else if (result.page !== undefined) {
+      onOpen(result.page, result.focus === undefined ? undefined : { ...result.focus, at: Date.now() });
+    }
+  };
+
+  if (results.length === 0 && computerOnly.length === 0) {
     return (
       <View style={local.empty} accessibilityLiveRegion='polite'>
         <Text style={styles.cardLabel}>{SettingsSearchCopy.noMatches}</Text>
@@ -138,25 +153,23 @@ export function SettingsSearchResults({
   }
   return (
     <>
-      <Text style={styles.sectionHeader} accessibilityRole='header' accessibilityLiveRegion='polite'>
-        {SettingsSearchCopy.count(results.length)}
+      <Text style={styles.caption} accessibilityLiveRegion="polite">
+        {SettingsSearchCopy.count(results.length + computerOnly.length)}
       </Text>
-      {results.map((result) => (
-        <ResultRow
-          key={result.key}
-          result={result}
-          onPress={() => {
-            Keyboard.dismiss();
-            if (result.route !== undefined) {
-              onOpenScreen?.(result.route);
-              return;
-            }
-            if (result.page !== undefined) {
-              onOpen(result.page, result.focus === undefined ? undefined : { ...result.focus, at: Date.now() });
-            }
-          }}
-        />
+      {sides.map((side) => (
+        <Fragment key={side}>
+          <SectionHeader title={side === 'phone' ? 'This phone' : 'Computer'} />
+          <SettingsGroup>
+            {results
+              .filter((result) => resultSide(result) === side)
+              .map((result) => (
+                <ResultRow key={result.key} result={result} onPress={() => openResult(result)} />
+              ))}
+          </SettingsGroup>
+        </Fragment>
       ))}
+      {/* Another word starts again: its rows closed, and nothing opened yet. */}
+      <ComputerOnlyResults key={query} settings={computerOnly} />
     </>
   );
 }

@@ -1,5 +1,5 @@
 /**
- * Clickable switch-request toast (`Q4705`-`Q4711`) floating above the bottom safe area.
+ * Clickable switch-request toast (`Q4705`-`Q4711`), on the shared toast card above the short notices (`appToast.tsx`).
  *
  * Latest request wins in place, auto-dismisses after 8 seconds with a hairline countdown bar,
  * and shows an External browser switch for browser-open requests. JS-only so it ships over the
@@ -17,14 +17,13 @@
  * the computer's screen from then on without a toast. The phone is an owner device, so gxserver
  * takes this setting from it; agents can't set it.
  */
-import { BlurView } from 'expo-blur';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { navigationRef, openDeepLink, tapOpens } from '../../app/deepLinks';
 import { Masked } from '../../broadcast/Masked';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
+import { ANSWER_TOUCH, useAnswerGuard } from '../../chat/native/cards/AnswerGuard';
 import { chatMachineLink } from '../../chat/rust/machine-link';
 import { openAgentPage } from '../../notifications/agentPages';
 import { machineDisplayLabel, useMachinesStore } from '../../machines/store';
@@ -34,41 +33,38 @@ import {
   useSwitchRequestStore,
 } from '../../notifications/switchRequestStore';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
-import { useReduceTransparency } from './reduceTransparency';
+import { ToastSurface } from './ToastSurface';
 
 export default function SwitchRequestToast() {
   const active = useSwitchRequestStore((state) => state.active);
   const machines = useMachinesStore((state) => state.machines);
-  const insets = useSafeAreaInsets();
   const appearance = useAppearance();
-  const opaque = useReduceTransparency();
-  const styles = useMemo(() => createStyles(appearance, opaque), [appearance, opaque]);
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
   const progress = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     if (active === null) return undefined;
-    progress.setValue(1);
+    // What is left of its time, when it is drawn anew.
+    const left = Math.max(0, active.receivedAt + SWITCH_REQUEST_DURATION_MS - Date.now());
+    progress.setValue(left / SWITCH_REQUEST_DURATION_MS);
     const anim = Animated.timing(progress, {
       toValue: 0,
-      duration: SWITCH_REQUEST_DURATION_MS,
+      duration: left,
       useNativeDriver: false,
     });
     anim.start();
     return () => anim.stop();
   }, [active, progress]);
 
-  const activeRequestId = active?.request.id;
-  const activeExternalBrowser = active?.request.externalBrowser === true;
-  const [externalBrowser, setExternalBrowser] = useState(activeExternalBrowser);
-  useEffect(() => {
-    setExternalBrowser(activeExternalBrowser);
-  }, [activeRequestId, activeExternalBrowser]);
-
   const shownTitle = useWasmMaskedText(active?.request.title ?? '');
   const maskedRequestSubtitle = useWasmMaskedText(active?.request.subtitle ?? '');
+  // Always answers for every later page too, so it waits; Open opens this one alone and goes at once. The toast is over
+  // every screen while it shows.
+  const always = useAnswerGuard(active === null ? '' : `${active.machineId}:${active.request.id}`, ['Always'], true);
   if (active === null) return null;
 
   const { machineId, request } = active;
+  const externalBrowser = request.externalBrowser === true;
   const record = machines.find((machine) => machine.id === machineId);
   const computer = record !== undefined ? machineDisplayLabel(record) : undefined;
   const shownSubtitle =
@@ -102,7 +98,7 @@ export default function SwitchRequestToast() {
 
   const toggleExternalBrowser = () => {
     const next = !externalBrowser;
-    setExternalBrowser(next);
+    useSwitchRequestStore.setState({ active: { ...active, request: { ...request, externalBrowser: next } } });
     if (record === undefined) return;
     const link = chatMachineLink(record);
     void link
@@ -151,19 +147,16 @@ export default function SwitchRequestToast() {
   });
 
   return (
-    <View pointerEvents="box-none" style={[styles.layer, { bottom: insets.bottom + 14 }]}>
-      <View style={styles.card} accessibilityRole="alert" testID="switch-request-toast">
-        {opaque ? null : (
-          <BlurView
-            tint={appearance.light ? 'light' : 'dark'}
-            intensity={65}
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, styles.frost]}
-          />
-        )}
+    <ToastSurface
+      key={request.id}
+      leaving={false}
+      onGone={() => dismissSwitchRequest(request.id)}
+      testID="switch-request-toast"
+    >
+      <View style={styles.card} accessibilityRole="alert">
         <View style={styles.row}>
           <View style={styles.textColumn}>
-            <Text style={styles.title} numberOfLines={2}>
+            <Text style={styles.title} numberOfLines={shownSubtitle === undefined ? 2 : 1}>
               {shownTitle}
             </Text>
             {shownSubtitle !== undefined ? (
@@ -213,9 +206,10 @@ export default function SwitchRequestToast() {
           </Pressable>
           {pageOpen && record !== undefined ? (
             <Pressable
+              {...ANSWER_TOUCH}
               accessibilityRole="button"
               accessibilityHint="Opens it, and opens this computer's agent pages without asking from now on"
-              onPress={alwaysAccept}
+              onPress={always.press(alwaysAccept)}
               style={({ pressed }) => [styles.secondaryButton, pressed && styles.buttonPressed]}
               testID="switch-request-always"
             >
@@ -227,43 +221,14 @@ export default function SwitchRequestToast() {
           <Animated.View style={[styles.progressFill, { width: progressWidth }]} />
         </View>
       </View>
-    </View>
+    </ToastSurface>
   );
 }
 
-function createStyles(appearance: Appearance, opaque: boolean) {
+function createStyles(appearance: Appearance) {
   const light = appearance.light;
   return StyleSheet.create({
-    layer: {
-      position: 'absolute',
-      left: 14,
-      right: 14,
-      alignItems: 'center',
-      zIndex: 1001,
-      elevation: 14,
-    },
-    card: {
-      width: '100%',
-      maxWidth: 400,
-      borderRadius: 12,
-      paddingHorizontal: 13,
-      paddingTop: 11,
-      paddingBottom: 12,
-      gap: 8,
-      overflow: 'hidden',
-      backgroundColor: opaque
-        ? appearance.card
-        : light
-          ? 'rgba(255,255,255,0.82)'
-          : 'rgba(32,33,36,0.78)',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: light ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.14)',
-      shadowColor: '#000',
-      shadowOpacity: 0.2,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
-    },
-    frost: { borderRadius: 12 },
+    card: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 8 },
     row: {
       flexDirection: 'row',
       alignItems: 'flex-start',
@@ -299,6 +264,7 @@ function createStyles(appearance: Appearance, opaque: boolean) {
     },
     buttons: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       justifyContent: 'flex-end',
       alignItems: 'center',
       gap: 8,

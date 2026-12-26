@@ -13,7 +13,7 @@ import { StateCardCopy } from '../../copy';
  * list except when ... user isn't able to connect. so we show this only when error. not always". The row says nothing
  * while everything works: no "Connected to <name>", no "Refreshing…" and no route label. A connecting or failing
  * computer is the machine notice's line (machineNotice.ts; CDXC:RemoteMachines 2026-12-06 in
- * sessions-screen/MachineNotice.tsx took the computer icons away), and Logs sit in the ☰ menu, the Connections sheet and Settings › Connection. Supersedes the 2026-10-28 line that kept
+ * sessions-screen/MachineNotice.tsx took the computer icons away), and Logs sit in the ☰ menu, the Connections sheet and Settings › Devices. Supersedes the 2026-10-28 line that kept
  * "Connected to <name>" and opened Logs.
  */
 export function drawerStatusLine(

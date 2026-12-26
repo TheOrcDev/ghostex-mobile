@@ -1,6 +1,7 @@
 /**
  * Project icons by ref: a summary asked with `--icon-refs` names each project's discovered icon by a content ref
- * instead of carrying the picture, and the phone fetches each picture once and keeps it here.
+ * instead of carrying the picture, and the phone fetches each picture once and keeps it here. `--chosen-icon-refs` does
+ * the same for the icon chosen in Edit Project.
  *
  * CDXC:RemoteMachines 2026-11-13 WHY:
  * The Sessions list is read every 5 s over SSH, and on a computer with many projects the icons were about 80% of it
@@ -89,8 +90,10 @@ function save(): void {
 export function summaryIconRefs(summary: GhostexMobileSummary): string[] {
   const refs: string[] = [];
   for (const project of summary.projects) {
-    const ref = project.icon.discoveredIconRef;
-    if (ref.length > 0 && !refs.includes(ref)) refs.push(ref);
+    // A chosen letter's or glyph's drawing too: a Space's tile that follows the project shows it.
+    for (const ref of [project.icon.chosenIconRef, project.icon.discoveredIconRef]) {
+      if (ref.length > 0 && !refs.includes(ref)) refs.push(ref);
+    }
   }
   // The Spaces' uploaded logos travel by ref the same way (gxserver icon_refs.rs `swap_space_logos_for_refs`).
   for (const space of Object.values(summary.sidebarSpaces.spaces)) {
@@ -208,10 +211,23 @@ function readIcons(stdout: string): Record<string, unknown> | null {
 
 /** The picture a project icon shows from its repository: the one the summary carried, else the one kept by ref. */
 export function useDiscoveredIconUri(icon: { discoveredIconDataUrl: string; discoveredIconRef: string }): string {
-  const kept = useProjectIcons((state) =>
-    icon.discoveredIconRef.length > 0 ? (state.byRef[icon.discoveredIconRef] ?? '') : '',
-  );
+  const kept = useProjectIcons((state) => keptIcon(state, icon.discoveredIconRef));
   return icon.discoveredIconDataUrl.length > 0 ? icon.discoveredIconDataUrl : kept;
+}
+
+/** The picture chosen for a project: the one the summary carried, else the one kept by ref ("" until it arrives). */
+export function useChosenIconUri(icon: { imageDataUrl: string; chosenIconRef: string }): string {
+  const kept = useProjectIcons((state) => keptIcon(state, icon.chosenIconRef));
+  return icon.imageDataUrl.length > 0 ? icon.imageDataUrl : kept;
+}
+
+/** `useChosenIconUri` for code that is not drawing. */
+export function chosenIconUri(icon: { imageDataUrl: string; chosenIconRef: string }): string {
+  return icon.imageDataUrl.length > 0 ? icon.imageDataUrl : keptIcon(useProjectIcons.getState(), icon.chosenIconRef);
+}
+
+function keptIcon(state: IconsState, ref: string): string {
+  return ref.length > 0 ? (state.byRef[ref] ?? '') : '';
 }
 
 /** Whether a project icon has a repository picture now (carried or kept). */

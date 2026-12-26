@@ -9,41 +9,38 @@
  * proves who asks), approves the second computer's request on the first with this phone's usual Approve (Face ID when
  * that computer asks for it), and waits until the second has added the first. A computer from before this answers the
  * route as unknown, and the phone says to update Ghostex there. JavaScript only, so it ships over the air.
+ * The steps and their ends are in `linkRun.ts`; this file makes the calls.
  * SEE-ALSO: server/src/remote_access/connect_back.rs in the Ghostex repo (the computers' side).
  */
 
 import { chatMachineLink } from '../chat/rust/machine-link';
-import { approveRequest, listApprovals } from '../security/approvals';
+import { GhostexNative } from '../../modules/ghostex-native/src';
+import { ensureConnected, replacedByPhoneSince } from '../remote/connection';
+import { approveRequest, denyRequest, listApprovals } from '../security/approvals';
 import type { MachineConnectionTarget } from './credentials';
+import {
+  LINK_LIMITS,
+  LinkError,
+  NoAnswer,
+  runLink,
+  type LinkDirection,
+  type LinkIdentity,
+  type LinkIo,
+  type LinkProgress,
+} from './linkRun';
 
-const ASK_TIMEOUT_MS = 20_000;
-/** `connectBackToComputer` opens a tunnel to the other computer and waits up to 30 s for it. */
-const START_TIMEOUT_MS = 60_000;
-/** One status ask may wait on the other computer's administrator prompt. */
-const STATUS_TIMEOUT_MS = 200_000;
-const POLL_MS = 1000;
-/** How long the second computer's request may take to show on the first. */
-const REQUEST_WAIT_MS = 45_000;
-/** How long the second computer may take to finish once approved. */
-const FINISH_WAIT_MS = 200_000;
+export { LinkError, sameComputer } from './linkRun';
+export type { LinkDirection, LinkEnding, LinkIdentity, LinkProgress } from './linkRun';
 
 export type LinkComputer = MachineConnectionTarget & { name: string };
 
-/** Where linking stands: which computer is being added to which, and the step. */
-export type LinkProgress = {
-  /** The computer being added. */
-  added: string;
-  /** The computer it is added to. */
-  to: string;
-  step: 'asking' | 'approving' | 'adding';
-};
-
-class LinkError extends Error {
+/** A computer's own refusal, with its code. */
+class RefusedCall extends LinkError {
   constructor(
     message: string,
-    readonly code: string | null = null,
+    readonly code: string | null,
   ) {
-    super(message);
+    super(message, code === 'sameComputer' ? 'sameComputer' : 'refused');
   }
 }
 
@@ -54,10 +51,11 @@ async function call(
   timeoutMs: number,
 ) {
   const link = chatMachineLink(machine);
-  await link.route();
+  await link.routeOrRepair();
   const answer = await link.rpc(method, params, timeoutMs);
-  if (answer.error !== null) throw new LinkError(answer.error.message, answer.error.code ?? null);
-  return answer.result;
+  if (answer.error === null) return answer.result;
+  if (answer.error.code === 'unreachable') throw new NoAnswer(answer.error.message);
+  throw new RefusedCall(answer.error.message, answer.error.code ?? null);
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -70,7 +68,7 @@ function text(value: unknown): string | null {
 
 /** A route an older Ghostex doesn't have ("No gxserver endpoint for POST …", `notFound`). */
 function unknownRoute(error: unknown): boolean {
-  if (!(error instanceof LinkError)) return false;
+  if (!(error instanceof RefusedCall)) return false;
   return error.code === 'notFound' || /no gxserver endpoint|not found/i.test(error.message);
 }
 
@@ -78,10 +76,37 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** What `computer` says about itself and the computers saved there (`savedServerIds`, Ghostex after 14.2.0). */
+export async function identifyComputer(computer: MachineConnectionTarget): Promise<LinkIdentity> {
+  const answer = record(await call(computer, 'listConnectedComputers', {}, LINK_LIMITS.identify));
+  const saved = answer?.savedServerIds;
+  return {
+    serverId: text(answer?.serverId),
+    name: text(answer?.name),
+    saved: Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : null,
+  };
+}
+
+/** `host` no longer accepts the computer it knows as `deviceId`. */
+export async function takeBackAccess(host: LinkComputer, deviceId: string): Promise<void> {
+  try {
+    await call(host, 'removePairedDevice', { deviceId }, LINK_LIMITS.identify);
+  } catch (error) {
+    if (error instanceof NoAnswer) throw new LinkError(`This phone can't reach ${host.name}. Try again.`, 'unreachable');
+    throw error;
+  }
+}
+
+const ASK_TIMEOUT_MS = 20_000;
+const START_TIMEOUT_MS = 30_000;
+
 /** `host`'s one-time code, as `connectBackToComputer` takes it. Auto-enables Easy Connect on managed hosts when off. */
 async function codeOf(host: LinkComputer): Promise<Record<string, unknown>> {
   const readCode = async () => {
-    const answer = record(await call(host, 'remotePairingCode', { openTunnel: true }, ASK_TIMEOUT_MS));
+    // `linking`: this phone answers the request the code makes, so the computer's own card waits for it.
+    const answer = record(
+      await call(host, 'remotePairingCode', { openTunnel: true, linking: true }, ASK_TIMEOUT_MS),
+    );
     const code = record(record(answer?.easyConnect)?.code);
     return {
       address: text(code?.address),
@@ -118,85 +143,78 @@ async function codeOf(host: LinkComputer): Promise<Record<string, unknown>> {
       if (fields.address === null || fields.port === null || fields.user === null) {
         throw new LinkError(
           `Easy Connect was turned on on ${host.name} but is still starting. Wait a moment and try again.`,
+          'refused',
         );
       }
     }
   }
   if (fields.address === null || fields.port === null || fields.user === null) {
-    throw new LinkError(`Easy Connect is off on ${host.name}. Turn it on there, then try again.`);
+    throw new LinkError(`Easy Connect is off on ${host.name}. Turn it on there, then try again.`, 'refused');
   }
   if (fields.secret === null) {
-    throw new LinkError(`${host.name} didn't give this phone a code. Update Ghostex there, then try again.`);
+    throw new LinkError(`${host.name} didn't give this phone a code. Update Ghostex there, then try again.`, 'refused');
   }
   return fields;
 }
 
-/** Adds `host` to `joiner`'s computers: `joiner` pairs with `host`, approved here on `host`. */
-async function addOneWay(host: LinkComputer, joiner: LinkComputer, onProgress: (progress: LinkProgress) => void) {
-  const progress = (step: LinkProgress['step']) => onProgress({ added: host.name, to: joiner.name, step });
-  progress('asking');
-  const code = await codeOf(host);
-  let started: Record<string, unknown> | null;
-  try {
-    started = record(await call(joiner, 'connectBackToComputer', code, START_TIMEOUT_MS));
-  } catch (error) {
-    if (unknownRoute(error)) throw new LinkError(`Update Ghostex on ${joiner.name} first, then try again.`);
-    throw error;
-  }
-  const pendingId = text(started?.pendingId);
-  if (pendingId === null) throw new LinkError(`${joiner.name} sent an answer this phone can't read. Try again.`);
+const linkIo: LinkIo<LinkComputer> = {
+  identify: identifyComputer,
+  code: codeOf,
+  async start(joiner, code) {
+    let started: Record<string, unknown> | null;
+    try {
+      started = record(await call(joiner, 'connectBackToComputer', code, LINK_LIMITS.start));
+    } catch (error) {
+      if (unknownRoute(error)) throw new LinkError(`Update Ghostex on ${joiner.name} first, then try again.`, 'refused');
+      throw error;
+    }
+    const pendingId = text(started?.pendingId);
+    if (pendingId === null) {
+      throw new LinkError(`${joiner.name} sent an answer this phone can't read. Try again.`, 'refused');
+    }
+    return pendingId;
+  },
+  async request(host, pendingId) {
+    return (await listApprovals(host)).find((candidate) => candidate.target === pendingId);
+  },
+  approve: approveRequest,
+  deny: (host, request) => denyRequest(host, request.id),
+  async status(joiner, pendingId) {
+    const status = record(await call(joiner, 'computerPairingStatus', { pendingId }, LINK_LIMITS.status));
+    return {
+      status: text(status?.status),
+      machineAdded: status?.machineAdded === true,
+      sshKeyInstalled: status?.sshKeyInstalled === true,
+      deviceId: text(status?.deviceId),
+    };
+  },
+  async cancel(joiner, pendingId) {
+    await call(joiner, 'cancelComputerPairing', { pendingId }, LINK_LIMITS.cleanUp);
+  },
+  async reach(computer) {
+    const since = Date.now();
+    const wasUp = await GhostexNative.isConnected(computer.id).catch(() => false);
+    // The person is waiting for this computer now, so it is dialled even inside a wait after unanswered dials.
+    await ensureConnected(computer, { verify: true, dialNow: true, reason: 'connecting two computers' });
+    const renewed = !wasUp || replacedByPhoneSince(computer.id, since);
+    if (renewed) chatMachineLink(computer).forgetRoute();
+    return renewed;
+  },
+};
 
-  progress('approving');
-  const asked = Date.now();
-  for (;;) {
-    const request = (await listApprovals(host)).find((candidate) => candidate.target === pendingId);
-    if (request !== undefined) {
-      await approveRequest(host, request);
-      break;
-    }
-    if (Date.now() - asked > REQUEST_WAIT_MS) {
-      throw new LinkError(`${joiner.name}'s request didn't reach ${host.name}. Check both are online, then try again.`);
-    }
-    await sleep(POLL_MS);
-  }
-
-  progress('adding');
-  const approved = Date.now();
-  for (;;) {
-    const status = record(await call(joiner, 'computerPairingStatus', { pendingId }, STATUS_TIMEOUT_MS));
-    const state = text(status?.status);
-    if (state === 'approved') {
-      if (status?.machineAdded !== true) throw new LinkError(`Open Ghostex on ${joiner.name}, then try again.`);
-      // An older host didn't keep the joiner's key: the joiner can only sign in there with a password.
-      if (status?.sshKeyInstalled !== true) {
-        throw new LinkError(
-          `${joiner.name} added ${host.name}, but ${host.name} runs an older Ghostex. Update Ghostex there, or enter its password on ${joiner.name}.`,
-        );
-      }
-      return;
-    }
-    if (state === 'denied') throw new LinkError(`${host.name} turned ${joiner.name} away. Try again.`);
-    if (state !== 'pending' || Date.now() - approved > FINISH_WAIT_MS) {
-      throw new LinkError(`${joiner.name} didn't finish in time. Try again.`);
-    }
-    await sleep(POLL_MS);
-  }
-}
-
-/** CDXC:RemotePairing 2026-12-13: the selected computer opens the other
- * first. A return-only action must never recreate the working direction.
- * Use the existing paired-device authorization and approval for each leg. */
-export type LinkDirection = 'both' | 'one' | 'return';
+/** Connects two of this phone's computers; throws a `LinkError` that says how it ended. */
 export async function linkComputers(
   first: LinkComputer,
   second: LinkComputer,
   onProgress: (progress: LinkProgress) => void,
   direction: LinkDirection = 'both',
-  onForward?: () => void,
+  options: { signal?: AbortSignal; onAdded?: (added: string, deviceId: string | null) => void } = {},
 ): Promise<void> {
-  if (direction !== 'return') {
-    await addOneWay(second, first, onProgress);
-    onForward?.();
+  try {
+    await runLink(linkIo, first, second, { direction, onProgress, ...options });
+  } catch (error) {
+    if (error instanceof LinkError) throw error;
+    const message = error instanceof Error && error.message.length > 0 ? error.message : 'Something went wrong.';
+    throw new LinkError(message, error instanceof NoAnswer ? 'unreachable' : 'refused');
   }
-  if (direction !== 'one') await addOneWay(first, second, onProgress);
 }

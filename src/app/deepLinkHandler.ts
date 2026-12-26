@@ -11,6 +11,8 @@
  *   The Android persistent notification's rows, the agent notifications and the Live Activity's rows send it.
  *   A row of the Android persistent notification adds `source=notification`: its tap also marks the session's rows
  *   read, as opening it from the bell's list does (`markOpened`), so a Done session leaves the list on both.
+ *   `item=<id>` names a line of that computer's Inbox: it opens by itself, with its answers, and the session only
+ *   when the line is gone. An app from before it opens the session.
  *   `view=question` (a "has a question" notification or Live Activity row) opens the Chat View, where the
  *   question card stands in place of the composer; a session without a Chat View opens its terminal.
  *   At a cold start the link waits until the stores that decide or overwrite the session's view are
@@ -45,6 +47,8 @@ export type SessionLink = {
   view: SessionLinkView | null;
   /** `notification`: a row of the Android persistent notification, which opens the session as the bell's row does. */
   source: 'notification' | null;
+  /** The line of the Inbox to open instead of the session, while it is there. */
+  item: string | null;
 };
 
 /** The link that opens Settings › Notifications (iOS's in-app notification settings button). */
@@ -137,12 +141,14 @@ export function sessionDeepLink(link: {
   sessionId: string;
   title?: string;
   view?: SessionLinkView;
+  item?: string;
 }): string {
   const query = [
     `machineId=${encodeURIComponent(link.machineId)}`,
     `sessionId=${encodeURIComponent(link.sessionId)}`,
     ...(link.title !== undefined && link.title.length > 0 ? [`title=${encodeURIComponent(link.title)}`] : []),
     ...(link.view !== undefined ? [`view=${link.view}`] : []),
+    ...(link.item !== undefined ? [`item=${encodeURIComponent(link.item)}`] : []),
   ];
   return `${SESSION_LINK}?${query.join('&')}`;
 }
@@ -169,6 +175,7 @@ export function parseSessionLink(url: string): SessionLink | null {
     title: queryParam(url, 'title') ?? '',
     view: queryParam(url, 'view') === 'question' ? 'question' : null,
     source: queryParam(url, 'source') === 'notification' ? 'notification' : null,
+    item: queryParam(url, 'item') || null,
   };
 }
 
@@ -201,6 +208,8 @@ export type DeepLinkDeps = {
   storesReady(): boolean;
   machine(machineId: string): DeepLinkMachine | undefined;
   session(machineId: string, sessionId: string): DeepLinkSession | undefined;
+  /** Opens one line of the computer's Inbox; false when it is not there. */
+  openInboxItem?(machineId: string, item: string, current?: () => boolean): Promise<boolean>;
   /** Reads the computer's session list anew (a read that starts now) and gives the session as it then lists it. */
   loadSession(machineId: string, sessionId: string): Promise<DeepLinkSession | undefined>;
   /** Back from the Terminal lands on the list of the workspace this session is in. */
@@ -297,6 +306,16 @@ function openSession(
   }
   const machine = deps.machine(link.machineId);
   if (machine === undefined) return;
+  if (link.item !== null && deps.openInboxItem !== undefined) {
+    const session = { ...link, item: null };
+    void deps.openInboxItem(link.machineId, link.item, current).then(
+      (opened) => {
+        if (!opened) openSession(session, deps, current, opening);
+      },
+      () => openSession(session, deps, current, opening),
+    );
+    return;
+  }
   deps.revealWorkspace(link.machineId, link.sessionId);
   const session = deps.session(link.machineId, link.sessionId);
   const title =

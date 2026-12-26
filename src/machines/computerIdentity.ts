@@ -7,7 +7,7 @@
  * the machine id), and every tunnel uses this phone's one client key. Two
  * records for one computer therefore give the computer's WireGuard a single
  * peer behind two tunnels: its replies follow whichever tunnel spoke last, so
- * the chat link and Settings › Voice never connect while the SSH inventory
+ * the chat link and Settings › Dictation never connect while the SSH inventory
  * still does. A phone paired twice ended up exactly there. The computer is
  * named by the server key inside its `tc…` address (the DERP relays and the
  * pre-shared key in the address can change between pairings; the key does

@@ -45,7 +45,7 @@ import {
   gbotsTeamPreviewCommand,
 } from '../../commands/ghostexCli';
 import { parseGbotPresets, parseTeamPreview, type GbotPreset } from '../../contract/gbotTeam';
-import { gbotMenuSubtitle, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
+import { gbotMainSession, gbotMenuSubtitle, parseGbotNewChat, type GbotRowModel, type GbotsDepartmentModel } from '../../contract/gbots';
 import type { GhostexSession } from '../../contract/mobileSummary';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineRecord } from '../../machines/store';
@@ -132,16 +132,15 @@ export function useGbots(deps: GbotsScreenDeps) {
     [attachCreated, refreshMachine],
   );
 
-  /** A tap on a bot's row: its main chat, made (`openMain`) when it has none. */
-  const openBot = useCallback(
-    (machineId: string, row: GbotRowModel): void => {
+  /** A tap on a bot: its main chat, made (`openMain`) when it has none. */
+  const openMain = useCallback(
+    (machineId: string, bot: GbotRef, main: GhostexSession | null): void => {
       const target = machineById(machineId);
       if (target === null) return;
-      if (row.main !== null) {
-        void openSession(target, row.main.session);
+      if (main !== null) {
+        void openSession(target, main);
         return;
       }
-      const bot = { botId: row.bot.id, name: row.bot.name };
       setProgress(`Opening your chat with ${bot.name}…`);
       openGbotMain(target, bot.botId).then(
         async (chat) => {
@@ -598,7 +597,13 @@ export function useGbots(deps: GbotsScreenDeps) {
   );
 
   return {
-    openBot,
+    openBot: (machineId: string, row: GbotRowModel): void =>
+      openMain(machineId, refOf(row), row.main?.session ?? null),
+    /** A bot the search found (search/groups.ts). */
+    openFoundBot: (machineId: string, bot: GbotRef): void => {
+      const summary = useInventoryStore.getState().inventoriesByMachineId[machineId]?.summary;
+      openMain(machineId, bot, summary == null ? null : gbotMainSession(summary, bot.botId));
+    },
     openBotMenu,
     openHeadingMenu,
     openDepartmentMenu,

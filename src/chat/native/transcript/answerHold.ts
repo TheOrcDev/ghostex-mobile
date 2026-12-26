@@ -43,7 +43,6 @@ export function holdsTranscript(type: string): boolean {
     type === 'inlineAnswer' ||
     type === 'inlineAnswerChange' ||
     type === 'inlineAnswerText' ||
-    type === 'formSend' ||
-    type === 'formSkipAll'
+    type === 'formSend'
   );
 }

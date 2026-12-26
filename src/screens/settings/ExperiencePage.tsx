@@ -1,24 +1,24 @@
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useState } from 'react';
 
 import {
-  areaPatch,
-  EXPERIENCE_AREAS,
   EXPERIENCE_PRESETS,
   experiencePatch,
   overallPreset,
-  shownPreset,
   type ExperiencePreset,
 } from '../../settings/experience';
+import type { RootStackParamList } from '../../navigation/types';
 import { useSettingsStore } from '../../settings/store';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
+  LinkRow,
   PickerRow,
-  SectionHeader,
-  SegmentedRow,
-  SettingsScreenLayout,
-  ToggleRow,
   type RowCardSpec,
+  SegmentedRow,
+  SettingsGroup,
+  SettingsScreenLayout,
 } from './SettingsControls';
 import { LANGUAGES, loadLanguageFile, t } from '../../i18n';
 import { DOWNLOAD_FAILURE_SENTENCES, useLanguageFileStatus, type LanguageFileStatus } from '../../i18n/languageFile';
@@ -32,22 +32,20 @@ const OPTIONS = EXPERIENCE_PRESETS.map(({ value, label }) => ({ value, label }))
 const NONE = '' as ExperiencePreset;
 
 /**
- * Settings › Experience: Chill, Regular or Advanced for this phone, then one row per area. A row is selected while its
- * settings match a preset and says Custom when they match none; picking one writes that preset's settings
- * (src/settings/experience.ts, where the user's decisions are cited).
+ * Settings › Experience: the app's language, and Chill, Regular or Advanced for this phone. Picking one writes that
+ * preset's settings (src/settings/experience.ts, where the user's decisions are cited); Change one part opens
+ * ExperiencePartsPage.tsx.
  *
- * CDXC:Experience 2026-11-15 DECISION: Q3284, "if i change settings below then it should not select any of the 3 main
- * preset selections and should say "Custom" next to them". The switches each preset sets are listed under it, so
- * every one can still be flipped alone.
+ * CDXC:Experience 2026-12-24 DECISION: User (phone Settings page 2), of "One row, "Change one part". They follow Experience unless you change them, so most people never open it." The areas and switches were listed here before. Changing one still selects none of the three and says Custom (Q3284, 2026-11-15, "if i change settings below then it should not select any of the 3 main preset selections and should say "Custom" next to them"), now on that row.
  */
 export default function ExperiencePage() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const settings = useSettingsStore((state) => state.settings);
   const patchSettings = useSettingsStore((state) => state.patchSettings);
   const setSetting = useSettingsStore((state) => state.setSetting);
   const languageFile = useLanguageFileStatus();
   const [languageDetails, setLanguageDetails] = useState(false);
   const overall = overallPreset(settings);
-  const described = EXPERIENCE_PRESETS.find((preset) => preset.value === overall)?.description;
 
   return (
     <SettingsScreenLayout>
@@ -57,87 +55,38 @@ export default function ExperiencePage() {
         picked (Q5831). Each language is listed in its own name.
       */}
       <SettingsSection name="settings:experience:language">
-        <PickerRow
-          label="Language"
-          subtitle="The language of Ghostex's own menus and settings. Chats and what agents write stay as they are."
-          value={settings.language}
-          options={LANGUAGE_OPTIONS}
-          onChange={(next) => setSetting('language', next)}
-          card={languageFileCard(languageFile, settings.language, languageDetails, () =>
-            setLanguageDetails((open) => !open),
-          )}
-        />
+        <SettingsGroup>
+          <PickerRow
+            label="Language"
+            help="The language of Ghostex's own menus and settings. Chats and what agents write stay as they are."
+            value={settings.language}
+            options={LANGUAGE_OPTIONS}
+            onChange={(next) => setSetting('language', next)}
+            card={languageFileCard(languageFile, settings.language, languageDetails, () =>
+              setLanguageDetails((open) => !open),
+            )}
+          />
+        </SettingsGroup>
         <LanguageFileStatusLine status={languageFile} language={settings.language} />
       </SettingsSection>
       <SettingsSection name="settings:experience:preset">
-        <SectionHeader title="Experience" />
-        <SegmentedRow
-          label="Experience"
-          options={OPTIONS}
-          value={overall ?? NONE}
-          onChange={(next) => patchSettings(experiencePatch(next))}
-        />
-        <Caption>
-          {overall === null
-            ? 'Custom: the areas below differ. Pick one to set them all.'
-            : `${described ?? ''} Each area below follows it unless you pick one for it.`}
-        </Caption>
-      </SettingsSection>
-      {EXPERIENCE_AREAS.map((area) => {
-        const shown = shownPreset(area.id, settings);
-        return (
-          <SettingsSection key={area.id} name={`settings:experience:${area.id}`}>
-            <SectionHeader title={area.label} />
-            <SegmentedRow
-              label={area.label}
-              options={OPTIONS}
-              value={shown ?? NONE}
-              onChange={(next) => patchSettings(areaPatch(area.id, next))}
-            />
-            <Caption>{shown === null ? `Custom. ${area.description}` : area.description}</Caption>
-          </SettingsSection>
-        );
-      })}
-      <SettingsSection name="settings:experience:switches">
-        <SectionHeader title="Switches" />
-        <ToggleRow
-          label="Terminal button in the chat box"
-          detail="Off, Terminal View is in the ••• menu, and ••• turns red when the terminal has a problem."
-          value={settings.chatComposerTerminalButton}
-          onValueChange={(next) => setSetting('chatComposerTerminalButton', next)}
-        />
-        <ToggleRow
-          label="Context ring in the chat box"
-          detail="Off, it stays in ••• › More › Context window."
-          value={settings.chatComposerContextRing}
-          onValueChange={(next) => setSetting('chatComposerContextRing', next)}
-        />
-        <ToggleRow
-          label="Calm Quiet View"
-          detail="The running turn stays one line with its time, and lines name only reports."
-          value={settings.chatQuietView?.calm === true}
-          onValueChange={(next) =>
-            setSetting('chatQuietView', {
-              ...(settings.chatQuietView ?? { coordinators: true, chats: true, expandLast: true, calm: false }),
-              calm: next,
-            })
-          }
-        />
-        <ToggleRow
-          label="Project icons"
-          value={settings.sessionsShowProjectIcons}
-          onValueChange={(next) => setSetting('sessionsShowProjectIcons', next)}
-        />
-        <ToggleRow
-          label="Agent icons"
-          value={settings.sessionsShowAgentIcons}
-          onValueChange={(next) => setSetting('sessionsShowAgentIcons', next)}
-        />
-        <ToggleRow
-          label="Last active times"
-          value={settings.sessionsShowLastActive}
-          onValueChange={(next) => setSetting('sessionsShowLastActive', next)}
-        />
+        <SettingsGroup>
+          <SegmentedRow
+            label="Experience"
+            help={[
+              'How much the chat box, chat and sidebar show. Each part follows it until you change that part.',
+              ...EXPERIENCE_PRESETS.map((preset) => `${preset.label}: ${preset.description}`),
+            ]}
+            options={OPTIONS}
+            value={overall ?? NONE}
+            onChange={(next) => patchSettings(experiencePatch(next))}
+          />
+          <LinkRow
+            title="Change one part"
+            value={overall === null ? 'Custom' : undefined}
+            onPress={() => navigation.navigate('SettingsPage', { page: 'experienceParts' })}
+          />
+        </SettingsGroup>
       </SettingsSection>
     </SettingsScreenLayout>
   );

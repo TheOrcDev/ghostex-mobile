@@ -42,7 +42,7 @@ import { setSidebarSetting } from '../../settingsSync/settingsSync';
 import { currentSidebarOrganization } from '../../settingsSync/sidebarOrganization';
 import { useAppearance } from '../../theme/useAppearance';
 import { SettingsSection } from './SectionBoundary';
-import { Caption, SectionHeader, ToggleRow, useSettingsStyles } from './SettingsControls';
+import { SectionHeader, ToggleRow, useSettingsStyles } from './SettingsControls';
 import { cancelTagDrag, dropTag, liftTag, type RowFrame, type TagDragDeps, type TagDragState } from './sessionTagDrag';
 import { useWasmMaskedTexts } from '../../broadcast/wasmMask';
 
@@ -166,10 +166,14 @@ export function SessionTagsSection({
 
   return (
     <SettingsSection name="settings:sessions-list:session-tags">
-      <SectionHeader title="Session Tags" />
-      <Caption>{SessionGroupsCopy.tags.reorderCaption}</Caption>
-      {grouping ? <Caption>{SessionGroupsCopy.tags.statusCaption}</Caption> : null}
-      <Caption>{SessionGroupsCopy.tags.syncCaption}</Caption>
+      <SectionHeader
+        title="Session Tags"
+        help={
+          grouping
+            ? [SessionGroupsCopy.tags.reorderCaption, SessionGroupsCopy.tags.statusCaption]
+            : SessionGroupsCopy.tags.reorderCaption
+        }
+      />
       {/* The list's frame is its rows and nothing else, which a drop's place (sessionTagDrag.ts) relies on. */}
       <View ref={listRef} collapsable={false}>
         {listed.map((item, at) => {
@@ -202,7 +206,6 @@ export function SessionTagsSection({
               <View style={styles.toggle}>
                 <ToggleRow
                   label={name}
-                  detail={item.kind === 'status' ? SessionGroupsCopy.statusCaption : undefined}
                   icon={Glyph === null || color === null ? undefined : <Glyph size={18} color={color} />}
                   value={item.enabled && item.visible}
                   onValueChange={(next) => setShown(item.id, next)}

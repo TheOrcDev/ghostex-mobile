@@ -18,7 +18,6 @@ import { AppState, BackHandler, Linking, Pressable, Text, View } from 'react-nat
 
 import { Glyph } from '../../chat/native/cards/icons';
 import { ConnectorsCopy } from '../../copy/connectors';
-import { machineDisplayLabel } from '../../machines/store';
 import {
   noteConnectorsReading,
   readConnectorsHub,
@@ -26,6 +25,7 @@ import {
   startConnect,
   useConnectorsComputer,
   type ConnectorGuide,
+  type ConnectorRule,
   type ConnectorsHub,
   type ConnectorsMapAgent,
   type ConnectorsMapRow,
@@ -41,9 +41,11 @@ import {
   NoticeCard,
   PickerRow,
   SectionHeader,
+  SettingsGroup,
   SettingsScreenLayout,
   useRowStyle,
   useSettingsStyles,
+  ValueRow,
 } from './SettingsControls';
 
 /** After the browser comes back from a sign-in, the computer may take a few seconds to see the new app. */
@@ -52,10 +54,10 @@ const RECHECK_AFTER_RETURN_MS = 4_000;
 const NAMES_SHOWN = 4;
 
 type ConnectorsView =
-  { kind: 'home' } | { kind: 'app'; service: string } | { kind: 'agent'; agentId: string } | { kind: 'connect' };
+  { kind: 'home' } | { kind: 'app'; service: string } | { kind: 'agent'; agentId: string } | { kind: 'connect' } | { kind: 'rules' };
 
 export default function ConnectorsPage() {
-  const { machine, machines, pick } = useConnectorsComputer();
+  const { machine, machines } = useConnectorsComputer();
   const [reading, setReading] = useState<ConnectorsReading | null>(null);
   const [hub, setHub] = useState<ConnectorsHub | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
@@ -165,22 +167,18 @@ export default function ConnectorsPage() {
     <SettingsScreenLayout>
       {view.kind === 'home' ? (
         <SettingsSection name="settings:connectors:computer">
-          <PickerRow
-            label={ConnectorsCopy.computerLabel}
-            options={machines.map((entry) => ({ value: entry.id, label: machineDisplayLabel(entry) }))}
-            value={machine.id}
-            onChange={pick}
-          />
           {map !== null && map.workspaces.length > 1 && workspace !== null ? (
-            <PickerRow
-              label={ConnectorsCopy.workspaceLabel}
-              options={map.workspaces.map((entry) => ({ value: entry.workspaceId, label: entry.name }))}
-              value={workspace.workspaceId}
-              onChange={(next) => {
-                setWorkspaceId(next);
-                setView({ kind: 'home' });
-              }}
-            />
+            <SettingsGroup>
+              <PickerRow
+                label={ConnectorsCopy.workspaceLabel}
+                options={map.workspaces.map((entry) => ({ value: entry.workspaceId, label: entry.name }))}
+                value={workspace.workspaceId}
+                onChange={(next) => {
+                  setWorkspaceId(next);
+                  setView({ kind: 'home' });
+                }}
+              />
+            </SettingsGroup>
           ) : null}
           {main !== null && !main.thisComputer && main.state === 'there' && main.name.length > 0 ? (
             <Caption>{ConnectorsCopy.mainThere(main.name)}</Caption>
@@ -281,7 +279,7 @@ function InfoRow({ title, detail, value }: { title: string; detail?: string; val
   return (
     <View style={row} accessible accessibilityLabel={[title, detail, value].filter(Boolean).join(', ')}>
       <View style={styles.linkText}>
-        <Text style={detail ? styles.linkTitle : styles.cardLabel}>{title}</Text>
+        <Text style={styles.cardLabel}>{title}</Text>
         {detail ? <Text style={styles.linkDescription}>{detail}</Text> : null}
       </View>
       {value ? (
@@ -385,16 +383,17 @@ function WorkspaceConnectors({
         </SettingsSection>
         {!row.inHub && guide ? (
           <SettingsSection name="settings:connectors:share">
-            <SectionHeader title={ConnectorsCopy.shareTitle(row.name)} />
-            <Caption>{ConnectorsCopy.shareDetail(row.name)}</Caption>
+            <SectionHeader title={ConnectorsCopy.shareTitle(row.name)} help={ConnectorsCopy.shareDetail(row.name)} />
             {canConnect(guide) ? (
-              <LinkRow
-                title={ConnectorsCopy.shareWithAll}
-                description={opening === guide.composioApp ? ConnectorsCopy.connectOpening : undefined}
-                external
-                onPress={() => onConnect(guide.composioApp)}
-                card={connectCard(guide)}
-              />
+              <SettingsGroup>
+                <LinkRow
+                  title={ConnectorsCopy.shareWithAll}
+                  description={opening === guide.composioApp ? ConnectorsCopy.connectOpening : undefined}
+                  external
+                  onPress={() => onConnect(guide.composioApp)}
+                  card={connectCard(guide)}
+                />
+              </SettingsGroup>
             ) : (
               (composioHelp ?? <Caption>{ConnectorsCopy.connectOnComputer}</Caption>)
             )}
@@ -402,65 +401,74 @@ function WorkspaceConnectors({
         ) : null}
         <SettingsSection name="settings:connectors:who">
           <SectionHeader title={ConnectorsCopy.whoCanUse} />
-          {agents.map((agent) => (
-            <InfoRow key={agent.id} title={accountName(agent)} value={route(row, agent)} />
-          ))}
+          <SettingsGroup>
+            {agents.map((agent) => (
+              <InfoRow key={agent.id} title={accountName(agent)} value={route(row, agent)} />
+            ))}
+          </SettingsGroup>
           {!signInsReadable ? <Caption>{ConnectorsCopy.signInsHidden}</Caption> : null}
         </SettingsSection>
         {row.inHub ? (
           <SettingsSection name="settings:connectors:how">
-            <SectionHeader title={ConnectorsCopy.howShared} />
-            {row.sources.map((source) => {
-              if (source === 'Composio')
-                return <InfoRow key={source} title={ConnectorsCopy.viaComposio} value={ConnectorsCopy.connected} />;
-              if (source === 'Executor')
-                return (
-                  <InfoRow key={source} title={ConnectorsCopy.viaExecutor} detail={ConnectorsCopy.viaExecutorDetail} />
-                );
-              if (source === 'gh' || source === 'gws') {
-                const signIn = source === 'gh' ? cli?.gh : cli?.gws;
-                return (
-                  <InfoRow
-                    key={source}
-                    title={source === 'gh' ? ConnectorsCopy.viaGh : ConnectorsCopy.viaGws}
-                    value={signIn?.signedIn === false ? ConnectorsCopy.serverNeedsSignIn : ConnectorsCopy.serverReady}
-                  />
-                );
-              }
-              return null;
-            })}
-            {connections.map((connection) => (
-              <InfoRow
-                key={connection.id}
-                title={connection.name}
-                detail={connection.error || undefined}
-                value={
-                  !connection.signedIn
-                    ? ConnectorsCopy.serverNeedsSignIn
-                    : connection.toolCount !== null
-                      ? ConnectorsCopy.serverTools(connection.toolCount)
-                      : ConnectorsCopy.serverReady
+            <SectionHeader title={ConnectorsCopy.howShared} help={ConnectorsCopy.manageOnComputer} />
+            <SettingsGroup>
+              {row.sources.map((source) => {
+                if (source === 'Composio')
+                  return <InfoRow key={source} title={ConnectorsCopy.viaComposio} value={ConnectorsCopy.connected} />;
+                if (source === 'Executor')
+                  return (
+                    <InfoRow
+                      key={source}
+                      title={ConnectorsCopy.viaExecutor}
+                      detail={ConnectorsCopy.viaExecutorDetail}
+                    />
+                  );
+                if (source === 'gh' || source === 'gws') {
+                  const signIn = source === 'gh' ? cli?.gh : cli?.gws;
+                  return (
+                    <InfoRow
+                      key={source}
+                      title={source === 'gh' ? ConnectorsCopy.viaGh : ConnectorsCopy.viaGws}
+                      value={signIn?.signedIn === false ? ConnectorsCopy.serverNeedsSignIn : ConnectorsCopy.serverReady}
+                    />
+                  );
                 }
-              />
-            ))}
-            {hub === null
-              ? row.sources
-                  .filter((source) => !['Composio', 'Executor', 'gh', 'gws'].includes(source))
-                  .map((source) => <InfoRow key={source} title={source} />)
-              : null}
-            <Caption>{ConnectorsCopy.manageOnComputer}</Caption>
+                return null;
+              })}
+              {connections.map((connection) => (
+                <InfoRow
+                  key={connection.id}
+                  title={connection.name}
+                  detail={connection.error || undefined}
+                  value={
+                    !connection.signedIn
+                      ? ConnectorsCopy.serverNeedsSignIn
+                      : connection.toolCount !== null
+                        ? ConnectorsCopy.serverTools(connection.toolCount)
+                        : ConnectorsCopy.serverReady
+                  }
+                />
+              ))}
+              {hub === null
+                ? row.sources
+                    .filter((source) => !['Composio', 'Executor', 'gh', 'gws'].includes(source))
+                    .map((source) => <InfoRow key={source} title={source} />)
+                : null}
+            </SettingsGroup>
           </SettingsSection>
         ) : null}
         {found.length ? (
           <SettingsSection name="settings:connectors:found">
             <SectionHeader title={ConnectorsCopy.inOwnSettings} />
-            {found.map((entry) => (
-              <InfoRow
-                key={`${entry.agentId}:${entry.server}`}
-                title={`${entry.server || entry.serviceName} · ${entry.agentLabel}`}
-                detail={[entry.address, entry.path].filter(Boolean).join(' · ')}
-              />
-            ))}
+            <SettingsGroup>
+              {found.map((entry) => (
+                <InfoRow
+                  key={`${entry.agentId}:${entry.server}`}
+                  title={`${entry.server || entry.serviceName} · ${entry.agentLabel}`}
+                  detail={[entry.address, entry.path].filter(Boolean).join(' · ')}
+                />
+              ))}
+            </SettingsGroup>
           </SettingsSection>
         ) : null}
       </>
@@ -487,30 +495,36 @@ function WorkspaceConnectors({
         {claudeAi.length ? (
           <SettingsSection name="settings:connectors:own-connectors">
             <SectionHeader title={ConnectorsCopy.ownConnectors} />
-            {claudeAi.map((row) => (
-              <LinkRow
-                key={row.service}
-                title={row.name}
-                description={row.inHub ? ConnectorsCopy.onClaudeAiShared : ConnectorsCopy.onClaudeAi}
-                onPress={() => onView({ kind: 'app', service: row.service })}
-              />
-            ))}
+            <SettingsGroup>
+              {claudeAi.map((row) => (
+                <LinkRow
+                  key={row.service}
+                  title={row.name}
+                  description={row.inHub ? ConnectorsCopy.onClaudeAiShared : ConnectorsCopy.onClaudeAi}
+                  onPress={() => onView({ kind: 'app', service: row.service })}
+                />
+              ))}
+            </SettingsGroup>
           </SettingsSection>
         ) : null}
         {own.length ? (
           <SettingsSection name="settings:connectors:own-settings">
-            <SectionHeader title={ConnectorsCopy.inItsSettings} />
-            {agent.settingsPath ? <Caption>{ConnectorsCopy.fromFile(agent.settingsPath)}</Caption> : null}
-            {own.map((entry) => (
-              <LinkRow
-                key={entry.server}
-                title={entry.server || entry.serviceName}
-                description={[entry.address, entry.path === agent.settingsPath ? '' : entry.path]
-                  .filter(Boolean)
-                  .join(' · ')}
-                onPress={() => onView({ kind: 'app', service: entry.service })}
-              />
-            ))}
+            <SectionHeader
+              title={ConnectorsCopy.inItsSettings}
+              help={agent.settingsPath ? ConnectorsCopy.fromFile(agent.settingsPath) : undefined}
+            />
+            <SettingsGroup>
+              {own.map((entry) => (
+                <LinkRow
+                  key={entry.server}
+                  title={entry.server || entry.serviceName}
+                  description={[entry.address, entry.path === agent.settingsPath ? '' : entry.path]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  onPress={() => onView({ kind: 'app', service: entry.service })}
+                />
+              ))}
+            </SettingsGroup>
           </SettingsSection>
         ) : null}
         <SettingsSection name="settings:connectors:gets">
@@ -527,43 +541,77 @@ function WorkspaceConnectors({
       <>
         <BackRow onPress={home} />
         <SettingsSection name="settings:connectors:connect">
-          <SectionHeader title={ConnectorsCopy.connectTitle} />
-          <Caption>{ConnectorsCopy.connectDetail}</Caption>
-          {guides.map((guide) => {
-            if (isShared(guide))
+          <SectionHeader title={ConnectorsCopy.connectTitle} help={ConnectorsCopy.connectDetail} />
+          <SettingsGroup>
+            {guides.map((guide) => {
+              if (isShared(guide))
+                return (
+                  <InfoRow
+                    key={guide.id}
+                    title={guide.name}
+                    detail={guide.why || undefined}
+                    value={ConnectorsCopy.added}
+                  />
+                );
+              if (canConnect(guide))
+                return (
+                  <LinkRow
+                    key={guide.id}
+                    title={guide.name}
+                    description={opening === guide.composioApp ? ConnectorsCopy.connectOpening : guide.why || undefined}
+                    external
+                    onPress={() => onConnect(guide.composioApp)}
+                    card={connectCard(guide)}
+                  />
+                );
               return (
                 <InfoRow
                   key={guide.id}
                   title={guide.name}
                   detail={guide.why || undefined}
-                  value={ConnectorsCopy.added}
+                  value={ConnectorsCopy.onYourComputer}
                 />
               );
-            if (canConnect(guide))
-              return (
-                <LinkRow
-                  key={guide.id}
-                  title={guide.name}
-                  description={opening === guide.composioApp ? ConnectorsCopy.connectOpening : guide.why || undefined}
-                  external
-                  onPress={() => onConnect(guide.composioApp)}
-                  card={connectCard(guide)}
-                />
-              );
-            return (
-              <InfoRow
-                key={guide.id}
-                title={guide.name}
-                detail={guide.why || undefined}
-                value={ConnectorsCopy.onYourComputer}
-              />
-            );
-          })}
+            })}
+          </SettingsGroup>
           {composioHelp}
           {guides.some((guide) => !isShared(guide) && !canConnect(guide)) ? (
             <Caption>{ConnectorsCopy.finishOnComputer}</Caption>
           ) : null}
         </SettingsSection>
+      </>
+    );
+  }
+
+  const ruleWord = (rule: ConnectorRule | undefined) =>
+    rule === 'allow'
+      ? ConnectorsCopy.ruleAllow
+      : rule === 'never'
+        ? ConnectorsCopy.ruleNever
+        : ConnectorsCopy.ruleAsk;
+
+  if (view.kind === 'rules') {
+    return (
+      <>
+        <BackRow onPress={home} />
+        <Caption>{ConnectorsCopy.changeOnComputer}</Caption>
+        {(hub?.rules[id]?.apps ?? []).map((app) => (
+          <SettingsSection key={app.key} name={`settings:connectors:rules:${app.key}`}>
+            <SectionHeader title={app.name} />
+            <SettingsGroup>
+              {app.everything ? (
+                <ValueRow
+                  label={ConnectorsCopy.allowedEverything}
+                  help={ConnectorsCopy.allowedEverythingDetail}
+                  value={ConnectorsCopy.allowedOn}
+                />
+              ) : null}
+              {app.tools.map((tool) => (
+                <ValueRow key={tool.key} label={tool.name} value={ruleWord(tool.rule)} />
+              ))}
+            </SettingsGroup>
+          </SettingsSection>
+        ))}
       </>
     );
   }
@@ -588,12 +636,7 @@ function WorkspaceConnectors({
     cli?.gh?.installed ? (cli.gh.signedIn ? ConnectorsCopy.ghOn : ConnectorsCopy.ghOff) : null,
     cli?.gws?.signedIn ? ConnectorsCopy.gwsOn : null,
   ].filter((part): part is string => part !== null);
-  const ruleName =
-    rules?.default === 'allow'
-      ? ConnectorsCopy.ruleAllow
-      : rules?.default === 'never'
-        ? ConnectorsCopy.ruleNever
-        : ConnectorsCopy.ruleAsk;
+  const allowedApps = rules?.apps ?? [];
   const ruleExplain =
     rules?.default === 'allow'
       ? ConnectorsCopy.explainAllow
@@ -604,11 +647,9 @@ function WorkspaceConnectors({
     <>
       {options.guides.size > 0 ? (
         <SettingsSection name="settings:connectors:connect-app">
-          <LinkRow
-            title={ConnectorsCopy.connectApp}
-            description={ConnectorsCopy.connectAppDetail}
-            onPress={() => onView({ kind: 'connect' })}
-          />
+          <SettingsGroup>
+            <LinkRow title={ConnectorsCopy.connectApp} onPress={() => onView({ kind: 'connect' })} />
+          </SettingsGroup>
         </SettingsSection>
       ) : null}
       {attention ? (
@@ -636,36 +677,57 @@ function WorkspaceConnectors({
       ) : null}
       <SettingsSection name="settings:connectors:hub">
         <SectionHeader title={ConnectorsCopy.shared} />
-        {shared.map((row) => (
-          <LinkRow
-            key={row.service}
-            title={row.name}
-            description={`${reach(row, agents)} · ${throughAll(row)}`}
-            onPress={() => onView({ kind: 'app', service: row.service })}
-          />
-        ))}
+        {shared.length ? (
+          <SettingsGroup>
+            {shared.map((row) => (
+              <LinkRow
+                key={row.service}
+                title={row.name}
+                description={`${reach(row, agents)} · ${throughAll(row)}`}
+                onPress={() => onView({ kind: 'app', service: row.service })}
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
         {!shared.length ? <Caption>{ConnectorsCopy.sharedEmpty}</Caption> : null}
       </SettingsSection>
       {agentRows.length ? (
         <SettingsSection name="settings:connectors:agents">
           <SectionHeader title={ConnectorsCopy.builtIn} />
-          {agentRows.map(({ agent, names }) => (
-            <LinkRow
-              key={agent.id}
-              title={accountName(agent)}
-              description={joinedNames(names)}
-              onPress={() => onView({ kind: 'agent', agentId: agent.id })}
-            />
-          ))}
+          <SettingsGroup>
+            {agentRows.map(({ agent, names }) => (
+              <LinkRow
+                key={agent.id}
+                title={accountName(agent)}
+                description={joinedNames(names)}
+                onPress={() => onView({ kind: 'agent', agentId: agent.id })}
+              />
+            ))}
+          </SettingsGroup>
         </SettingsSection>
       ) : null}
       {!signInsReadable ? <Caption>{ConnectorsCopy.signInsHidden}</Caption> : null}
       <SettingsSection name="settings:connectors:approvals">
-        <SectionHeader title={ConnectorsCopy.approvals} />
-        <InfoRow title={ConnectorsCopy.whenChanges} detail={ruleExplain} value={ruleName} />
-        {rules && rules.toolRules > 0 ? <Caption>{ConnectorsCopy.toolRules(rules.toolRules)}</Caption> : null}
-        {signIns.length ? <InfoRow title={ConnectorsCopy.signIns} detail={signIns.join(' · ')} /> : null}
-        <Caption>{ConnectorsCopy.changeOnComputer}</Caption>
+        <SectionHeader title={ConnectorsCopy.approvals} help={ConnectorsCopy.changeOnComputer} />
+        <SettingsGroup>
+          <ValueRow
+            label={ConnectorsCopy.whenChanges}
+            help={
+              rules && rules.toolRules > 0 && allowedApps.length === 0
+                ? [ruleExplain, ConnectorsCopy.toolRules(rules.toolRules)]
+                : ruleExplain
+            }
+            value={ruleWord(rules?.default)}
+          />
+          {allowedApps.length > 0 ? (
+            <LinkRow
+              title={ConnectorsCopy.allowedTitle}
+              description={joinedNames(allowedApps.map((app) => app.name))}
+              onPress={() => onView({ kind: 'rules' })}
+            />
+          ) : null}
+          {signIns.length ? <InfoRow title={ConnectorsCopy.signIns} detail={signIns.join(' · ')} /> : null}
+        </SettingsGroup>
       </SettingsSection>
     </>
   );

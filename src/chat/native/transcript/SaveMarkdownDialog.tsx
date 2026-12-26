@@ -17,8 +17,9 @@
 
 import { File, Paths } from 'expo-file-system';
 import { useRef } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import KeyboardAvoidingContainer from '../../../components/common/keyboard/KeyboardAvoidingContainer';
 import KeyboardAwareScrollView from '../../../components/common/keyboard/KeyboardAwareScrollView';

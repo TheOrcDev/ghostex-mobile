@@ -6,9 +6,10 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { COMMAND_ICONS } from '../assets/tablerIcons.generated';
+import Modal from '../components/common/AppModal';
 import { createPromptDialogStyles } from '../components/common/PromptDialog';
 import { useFoldCardPlacement } from '../components/common/foldAvoidance';
 import KeyboardAvoidingContainer from '../components/common/keyboard/KeyboardAvoidingContainer';

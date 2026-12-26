@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState, useRef } from 'react';
 import Svg, { G, Path } from 'react-native-svg';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Glyph } from '../../chat/native/cards/icons';
 import { checkExistingDeviceLink } from '../../chat/rust/machine-link';
 import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
 import { transcriptThemeFor } from '../../chat/native/transcript/theme';
@@ -15,9 +16,8 @@ import { isDemoMachine } from '../../demo/identity';
 import { tailscaleOnPhone } from '../../machines/easyConnectRoute';
 import { usePermissionLabels } from '../../components/permissions/usePermissionLabels';
 import { useSettingsStore } from '../../settings/store';
-import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
 import { themeColourSettings, useAppearance, useAppearanceIsLight } from '../../theme/useAppearance';
-import { Caption, SectionHeader, useSettingsStyles } from './SettingsControls';
+import { Caption, useSettingsStyles } from './SettingsControls';
 import { Masked } from '../../broadcast/Masked';
 
 // Settings follows the app’s light/dark choice even if chat has a separate override.
@@ -220,11 +220,11 @@ function ListRow({
           {badge}
         </Text>
       ) : null}
-      <Text
-        style={[styles.chevron, expanded !== undefined && { transform: [{ rotate: expanded ? '-90deg' : '90deg' }] }]}
-      >
-        ›
-      </Text>
+      <Glyph
+        name={expanded === undefined ? 'chevron-right' : expanded ? 'chevron-up' : 'chevron-down'}
+        size={18}
+        color={a.mutedGlyph}
+      />
     </Pressable>
   );
 }
@@ -359,7 +359,7 @@ function MachineActions({
                 leave “Allow agents to use this screen” off.
               </Text>
               <Text style={styles.linkDescription}>
-                2 On this phone, reopen Settings → Connection. Under Devices, tap Open screen for {entry.name},
+                2 On this phone, reopen Settings › This phone › Devices. Tap Open screen for {entry.name},
                 then approve the request on the computer if prompted.
               </Text>
             </>
@@ -1209,8 +1209,6 @@ export function DeviceChecks({
     });
   return (
     <View style={{ marginHorizontal: -12, paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
-      <ScreenArtBackdrop baseColor={appearance.background} area="chat" lightOverride={appearance.light} />
-      <SectionHeader title="Devices" />
       <Network
         keyButton={keyButton}
         notice={

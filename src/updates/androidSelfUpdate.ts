@@ -1,8 +1,7 @@
 /**
  * Newer app releases: release lookup and version comparison.
  *
- * Every GitHub release of maddada/Ghostex names the newest app version (the
- * iPhone on TestFlight and the Play build read it too), and carries the
+ * Every GitHub release of maddada/Ghostex names the newest app version, and carries the
  * Android app as its `ghostex-android.apk` asset (tags look like `v8.6.0`, and the
  * installed app reports `8.6.0` through expo-application, which is the
  * `version` field app.config.js writes into the APK). This module fetches the

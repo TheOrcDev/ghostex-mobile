@@ -1,72 +1,123 @@
 /**
  * The phone's View playbook: the playbook an orchestrator reads, read-only, opened from its row's
- * long-press menu or its chat's More sheet. The text is what `ghostex coordinator guide` prints for its project: Ghostex's
- * playbook, the reply format the user chose, then the user's overrides. The desktop shows the same
- * page from the same row (apps/desktop/src/app/window/coordinator_details_modal.rs).
+ * long-press menu or its chat's More sheet. Opens immediately with cached/prefetched text (no
+ * spinner when known) and quietly refreshes in place via direct HTTP `/api/readCoordinatorGuide`
+ * (falling back to `ghostex coordinator guide --project-id` on older computers). The desktop shows
+ * the same page from the same row (apps/desktop/src/app/window/coordinator_details_modal.rs).
  *
  * CDXC:Coordinators 2026-11-09 WHY: the user: "i still don't know how a user can see the
  * coordinator playbook". The overrides are edited in Settings > Coordinators (the computer's, or
  * the phone's CoordinatorsPage.tsx), so this sheet only reads.
  */
 
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import Modal from '../../components/common/AppModal';
 import MarkdownBox from '../../components/common/MarkdownBox';
+import { DialogButton, DialogButtonPair } from '../../components/common/dialog/DialogParts';
 import { useModalSafeArea } from '../../components/common/modalSafeArea';
 import { useFoldCardPlacement } from '../../components/common/foldAvoidance';
 import SheetBackdrop from '../../components/common/SheetBackdrop';
-import { runGhostexCli } from '../../components/sessions/cli';
-import { coordinatorGuideCommand } from '../../commands/ghostexCli';
+import { fetchCoordinatorPlaybook } from '../../coordinators/coordinatorCache';
+import type { MachineConnectionTarget } from '../../machines/credentials';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 import { Masked } from '../../broadcast/Masked';
 import { useHoldAutoReload } from '../../updates/reloadRestore';
 
+/** Wait before showing a spinner on a cold uncached open so fast reads never flash. */
+const LOADING_INDICATOR_DELAY_MS = 250;
+
 /**
- * The playbook a project's coordinators read (`ghostex coordinator guide --project-id`, which every
- * computer from 11.2.1 answers), for this sheet wherever it opens: a coordinator's long-press menu
- * and its chat's More sheet.
+ * The playbook a project's coordinators read: direct HTTP `/api/readCoordinatorGuide` over the
+ * warm link with automatic fallback to `ghostex coordinator guide --project-id` on older
+ * computers, cached per `(machine, projectId)`.
  */
-export async function loadCoordinatorPlaybook(
-  machine: Parameters<typeof runGhostexCli>[0],
+export function loadCoordinatorPlaybook(
+  machine: MachineConnectionTarget,
   projectId: string,
 ): Promise<string> {
-  const { stdout } = await runGhostexCli(machine, coordinatorGuideCommand(projectId));
-  return stdout.trim();
+  return fetchCoordinatorPlaybook(machine, projectId);
 }
 
 export type CoordinatorPlaybookSheetProps = {
-  /** The guide's text; a rejection shows its message in the sheet. */
+  /** Cached playbook text already known in memory; rendered immediately with no spinner. */
+  initialGuide?: string | null;
+  /** The guide's text; a rejection shows its message in the sheet while preserving cached text. */
   load: () => Promise<string>;
-  /** The computer's name (`machineName`), for the line when it shows no playbook. */
+  /** The computer's name (`machineName`), for loading copy and the line when it shows no playbook. */
   computer: string;
   onClose: () => void;
 };
 
-export default function CoordinatorPlaybookSheet({ load, computer, onClose }: CoordinatorPlaybookSheetProps) {
+export default function CoordinatorPlaybookSheet({
+  initialGuide = null,
+  load,
+  computer,
+  onClose,
+}: CoordinatorPlaybookSheetProps) {
   useHoldAutoReload(true, 'coordinator-playbook');
   const appearance = useAppearance();
   const styles = useMemo(() => createStyles(appearance), [appearance]);
-  const [guide, setGuide] = useState<string | null>(null);
+  const [guide, setGuide] = useState<string | null>(initialGuide ?? null);
+  const [loadingVisible, setLoadingVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    load().then(
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const guideRef = useRef(guide);
+  guideRef.current = guide;
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const loadingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLoadingTimer = useCallback(() => {
+    if (loadingTimerRef.current !== null) {
+      clearTimeout(loadingTimerRef.current);
+      loadingTimerRef.current = null;
+    }
+  }, []);
+
+  const startLoad = useCallback(() => {
+    const seq = ++loadSeqRef.current;
+    setError(null);
+    clearLoadingTimer();
+    setLoadingVisible(false);
+    if (guideRef.current === null) {
+      loadingTimerRef.current = setTimeout(() => {
+        loadingTimerRef.current = null;
+        if (mountedRef.current && guideRef.current === null) {
+          setLoadingVisible(true);
+        }
+      }, LOADING_INDICATOR_DELAY_MS);
+    }
+    loadRef.current().then(
       (text) => {
-        if (!cancelled) setGuide(text);
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
+        clearLoadingTimer();
+        setLoadingVisible(false);
+        setError(null);
+        if (guideRef.current !== text) setGuide(text);
       },
       (loadError: unknown) => {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : String(loadError));
+        if (!mountedRef.current || loadSeqRef.current !== seq) return;
+        clearLoadingTimer();
+        setLoadingVisible(false);
+        setError(loadError instanceof Error ? loadError.message : String(loadError));
       },
     );
+  }, [clearLoadingTimer]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    startLoad();
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
+      loadSeqRef.current += 1;
+      clearLoadingTimer();
     };
-    // Read once per opening of the sheet.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [clearLoadingTimer, startLoad]);
 
   const safe = useModalSafeArea();
   const placement = useFoldCardPlacement({ avoidsKeyboard: false });
@@ -80,13 +131,11 @@ export default function CoordinatorPlaybookSheet({ load, computer, onClose }: Co
             What this coordinator follows: Ghostex&apos;s playbook and your reply format, then your overrides, which it
             follows over the playbook. Edit your overrides in Settings &gt; Coordinators.
           </Text>
-          {guide === null && error === null ? (
-            <ActivityIndicator style={styles.loading} color={appearance.muted} />
-          ) : null}
-          {error !== null ? (
-            <Text style={styles.error}>
-              <Masked text={error} />
-            </Text>
+          {guide === null && loadingVisible && error === null ? (
+            <View style={styles.loadingRow}>
+              <ActivityIndicator size="small" color={appearance.muted} />
+              <Text style={styles.loadingText}>{`Loading playbook from ${computer}…`}</Text>
+            </View>
           ) : null}
           {guide !== null ? (
             <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
@@ -97,13 +146,25 @@ export default function CoordinatorPlaybookSheet({ load, computer, onClose }: Co
               )}
             </ScrollView>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.closeButton, pressed && styles.closeButtonPressed]}
-            onPress={onClose}
-          >
-            <Text style={styles.closeLabel}>Close</Text>
-          </Pressable>
+          {error !== null ? (
+            <Text style={styles.error}>
+              <Masked text={error} />
+            </Text>
+          ) : null}
+          {error !== null ? (
+            <DialogButtonPair>
+              <DialogButton label="Close" kind="neutral" onPress={onClose} />
+              <DialogButton label="Try again" kind="primary" onPress={startLoad} />
+            </DialogButtonPair>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.closeButton, pressed && styles.closeButtonPressed]}
+              onPress={onClose}
+            >
+              <Text style={styles.closeLabel}>Close</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -139,8 +200,15 @@ const createStyles = (appearance: Appearance) =>
       marginTop: 8,
       lineHeight: 17,
     },
-    loading: {
-      marginTop: 16,
+    loadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 14,
+    },
+    loadingText: {
+      color: appearance.muted,
+      fontSize: 13,
     },
     error: {
       color: appearance.muted,

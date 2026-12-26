@@ -52,6 +52,8 @@ import type { SpaceRowItem } from '../../spaces/spaceFilter';
 import { GhostexStrokeWidth } from '../../theme/palette';
 import {
   inkStyleSheets,
+  hasChosenTile,
+  ProjectIcon,
   ProjectPicture,
   SIDEBAR_BACKGROUND,
   useProjectPictureUri,
@@ -324,6 +326,9 @@ function SpaceGlyph({ item, fallback }: { item: SpaceRowItem; fallback: ReactEle
   const projectUri = useProjectPictureUri(item.projectIcon);
   const own =
     uri.length === 0 ? fallback : <Image accessibilityIgnoresInvertColors source={{ uri }} style={logoStyles.logo} />;
+  if (item.projectIcon !== undefined && hasChosenTile(item.projectIcon)) {
+    return <ProjectIcon icon={item.projectIcon} title={item.name} size={SPACE_LOGO_SIZE} />;
+  }
   return <ProjectPicture uri={projectUri} size={SPACE_LOGO_SIZE} fallback={own} />;
 }
 

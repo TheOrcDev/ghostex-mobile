@@ -11,9 +11,11 @@
  * dials at once and starts the count again: Retry, opening a terminal, adding a project, sending a file, opening a
  * web preview link; so do coming back to the front, a network change, pairing the entry again and any connect that
  * worked. Auth and host-key failures keep their own stop; a check or a command failing on a live connection is never
- * a dial failure.
+ * a dial failure. One exception: an upload from the iPhone that would end before the wait does dials once inside it,
+ * and only while at least 20 s of the wait are left.
  * SEE-ALSO: src/remote/connection.ts (`ensureConnected`), src/inventory/store.ts (`refreshAll` skips a computer
- * inside its wait), src/app/autoReconnect.ts (the ladder waits for its end).
+ * inside its wait), src/app/autoReconnect.ts (the ladder waits for its end), src/remote/posixUpload.ts (the dial inside
+ * the wait, `DIAL_RUNS_MS`).
  */
 
 import { logAppEvent } from '../app/appLog';

@@ -11,6 +11,7 @@
 
 import { Text, View } from 'react-native';
 
+import { coreText } from '../../../i18n/coreText';
 import type { UserAction } from '../../rust/actions';
 import { CardMoreMenu } from '../cards/CardMoreMenu';
 import { toneLook, ToneButton } from '../cards/ToneCard';
@@ -27,11 +28,13 @@ const MENU_ICONS: Record<string, string> = {
   'terminal-2': 'titlebar/terminal-2.svg',
   trash: 'titlebar/trash.svg',
   pencil: 'titlebar/pencil.svg',
+  'info-circle': 'titlebar/info-circle.svg',
 };
 
 const BUTTON_ICONS: Record<string, CardGlyphName> = {
   refresh: 'refresh',
   'terminal-2': 'terminal-2',
+  'info-circle': 'info-circle',
 };
 
 export function DeliveryCard({ card, end = true }: { card: JsonRecord; end?: boolean }) {
@@ -48,13 +51,15 @@ export function DeliveryCard({ card, end = true }: { card: JsonRecord; end?: boo
     .filter((item): item is JsonRecord => item !== null)
     .map((item) => {
       const icon = MENU_ICONS[str(item, 'icon')];
-      return { label: str(item, 'label'), command: item.command, ...(icon === undefined ? {} : { iconPath: icon }) };
+      return { label: coreText(str(item, 'label')), command: item.command, ...(icon === undefined ? {} : { iconPath: icon }) };
     });
   const buttons = arr(card.buttons)
     .map((item) => obj(item))
     .filter((item): item is JsonRecord => item !== null);
-  const title = str(card, 'title');
-  const sentence = str(card, 'sentence');
+  const title = coreText(str(card, 'title'));
+  const sentence = coreText(str(card, 'sentence'));
+  // The reason as it came, while the card's Details are open; never translated.
+  const details = str(card, 'details');
   return (
     <View
       accessibilityRole="summary"
@@ -62,7 +67,7 @@ export function DeliveryCard({ card, end = true }: { card: JsonRecord; end?: boo
       style={[
         styles.card,
         end ? styles.end : styles.start,
-        { borderColor: theme.composerBorder, backgroundColor: theme.composerBackground },
+        { borderColor: theme.composerBorder, backgroundColor: theme.panel },
       ]}
     >
       <View style={styles.head}>
@@ -73,12 +78,17 @@ export function DeliveryCard({ card, end = true }: { card: JsonRecord; end?: boo
         <CardMoreMenu rows={menu} dispatch={dispatch} color={theme.muted} size={16} />
       </View>
       <Text style={[styles.sentence, { color: theme.cardMuted }]}>{sentence}</Text>
+      {details.length > 0 ? (
+        <Text selectable style={[styles.details, { color: theme.cardMuted, borderColor: theme.composerBorder }]}>
+          {details}
+        </Text>
+      ) : null}
       {buttons.length > 0 ? (
         <View style={styles.buttons}>
           {buttons.map((item) => (
             <ToneButton
               key={str(item, 'id')}
-              label={str(item, 'label')}
+              label={coreText(str(item, 'label'))}
               icon={BUTTON_ICONS[str(item, 'icon')]}
               kind={item.primary === true ? 'primary' : 'secondary'}
               onPress={() => run(item)}
@@ -107,5 +117,15 @@ const styles = chatTextSheet({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
   title: { flex: 1, minWidth: 0, fontSize: 13.5, lineHeight: 18, fontWeight: '600' },
   sentence: { fontSize: 13, lineHeight: 18, paddingRight: 7 },
+  details: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 4,
+    marginRight: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderRadius: 10,
+  },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, marginTop: 6, paddingRight: 7 },
 });

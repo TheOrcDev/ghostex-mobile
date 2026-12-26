@@ -86,7 +86,12 @@ export type ExtensionPanelsDeps = {
   machineById: (machineId: string) => MachineRecord | null;
   inventoriesByMachineId: Record<string, MachineInventory>;
   attach: (target: MachineRecord, session: GhostexSession) => Promise<void>;
-  launchAgent: (target: MachineRecord, header: ProjectHeaderItem, agent: GhostexAgentLauncher) => void;
+  launchAgent: (
+    target: MachineRecord,
+    header: ProjectHeaderItem,
+    agent: GhostexAgentLauncher,
+    byItself?: boolean,
+  ) => void;
   resolvePrimaryAgent: (header: ProjectHeaderItem) => GhostexAgentLauncher | null;
   runCreationFlow: (target: MachineRecord, command: string, message: string) => Promise<unknown>;
   openSessionMenu: (target: MachineRecord, item: SessionItem) => void;
@@ -308,15 +313,15 @@ export function useExtensionPanels(deps: ExtensionPanelsDeps) {
             deps.notify('Project not found', `${action.project} isn't a project on ${machineName(target)}.`);
             return;
           }
-          const agent =
-            (action.agent === undefined ? undefined : header.agents.find((entry) => entry.agentId === action.agent)) ??
-            deps.resolvePrimaryAgent(header);
+          const named =
+            action.agent === undefined ? undefined : header.agents.find((entry) => entry.agentId === action.agent);
+          const agent = named ?? deps.resolvePrimaryAgent(header);
           if (agent === null) {
             deps.notify('No agent to start', 'Add an agent on the computer first.');
             return;
           }
           if (action.draft === undefined) {
-            deps.launchAgent(target, header, agent);
+            deps.launchAgent(target, header, agent, named === undefined);
             return;
           }
           // The draft waits in the new agent's input, not sent (`--first-input-draft`).

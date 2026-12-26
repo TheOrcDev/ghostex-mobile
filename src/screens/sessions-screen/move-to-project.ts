@@ -1,10 +1,15 @@
 /**
- * Move to project on the phone: a chat in No project moves into one of the computer's projects from its long-press
- * menu (`ghostex move-session-to-project`, server/src/no_project/move_chat.rs), then opens where it went.
+ * Move to Project on the phone: a chat in No project moves into one of the computer's projects from its long-press
+ * menu (chat/native/chatMove.ts, server/src/no_project/move_chat.rs), then opens where it went.
+ *
+ * CDXC:Projects 2026-12-25 DECISION:
+ * User (Q2817, Q2824): "Make it harder to do by accident", and for a chat in No project "Keep the row in the main menu,
+ * but ask once". So it asks, about a working agent when there is one, and offers Undo. Supersedes the move at once with
+ * no confirm (Q5262 B).
  *
  * CDXC:Projects 2026-11-27 DECISION:
  * User (Q5262 B, Q5263 A, Q5284 A): the phone lists, starts and moves chats without a project like the desktop. The
- * chat moves at once with no confirm and stays the same chat under a new ref (2026-12-23: also for an agent that can't
+ * chat stays the same chat under a new ref (2026-12-23: also for an agent that can't
  * resume its conversation in another folder, which starts there and is given the conversation; it used to start a second
  * chat). Its files stay where they are. The phone's project sheet stands in for the desktop's project submenu, listing only that
  * computer's own projects, since the chat moves on its own computer.
@@ -15,10 +20,10 @@
 import { homeProjectIdIn, noProjectIdIn } from '../../contract/chief';
 import { isAutopilotProject } from '../../contract/gbotsFilter';
 import type { UnifiedProjectChoice } from '../../contract/unified/choices';
-import { moveSessionToProjectCommand } from '../../commands/ghostexCli';
-import { runGhostexCli } from '../../components/sessions/cli';
+import type { ChatMoveRequest, MoveQuestion } from '../../chat/native/chatMove';
 import { useInventoryStore } from '../../inventory/store';
 import type { MachineConnectionTarget } from '../../machines/credentials';
+import { machineNameById } from '../../machines/store';
 import { projectChoicesNow } from './new-session-place';
 
 /** The projects a chat in No project on `machineId` can move to: that computer's own, without No project or home. */
@@ -38,19 +43,20 @@ export function moveToProjectChoicesNow(machineId: string): UnifiedProjectChoice
   });
 }
 
-/** Moves the chat and answers where it is now (its project and session ids). Throws with gxserver's reason. */
-export async function moveChatToProject(
+/** The move of a No project chat to one of its computer's projects, asked about already. */
+export function projectMoveRequest(
   machine: MachineConnectionTarget,
-  from: { projectId: string; sessionId: string },
   targetProjectId: string,
-): Promise<{ projectId: string; sessionId: string }> {
-  const answer = await runGhostexCli(
-    machine,
-    moveSessionToProjectCommand(from.sessionId, from.projectId, targetProjectId),
-  );
-  const session = answer.json?.session;
-  const moved = typeof session === 'object' && session !== null ? (session as Record<string, unknown>) : {};
-  const projectId = typeof moved.projectId === 'string' && moved.projectId.length > 0 ? moved.projectId : targetProjectId;
-  const sessionId = typeof moved.sessionId === 'string' && moved.sessionId.length > 0 ? moved.sessionId : from.sessionId;
-  return { projectId, sessionId };
+  question: MoveQuestion,
+): ChatMoveRequest {
+  return {
+    machineId: machine.id,
+    projectId: targetProjectId,
+    project: '',
+    computer: '',
+    fromComputer: machineNameById(machine.id),
+    stopWorking: question.stopsWork,
+    branchesSeen: true,
+    askFirst: false,
+  };
 }

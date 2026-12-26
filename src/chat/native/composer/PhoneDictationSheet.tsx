@@ -9,7 +9,7 @@
  * transcription on phone)". The words are the page's: "<computer> can't transcribe yet", "It has no Hex or
  * Superwhisper. Pick how to dictate.", then Use a dictation app (Recommended), Use this phone and Set up Hex on
  * <computer>. No Hex app for phones could be confirmed, so the dictation app row names Wispr Flow and opens its store
- * page. "Use this phone" turns on Settings › Voice › Dictate on this phone and starts dictating at once.
+ * page. "Use this phone" turns on Settings › Dictation › Dictate on this phone and starts dictating at once.
  */
 
 import { useRef } from 'react';

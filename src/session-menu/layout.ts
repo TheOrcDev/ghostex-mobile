@@ -2,7 +2,8 @@
  * The one session menu, as the phone reads it from its chat core: every row's one name and icon and the order each
  * spot shows them in (`gx_session_menu_layout` in packages/gx-chat-wasm, built from packages/gx-core/src/sidebar_menu/
  * layout.rs in the main repo). The phone's three session menus (the long-press on a session row, the chat's ⋯ and the
- * terminal's ⋯) fill this layout with their own rows; none of them keeps an order or a name of its own.
+ * terminal's ⋯) fill this layout with their own rows; none of them keeps an order of its own, and the
+ * few names the phone words its own way are `PHONE_LABELS`.
  *
  * CDXC:ContextMenus 2026-11-20 SEE-ALSO: packages/gx-core/src/sidebar_menu/layout.rs (the user's decision, Q4292
  * "Apply as shown", and the list itself), packages/gx-chat-wasm/src/lib.rs (the door), screens/sessions-screen/
@@ -184,11 +185,20 @@ function entryOf(layout: SessionMenuLayout, id: string): SessionMenuEntry | unde
   return layout.entries[id] ?? BUNDLED_LAYOUT.entries[id];
 }
 
+/**
+ * The phone's own name for a row, over the shared list's.
+ *
+ * CDXC:ContextMenus 2026-12-26 DECISION:
+ * User, of the phone's chat menu: "let's change 'search conversation' to just the word 'search', or maybe let's call it
+ * 'find' instead of 'search'." The computer's menus keep Search Conversation, the shared list's name.
+ */
+const PHONE_LABELS: Readonly<Record<string, string>> = { searchConversation: 'Find' };
+
 /** A row's one name (its reverse, `altLabel`, for a toggle that is on: Unpin, Wake…). */
 export function entryLabel(layout: SessionMenuLayout, id: string, alt = false): string {
   const entry = entryOf(layout, id);
   if (entry === undefined) return id;
-  return alt ? (entry.altLabel ?? entry.label) : entry.label;
+  return alt ? (entry.altLabel ?? entry.label) : (PHONE_LABELS[id] ?? entry.label);
 }
 
 /** A row's icon id (`titlebar/<id>.svg` on the desktop). */

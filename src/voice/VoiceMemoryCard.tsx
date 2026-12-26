@@ -8,7 +8,7 @@
 
 import { useMemo, useState } from 'react';
 import { Masked } from '../broadcast/Masked';
-import { VOICE_MEMORY_HUE, VOICE_MEMORY_WASH, colorOver, colorWithOpacity } from '../theme/palette';
+import { GhostexUiScale, VOICE_MEMORY_HUE, VOICE_MEMORY_WASH, colorOver, colorWithOpacity } from '../theme/palette';
 import { readableSecondaryText } from '../theme/sidebarAppearance';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 
@@ -106,10 +106,10 @@ export function VoiceMemoryCard() {
 
 const createStyles = (appearance: Appearance) => StyleSheet.create({
   card: {
-    borderRadius: GhostexRadii.section,
+    borderRadius: GhostexUiScale.chat,
     borderWidth: 1,
-    borderColor: appearance.border,
-    backgroundColor: appearance.card,
+    borderColor: 'transparent',
+    backgroundColor: appearance.panel,
     padding: 14,
     gap: 10,
   },

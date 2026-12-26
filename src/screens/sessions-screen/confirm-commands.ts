@@ -5,8 +5,7 @@ import type { SidebarMenuCommand } from './sidebar-menus';
  * screens that run them act at once, with no sheet of their own.
  */
 export function commandConfirmsInPlace(command: SidebarMenuCommand): boolean {
-  // The terminal's and the chat's own Kill Session row.
-  if (command.type === 'host') return command.action === 'killSession';
+  if (command.type === 'killSession') return true;
   if (command.type !== 'command') return false;
   switch (command.message.type) {
     case 'closeSession':

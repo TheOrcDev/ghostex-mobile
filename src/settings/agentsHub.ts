@@ -15,6 +15,7 @@ import { create } from 'zustand';
 import { chatMachineLink } from '../chat/rust/machine-link';
 import { useInventoryStore } from '../inventory/store';
 import type { MachineConnectionTarget } from '../machines/credentials';
+import { pickSettingsComputer } from './settingsComputer';
 
 const READ_TIMEOUT_MS = 30_000;
 const CHANGE_TIMEOUT_MS = 30_000;
@@ -518,20 +519,13 @@ export async function installAgentHooks(machine: MachineConnectionTarget, agentI
 }
 
 type TargetState = {
-  /** The computer picked at the top of Settings › Agents Hub. */
-  pickedId: string | null;
   /** Per computer: the project folder picked, '' for no project. A computer not in it starts on no project. */
   projects: Record<string, string>;
   /** A skill's page to open once the page shows that computer (the chat's Session details). */
   openSkill: { machineId: string; name: string } | null;
 };
 
-export const useAgentsHubTarget = create<TargetState>(() => ({ pickedId: null, projects: {}, openSkill: null }));
-
-/** Settings › Agents Hub shows `machineId`. */
-export function pickAgentsHubComputer(machineId: string): void {
-  useAgentsHubTarget.setState({ pickedId: machineId });
-}
+export const useAgentsHubTarget = create<TargetState>(() => ({ projects: {}, openSkill: null }));
 
 /** Settings › Agents Hub shows `projectPath` (null: no project) on `machineId`. */
 export function pickAgentsHubProject(machineId: string, projectPath: string | null): void {
@@ -543,8 +537,8 @@ export function pickAgentsHubProject(machineId: string, projectPath: string | nu
  * at `skill`'s page when one is named. The caller navigates to the page.
  */
 export function openAgentsHubAt(machineId: string, projectPath: string | null, skill?: string): void {
+  pickSettingsComputer(machineId);
   useAgentsHubTarget.setState((state) => ({
-    pickedId: machineId,
     projects: { ...state.projects, [machineId]: projectPath ?? '' },
     openSkill: skill !== undefined && skill.length > 0 ? { machineId, name: skill } : null,
   }));

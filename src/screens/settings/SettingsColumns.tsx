@@ -10,7 +10,14 @@
  * row keeps the list where it is. Every other window keeps one column, the screens exactly as before.
  */
 
-import { CommonActions, StackActions, useNavigation, useNavigationState, useRoute } from '@react-navigation/native';
+import {
+  CommonActions,
+  StackActions,
+  useIsFocused,
+  useNavigation,
+  useNavigationState,
+  useRoute,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -40,32 +47,68 @@ import { useAppearance } from '../../theme/useAppearance';
 import { useUpdateNotice } from '../../updates/updateNotice';
 import { isDemoMachine } from '../../demo/identity';
 import { useMachinesStore } from '../../machines/store';
-import { useConnectorsListed } from '../../settings/connectors';
-import { useMacPermissionsListed } from '../../settings/macPermissions';
-import { SETTINGS_PAGE_ORDER, SETTINGS_PAGES, type SettingsPageId } from './pages';
-import { LinkRow, SettingsPageEdgesContext, useSettingsStyles } from './SettingsControls';
+import { useSettingsComputer } from '../../settings/settingsComputer';
+import { useListedSettingsPages } from './listedPages';
+import {
+  SETTINGS_PAGE_ICONS,
+  SETTINGS_PAGE_ORDER,
+  SETTINGS_PAGES,
+  settingsPageSide,
+  settingsPageUsesComputer,
+  type SettingsPageId,
+} from './pages';
+import { NoComputerCard } from './NoComputerCard';
+import { SharedComputerButton } from './SettingsComputerButton';
+import { LinkRow, SegmentedRow, SettingsGroup, SettingsPageEdgesContext, useSettingsStyles } from './SettingsControls';
+import {
+  showSettingsSide,
+  useComputerHomeValues,
+  usePhoneHomeValues,
+  useSettingsSide,
+  type HomeValues,
+} from './settingsHome';
+import { SettingsIcon } from './settingsIcons';
 import { settingsColumnsFor, type ColumnRoute } from './columnRules';
 import { SettingsSearchField, SettingsSearchResults, useSettingsSearching } from './search/SettingsSearch';
-import { StarRequestRows } from './StarRequestRows';
 import type { SettingsSearchFocus } from './search/settingsSearchFocus';
 
-/** The Updates row with its "update ready" summary, which reads the update state and can throw. */
-function UpdatesNoticeRow({ onPress, selected }: { onPress: () => void; selected: boolean | undefined }) {
-  const notice = useUpdateNotice();
+type PageRowProps = {
+  page: SettingsPageId;
+  value: string | undefined;
+  selected: boolean | undefined;
+  onPress: () => void;
+};
+
+/** A page on the home: its icon, name and what it is set to. */
+function PageRow({ page, valueAccent, ...props }: PageRowProps & { valueAccent?: boolean }) {
+  const appearance = useAppearance();
+  const icon = SETTINGS_PAGE_ICONS[page];
   return (
     <LinkRow
-      title={SETTINGS_PAGES.updates.title}
-      description={notice ?? SETTINGS_PAGES.updates.description}
-      descriptionAccent={notice !== null}
-      selected={selected}
-      onPress={onPress}
+      title={SETTINGS_PAGES[page].title}
+      badge={SETTINGS_PAGES[page].badge}
+      icon={icon === undefined ? undefined : <SettingsIcon name={icon} size={20} color={appearance.muted} />}
+      valueAccent={valueAccent}
+      {...props}
     />
   );
 }
 
+/** The Updates row with its "update ready" summary, which reads the update state and can throw. */
+function UpdatesNoticeRow(props: PageRowProps) {
+  const notice = useUpdateNotice();
+  return <PageRow {...props} value={notice ?? props.value} valueAccent={notice !== null} />;
+}
+
+const SIDES = [
+  { value: 'phone', label: 'This phone', icon: 'device-mobile' },
+  { value: 'computer', label: 'Computer', icon: 'device-desktop' },
+] as const;
+
 /**
- * The Settings search, then one row per Settings page, each with its one-line summary; `selected` marks the page open
- * beside it. While the search has words the rows give way to what it finds; `focus` is where a found row opens its page.
+ * The Settings search, then the pages of this phone or of the computer, whichever the switch shows (the decision is on
+ * pages.ts); `selected` marks the page open beside the list. While the search has words the rows give way to what it
+ * finds; `focus` is where a found row opens its page.
  */
 export function SettingsPageList({
   selected,
@@ -76,58 +119,80 @@ export function SettingsPageList({
   onOpen: (page: SettingsPageId, focus?: SettingsSearchFocus) => void;
   onOpenScreen?: (route: 'Automations') => void;
 }) {
-  // Rows report a selection only beside an open page; the one-column list has none.
-  const rowSelected = (page: SettingsPageId): boolean | undefined =>
-    selected === undefined ? undefined : page === selected;
-  const demoOn = useMachinesStore((state) => state.machines.some((machine) => isDemoMachine(machine)));
-  const connectorsOn = useConnectorsListed();
-  const macListed = useMacPermissionsListed();
-  const pages = useMemo((): readonly SettingsPageId[] => {
-    const listed = SETTINGS_PAGE_ORDER.filter(
-      (page) => (page !== 'connectors' || connectorsOn) && (page !== 'macPermissions' || macListed),
-    );
-    return demoOn ? [...listed, 'demo'] : listed;
-  }, [demoOn, connectorsOn, macListed]);
+  const { groups, pages } = useListedSettingsPages();
   const searching = useSettingsSearching();
+  const side = useSettingsSide();
+  // A found page can be on the other side: Back from it shows the list it is in.
+  const open = useCallback(
+    (page: SettingsPageId, focus?: SettingsSearchFocus) => {
+      showSettingsSide(settingsPageSide(page));
+      onOpen(page, focus);
+    },
+    [onOpen],
+  );
   return (
     <>
       <SettingsSearchField />
-      {searching ? <SettingsSearchResults pages={pages} onOpen={onOpen} onOpenScreen={onOpenScreen} /> : null}
-      {searching ? null : pages.map((page) => {
-        const open = () => onOpen(page);
-        if (page === 'updates') {
-          // A throwing summary falls back to the plain row, so the list and the Updates page stay reachable.
-          return (
-            <ErrorBoundary
-              key={page}
-              name="settings:home:updates-notice"
-              renderFallback={() => (
-                <LinkRow
-                  title={SETTINGS_PAGES[page].title}
-                  description={SETTINGS_PAGES[page].description}
-                  selected={rowSelected(page)}
-                  onPress={open}
-                />
-              )}
-            >
-              <UpdatesNoticeRow selected={rowSelected(page)} onPress={open} />
-            </ErrorBoundary>
-          );
-        }
-        return (
-          <LinkRow
-            key={page}
-            title={SETTINGS_PAGES[page].title}
-            badge={SETTINGS_PAGES[page].badge}
-            description={SETTINGS_PAGES[page].description}
-            selected={rowSelected(page)}
-            onPress={open}
-          />
-        );
-      })}
-      {searching ? null : <StarRequestRows />}
+      {searching ? (
+        <SettingsSearchResults pages={pages} onOpen={open} onOpenScreen={onOpenScreen} />
+      ) : (
+        <>
+          <SegmentedRow label="Settings of" options={SIDES} value={side} onChange={showSettingsSide} />
+          {side === 'phone' ? (
+            <PhonePages groups={groups.phone} selected={selected} onOpen={open} />
+          ) : (
+            <ComputerPages groups={groups.computer} selected={selected} onOpen={open} />
+          )}
+        </>
+      )}
     </>
   );
+}
+
+type PagesProps = {
+  groups: readonly (readonly SettingsPageId[])[];
+  selected: SettingsPageId | undefined;
+  onOpen: (page: SettingsPageId) => void;
+};
+
+function PageGroups({ groups, values, selected, onOpen }: PagesProps & { values: HomeValues }) {
+  return groups.map((group) => (
+    <SettingsGroup key={group[0]}>
+      {group.map((page) => {
+        const row: PageRowProps = {
+          page,
+          value: values[page],
+          // Rows report a selection only beside an open page; the one-column list has none.
+          selected: selected === undefined ? undefined : page === selected,
+          onPress: () => onOpen(page),
+        };
+        if (page !== 'updates') return <PageRow key={page} {...row} />;
+        // A throwing summary falls back to the plain row, so the list and the Updates page stay reachable.
+        return (
+          <ErrorBoundary key={page} name="settings:home:updates-notice" renderFallback={() => <PageRow {...row} />}>
+            <UpdatesNoticeRow {...row} />
+          </ErrorBoundary>
+        );
+      })}
+    </SettingsGroup>
+  ));
+}
+
+function PhonePages(props: PagesProps) {
+  const values = usePhoneHomeValues();
+  return (
+    <>
+      <PageGroups {...props} values={values} />
+    </>
+  );
+}
+
+function ComputerPages(props: PagesProps) {
+  const { machine } = useSettingsComputer();
+  // Read again on coming back from a page, which may have changed what its row says.
+  const values = useComputerHomeValues(machine, useIsFocused());
+  if (machine === null) return <NoComputerCard detail="Agents, permissions and dictation are set on your computer." />;
+  return <PageGroups {...props} values={values} />;
 }
 
 function isSettingsPageId(value: unknown): value is SettingsPageId {
@@ -263,6 +328,7 @@ export function SettingsColumnsFrame({
     ),
   );
 
+  const side = useSettingsSide();
   const appearance = useAppearance();
   const settingsStyles = useSettingsStyles();
   const bar = useVerticalBarSpace();
@@ -275,10 +341,17 @@ export function SettingsColumnsFrame({
   // One tree in both layouts, so turning the phone keeps the page's state (a draft, its scroll, focus):
   // two columns add the list before the page and a title row over it, never a new parent.
   return (
-    <View style={split ? [styles.columns, { backgroundColor: appearance.background }] : styles.page}>
+    <View style={split ? [styles.columns, { backgroundColor: appearance.page }] : styles.page}>
       {columns === null || covered ? null : (
         <View style={[styles.list, { borderRightColor: appearance.border }]}>
-          <ContentTitleRow title={SettingsCopy.title} tint={appearance.foreground} />
+          <ContentTitleRow
+            title={SettingsCopy.title}
+            tint={appearance.foreground}
+            // The open page's own title row names the computer when it uses one.
+            trailing={
+              side === 'computer' && !settingsPageUsesComputer(columns.selected) ? <SharedComputerButton /> : undefined
+            }
+          />
           <SettingsListScroll
             start={carriedListOffset(route.params)}
             selected={columns.selected}

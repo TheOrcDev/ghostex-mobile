@@ -21,7 +21,6 @@ export type MacPermissionGroup = 'screen' | 'voice' | 'files';
 export const MacPermissionsCopy = localized({
   title: 'macOS Permissions',
   pageDetail: 'What macOS lets Ghostex do on each Mac.',
-  computerLabel: 'Mac',
   groups: {
     screen: 'Screen and apps',
     voice: 'Voice and alerts',

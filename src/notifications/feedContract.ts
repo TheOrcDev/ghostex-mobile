@@ -108,6 +108,8 @@ export type FeedRow = {
    * predates it never sends it.
    */
   coordinatorAsk?: boolean;
+  /** The line of the Inbox it is about, which a tap opens (its id in `readInbox`); older computers never send it. */
+  inboxItem?: string;
   /**
    * The session a tap opens when it is not the row's own: a coordinator's thread's approval opens the coordinator,
    * where the card is relayed (CDXC:Notifications 2026-11-14 in `server/src/worker_alerts.rs`). A computer that
@@ -142,6 +144,7 @@ export function parseFeedRow(value: unknown): FeedRow | null {
   if (kind === undefined) return null;
   const accountId = text(raw, 'accountId');
   const openSessionId = text(raw, 'openSessionId');
+  const inboxItem = text(raw, 'inboxItem') ?? '';
   const screenTarget = parseScreenTarget(raw.screenTarget);
   const removeRaw = raw.removeDevice;
   const removeDevice =
@@ -163,6 +166,7 @@ export function parseFeedRow(value: unknown): FeedRow | null {
     ...(accountId !== undefined && accountId.length > 0 ? { accountId } : {}),
     ...(raw.awaitingApproval === true ? { awaitingApproval: true } : {}),
     ...(raw.coordinatorAsk === true ? { coordinatorAsk: true } : {}),
+    ...(inboxItem.length > 0 ? { inboxItem } : {}),
     ...(openSessionId !== undefined && openSessionId.length > 0 ? { openSessionId } : {}),
     ...(screenTarget !== undefined ? { screenTarget } : {}),
     ...(removeDevice !== null && removeDevice.id.length > 0 ? { removeDevice } : {}),
@@ -196,6 +200,11 @@ export function isAccountPoolRow(row: Pick<FeedRow, 'sessionId' | 'accountId'>):
     row.sessionId.startsWith(ACCOUNT_POOL_SESSION_PREFIX) ||
     (row.accountId !== undefined && row.accountId.startsWith('pool:'))
   );
+}
+
+/** The one reminder before a Claude sign-in ends (gxserver's `signin:` rows): tapping opens Accounts, where it is renewed. */
+export function isSignInEndsRow(row: Pick<FeedRow, 'sessionId' | 'accountId'>): boolean {
+  return row.sessionId.startsWith(`${ACCOUNT_SESSION_PREFIX}signin:`) || row.accountId?.startsWith('signin:') === true;
 }
 
 /** A security log row: no session behind it, never an OS notification, a tap only marks it read. */

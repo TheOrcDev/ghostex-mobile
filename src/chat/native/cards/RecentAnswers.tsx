@@ -8,13 +8,13 @@
  */
 import { Masked } from '../../../broadcast/Masked';
 import { workActions } from './workActions';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { RustChat } from '../../rust/useRustChat';
 import { Sheet } from '../composer/Sheet';
 import { MONO_FONT, CODE_SIZE, PROSE_LINE, PROSE_SIZE, themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { Glyph, type GlyphName } from './icons';
-import { StatusActionButton, StatusAvailabilityPill, StatusDetailsFold } from './InboxStatuses';
+import { ForAgentsBox, ForAgentsMenu, StatusActionButton, StatusAvailabilityPill } from './InboxStatuses';
 import { InboxRowIcon, inboxRow } from './InboxRow';
 import { arr, isTrue, obj, str, type JsonRecord } from './json';
 import { STATUS_COLOR, WorkDescription, WorkMenuList, workMenuRows } from './workItemParts';
@@ -82,13 +82,13 @@ function dayLabel(at: number): string {
 
 /**
  * One Recent row, in the drawer and in the history list. A long press opens its menu (Mark as
- * unread, Show in chat), as the desktop's ⋯ and right-click do (`row_menu`).
+ * unread, Show in chat, and a Live page's own rows), as the desktop's ⋯ and right-click do (`row_menu`).
  */
 export function RecentRow({ row, chat, onPress }: { row: JsonRecord; chat: RustChat; onPress: () => void }) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const [menu, setMenu] = useState(false);
-  const menuRows = obj(row.markUnread) !== null ? workMenuRows(row, '', '') : [];
+  const menuRows = workMenuRows(row);
   const glyph = recentGlyph(row);
   // The answer on one line with no box behind it; the core leaves out generic words and folds line
   // breaks (gx-chat-core extras/recent_answers.rs `outcome`, where the user's decision lives).
@@ -186,6 +186,11 @@ export function RecentSheet({
 }) {
   const answer = view?.mode === 'answer' ? (recent.find((row) => str(row, 'key') === view.key) ?? null) : null;
   const age = answer !== null ? str(answer, 'age') : '';
+  const [forAgents, setForAgents] = useState<string | null>(null);
+  const agentsShown = answer !== null && forAgents === str(answer, 'key');
+  useEffect(() => {
+    if (view === null) setForAgents(null);
+  }, [view]);
   return (
     <Sheet
       visible={view !== null && (view.mode === 'history' || answer !== null)}
@@ -204,11 +209,20 @@ export function RecentSheet({
             ? '1 answer'
             : `${recent.length} answers`
           : age.length > 0
-            ? // The core's age is "now", "5m", "2h", "yesterday" or "3d": only a duration takes "ago".
+            ? // The core's age is "now", "5m", "26h" or "3d": only a duration takes "ago".
               /^\d/.test(age)
               ? `${age} ago`
               : age
             : undefined
+      }
+      accessory={
+        answer !== null && str(answer, 'detailsBody').length > 0 ? (
+          <ForAgentsMenu
+            row={answer}
+            shown={agentsShown}
+            onToggle={() => setForAgents(agentsShown ? null : str(answer, 'key'))}
+          />
+        ) : undefined
       }
       onBack={view?.mode === 'answer' && view.back ? () => show({ mode: 'history' }) : undefined}
       maxHeight="85%"
@@ -216,7 +230,7 @@ export function RecentSheet({
       {view?.mode === 'history' ? (
         <RecentHistory recent={recent} chat={chat} show={show} />
       ) : answer !== null ? (
-        <RecentAnswer row={answer} chat={chat} show={show} />
+        <RecentAnswer row={answer} chat={chat} show={show} forAgents={agentsShown} />
       ) : null}
     </Sheet>
   );
@@ -284,7 +298,18 @@ function RecentHistory({
 }
 
 /** An answered ask, read only: its details, its choices with the pick marked, the typed words. */
-function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; show: (view: RecentView) => void }) {
+function RecentAnswer({
+  row,
+  chat,
+  show,
+  forAgents,
+}: {
+  row: JsonRecord;
+  chat: RustChat;
+  show: (view: RecentView) => void;
+  /** Its links and numbers show, picked in the sheet's ⋯. */
+  forAgents: boolean;
+}) {
   const styles = useStyles();
   const P = useTranscriptTheme();
   const glyph = recentGlyph(row);
@@ -303,7 +328,6 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
   const asked = str(readOnly, 'asked');
   const body = str(row, 'body');
   const availability = str(row, 'availability');
-  const detailsBody = str(row, 'detailsBody');
   const statusAction = obj(row.statusAction);
   const command = str(readOnly, 'command');
   const showInChat = obj(row.showInChat);
@@ -324,13 +348,7 @@ function RecentAnswer({ row, chat, show }: { row: JsonRecord; chat: RustChat; sh
         />
       ) : null}
       <StatusAvailabilityPill text={availability} />
-      <StatusDetailsFold
-        rowKey={str(row, 'key')}
-        details={detailsBody}
-        realDetails={str(row, 'realDetailsBody') || undefined}
-        title={str(row, 'title')}
-        dispatch={chat.dispatch as never}
-      />
+      {forAgents ? <ForAgentsBox row={row} dispatch={chat.dispatch as never} /> : null}
       {command.length > 0 ? (
         <Text style={styles.command} selectable>
           {command}

@@ -8,6 +8,8 @@ import { GhostexPalette, SidebarPalette } from '../../theme/palette';
 import { HEADER_HEIGHT, HEADER_PADDING } from './session-lookups';
 
 export const styles = StyleSheet.create({
+  /** The chat's artwork behind the clock and the tabs. */
+  chatArtBand: { position: 'absolute', top: 0, left: 0, right: 0, overflow: 'hidden' },
   /** Its background is the surface it shows (TerminalScreen): the terminal's background, or the chat's page. */
   container: {
     flex: 1,

@@ -5,8 +5,10 @@
 
 import {
   hasQuestion,
+  isChosenIcon,
   visibleSessions,
   type GhostexMobileSummary,
+  type GhostexProjectIcon,
   type GhostexSession,
   type GhostexSummaryCapabilities,
 } from '../mobileSummary';
@@ -191,6 +193,50 @@ export function unifiedMachineInput(computer: UnifiedComputer, alone: boolean): 
   };
 }
 
+/** Each computer's projects, and the repository of each of them as the list groups it. */
+function repositoriesOf(computers: readonly UnifiedComputer[]) {
+  const inputs = computers.map((computer) => unifiedMachineInput(computer, false));
+  const identities = mergedRepoIdentities(
+    inputs.map((input) =>
+      input.projects.map((project) =>
+        repoIdentity(project.gitRemoteOriginUrl, project.path, project.worktreeParentPath, project.title),
+      ),
+    ),
+  );
+  return { inputs, identities };
+}
+
+/**
+ * The icon each repository's cards draw, by repository key, ranked as the desktop does (`RepoIcons` in
+ * packages/gx-core/src/unified_sidebar/repo_icon.rs): one the user chose, then a logo found in its folder; of each kind
+ * the main checkout's before a worktree's, then the selected computer's. Among found logos a picture the list carries
+ * comes before a ref that may not resolve, whose row repaints once the picture arrives (src/inventory/projectIcons.ts).
+ */
+export function repoIcons(
+  computers: readonly UnifiedComputer[],
+  selectedMachineId: string | null,
+): Map<string, GhostexProjectIcon> {
+  const { inputs, identities } = repositoriesOf(computers);
+  const picks = new Map<string, { rank: number; icon: GhostexProjectIcon }>();
+  for (const [index, input] of inputs.entries()) {
+    const own = new Map(computers[index]!.summary.projects.map((project) => [project.projectId, project.icon]));
+    for (const [projectIndex, { projectId, parentProjectId, title }] of input.projects.entries()) {
+      const stored = own.get(projectId);
+      if (stored === undefined) continue;
+      // The project's own letter, not the first one of the repository's name.
+      const icon = stored.letter && stored.letterOf === undefined ? { ...stored, letterOf: title } : stored;
+      const found = icon.discoveredIconDataUrl.length > 0 ? 4 : icon.discoveredIconRef.length > 0 ? 8 : null;
+      const kind = isChosenIcon(icon) ? 0 : found;
+      if (kind === null) continue;
+      const { key } = identities[index]![projectIndex]!;
+      const rank = kind + (parentProjectId === null ? 0 : 2) + (input.machine === selectedMachineId ? 0 : 1);
+      const pick = picks.get(key);
+      if (pick === undefined || rank < pick.rank) picks.set(key, { rank, icon });
+    }
+  }
+  return new Map([...picks].map(([key, { icon }]) => [key, icon]));
+}
+
 /**
  * The project Close Project closes under each repository's header, by repository key: the one whose menu the desktop's
  * header opens (`repo_menu_groups` in apps/desktop/src/app/gx_store/unified_sidebar.rs), so the selected computer's
@@ -202,14 +248,7 @@ export function closableProjects(
   computers: readonly UnifiedComputer[],
   selectedMachineId: string | null,
 ): Map<string, ActionTarget> {
-  const inputs = computers.map((computer) => unifiedMachineInput(computer, false));
-  const identities = mergedRepoIdentities(
-    inputs.map((input) =>
-      input.projects.map((project) =>
-        repoIdentity(project.gitRemoteOriginUrl, project.path, project.worktreeParentPath, project.title),
-      ),
-    ),
-  );
+  const { inputs, identities } = repositoriesOf(computers);
   const picks = new Map<string, { rank: number; target: ActionTarget; closes: boolean }>();
   // `inputs` and `identities` follow `computers` and their projects one to one, so every index below has its entry.
   for (const [index, input] of inputs.entries()) {

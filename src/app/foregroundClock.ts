@@ -28,6 +28,11 @@ export function noteAppState(next: AppStateStatus, now = Date.now()): number | n
   return away;
 }
 
+/** Whether the app is in front now. */
+export function isInFront(): boolean {
+  return backgroundSince === null;
+}
+
 /** "in front", or "42 s in the background". */
 export function whereTheAppIs(now = Date.now()): string {
   return backgroundSince === null ? 'in front' : `${formatDuration(now - backgroundSince)} in the background`;

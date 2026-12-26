@@ -181,7 +181,7 @@ const UPLOAD_FLOOR_BYTES_PER_MS = 64;
 const UPLOAD_SENDS = 2;
 
 /** The phone file at `localPath`, or null when it is not there (or cannot be named as a URI). */
-function localFile(localPath: string): File | null {
+export function localFile(localPath: string): File | null {
   for (const uri of [`file://${encodeURI(localPath)}`, `file://${localPath}`]) {
     try {
       const file = new File(uri);
@@ -194,7 +194,7 @@ function localFile(localPath: string): File | null {
 }
 
 /** The local file's size in bytes, or null when it cannot be read (the upload then gets the longest deadline). */
-function localFileSize(localPath: string): number | null {
+export function localFileSize(localPath: string): number | null {
   try {
     const size = localFile(localPath)?.size;
     return typeof size === 'number' && size >= 0 ? size : null;
@@ -216,8 +216,8 @@ function spokenDuration(ms: number): string {
 /**
  * An upload failure the app raised itself, in its own hand-written words (never a computer's or the native layer's
  * text), and which kind it is, so the terminal view's notice can name it (`uploadFailureNotice` in uploads.ts):
- * `deadline`, the size deadline below; `noProgress`, an upload given up after 60 s without progress (no upload raises
- * it yet: builds without upload progress keep the size deadline); `other`, any other, whose words the notice shows.
+ * `deadline`, the size deadline below; `noProgress`, an upload in pieces given up after 60 s without progress
+ * (`posixUpload.ts`); `other`, any other, whose words the notice shows.
  */
 export class OwnUploadError extends Error {
   constructor(
@@ -277,6 +277,8 @@ async function isLinux(machineId: string): Promise<boolean> {
  * in the chat box for Send), the transfer stops deferring checks, and the connection gets the planned reset under its
  * usual rules (`resetAfterAbandonedUpload`): only a new connection ends the native upload and gives its slot back.
  * Newer builds fail such an upload natively within a minute (SSHUpload.swift `uploadStallSeconds`).
+ * The iPhone's files over 10 MB to a Mac or Linux computer do not come here: in pieces it sees what arrived, so it gives
+ * such an upload up after 60 s without progress instead, and a slow line does not cut it off (`posixUpload.ts`).
  */
 function uploadNatively(machineId: string, localPath: string, remotePath: string): Promise<void> {
   const size = localFileSize(localPath);
@@ -370,7 +372,7 @@ export function cachedRemoteEnvironment(machineId: string): RemoteEnvironment | 
   return resolved.get(machineId);
 }
 
-function reprobeEnvironment(machineId: string): Promise<RemoteEnvironment> {
+export function reprobeEnvironment(machineId: string): Promise<RemoteEnvironment> {
   resolved.delete(machineId);
   verifiedThisConnection.delete(machineId);
   environments.delete(machineId);

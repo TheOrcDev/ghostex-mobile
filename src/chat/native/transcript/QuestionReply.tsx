@@ -27,6 +27,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { create } from 'zustand';
 
+import { replyHoldsKey } from '../../rust/secretLike';
 import type { RustChat } from '../../rust/useRustChat';
 import { useChatInView, useOptionalNativeChatUi, useTranscriptEnv } from './context';
 import { ReplySheet } from './ReplySheet';
@@ -65,6 +66,14 @@ export type QuestionReplyTarget = {
    * message's Mention: the message's reference, gx-chat-core `extras::being_built_reading`).
    */
   pill?: string;
+  /** With `send`: the words only go through it, with no Reply in chat box (a secret request's Reply). */
+  sendOnly?: boolean;
+  /**
+   * A secret request's Reply: said instead of sending words that hold its key (by their look, or by `holdsTyped`, what
+   * is typed in its private field). Such words are never kept as a draft either.
+   */
+  refuseKeys?: string;
+  holdsTyped?: (words: string) => boolean;
   /** The chat it belongs to, so its draft is kept (a work item's Reply). */
   scope?: ReplyDraftScope | null;
   /**
@@ -241,6 +250,8 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
   const close = () => {
     if (self !== null) closeQuestionReplyOf(self);
   };
+  const holdsKey = (words: string): boolean =>
+    target?.refuseKeys !== undefined && (replyHoldsKey(words) || target.holdsTyped?.(words) === true);
   return (
     <ReplySheet
       quote={target !== null && !direct ? '' : null}
@@ -249,7 +260,9 @@ export function QuestionReplyHost({ chat }: { chat: RustChat }) {
       placeholder={target?.send?.type === 'requestPageChanges' ? 'What should change on this page…' : undefined}
       chat={chat}
       initialText={initial}
-      onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, text) : undefined}
+      onChangeText={scope !== null && row !== null ? (text) => keepReplyDraft(scope, row, holdsKey(text) ? '' : text) : undefined}
+      sendOnly={target?.sendOnly === true}
+      refuse={(words) => (holdsKey(words) ? (target?.refuseKeys ?? null) : null)}
       onClose={close}
       extras={{ machine: chat.machine, uploadFiles: chat.uploadFiles }}
       onReply={(_, reply, action) => {

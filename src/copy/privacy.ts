@@ -1,5 +1,5 @@
 /**
- * Copy and constants for Settings › Privacy & Analytics.
+ * Copy and constants for Settings › About.
  * Kept free of React Native and native module imports so Settings search and unit tests can import it directly.
  */
 

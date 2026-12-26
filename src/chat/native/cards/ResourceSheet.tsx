@@ -25,7 +25,7 @@ export function ResourceSheet({ chat, document }: { chat: RustChat; document: Ch
   const modal = document?.resourceModal ?? null;
   const { dispatch: chatDispatch, uploadFiles, queryAsync } = chat;
   const forms = document?.questionForms ?? {};
-  // The form the reader sent from this sheet (Send or Skip all): the sheet closes (its own slide and
+  // The form the reader sent from this sheet (Send): the sheet closes (its own slide and
   // fade) the moment the answers go out, without waiting for their call to settle. Desktop:
   // `resource_modal.rs` `settle_resource_modal_send`.
   //
@@ -41,7 +41,7 @@ export function ResourceSheet({ chat, document }: { chat: RustChat; document: Ch
     () => (action) => {
       const type = (action as { type?: unknown }).type;
       const form = (action as { form?: unknown }).form;
-      if ((type === 'formSend' || type === 'formSkipAll') && typeof form === 'string' && form === modalId) {
+      if (type === 'formSend' && typeof form === 'string' && form === modalId) {
         sent.current = { id: form };
       }
       return chatDispatch(action);

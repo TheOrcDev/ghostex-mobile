@@ -6,7 +6,14 @@ import {
   usePrimaryFollowedLabels,
 } from '../../settingsSync/primary';
 import { useSettingsSyncStore } from '../../settingsSync/settingsSync';
-import { Caption, PickerRow, SectionHeader, SettingsScreenLayout, SettingToggle, ValueRow } from './SettingsControls';
+import {
+  PickerRow,
+  SectionHeader,
+  SettingsGroup,
+  SettingsScreenLayout,
+  SettingToggle,
+  ValueRow,
+} from './SettingsControls';
 
 function ago(at: number): string {
   const minutes = Math.floor((Date.now() - at) / 60_000);
@@ -27,17 +34,26 @@ export default function SyncPage() {
   );
   return (
     <SettingsScreenLayout>
-      <SettingToggle settingKey="settingsSyncThroughPhone" label="Carry settings between computers" />
-      <Caption>
-        Your computers keep Spaces and the settings picked in their Settings › Sync the same. This phone keeps a copy
-        and passes changes on to each computer it connects to, so two computers that never connect to each other still
-        match. Sign-ins and secrets never sync.
-      </Caption>
-      {group.length > 1 || primary !== null ? (
-        <>
-          <SectionHeader title="Main computer" />
+      <SettingsGroup>
+        <SettingToggle
+          settingKey="settingsSyncThroughPhone"
+          label="Carry settings between computers"
+          help={[
+            'Your computers keep Spaces and the settings picked in their Settings › Sync the same. This phone passes changes on, so two computers that never connect to each other still match.',
+            'Sign-ins and secrets never sync.',
+          ]}
+        />
+        {group.length > 1 || primary !== null ? (
           <PickerRow
             label="Main computer"
+            unset="None"
+            help={
+              primary === null
+                ? 'Your GBots live and run on your main computer. Your computers and this phone use its settings.'
+                : followed.length > 0
+                  ? `Your GBots live and run on ${primary.name}. This phone uses its ${followed.join(' and ')}.`
+                  : `Your GBots live and run on ${primary.name}. This phone uses its settings.`
+            }
             value={primary?.serverId ?? null}
             options={group.map((computer) => ({ value: computer.serverId, label: computer.name }))}
             onChange={(serverId) => {
@@ -45,23 +61,24 @@ export default function SyncPage() {
               if (computer !== undefined) void pickMainComputer(computer);
             }}
           />
-          <Caption>
-            {primary === null
-              ? 'Your GBots live and run on your main computer. Your computers and this phone use its settings.'
-              : followed.length > 0
-                ? `Your GBots live and run on ${primary.name}. This phone uses its ${followed.join(' and ')}.`
-                : `Your GBots live and run on ${primary.name}. This phone uses its settings.`}
-          </Caption>
+        ) : null}
+      </SettingsGroup>
+      {computers.length > 0 ? (
+        <>
+          <SectionHeader title="Last synced" />
+          <SettingsGroup>
+            {computers.map((machine) => (
+              <ValueRow
+                key={machine.id}
+                label={machine.name}
+                value={
+                  refused[machine.id] !== undefined ? 'Removed this phone from sync' : ago(lastSyncAt[machine.id] ?? 0)
+                }
+              />
+            ))}
+          </SettingsGroup>
         </>
       ) : null}
-      {computers.length > 0 ? <SectionHeader title="Your computers" /> : null}
-      {computers.map((machine) => (
-        <ValueRow
-          key={machine.id}
-          label={machine.name}
-          value={refused[machine.id] !== undefined ? 'Removed this phone from sync' : ago(lastSyncAt[machine.id] ?? 0)}
-        />
-      ))}
     </SettingsScreenLayout>
   );
 }

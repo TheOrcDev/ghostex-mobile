@@ -42,7 +42,7 @@ import { useBroadcastMode } from '../settingsSync/broadcastMode';
 import { attachSessionKey, TerminalOpenTimedOut, useTerminalStore } from '../terminal/sessions';
 import { holdTerminal } from '../terminal/terminalHold';
 import { revealSessionWorkspace } from '../workspaces/store';
-import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import type { Appearance } from '../theme/useAppearance';
 import { useAppearanceHeader } from './settings/useAppearanceHeader';
 
@@ -289,7 +289,7 @@ function buildStyles(appearance: Appearance) {
   return StyleSheet.create({
     page: {
       flex: 1,
-      backgroundColor: appearance.background,
+      backgroundColor: appearance.page,
     },
     scroll: {
       flex: 1,
@@ -321,10 +321,10 @@ function buildStyles(appearance: Appearance) {
     promptCard: {
       marginTop: 8,
       padding: 12,
-      borderRadius: GhostexRadii.card,
-      backgroundColor: appearance.card,
+      borderRadius: GhostexUiScale.chat,
+      backgroundColor: appearance.panel,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
+      borderColor: 'transparent',
     },
     prompt: {
       color: appearance.foreground,

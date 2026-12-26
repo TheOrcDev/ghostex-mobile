@@ -23,7 +23,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -48,6 +47,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import Modal from '../../../components/common/AppModal';
 import { showAlert } from '../../../components/common/dialog/alert';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';

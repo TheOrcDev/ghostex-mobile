@@ -12,8 +12,11 @@ import { chatMachineLink, unreachableMessage } from '../chat/rust/machine-link';
 import { isCloudBoxMachineId } from '../cloudBoxes/types';
 import {
   automationArchiveRunCommand,
+  automationCancelReminderCommand,
+  automationDeleteCommand,
   automationMarkRunReadCommand,
   automationRunNowCommand,
+  automationSaveCommand,
   automationSetEnabledCommand,
   automationStateCommand,
 } from '../commands/ghostexCli';
@@ -263,6 +266,35 @@ export function setAutomationEnabled(
   );
 }
 
+/** Creates the automation, or replaces the one with the same id (`automationDefinitionFromDraft` builds `definition`). */
+export function saveAutomation(
+  machine: MachineConnectionTarget,
+  project: AutomationProjectRef,
+  definition: Record<string, unknown>,
+): Promise<AutomationState> {
+  return callAutomationEndpoint(
+    machine,
+    'saveAutomation',
+    { ...scopeParams(project), definition },
+    automationSaveCommand(definition, project),
+    WRITE_TIMEOUT_MS,
+  );
+}
+
+export function deleteAutomation(
+  machine: MachineConnectionTarget,
+  project: AutomationProjectRef,
+  automationId: string,
+): Promise<AutomationState> {
+  return callAutomationEndpoint(
+    machine,
+    'deleteAutomation',
+    { ...scopeParams(project), automationId },
+    automationDeleteCommand(automationId, project),
+    WRITE_TIMEOUT_MS,
+  );
+}
+
 export function runAutomationNow(
   machine: MachineConnectionTarget,
   project: AutomationProjectRef,
@@ -301,6 +333,21 @@ export function archiveAutomationRun(
     'archiveAutomationRun',
     { ...scopeParams(project), runId, removeWorktree: false },
     automationArchiveRunCommand(runId, project),
+    WRITE_TIMEOUT_MS,
+  );
+}
+
+/** Cancels an agent's reminder before it fires (`/api/cancelAgentReminder`, gxserver 12.16+). */
+export function cancelAgentReminder(
+  machine: MachineConnectionTarget,
+  project: AutomationProjectRef,
+  reminderId: string,
+): Promise<AutomationState> {
+  return callAutomationEndpoint(
+    machine,
+    'cancelAgentReminder',
+    { ...scopeParams(project), reminderId },
+    automationCancelReminderCommand(reminderId, project),
     WRITE_TIMEOUT_MS,
   );
 }

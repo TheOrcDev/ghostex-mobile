@@ -29,6 +29,8 @@ export type PushEvent = {
   notificationId: string;
   worker?: boolean;
   openSessionId?: string;
+  /** The line of the Inbox a tap opens (`FeedRow.inboxItem`); absent from an older computer. */
+  inboxItem?: string;
   /** Optional privacy-safe waiting-window target attached by newer computers. */
   screenTarget?: PushScreenTarget;
 };
@@ -56,6 +58,7 @@ export function pushEventFromData(data: unknown): PushEvent | null {
     notificationId = id;
   }
   const openSessionId = record.openSessionId !== undefined ? identifier(record.openSessionId, 64) : null;
+  const inboxItem = identifier(record.inboxItem, 128);
   const screenTarget = parsePushScreenTarget(record.screenTarget);
   return {
     kind,
@@ -64,6 +67,7 @@ export function pushEventFromData(data: unknown): PushEvent | null {
     notificationId,
     ...(record.worker === true ? { worker: true } : {}),
     ...(openSessionId !== null ? { openSessionId } : {}),
+    ...(inboxItem !== null ? { inboxItem } : {}),
     ...(screenTarget !== undefined ? { screenTarget } : {}),
   };
 }

@@ -6,8 +6,9 @@
  * (`useFoldCardPlacement`).
  */
 
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import Modal from '../../../components/common/AppModal';
 import { useFoldCardPlacement } from '../../../components/common/foldAvoidance';
 import { useModalSafeArea } from '../../../components/common/modalSafeArea';
 import type { RustChat } from '../../rust/useRustChat';

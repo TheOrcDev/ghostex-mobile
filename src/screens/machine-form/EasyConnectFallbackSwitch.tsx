@@ -6,8 +6,9 @@
  */
 
 import { useEffect } from 'react';
-import { Switch, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { AppSwitch } from '../../components/common/AppSwitch';
 import { SwitchRow } from '../../components/common/SwitchRow';
 import { SetupButton } from '../../components/onboarding/SetupPrimitives';
 import { EasyConnectFallbackCopy } from '../../copy';
@@ -99,12 +100,7 @@ export function EasyConnectFallbackSwitch({
             </View>
           ) : null}
         </View>
-        <Switch
-          value={on}
-          onValueChange={(value) => changeFallback(machine, value)}
-          trackColor={{ false: appearance.cardActive, true: appearance.accent }}
-          thumbColor={appearance.foreground}
-        />
+        <AppSwitch value={on} onValueChange={(value) => changeFallback(machine, value)} />
       </SwitchRow>
     </View>
   );

@@ -91,7 +91,7 @@ function PinFilledGlyph({ size, color }: GlyphProps) {
   );
 }
 
-// Move to project and a project's Folders (`titlebar/folders.svg`); the header's folder chip draws it too.
+// Move to Project and a project's Folders (`titlebar/folders.svg`); the header's folder chip draws it too.
 export const FoldersGlyph = strokeGlyph([
   'M9 3h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2',
   'M17 16v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h2',

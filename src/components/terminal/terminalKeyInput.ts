@@ -92,6 +92,8 @@ export class TerminalKeyInput {
   private readonly listeners = new Set<() => void>();
   private repeatDelay: ReturnType<typeof setTimeout> | null = null;
   private repeatInterval: ReturnType<typeof setInterval> | null = null;
+  /** Counts the keys pressed, so that a key's end is told from a later key's. */
+  private presses = 0;
 
   constructor(private readonly options: TerminalKeyInputOptions) {}
 
@@ -104,9 +106,15 @@ export class TerminalKeyInput {
 
   readonly getModifiers = (): ModifierState => this.modifiers;
 
-  /** Touch-down on a key: sends it once with the armed modifiers; a repeating key repeats until `stopRepeat`. */
-  pressKey(key: TerminalKey, mods: KeyModifiers | undefined, repeats: boolean): void {
+  /**
+   * Touch-down on a key: sends it once with the armed modifiers; a repeating key repeats until `stopRepeat`, or until
+   * the returned function is called, which stops this press only: React Native reports the end of a short press up to
+   * 130 ms late, when the next key may already be held.
+   */
+  pressKey(key: TerminalKey, mods: KeyModifiers | undefined, repeats: boolean): () => void {
     this.stopRepeat();
+    this.presses += 1;
+    const press = this.presses;
     this.tick();
     const sent: KeyModifiers = {
       ctrl: mods?.ctrl === true || this.modifiers.ctrl !== 'off',
@@ -115,14 +123,18 @@ export class TerminalKeyInput {
     };
     this.setModifiers(retainLockedModifiers(this.modifiers));
     this.send(key, sent);
-    if (!repeats) return;
-    this.repeatDelay = setTimeout(() => {
-      this.repeatDelay = null;
-      this.repeatInterval = setInterval(() => this.send(key, sent), REPEAT_INTERVAL_MS);
-    }, REPEAT_DELAY_MS);
+    if (repeats) {
+      this.repeatDelay = setTimeout(() => {
+        this.repeatDelay = null;
+        this.repeatInterval = setInterval(() => this.send(key, sent), REPEAT_INTERVAL_MS);
+      }, REPEAT_DELAY_MS);
+    }
+    return () => {
+      if (this.presses === press) this.stopRepeat();
+    };
   }
 
-  /** Touch-up or cancel of a held key. */
+  /** Whatever key is held, it stops repeating. */
   stopRepeat(): void {
     if (this.repeatDelay !== null) {
       clearTimeout(this.repeatDelay);
@@ -212,9 +224,12 @@ export class TerminalKeyInput {
     return key.action.kind !== 'upload' || upload.available;
   }
 
-  /** Touch-down on a pad position: a key sends at once and, when it repeats, keeps sending while held. */
-  padKeyDown(key: CommandPadKey): void {
-    if (key.action.kind === 'key') this.pressKey(key.action.key, key.action.mods, key.repeats);
+  /**
+   * Touch-down on a pad position: a key sends at once and, when it repeats, keeps sending until the returned function
+   * is called (`pressKey`); anything else does nothing yet.
+   */
+  padKeyDown(key: CommandPadKey): (() => void) | undefined {
+    return key.action.kind === 'key' ? this.pressKey(key.action.key, key.action.mods, key.repeats) : undefined;
   }
 
   /**

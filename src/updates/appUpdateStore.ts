@@ -4,8 +4,8 @@
  * arrive over the air (new native code); a release the update server already serves this binary
  * needs no install.
  *
- * Where the newest version is read: the GitHub release (GitHub APK, Google Play) or the
- * App Store's lookup (App Store, or an iPhone that cannot tell). What taking it does: the GitHub APK
+ * Where the newest version is read: the GitHub release (GitHub APK), our record of the version live on
+ * Google Play, or the App Store's lookup (App Store, or an iPhone that cannot tell). What taking it does: the GitHub APK
  * downloads and opens the Android installer; every other install opens its store page.
  *
  * `initAppUpdates` checks at startup and whenever the app returns to the foreground, at most once
@@ -30,6 +30,7 @@ import {
 import { fetchLatestRelease, installedAppVersion, isNewerVersion, UPDATE_CHECK_INTERVAL_MS } from './androidSelfUpdate';
 import {
   fetchAppStoreVersion,
+  fetchPlayStoreVersion,
   installSourceSync,
   openStorePage,
   resolveInstallSource,
@@ -109,8 +110,12 @@ async function newestApp(source: InstallSource): Promise<NewApp | null> {
     const version = await fetchAppStoreVersion();
     return version === null ? null : { version, apk: null };
   }
+  if (source === 'play') {
+    const version = await fetchPlayStoreVersion();
+    return version === null ? null : { version, apk: null };
+  }
   const latest = await fetchLatestRelease();
-  return { version: latest.version, apk: source === 'github' ? latest.apk : null };
+  return { version: latest.version, apk: latest.apk };
 }
 
 /**

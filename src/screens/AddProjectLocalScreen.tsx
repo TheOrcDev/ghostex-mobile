@@ -43,7 +43,7 @@ import { AddProjectCopy } from '../copy';
 import { useInventoryStore } from '../inventory/store';
 import { useMachinesStore } from '../machines/store';
 import type { RootStackParamList } from '../navigation/types';
-import { GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
+import { GhostexUiScale, GhostexRadii, GhostexStrokeWidth } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import { showAlert } from '../components/common/dialog/alert';
 
@@ -302,10 +302,10 @@ export default function AddProjectLocalScreen({ navigation, route }: Props): Rea
 const createStyles = (appearance: Appearance) =>
   StyleSheet.create({
     newFolderBox: {
-      borderRadius: GhostexRadii.card,
+      borderRadius: GhostexUiScale.chat,
       borderWidth: GhostexStrokeWidth,
-      borderColor: appearance.border,
-      backgroundColor: appearance.card,
+      borderColor: 'transparent',
+      backgroundColor: appearance.panel,
       padding: 10,
       gap: 8,
     },

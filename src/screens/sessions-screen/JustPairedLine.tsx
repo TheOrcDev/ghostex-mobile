@@ -13,6 +13,7 @@ import { PairingCopy } from '../../copy';
 import type { MachineInventory } from '../../inventory/store';
 import { useJustPairedStore } from '../../machines/justPaired';
 import type { SidebarAppearance } from '../../theme/sidebarAppearance';
+import { useAppearance } from '../../theme/useAppearance';
 
 const SHOWN_MS = 12_000;
 
@@ -27,6 +28,7 @@ export default function JustPairedLine({
   inventory: MachineInventory | undefined;
   appearance: SidebarAppearance & { connected: string };
 }) {
+  const { panel } = useAppearance();
   const justPaired = useJustPairedStore((state) => state.machineId === machineId);
   const summary = inventory?.lastError === null ? inventory.summary : null;
   const shown = justPaired && summary !== null;
@@ -40,7 +42,7 @@ export default function JustPairedLine({
   return (
     <View
       accessibilityRole="text"
-      style={[styles.line, { backgroundColor: appearance.card, borderColor: appearance.border }]}
+      style={[styles.line, { backgroundColor: panel, borderColor: 'transparent' }]}
     >
       <CircleCheckGlyph size={16} color={appearance.connected} />
       <View style={styles.text}>
@@ -69,7 +71,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',

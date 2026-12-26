@@ -14,8 +14,6 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type LayoutChange
 import Animated, {
   cancelAnimation,
   Easing,
-  FadeIn,
-  FadeInUp,
   LinearTransition,
   useAnimatedStyle,
   useSharedValue,
@@ -24,6 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop, SvgXml } from 'react-native-svg';
 
+import { FadeInView } from '../../../components/common/FadeInView';
 import type { ProjectedMessage } from '../../rust/document';
 import { useNativeChatUi, useRowDetail, useTranscriptEnv } from './context';
 import { DisclosureBody, useFoldPlace } from './Disclosure';
@@ -213,15 +212,11 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
             {/* The header's words settle into their next value while the card is live; the running
                 call's words take the row's shimmer. */}
             <View style={styles.titleBox}>
-              {/* Reanimated's Text is React Native's own: the words go through the masked `Text` (src/broadcast/reactNative.tsx). */}
-              <Animated.Text
-                key={animate ? title : 'title'}
-                entering={animate ? FadeIn.duration(ENTER_MS) : undefined}
-                numberOfLines={1}
-                style={[styles.title, { color: theme.muted }]}
-              >
-                <Text>{title}</Text>
-              </Animated.Text>
+              <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
+                <Text numberOfLines={1} style={[styles.title, { color: theme.muted }]}>
+                  {title}
+                </Text>
+              </FadeInView>
               {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
             </View>
             <View style={styles.spacer} />
@@ -246,14 +241,14 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
                 : { badge: failed.length > 0 ? ('error' as const) : ('check' as const) })}
             />
             <View style={styles.titleBox}>
-              <Animated.Text
-                key={animate ? title : 'title'}
-                entering={animate ? FadeIn.duration(ENTER_MS) : undefined}
-                numberOfLines={1}
-                style={[SINGLE_LINE_TITLE, styles.sharedTitle, { color: theme.foreground }]}
-              >
-                <Text>{title}</Text>
-              </Animated.Text>
+              <FadeInView key={animate ? title : 'title'} fade={animate} duration={ENTER_MS}>
+                <Text
+                  numberOfLines={1}
+                  style={[SINGLE_LINE_TITLE, styles.sharedTitle, { color: theme.foreground }]}
+                >
+                  {title}
+                </Text>
+              </FadeInView>
               {liveLabel.length > 0 && animate ? <Shimmer color={theme.light ? '#000000' : '#ffffff'} /> : null}
             </View>
             <View style={styles.spacer} />
@@ -270,22 +265,19 @@ export function ToolCard({ message }: { message: ProjectedMessage }) {
       </Pressable>
       {open ? (
         line ? (
-          <Animated.View
-            entering={FadeIn.duration(ENTER_MS)}
-            style={[styles.lineRows, { borderLeftColor: colors.border }]}
-          >
+          <FadeInView duration={ENTER_MS} style={[styles.lineRows, { borderLeftColor: colors.border }]}>
             {entries.map((entry, position) => (
               <CardRow key={position} message={message} entry={entry} animate={animate} />
             ))}
-          </Animated.View>
+          </FadeInView>
         ) : (
-          <Animated.View entering={FadeIn.duration(ENTER_MS)}>
+          <FadeInView duration={ENTER_MS}>
             <SingleLineOpenBody foldKey={`tool-card:${message.id}`} onClose={toggle} style={styles.rows}>
               {entries.map((entry, position) => (
                 <CardRow key={position} message={message} entry={entry} animate={animate} />
               ))}
             </SingleLineOpenBody>
-          </Animated.View>
+          </FadeInView>
         )
       ) : null}
     </Animated.View>
@@ -307,8 +299,9 @@ function StackTile({
   children: React.ReactNode;
 }) {
   return (
-    <Animated.View
-      entering={animate ? FadeIn.duration(ENTER_MS) : undefined}
+    <FadeInView
+      fade={animate}
+      duration={ENTER_MS}
       style={[
         styles.stackTile,
         { backgroundColor: disc, borderColor: ring, zIndex: index + 1 },
@@ -316,7 +309,7 @@ function StackTile({
       ]}
     >
       {children}
-    </Animated.View>
+    </FadeInView>
   );
 }
 
@@ -432,7 +425,7 @@ const CardRow = memo(function CardRow({
       <Glyph name="check" size={14} color={successTone(theme.light)} />
     );
   return (
-    <Animated.View entering={animate ? FadeInUp.duration(ENTER_MS) : undefined} style={styles.rowColumn}>
+    <FadeInView fade={animate} drop duration={ENTER_MS} style={styles.rowColumn}>
       <Pressable
         disabled={!hasDetail}
         onPress={toggle}
@@ -472,7 +465,7 @@ const CardRow = memo(function CardRow({
           <CardToolDetail rowKey={key} messageId={message.id} index={index} tool={source} onCollapse={toggle} />
         )
       ) : null}
-    </Animated.View>
+    </FadeInView>
   );
 });
 

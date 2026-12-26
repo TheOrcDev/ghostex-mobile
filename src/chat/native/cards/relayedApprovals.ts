@@ -28,6 +28,23 @@ export function openRelayedCardForThread(document: ChatDocument | null, sessionI
   );
 }
 
+/** The Inbox's notice of what the thread `sessionId` waits on (`title`, `open`): null when it waits on none, or an older chat core sends none. */
+export function noticeOfThread(document: ChatDocument | null, sessionId: string): JsonRecord | null {
+  if (sessionId.trim().length === 0) return null;
+  const row = arr(obj(document?.workDock)?.rows)
+    .map(obj)
+    .find((entry) => obj(obj(entry?.notice)?.open) !== null && str(obj(entry?.open), 'sessionId') === sessionId);
+  return obj(row?.notice);
+}
+
+/** The Inbox's notice of an open card (`title`, `open`), or null while the Inbox has no row for it. */
+export function noticeOfCard(document: ChatDocument | null, card: JsonRecord): JsonRecord | null {
+  const row = arr(obj(document?.workDock)?.rows)
+    .map(obj)
+    .find((entry) => obj(obj(entry?.notice)?.open) !== null && str(entry, 'card') === str(card, 'key'));
+  return obj(row?.notice);
+}
+
 /** Each card by the report row it is drawn under (`anchorId`), open or ended. */
 export function relayedByReport(document: ChatDocument | null): { [messageId: string]: JsonRecord } {
   const byReport: { [messageId: string]: JsonRecord } = {};

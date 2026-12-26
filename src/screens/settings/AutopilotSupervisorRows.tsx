@@ -25,8 +25,10 @@ import { chatMachineLink } from '../../chat/rust/machine-link';
 import { readRecord, writeRecord } from '../../chat/rust/storage';
 import type { MachineRecord } from '../../machines/store';
 import { modelPickerOpened } from './modelPickerOpened';
+import { useRowHelp, type RowHelp } from './rowHelp';
 import { SettingsSearchAnchor } from './search/SettingsSearchAnchor';
-import { useSettingsStyles } from './SettingsControls';
+import { useRowStyle, useSettingsStyles, useValueBelow } from './SettingsControls';
+import Chevron from '../../components/common/Chevron';
 
 const CALL_TIMEOUT_MS = 15_000;
 /** The starred models the chat's sheet keeps (gx-chat-core `MODEL_FAVORITES_STORE`). */
@@ -207,14 +209,16 @@ export function AutopilotSupervisorRows({
     <>
       <PickRow
         title="Supervisor model"
-        description="The agent that wakes only for judgment calls. It runs commands without asking."
+        help="The agent that wakes only for judgment calls. It runs commands without asking."
         label={labels.supervisor}
         onPress={() => void open('supervisor')}
       />
       <PickRow
         title="When it's at its limit"
-        description={
-          labels.fallback === null ? 'Opus 5.6 or GPT 6.1 Sol, whichever has room.' : 'Then Opus 5.6 or GPT 6.1 Sol.'
+        help={
+          labels.fallback === null
+            ? 'Opus 5.6 or GPT 6.1 Sol, whichever has room.'
+            : 'Then Opus 5.6 or GPT 6.1 Sol, whichever has room.'
         }
         label={labels.fallback}
         onPress={() => void open('fallback')}
@@ -239,40 +243,49 @@ export function AutopilotSupervisorRows({
 /** A Settings row showing a pick's agent logo and model that opens the model sheet. */
 export function PickRow({
   title,
-  description,
+  help,
   label,
   onPress,
 }: {
   title: string;
-  description: string;
+  /** The words behind the row's i. */
+  help?: RowHelp;
   label: SupervisorLabel | null;
   onPress: () => void;
 }) {
   const styles = useSettingsStyles();
+  const row = useRowStyle();
+  const { button, sheet, action } = useRowHelp(title, help);
   const P = useTranscriptTheme();
   const Icon = label === null ? undefined : AGENT_ICONS[label.icon];
   const value = label === null ? 'Automatic' : label.label;
+  const below = useValueBelow(title, value);
   return (
     <SettingsSearchAnchor label={title}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${title}: ${label === null ? value : `${label.agentName}, ${value}`}`}
-        accessibilityHint={description}
-        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+        accessibilityHint="Opens the choices"
+        accessibilityActions={action === undefined ? undefined : [{ name: 'help', label: action.label }]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'help') action?.run();
+        }}
+        style={({ pressed }) => [row, below?.row, pressed && styles.rowPressed]}
         onPress={onPress}
       >
-        <View style={styles.linkText}>
-          <Text style={styles.linkTitle}>{title}</Text>
-          <Text style={styles.linkDescription}>{description}</Text>
+        <View style={[styles.labelLine, below?.name]}>
+          <Text style={styles.labelText}>{title}</Text>
+          {button}
         </View>
-        <View style={local.value}>
+        <View style={[local.value, below?.value]}>
           {Icon !== undefined && label !== null ? <Icon size={16} color={agentAccent(label.icon, P.light)} /> : null}
           <Text style={[styles.value, local.valueText]} numberOfLines={1}>
             {value}
           </Text>
         </View>
-        <Text style={styles.chevron}>›</Text>
+        <Chevron down />
       </Pressable>
+      {sheet}
     </SettingsSearchAnchor>
   );
 }

@@ -1041,7 +1041,7 @@ function DocsScreenChrome({
 const paneStyles = StyleSheet.create({ menuButton: { marginLeft: -4, marginRight: 8, marginTop: 4 } });
 
 const createStyles = (appearance: Appearance) => StyleSheet.create({
-  screen: { flex: 1, backgroundColor: appearance.background },
+  screen: { flex: 1, backgroundColor: appearance.page },
   column: { width: '100%', maxWidth: COLUMN_MAX_WIDTH, alignSelf: 'center' },
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   searchLine: { flexDirection: 'row', alignItems: 'center' },

@@ -18,6 +18,7 @@ export type OptimisticSessionPatch = Partial<
     | 'activity'
     | 'attentionAcknowledged'
     | 'nativePaneState'
+    | 'snoozedUntil'
   >
 >;
 
@@ -29,6 +30,9 @@ export type OptimisticInventoryChange =
       confirmPatch: OptimisticSessionPatch;
     }
   | { kind: 'sessionClose'; sessionId: string }
+  | { kind: 'projectRename'; projectId: string; name: string }
+  /** A project that is being closed or removed; its chats leave the list with it. */
+  | { kind: 'projectHide'; projectId: string }
   | { kind: 'projectCollections'; state: unknown }
   | { kind: 'projectOrder'; projectOrder: string[] };
 
@@ -53,6 +57,9 @@ export function optimisticChangeResourceKey(change: OptimisticInventoryChange): 
     case 'sessionPatch':
     case 'sessionClose':
       return `session:${change.sessionId}`;
+    case 'projectRename':
+    case 'projectHide':
+      return `project:${change.projectId}`;
     case 'projectCollections':
       return 'project-collections';
     case 'projectOrder':
@@ -101,6 +108,22 @@ function applyChange(summary: GhostexMobileSummary, change: OptimisticInventoryC
         ...summary,
         sessions: summary.sessions.filter((session) => session.sessionId !== change.sessionId),
       };
+    case 'projectRename':
+      return {
+        ...summary,
+        projects: summary.projects.map((project) =>
+          project.projectId === change.projectId ? { ...project, name: change.name } : project,
+        ),
+        sessions: summary.sessions.map((session) =>
+          session.projectId === change.projectId ? { ...session, projectName: change.name } : session,
+        ),
+      };
+    case 'projectHide':
+      return {
+        ...summary,
+        projects: summary.projects.filter((project) => project.projectId !== change.projectId),
+        sessions: summary.sessions.filter((session) => session.projectId !== change.projectId),
+      };
     case 'projectCollections':
       return {
         ...summary,
@@ -123,12 +146,23 @@ function changeIsConfirmed(summary: GhostexMobileSummary, change: OptimisticInve
     case 'sessionPatch': {
       const session = summary.sessions.find((entry) => entry.sessionId === change.sessionId);
       if (session === undefined) return false;
-      return Object.entries(change.confirmPatch).every(
-        ([key, value]) => session[key as keyof OptimisticSessionPatch] === value,
-      );
+      return Object.entries(change.confirmPatch).every(([key, value]) => {
+        const sent = session[key as keyof OptimisticSessionPatch];
+        // The same moment, however the computer writes it.
+        if (key === 'snoozedUntil' && typeof sent === 'string' && typeof value === 'string') {
+          return Date.parse(sent) === Date.parse(value);
+        }
+        return sent === value;
+      });
     }
     case 'sessionClose':
       return !summary.sessions.some((session) => session.sessionId === change.sessionId);
+    case 'projectRename':
+      return summary.projects.some(
+        (project) => project.projectId === change.projectId && project.name === change.name,
+      );
+    case 'projectHide':
+      return !summary.projects.some((project) => project.projectId === change.projectId);
     case 'projectCollections':
       return canonicalCollectionsState(summary.projectCollectionsState) === canonicalCollectionsState(change.state);
     case 'projectOrder':

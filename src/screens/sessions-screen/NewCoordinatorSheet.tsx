@@ -24,8 +24,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import Modal from '../../components/common/AppModal';
 import type { ProjectCopy } from '../../contract/grouping';
 import ContextMenu, { type ContextMenuItem } from '../../components/sessions/ContextMenu';
 import type { GhostexAgentLauncher } from '../../contract/mobileSummary';

@@ -25,7 +25,13 @@
  * last wins until the computer's default changes (`pickedOver`).
  */
 
-import { fallbackAgent, knownMissing, UNKNOWN_AGENT_DEFAULTS, type AgentDefaults } from '../../agents/agentFallback';
+import {
+  fallbackAgent,
+  knownMissing,
+  startsByItself,
+  UNKNOWN_AGENT_DEFAULTS,
+  type AgentDefaults,
+} from '../../agents/agentFallback';
 
 /** The computer's `newSessionAgentScope`. */
 export type AgentChoiceScope = 'project' | 'space' | 'everywhere';
@@ -44,6 +50,8 @@ export type AgentChoiceContext = {
   place: AgentChoicePlace;
   /** The computer's Default agent ('' = none picked, or an older computer). */
   defaultAgentId: string;
+  /** The project is on GitHub, where Claude (cloud) gets its code. */
+  onGithub?: boolean;
 };
 
 /** The phone's remembered picks. */
@@ -82,9 +90,27 @@ export function agentChoicePlace(
 
 /**
  * The agents a launch tries, in order: the remembered one (as the setting says), the computer's Default agent, then
- * the last pick.
+ * the last pick. A remembered Claude (cloud) is left out where it can't start (`startsByItself`).
  */
 export function agentChoiceCandidates(choices: AgentChoices, context: AgentChoiceContext): string[] {
+  return wantedAgents(choices, context).filter(
+    (agentId) => agentId === context.defaultAgentId || startsByItself(agentId, context.onGithub === true),
+  );
+}
+
+/**
+ * Whether `agentId`, started by the project's own button, only stands in for a Claude (cloud) that can't start there.
+ * It is no pick then: remembering it would take Claude (cloud) away from the projects it works in.
+ */
+export function standsIn(agentId: string, choices: AgentChoices, context: AgentChoiceContext): boolean {
+  const candidates = agentChoiceCandidates(choices, context);
+  const wanted = wantedAgents(choices, context);
+  const at = wanted.indexOf(agentId);
+  return wanted.slice(0, at < 0 ? undefined : at).some((other) => !candidates.includes(other));
+}
+
+/** `agentChoiceCandidates` before any is left out. */
+function wantedAgents(choices: AgentChoices, context: AgentChoiceContext): string[] {
   const { scope, place, defaultAgentId } = context;
   const remembered =
     scope === 'project' && place.project !== null
@@ -112,7 +138,7 @@ export function resolveAgentChoice<T extends { agentId: string }>(
     const agent = agents.find((candidate) => candidate.agentId === agentId);
     if (agent !== undefined && !knownMissing(agent.agentId, defaults)) return agent;
   }
-  return fallbackAgent(agents, defaults);
+  return fallbackAgent(agents, defaults, context.onGithub);
 }
 
 function withBounded(map: Record<string, string>, key: string | null, agentId: string): Record<string, string> {

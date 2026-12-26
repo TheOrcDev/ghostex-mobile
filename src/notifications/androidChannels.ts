@@ -19,6 +19,7 @@ import { Platform } from 'react-native';
 
 import { AndroidChannelsCopy } from '../copy/androidNotifications';
 import { useSettingsStore } from '../settings/store';
+import { ANDROID_ALERTS_ON } from './androidAlerts';
 import type { PushChannels } from './pushToken';
 import { effectiveSound, soundFileBase } from './sounds';
 
@@ -37,9 +38,9 @@ function soundChannel(kind: 'finished' | 'needsYou'): { id: string; sound: strin
   return { id: `${PREFIX}${kind === 'finished' ? 'finished' : 'needs-you'}-${sound}`, sound: soundFileBase(sound) };
 }
 
-/** The channels the sounds chosen now go to; `undefined` on the iPhone, which has none. */
+/** The channels the sounds chosen now go to; `undefined` on the iPhone, which has none, and while Android's alerts are off. */
 export function alertChannels(): PushChannels | undefined {
-  if (Platform.OS !== 'android') return undefined;
+  if (Platform.OS !== 'android' || !ANDROID_ALERTS_ON) return undefined;
   return { finished: soundChannel('finished').id, needsYou: soundChannel('needsYou').id, silent: SILENT_CHANNEL };
 }
 

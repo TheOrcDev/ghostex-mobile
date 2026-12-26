@@ -36,6 +36,7 @@ import {
 import type { Json } from '../../rust/document';
 import { useChatSessionId, useOptionalNativeChatUi, useTranscriptEnv, useTranscriptFlags } from './context';
 import { useRevealFocusedField } from './fieldReveal';
+import { useAnswerGuard } from '../cards/AnswerGuard';
 import { useEchoedText } from '../cards/useEchoedText';
 import { ErrorLine } from '../cards/ErrorLine';
 import { CardMoreMenu, referenceRows, snoozeRow } from '../cards/CardMoreMenu';
@@ -50,6 +51,14 @@ import { QuestionFlashFrame, useQuestionAnchor } from './OpenQuestions';
 import GhostexImageIntakeView from '../../../../modules/ghostex-native/src/GhostexImageIntakeView';
 import type { DrawnBox } from '../composer/dictationTarget';
 import { Glyph as ComposerGlyph } from '../composer/icons';
+import {
+  AddPicturesButton,
+  AnswerPictureTiles,
+  useAnswerPictures,
+  useFormPicturesReport,
+  useFormPicturesSaving,
+} from '../composer/answerPictures';
+import { answerOffset, answerWords, withWords, wordsOffset } from '../composer/answerText';
 import { imagesFromIntake } from '../composer/imageIntake';
 
 /** The document's `questionForms`, by form id. */
@@ -131,6 +140,10 @@ export function QuestionFormCard({
 }) {
   const { theme, dispatch } = useTranscriptEnv();
   const form = obj(useContext(FormsContext)[id]);
+  // What an open form sends. Send's own words are left out: they change with what is picked, under a finger too.
+  const guard = useAnswerGuard(JSON.stringify([id, str(form, 'core')]), str(form, 'state') === 'open' ? ['Send'] : []);
+  // Send waits for a picture still being saved, so the answers never go without it.
+  const picturesSaving = useFormPicturesSaving(id);
   if (form === null) {
     return <Text style={[styles.source, { color: theme.cardMuted }]}>{source}</Text>;
   }
@@ -323,17 +336,12 @@ export function QuestionFormCard({
           onPress={() => dispatch({ type: 'questionForLater', id, later: !later })}
         />
       ) : null}
-      {enabled ? (
-        // Skip all sends at once, every question skipped whatever is picked (the core's `skip_all`; the
-        // SessionChat 2026-10-16 DECISION on `SKIPPED` in packages/gx-visual/src/questions.rs).
-        <SoftButton tight label="Skip all" onPress={() => dispatch({ type: 'formSkipAll', form: id })} />
-      ) : null}
       {canceled ? null : (
         <PrimaryButton
           tight
           label={sendLabel}
-          disabled={!canSend}
-          onPress={() => dispatch({ type: 'formSend', form: id })}
+          disabled={!canSend || picturesSaving}
+          onPress={guard.press(() => dispatch({ type: 'formSend', form: id }))}
         />
       )}
     </>
@@ -367,11 +375,7 @@ function FormNotes({
   const [text, setText, expect, adopt] = useEchoedText(`${formId}:notes`, notes, report);
   const reveal = useRevealFocusedField();
   if (!enabled) {
-    return (
-      <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
-        Notes: {notes}
-      </Text>
-    );
+    return <SentWords text={notes} lead="Notes: " />;
   }
   return (
     <FormBox
@@ -388,7 +392,7 @@ function FormNotes({
       {(box) => (
         <TextInput
           multiline
-          value={text}
+          value={box.value}
           placeholder={NOTES_PLACEHOLDER}
           placeholderTextColor={theme.placeholder}
           accessibilityLabel="Notes"
@@ -432,6 +436,8 @@ type BoxEdit = { core: string; rev: number; caret: number };
  * type into it.
  */
 type FormBoxInput = {
+  /** The words the field shows; the pictures are tiles under it. */
+  value: string;
   onChange: (event: TextInputChangeEvent) => void;
   onSelectionChange: (event: { nativeEvent: { selection: { start: number; end: number } } }) => void;
   onFocus: () => void;
@@ -451,12 +457,15 @@ const DICTATED_INTO_GLYPH = 13;
 const neverChanges = (): (() => void) => () => undefined;
 
 /**
- * A form's note or text box that takes an image the keyboard inserts or the long-press Paste puts
- * in (`GhostexImageIntakeView`, Android), the composer's own intake: it is uploaded like an attached
+ * A form's note or text box, with the photo button beside it (`composer/answerPictures.tsx`). It also
+ * takes an image the keyboard inserts or the long-press Paste puts in (`GhostexImageIntakeView`,
+ * Android), the composer's own intake: a picture is uploaded like an attached
  * photo and written into the box as the composer's `[Image #N](path)` reference, numbered on from the
- * form's other boxes (gx-chat-core `insert_answer_attachments`), so the answers carry it.
+ * form's other boxes (gx-chat-core `insert_answer_attachments`), so the answers carry it. The field
+ * shows the words alone and the pictures as tiles under it (`composer/answerText.ts`): `text` and
+ * everything told to the core is the whole answer, the field's own text and `selection` are its words.
  *
- * CDXC:Clipboard 2026-11-02 SEE-ALSO: the user's DECISION on pasting images into question notes is in apps/desktop/src/app/native_chat/form_attachments.rs. A React Native `TextInput` cannot draw a pill inside its text without the composer's hidden-glyph projection, so the box shows the reference as text.
+ * CDXC:Clipboard 2026-11-02 SEE-ALSO: the user's DECISION on pasting images into question notes is in apps/desktop/src/app/native_chat/form_attachments.rs.
  */
 function FormBox({
   formId,
@@ -500,6 +509,7 @@ function FormBox({
   const documentRev = useRef(rev);
   documentRev.current = rev;
   edit.current.rev = shownRev.current;
+  /** In the words the field shows. */
   const selection = useRef<{ start: number; end: number } | null>(null);
   /**
    * The text the field is about to be handed without having typed it (`hand`): where its caret
@@ -512,9 +522,6 @@ function FormBox({
     handed.current = { caret };
     textRef.current = content;
   }, []);
-  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
-  // Broadcast mode: a save error can name a path with the computer's user in it.
-  const shownStatus = useWasmMaskedText(status?.text ?? '');
   // A recording started while this box has the keyboard is typed into its draft by the core, and
   // the box is marked until the words are in (`composer/dictationTarget.ts`). The box is known
   // there by its form and slot; this view is one drawn copy of it.
@@ -522,11 +529,12 @@ function FormBox({
   const [drawn] = useState<DrawnBox>(() => {
     const shown = () => {
       const current = textRef.current;
-      const { start, end } = selection.current ?? { start: current.length, end: current.length };
+      if (selection.current === null) return { text: current, start: current.length, end: current.length };
+      const { start, end } = selection.current;
       return {
         text: current,
-        start: Math.min(start, end, current.length),
-        end: Math.min(Math.max(start, end), current.length),
+        start: answerOffset(current, Math.min(start, end)),
+        end: answerOffset(current, Math.max(start, end)),
       };
     };
     return {
@@ -575,12 +583,13 @@ function FormBox({
       // repeats (a held Backspace) arrive before the next render, so both are the box's at once.
       // The caret is never worked out from the two texts: Backspace and forward Delete inside a
       // run of one letter leave the same text and different carets.
-      const next = event.nativeEvent.text;
-      if (next === textRef.current) return;
-      const at = Math.min(event.nativeEvent.selection?.end ?? next.length, next.length);
+      const words = event.nativeEvent.text;
+      if (words === answerWords(textRef.current)) return;
+      const at = Math.min(event.nativeEvent.selection?.end ?? words.length, words.length);
+      const next = withWords(textRef.current, words);
       textRef.current = next;
       selection.current = { start: at, end: at };
-      edit.current = { core, rev: shownRev.current, caret: at };
+      edit.current = { core, rev: shownRev.current, caret: answerOffset(next, at) };
       typed.current = next;
       setTextRef.current(next);
     },
@@ -597,7 +606,7 @@ function FormBox({
     // A text the box was handed keeps the `rev` this copy shows; any other is the document's.
     if (handed.current === null) shownRev.current = documentRev.current;
     // The field reports no caret for a text it is given (iOS), so it is kept here too.
-    const at = Math.min(handed.current?.caret ?? text.length, text.length);
+    const at = wordsOffset(text, Math.min(handed.current?.caret ?? text.length, text.length));
     handed.current = null;
     selection.current = { start: at, end: at };
     setPlaced({ start: at, end: at });
@@ -608,76 +617,80 @@ function FormBox({
   const onSelectionChange = useCallback((event: { nativeEvent: { selection: { start: number; end: number } } }) => {
     selection.current = event.nativeEvent.selection;
   }, []);
+  const pictures = useAnswerPictures(
+    { uploadFiles, queryAsync },
+    {
+      read: () => textRef.current,
+      selection: () => selection.current,
+      // The box's own edit, made here: reported with its caret like a typed one (`onChange`).
+      write: (content, at) => {
+        hand(content, at);
+        edit.current = { core, rev: shownRev.current, caret: at };
+        setText(content);
+      },
+      others: () => otherBoxes(forms[formId], slot),
+    },
+  );
+  const { error, add, fail } = pictures;
+  useFormPicturesReport(formId, pictures.saving);
+  // Broadcast mode: a save error can name a path with the computer's user in it.
+  const shownError = useWasmMaskedText(error ?? '');
   const onImages = useCallback(
     (event: { nativeEvent: unknown }) => {
-      if (uploadFiles === undefined || queryAsync === undefined) return;
       const { files, failed } = imagesFromIntake(event.nativeEvent);
       if (files.length === 0) {
-        if (failed > 0) setStatus({ text: 'The pasted image could not be read.', error: true });
+        if (failed > 0) fail('The pasted image could not be read.');
         return;
       }
-      const original = textRef.current;
-      const { start, end } = selection.current ?? { start: original.length, end: original.length };
-      setStatus({ text: files.length > 1 ? 'Saving the pasted images…' : 'Saving the pasted image…', error: false });
-      uploadFiles(files)
-        .then(async (paths) => {
-          // The core answers on a later turn. An answer for a text the box no longer shows (typed
-          // into, or given a dictation, meanwhile) is asked for again: written as it came it
-          // would undo that, under the `rev` of a text it was not made from.
-          let asked: string;
-          let inserted: JsonRecord | null;
-          do {
-            asked = textRef.current;
-            inserted = obj(
-              await queryAsync('insertAnswerAttachments', [
-                asked,
-                paths,
-                original,
-                start,
-                end,
-                otherBoxes(forms[formId], slot),
-              ]),
-            );
-          } while (textRef.current !== asked);
-          if (typeof inserted?.text !== 'string')
-            throw new Error('The image reference could not be inserted. Please paste it again.');
-          // The box's own edit, made here: reported with its caret like a typed one (`onChange`).
-          const at = typeof inserted.caret === 'number' ? inserted.caret : inserted.text.length;
-          hand(inserted.text, at);
-          edit.current = { core, rev: shownRev.current, caret: at };
-          setText(inserted.text);
-          setStatus(null);
-        })
-        .catch((error: unknown) =>
-          setStatus({
-            text: error instanceof Error ? error.message : 'The pasted image could not be saved.',
-            error: true,
-          }),
-        );
+      add(files, 'The image reference could not be inserted. Please paste it again.');
     },
-    [core, edit, formId, forms, hand, queryAsync, setText, slot, uploadFiles],
+    [add, fail],
   );
   return (
     <View>
-      <GhostexImageIntakeView onImages={onImages}>
-        {children({
-          onChange,
-          onSelectionChange,
-          onFocus,
-          onBlur,
-          placed: placed === null ? null : { selection: placed },
-          // The chat box's focus colour (desktop `ChatAppearance::ring`); the microphone's room is the box's own (`styles.input`).
-          dictatedInto: dictatedInto ? { borderColor: theme.ring } : null,
-        })}
-      </GhostexImageIntakeView>
-      {status !== null ? (
-        <Text style={[styles.hint, { color: status.error ? '#fb7185' : theme.muted }]}>{shownStatus}</Text>
-      ) : null}
-      {dictatedInto ? (
-        <View pointerEvents="none" accessible accessibilityLabel={DICTATED_INTO} style={styles.dictatedIntoMark}>
-          <ComposerGlyph name="microphone" size={DICTATED_INTO_GLYPH} color={theme.muted} />
+      <View style={styles.boxRow}>
+        <View style={styles.boxField}>
+          <GhostexImageIntakeView onImages={onImages}>
+            {children({
+              value: answerWords(text),
+              onChange,
+              onSelectionChange,
+              onFocus,
+              onBlur,
+              placed: placed === null ? null : { selection: placed },
+              // The chat box's focus colour (desktop `ChatAppearance::ring`); the microphone's room is the box's own (`styles.input`).
+              dictatedInto: dictatedInto ? { borderColor: theme.ring } : null,
+            })}
+          </GhostexImageIntakeView>
+          {dictatedInto ? (
+            <View pointerEvents="none" accessible accessibilityLabel={DICTATED_INTO} style={styles.dictatedIntoMark}>
+              <ComposerGlyph name="microphone" size={DICTATED_INTO_GLYPH} color={theme.muted} />
+            </View>
+          ) : null}
         </View>
+        {uploadFiles !== undefined && queryAsync !== undefined ? (
+          <AddPicturesButton color={theme.muted} pressedColor={theme.ink(0.08)} onPress={pictures.pick} />
+        ) : null}
+      </View>
+      <AnswerPictureTiles answer={text} saving={pictures.saving} onRemove={pictures.remove} />
+      {error !== null ? <Text style={[styles.hint, styles.boxError]}>{shownError}</Text> : null}
+    </View>
+  );
+}
+
+/** What was written into a box of a sent form, its pictures as tiles under the words. */
+function SentWords({ text, lead }: { text: string; lead: string }) {
+  const { theme } = useTranscriptEnv();
+  const words = answerWords(text).trim();
+  return (
+    <View>
+      {words.length > 0 ? (
+        <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
+          {lead}
+          {words}
+        </Text>
       ) : null}
+      <AnswerPictureTiles answer={text} />
     </View>
   );
 }
@@ -834,7 +847,7 @@ function FormQuestion({
           {(box) => (
             <TextInput
               multiline
-              value={text}
+              value={box.value}
               placeholder={placeholder(question, picked.size > 0)}
               placeholderTextColor={theme.placeholder}
               onFocus={() => {
@@ -860,9 +873,7 @@ function FormQuestion({
           )}
         </FormBox>
       ) : written.trim().length > 0 ? (
-        <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
-          {isText ? written : picked.size === 0 ? `Other: ${written}` : `Note: ${written}`}
-        </Text>
+        <SentWords text={written} lead={isText ? '' : picked.size === 0 ? 'Other: ' : 'Note: '} />
       ) : draft?.otherPicked === true ? (
         <Text selectable style={[styles.detail, { color: theme.cardMuted }]}>
           Other
@@ -896,6 +907,9 @@ const styles = chatTextSheet({
   questionTitle: { flex: 1, minWidth: 0, fontSize: 15, lineHeight: 22, fontWeight: '500' },
   detail: { fontSize: 13, lineHeight: 19 },
   hint: { fontSize: 12 },
+  boxError: { color: '#fb7185' },
+  boxRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  boxField: { flex: 1, minWidth: 0 },
   // On the box's first line, inside its right edge (`input`'s border and padding).
   dictatedIntoMark: { position: 'absolute', top: 11, right: 11 },
   // The right side keeps the dictation microphone's room whether it shows or not, so a recording

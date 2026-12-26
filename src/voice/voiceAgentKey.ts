@@ -1,11 +1,11 @@
 /**
- * The voice agent's provider and API key on one computer, for Settings › Voice: which provider calls use and whether
+ * The voice agent's provider and API key on one computer, for Settings › Voice Agent: which provider calls use and whether
  * it has a key (`readVoiceAgent`, never the key itself), a pasted key or "Use my ChatGPT sign-in" sent once to
  * `setVoiceAgentKey` (gxserver checks it with the provider, then seals it on that computer), and the provider through
  * `setVoiceAgentSettings`'s `selectedProvider` (`providerChoice` says the computer takes it).
  *
  * CDXC:VoiceMode 2026-12-17 DECISION: GitHub #1740: a computer that runs gxserver only had no way to get its voice
- * agent key, so calls to it failed with "needs a key". The phone's Settings › Voice gives the picked computer its
+ * agent key, so calls to it failed with "needs a key". The phone's Settings › Voice Agent gives the picked computer its
  * provider and key (or ChatGPT sign-in), as the desktop's Settings › Voice Agent does with that machine picked; the
  * key stays on that computer. SEE-ALSO: server/src/voice_agent/http.rs, server/src/voice_agent/settings_http.rs.
  */

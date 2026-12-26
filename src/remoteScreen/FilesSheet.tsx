@@ -17,7 +17,6 @@ import {
   ActivityIndicator,
   BackHandler,
   Image,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -32,6 +31,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ZoomSurface } from '../chat/native/cards/ImageViewer';
 
+import Modal from '../components/common/AppModal';
 import { WIDE_MAX_WIDTH } from '../components/common/dialog/DialogSheet';
 import SheetBackdrop from '../components/common/SheetBackdrop';
 import { RemoteScreenCopy } from '../copy';

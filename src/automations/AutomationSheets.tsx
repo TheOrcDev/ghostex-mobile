@@ -16,8 +16,10 @@ import { Masked } from '../broadcast/Masked';
 import MarkdownBox from '../components/common/MarkdownBox';
 import BottomSheet from '../components/common/BottomSheet';
 import { ChevronLeftGlyph } from '../components/sessions/icons';
-import { agentIconTint, resolveAgentIconId } from '../contract/mobileSummary';
+import { agentIconColor, resolveAgentIconId } from '../contract/mobileSummary';
+import { DialogButton } from '../components/common/dialog/DialogParts';
 import { AutomationsCopy } from '../copy';
+import { AutomationEditorCopy } from '../copy/automationEditor';
 import { GhostexRadii, GhostexStrokeWidth, colorWithOpacity } from '../theme/palette';
 import { useAppearance, type Appearance } from '../theme/useAppearance';
 import {
@@ -65,10 +67,11 @@ export function AutomationAgentGlyph({
   fallbackId: string;
   size?: number;
 }) {
+  const { light, foreground } = useAppearance();
   const iconId = resolveAgentIconId(agent?.icon, agent?.label ?? fallbackId);
   const Icon = AGENT_ICONS[iconId];
   if (Icon === undefined) return null;
-  return <Icon size={size} color={agentIconTint(iconId)} />;
+  return <Icon size={size} color={agentIconColor(iconId, light, foreground)} />;
 }
 
 function DetailRow({
@@ -129,6 +132,8 @@ export function AutomationDetailsBottomSheet({
   busyId,
   onToggleEnabled,
   onRunNow,
+  onEdit,
+  onDelete,
   onSelectRun,
   onBackToAutomation,
   onOpenSession,
@@ -143,6 +148,8 @@ export function AutomationDetailsBottomSheet({
   busyId: string | null;
   onToggleEnabled: (automation: AutomationDefinition, enabled: boolean) => void;
   onRunNow: (automation: AutomationDefinition) => void;
+  onEdit: (automation: AutomationDefinition) => void;
+  onDelete: (automation: AutomationDefinition) => void;
   onSelectRun: (run: AutomationRun, fromAutomationId: string) => void;
   onBackToAutomation: (automationId: string) => void;
   onOpenSession: (run: AutomationRun, automationName: string) => void;
@@ -158,6 +165,8 @@ export function AutomationDetailsBottomSheet({
   if (target?.kind === 'automation') {
     const { automation } = target;
     const busy = busyId === automation.id;
+    // A GBot's routine is changed on the GBot, not here.
+    const editable = automation.ownerBotId === undefined;
     const agent = state.agents.find((entry) => entry.agentId === automation.agentId);
     const projectId = automationProjectId(automation);
     const projectName =
@@ -275,6 +284,16 @@ export function AutomationDetailsBottomSheet({
               {automation.enabled ? AutomationsCopy.pause : AutomationsCopy.resume}
             </Text>
           </Pressable>
+          {editable ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => onEdit(automation)}
+              style={({ pressed }) => [styles.neutralButton, pressed && styles.neutralPressed, busy && styles.disabled]}
+            >
+              <Text style={styles.neutralLabel}>{AutomationEditorCopy.edit}</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {automation.prompt.trim().length > 0 ? (
@@ -359,13 +378,22 @@ export function AutomationDetailsBottomSheet({
             )}
           </View>
         </View>
+
+        {editable ? (
+          <DialogButton
+            label={AutomationEditorCopy.delete}
+            kind="destructive"
+            disabled={busy}
+            onPress={() => onDelete(automation)}
+          />
+        ) : null}
       </View>
     );
   } else if (target?.kind === 'run') {
     const { run, fromAutomationId } = target;
     const busy = busyId === run.id;
     const automation = state.automations.find((entry) => entry.id === run.automationId);
-    const automationName = automation?.name ?? run.automationId;
+    const automationName = automation?.name ?? AutomationEditorCopy.deletedName;
     const agent = automation !== undefined ? state.agents.find((entry) => entry.agentId === automation.agentId) : undefined;
     const projectName =
       state.projects.find((project) => project.projectId === run.projectId)?.label ??

@@ -6,13 +6,15 @@
  * 2. Ghostex uses (Dark / Light / Auto, `sidebarTheme`)
  * 3. The setup's title, "Dark setup" or "Light setup", with the sun/moon button in Auto only
  * 4. Compact live mini-chat preview (with dimmed still artwork backdrop behind the card)
- * 5. Use <computer>'s look: one tap copies the selected computer's colours (UseComputerLookRow); Other computer…
- *    opens the Copy sheet (live swatch preview over chatMachineLink + SSH fallback)
+ * 5. Use a computer's look (UseComputerLookRow): one tap copies the only computer's colours; with more than one the
+ *    Copy sheet asks which (live swatch preview over chatMachineLink + SSH fallback)
  * 6. Themes library: Built-in, Community and Your themes, one row at a time, with the trial bar under the cards
  * 7. Artwork: None and the artworks one row at a time, the Show artwork toggle and the Dimming slider
  * 8. Customize this look: Colours, Chat colours, Fine-tune colours and Terminal colours, each a row that opens in
  *    place
- * 9. Reset to default
+ *
+ * Reset is the button in the page's header (`ThemeResetHeaderButton`); a second one at the bottom of the page went on
+ * 2026-12-24 (the user approved every fix of phone Settings page 3).
  *
  * Desktop-only, so not here: Window transparency, the Theme editor button (it opens a floating editor over the
  * desktop app), Your image and Animated artwork, and Submit to Community themes (it needs the desktop's window picture).
@@ -29,17 +31,15 @@
  * shared.
  */
 
-import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import * as DocumentPicker from 'expo-document-picker';
-import { File } from 'expo-file-system';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { Glyph, type GlyphName } from '../../chat/native/cards/icons';
+import { useChatGlassFills } from '../../chat/native/transcript/glassFills';
 import { useTranscriptTheme } from '../../chat/native/transcript/theme';
-import { useTwoColumns } from '../../components/common/verticalBar/VerticalBarArea';
 import type { RootStackParamList } from '../../navigation/types';
 import { useSettingsStore, type GhostexSettings } from '../../settings/store';
 import { isAppearanceSyncActive } from '../../settingsSync/appearanceSync';
@@ -54,7 +54,6 @@ import {
   YOUR_IMAGE_ART_ID,
   type ThemeArtwork,
 } from '../../theme/artworks';
-import { GhosttyImportError, importGhosttyTheme } from '../../theme/importGhostty';
 import { colorWithOpacity, GhostexRadii, GhostexStrokeWidth } from '../../theme/palette';
 import { ScreenArtBackdrop } from '../../theme/ScreenArtBackdrop';
 import {
@@ -95,18 +94,20 @@ import {
   type ThemeRoleId,
 } from '../../theme/themeRoles';
 import { useAppearance, useAppearanceIsLight, type Appearance } from '../../theme/useAppearance';
-import { CopyComputerThemeSheet } from './CopyComputerThemeSheet';
 import { ThemeAiCard } from './ThemeAiCard';
 import { ThemeLibrarySection } from './ThemeLibrary';
+import { TerminalBackgroundRows } from './TerminalBackgroundRows';
 import { UseComputerLookRow } from './UseComputerLookRow';
+import { useRowHelp } from './rowHelp';
 import { SettingsSection } from './SectionBoundary';
 import {
   Caption,
-  PickerRow,
   HexColourField,
   LinkRow,
+  PickerRow,
   SectionHeader,
   SegmentedRow,
+  SettingsGroup,
   SettingsScreenLayout,
   SettingsSlider,
   ToggleRow,
@@ -116,7 +117,6 @@ import {
 import { FromPrimaryLine } from './FromPrimaryLine';
 import { SettingsSearchAnchor, useSettingsSearchFocus } from './search/SettingsSearchAnchor';
 import type { SettingsSearchFocus } from './search/settingsSearchFocus';
-import { showAlert } from '../../components/common/dialog/alert';
 import { useConfirmInPlace } from '../../components/common/confirmInPlace';
 
 /** What Ghostex uses: Dark, Light, or Auto (`system`, the phone's own light or dark mode). */
@@ -172,6 +172,7 @@ function LiveMiniChatPreview({ light }: { light: boolean }) {
   const settings = useSettingsStore((state) => state.settings);
   const appearance = useAppearance();
   const chatTheme = useTranscriptTheme();
+  const fills = useChatGlassFills(chatTheme);
   const badge = activeThemeBadge(settings, light);
   const activeArtId = chatTheme.light ? settings.windowArtLight : settings.windowArt;
   const dim = chatTheme.light ? settings.windowArtDimLight : settings.windowArtDim;
@@ -208,7 +209,7 @@ function LiveMiniChatPreview({ light }: { light: boolean }) {
       </View>
 
       <View style={styles.previewBody}>
-        <View style={[styles.previewBubble, { backgroundColor: chatTheme.userBubble }]}>
+        <View style={[styles.previewBubble, { backgroundColor: fills.userBubble }]}>
           <Text style={[styles.previewBubbleText, { color: chatTheme.foreground }]}>
             Show my open PRs on Ghostex
           </Text>
@@ -226,8 +227,8 @@ function LiveMiniChatPreview({ light }: { light: boolean }) {
           style={[
             styles.previewComposer,
             {
-              backgroundColor: chatTheme.composerBackground,
-              borderColor: chatTheme.composerBorder,
+              backgroundColor: fills.composerBackground,
+              borderColor: 'transparent',
             },
           ]}
         >
@@ -471,37 +472,32 @@ function ArtworkPickerSection({ light }: { light: boolean }) {
             <Caption>
               Your computer uses a local custom image for {modeLabel.toLowerCase()}. Pick an artwork above to show one on this phone.
             </Caption>
-          ) : (
-            <Caption>
-              Downloads on demand and caches locally. Shown softly dimmed behind the sessions list and chat.
-            </Caption>
-          )}
+          ) : null}
         </View>
       </SettingsSearchAnchor>
 
-      <ToggleRow
-        label="Show artwork behind screens"
-        detail={
-          hasArt
-            ? `Paints ${currentArt.name} softly dimmed behind the sessions list and chat on this phone.`
-            : 'When an artwork is picked, paints it softly dimmed behind the sessions list and chat.'
-        }
-        value={settings.showHeaderArtworkBackdrop}
-        onValueChange={(next) => setSetting('showHeaderArtworkBackdrop', next)}
-      />
-
-      {hasArt && settings.showHeaderArtworkBackdrop ? (
-        <SettingsSlider
-          label="Artwork dimming"
-          minimumValue={0}
-          maximumValue={85}
-          step={5}
-          value={Math.min(85, Math.max(0, dim))}
-          valueLabel={`${dim}%`}
-          rangeLabels={['Lighter', 'Darker']}
-          onValueChange={(next) => patchThemeSettings({ [dimKey]: next })}
+      <SettingsGroup>
+        <ToggleRow
+          label="Show artwork behind screens"
+          help="Paints the picked artwork softly dimmed behind the sessions list and chat. An artwork downloads the first time you pick it."
+          value={settings.showHeaderArtworkBackdrop}
+          onValueChange={(next) => setSetting('showHeaderArtworkBackdrop', next)}
         />
-      ) : null}
+
+        {hasArt && settings.showHeaderArtworkBackdrop ? (
+          <SettingsSlider
+            label="Artwork dimming"
+            dependent
+            minimumValue={0}
+            maximumValue={85}
+            step={5}
+            value={Math.min(85, Math.max(0, dim))}
+            valueLabel={`${dim}%`}
+            rangeLabels={['Lighter', 'Darker']}
+            onValueChange={(next) => patchThemeSettings({ [dimKey]: next })}
+          />
+        ) : null}
+      </SettingsGroup>
     </>
   );
 }
@@ -515,30 +511,21 @@ function AppearanceRow() {
       isAppearanceSyncActive(state.categoriesByMachine, state.values) &&
       !appearanceOffByPrimary(state.values, state.hlcs),
   );
-  const settingsStyles = useSettingsStyles();
-  const appearance = useAppearance();
-  const currentLabel = APPEARANCE_CHOICES.find((choice) => choice.value === sidebarTheme)?.label ?? 'Auto';
 
   return (
-    <SettingsSearchAnchor label="Ghostex uses">
-      <View style={settingsStyles.card}>
-        <View style={styles.colourHeader}>
-          <Text style={settingsStyles.cardLabel}>Ghostex uses</Text>
-          <Text style={[styles.readout, { color: appearance.muted }]}>{currentLabel}</Text>
-        </View>
-        <SegmentedRow
-          label="Ghostex uses"
-          options={APPEARANCE_CHOICES}
-          value={sidebarTheme}
-          onChange={(next) => patchThemeSettings({ sidebarTheme: next })}
-        />
-        <Caption>
-          {carrying && syncing
+    <SettingsGroup>
+      <SegmentedRow
+        label="Ghostex uses"
+        help={
+          carrying && syncing
             ? 'Auto follows your phone\u2019s light or dark mode. Both setups sync with your computers.'
-            : 'Auto follows your phone\u2019s light or dark mode.'}
-        </Caption>
-      </View>
-    </SettingsSearchAnchor>
+            : 'Auto follows your phone\u2019s light or dark mode.'
+        }
+        options={APPEARANCE_CHOICES}
+        value={sidebarTheme}
+        onChange={(next) => patchThemeSettings({ sidebarTheme: next })}
+      />
+    </SettingsGroup>
   );
 }
 
@@ -559,12 +546,17 @@ function SetupTitle({
 }) {
   const appearance = useAppearance();
   const other = setupName(!light);
+  const { button, sheet } = useRowHelp(
+    setupName(light),
+    `Everything below changes the ${setupName(light)} only. Fonts, sizes and the chat and terminal theme are shared by both.`,
+  );
   return (
     <View style={styles.setupTitleWrap}>
       <View style={styles.setupTitleRow}>
         <Text accessibilityRole="header" style={[styles.setupTitle, { color: appearance.foreground }]}>
           {setupName(light)}
         </Text>
+        {button}
         {auto ? (
           <Pressable
             accessibilityRole="button"
@@ -580,11 +572,12 @@ function SetupTitle({
           </Pressable>
         ) : null}
       </View>
-      <Caption>
-        {previewing
-          ? `Showing the ${setupName(light)} while you edit it. Leaving this page goes back to your phone\u2019s mode.`
-          : `Everything below changes the ${setupName(light)} only. Fonts, sizes and the chat and terminal theme are shared.`}
-      </Caption>
+      {previewing ? (
+        <Caption>
+          {`Showing the ${setupName(light)} while you edit it. Leaving this page goes back to your phone\u2019s mode.`}
+        </Caption>
+      ) : null}
+      {sheet}
     </View>
   );
 }
@@ -642,11 +635,6 @@ function ColourRow({ dark }: { dark: boolean }) {
           <Text style={settingsStyles.cardLabel}>{dark ? 'Dark mode colour' : 'Light mode colour'}</Text>
           <Text style={[styles.readout, { color: appearance.muted }]}>{name}</Text>
         </View>
-        <Caption>
-          {dark
-            ? 'Built-in squares stay subtle in dark mode. Tap + for any uncapped custom hex colour.'
-            : 'Built-in squares stay subtle in light mode. Tap + for any uncapped custom hex colour.'}
-        </Caption>
         <View style={styles.squares}>
           {squares.map((entry) =>
             square(entry.id, entry.label, entry.swatch, selected === entry.id, () => choose(entry.id)),
@@ -659,12 +647,10 @@ function ColourRow({ dark }: { dark: boolean }) {
           <View style={styles.uncappedWrap}>
             <HexColourField
               label="Custom tint"
+              help="The other colours stay subtle. A custom colour is used exactly as you type it."
               value={settings[tintKey]}
               onChange={(hex) => patchThemeSettings({ [tintKey]: hex })}
             />
-            <Text style={[styles.uncappedNote, { color: appearance.muted }]}>
-              Uncapped: custom hex colours keep their exact chroma and lightness.
-            </Text>
           </View>
         ) : null}
       </View>
@@ -683,55 +669,55 @@ function ColourfulnessRows({ light }: { light: boolean }) {
 
   return (
     <>
-      {step === null ? (
-        <ValueRow label="Colourfulness" value="Set per area" />
-      ) : (
-        <SettingsSlider
-          label="Colourfulness"
-          minimumValue={0}
-          maximumValue={COLOURFULNESS_LAST_POSITION}
-          step={1}
-          value={step}
-          valueLabel={colourfulnessName(colourfulnessPoints(step))}
-          rangeLabels={['Subtle', 'Full']}
-          onValueChange={(next) => patchThemeSettings(colourfulnessPatch(next, light))}
+      <SettingsGroup>
+        {step === null ? (
+          <ValueRow label="Colourfulness" value="Set per area" />
+        ) : (
+          <SettingsSlider
+            label="Colourfulness"
+            help="How much of the colour shows in the sidebar and work area. Subtle is nearly neutral; Full reaches the picked colour."
+            minimumValue={0}
+            maximumValue={COLOURFULNESS_LAST_POSITION}
+            step={1}
+            value={step}
+            valueLabel={colourfulnessName(colourfulnessPoints(step))}
+            rangeLabels={['Subtle', 'Full']}
+            onValueChange={(next) => patchThemeSettings(colourfulnessPatch(next, light))}
+          />
+        )}
+        <ToggleRow
+          label="Set the sidebar and work area separately"
+          value={split}
+          onValueChange={(checked) => {
+            setSplit(checked);
+            if (!checked) patchThemeSettings(colourfulnessPatch(colourfulnessDisplayStep(contrasts.sidebar), light));
+          }}
         />
-      )}
-      <Caption>
-        How much of the colour shows in the sidebar and work area. Subtle is nearly neutral; Full reaches the picked tint.
-      </Caption>
-      <ToggleRow
-        label="Set the sidebar and work area separately"
-        value={split}
-        onValueChange={(checked) => {
-          setSplit(checked);
-          if (!checked) patchThemeSettings(colourfulnessPatch(colourfulnessDisplayStep(contrasts.sidebar), light));
-        }}
-      />
-      <Caption>Off: one Colourfulness for both.</Caption>
-      {split
-        ? (
-            [
-              ['sidebar', 'Sidebar colourfulness'],
-              ['workArea', 'Work area colourfulness'],
-            ] as const
-          ).map(([area, label]) => {
-            const position = colourfulnessDisplayStep(contrasts[area]);
-            return (
-              <SettingsSlider
-                key={area}
-                label={label}
-                minimumValue={0}
-                maximumValue={COLOURFULNESS_LAST_POSITION}
-                step={1}
-                value={position}
-                valueLabel={colourfulnessName(colourfulnessPoints(position))}
-                rangeLabels={['Subtle', 'Full']}
-                onValueChange={(next) => patchThemeSettings(areaColourfulnessPatch(area, next, light))}
-              />
-            );
-          })
-        : null}
+        {split
+          ? (
+              [
+                ['sidebar', 'Sidebar colourfulness'],
+                ['workArea', 'Work area colourfulness'],
+              ] as const
+            ).map(([area, label]) => {
+              const position = colourfulnessDisplayStep(contrasts[area]);
+              return (
+                <SettingsSlider
+                  key={area}
+                  label={label}
+                  dependent
+                  minimumValue={0}
+                  maximumValue={COLOURFULNESS_LAST_POSITION}
+                  step={1}
+                  value={position}
+                  valueLabel={colourfulnessName(colourfulnessPoints(position))}
+                  rangeLabels={['Subtle', 'Full']}
+                  onValueChange={(next) => patchThemeSettings(areaColourfulnessPatch(area, next, light))}
+                />
+              );
+            })
+          : null}
+      </SettingsGroup>
     </>
   );
 }
@@ -804,7 +790,7 @@ function ThemeRoleEditorRow({
         style={[
           styles.roleInput,
           {
-            backgroundColor: appearance.input,
+            backgroundColor: appearance.field,
             borderColor: appearance.border,
             color: appearance.foreground,
           },
@@ -853,6 +839,10 @@ function FineTuneSection({ light }: { light: boolean }) {
     patchThemeSettings({ themeRoles: setThemeRole(settings.themeRoles, light, role, next) });
   };
 
+  const { button, sheet } = useRowHelp(
+    'Accent & chat fills',
+    'Colours that replace the theme\u2019s own, for this setup only. Type a hex colour such as #4f8cff, an opacity such as 8%, or a step from the theme such as base+7%.',
+  );
   const accentValue = activeRoles.accent ?? '';
   const modeLabel = light ? 'Light mode' : 'Dark mode';
 
@@ -860,14 +850,15 @@ function FineTuneSection({ light }: { light: boolean }) {
     <SettingsSearchAnchor label="Fine-tune colours">
       <View style={settingsStyles.card}>
         <View style={styles.colourHeader}>
-          <Text style={settingsStyles.cardLabel}>Accent &amp; chat fills</Text>
+          <View style={settingsStyles.titleLine}>
+            <Text style={settingsStyles.cardLabel}>Accent &amp; chat fills</Text>
+            {button}
+          </View>
+          {sheet}
           <Text style={[styles.readout, { color: appearance.muted }]}>
             {overrideCount > 0 ? `${modeLabel} · ${overrideCount} set` : modeLabel}
           </Text>
         </View>
-        <Caption>
-          Uncapped overrides for this setup. Accepts #hex, opacity like 8%, or relative steps like base+7%.
-        </Caption>
 
         <View style={styles.accentRow}>
           <Text style={[styles.roleTitle, { color: appearance.foreground }]}>Accent</Text>
@@ -990,125 +981,47 @@ function ContentSchemeRows({
   settingKey,
   title,
   rowLabel,
-  caption,
 }: {
   settingKey: 'sessionChatTheme' | 'terminalColorScheme';
   title: string;
   /** The row's own name: the page has two of these, and each row must be told apart by its label. */
   rowLabel: string;
-  caption: string;
 }) {
   const value = useSettingsStore((state) => state.settings[settingKey]);
   // Its group's row names it, so no header shows; a search for it still lands here.
   return (
-    <>
-      <SettingsSearchAnchor kind="header" label={title}>
-        <PickerRow
-          label={rowLabel}
-          sheetTitle={title}
-          options={CONTENT_COLOR_SCHEMES.map((scheme) => ({ value: scheme, label: CONTENT_SCHEME_LABELS[scheme] }))}
-          value={value}
-          onChange={(scheme) => patchThemeSettings({ [settingKey]: scheme })}
-        />
-      </SettingsSearchAnchor>
-      <Caption>{caption}</Caption>
-    </>
+    <SettingsSearchAnchor kind="header" label={title}>
+      <PickerRow
+        label={rowLabel}
+        sheetTitle={title}
+        options={CONTENT_COLOR_SCHEMES.map((scheme) => ({ value: scheme, label: CONTENT_SCHEME_LABELS[scheme] }))}
+        value={value}
+        onChange={(scheme) => patchThemeSettings({ [settingKey]: scheme })}
+      />
+    </SettingsSearchAnchor>
   );
 }
 
-/** The setup's terminal palette, and Import Ghostty theme (the imported palettes are offered in both setups). */
+/** The setup's terminal palette. A Ghostty theme is imported on the computer (search/computerOnlySettings.ts). */
 function TerminalPaletteRows({ light: lightSetup }: { light: boolean }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const dark = useSettingsStore((state) => state.settings.terminalGhosttyTheme);
   const light = useSettingsStore((state) => state.settings.terminalGhosttyLightTheme);
-  const hydrated = useSettingsStore((state) => state.hydrated);
-  const settingsStyles = useSettingsStyles();
-  const [importing, setImporting] = useState(false);
-  const picking = useRef(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-
-  const importPalette = async (): Promise<void> => {
-    if (picking.current || !hydrated) return;
-    picking.current = true;
-    setImporting(true);
-    try {
-      const result = await DocumentPicker.getDocumentAsync({ multiple: false, copyToCacheDirectory: true });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (asset === undefined || !asset.uri.startsWith('file://')) {
-        throw new Error('No local file');
-      }
-      const file = new File(asset.uri);
-      let text: string;
-      try {
-        if (!active.current) return;
-        text = await file.text();
-      } finally {
-        file.delete();
-      }
-      if (!active.current) return;
-      const state = useSettingsStore.getState();
-      const next = importGhosttyTheme(state.settings, text, asset.name);
-      state.patchSettings({ importedTerminalPalettes: next.importedTerminalPalettes });
-      showAlert('Palette imported', 'Choose it in the terminal palette list for dark or light mode.');
-    } catch (error) {
-      if (active.current) {
-        showAlert(
-          'Cannot import palette',
-          error instanceof GhosttyImportError
-            ? error.message
-            : 'The file could not be read. Choose a local Ghostty theme file and try again.',
-        );
-      }
-    } finally {
-      picking.current = false;
-      if (active.current) setImporting(false);
-    }
-  };
   return (
     <>
-      <SectionHeader title="Terminal palettes" />
       {lightSetup ? (
         <LinkRow
           title="Terminal palette in light mode"
-          description={terminalPaletteLabel(light)}
+          value={terminalPaletteLabel(light)}
           onPress={() => navigation.navigate('SettingsPage', { page: 'terminalPaletteLight' })}
         />
       ) : (
         <LinkRow
           title="Terminal palette in dark mode"
-          description={terminalPaletteLabel(dark)}
+          value={terminalPaletteLabel(dark)}
           onPress={() => navigation.navigate('SettingsPage', { page: 'terminalPaletteDark' })}
         />
       )}
-      <Caption>{lightSetup ? 'The terminal colours in light mode.' : 'The terminal colours in dark mode.'}</Caption>
-      <SettingsSearchAnchor label="Import Ghostty theme">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Import Ghostty theme"
-          accessibilityState={{ disabled: !hydrated || importing, busy: importing }}
-          disabled={!hydrated || importing}
-          onPress={() => void importPalette()}
-          style={({ pressed }) => [
-            settingsStyles.row,
-            pressed && settingsStyles.rowPressed,
-            (!hydrated || importing) && settingsStyles.rowDisabled,
-          ]}
-        >
-          <View style={settingsStyles.linkText}>
-            <Text style={settingsStyles.linkTitle}>Import Ghostty theme</Text>
-            <Text style={settingsStyles.linkDescription}>
-              {importing ? 'Reading file…' : 'Add a private terminal palette from a local file.'}
-            </Text>
-          </View>
-        </Pressable>
-      </SettingsSearchAnchor>
     </>
   );
 }
@@ -1248,7 +1161,7 @@ function useFolds(): { isOpen: (fold: Fold) => boolean; toggle: (fold: Fold) => 
 }
 
 /**
- * What the header Reset button (single & two-column Duo) and the bottom Reset row do once they asked "Are you sure?"
+ * What the header Reset button (single & two-column Duo) does once it asked "Are you sure?"
  * in place (components/common/confirmInPlace.ts): the shown setup (`light`, or the Dark setup) back to Ghostex's
  * default colours, artwork settings and fine-tune overrides; the other setup stays.
  */
@@ -1281,14 +1194,7 @@ export function ThemeResetHeaderButton() {
 }
 
 export default function ThemePage() {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const route = useRoute();
-  const twoColumns = useTwoColumns();
-  const settingsStyles = useSettingsStyles();
-  const appearance = useAppearance();
   const isFocused = useIsFocused();
-
-  const [copySheetOpen, setCopySheetOpen] = useState(false);
 
   // The shown setup: what Ghostex uses, or in Auto the page's own choice, starting at the phone's mode.
   const sidebarTheme = useSettingsStore((state) => state.settings.sidebarTheme);
@@ -1308,18 +1214,7 @@ export default function ThemePage() {
   }, [previewing, isFocused, autoLight]);
   useEffect(() => () => setSetupPreview(null), []);
 
-  const confirm = useConfirmInPlace();
   const folds = useFolds();
-
-  useLayoutEffect(() => {
-    if (route.name !== 'SettingsPage' || twoColumns) return;
-    navigation.setOptions({
-      headerRight: () => <ThemeResetHeaderButton />,
-    });
-    return () => {
-      navigation.setOptions({ headerRight: undefined });
-    };
-  }, [navigation, route.name, twoColumns]);
 
   return (
     <SettingsScreenLayout>
@@ -1342,7 +1237,7 @@ export default function ThemePage() {
       </SettingsSection>
 
       <SettingsSection name="settings:theme:copy-computer">
-        <UseComputerLookRow onPickOther={() => setCopySheetOpen(true)} />
+        <UseComputerLookRow />
       </SettingsSection>
 
       <SettingsSection name="settings:theme:gallery">
@@ -1369,12 +1264,9 @@ export default function ThemePage() {
       <SettingsSection name="settings:theme:chat-terminal">
         <FoldRow fold="chat" light={setupLight} open={folds.isOpen('chat')} onToggle={() => folds.toggle('chat')} />
         {folds.isOpen('chat') ? (
-          <ContentSchemeRows
-            settingKey="sessionChatTheme"
-            title="Chat theme"
-            rowLabel="Chat appearance"
-            caption="Follow the app theme, or choose a separate appearance for chat."
-          />
+          <SettingsGroup>
+            <ContentSchemeRows settingKey="sessionChatTheme" title="Chat theme" rowLabel="Chat appearance" />
+          </SettingsGroup>
         ) : null}
       </SettingsSection>
 
@@ -1396,41 +1288,13 @@ export default function ThemePage() {
           onToggle={() => folds.toggle('terminal')}
         />
         {folds.isOpen('terminal') ? (
-          <>
-            <ContentSchemeRows
-              settingKey="terminalColorScheme"
-              title="Terminal theme"
-              rowLabel="Terminal appearance"
-              caption="Follow the app theme, or choose a separate appearance for terminals."
-            />
+          <SettingsGroup>
+            <ContentSchemeRows settingKey="terminalColorScheme" title="Terminal theme" rowLabel="Terminal appearance" />
             <TerminalPaletteRows light={setupLight} />
-          </>
+            <TerminalBackgroundRows />
+          </SettingsGroup>
         ) : null}
       </SettingsSection>
-
-      <SettingsSection name="settings:theme:reset">
-        <SettingsSearchAnchor label="Reset to default">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={confirm.label('reset', 'Reset theme to default')}
-            onPress={() => confirm.press('reset', () => resetThemeToDefault(setupLight))}
-            style={({ pressed }) => [
-              settingsStyles.row,
-              styles.resetRow,
-              pressed && settingsStyles.rowPressed,
-            ]}
-          >
-            <Text style={[styles.resetRowText, { color: appearance.danger }]}>
-              {confirm.label('reset', 'Reset to default')}
-            </Text>
-          </Pressable>
-        </SettingsSearchAnchor>
-      </SettingsSection>
-
-      <CopyComputerThemeSheet
-        visible={copySheetOpen}
-        onClose={() => setCopySheetOpen(false)}
-      />
     </SettingsScreenLayout>
   );
 }

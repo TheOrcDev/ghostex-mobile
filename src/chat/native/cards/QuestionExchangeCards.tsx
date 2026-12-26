@@ -13,6 +13,8 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { AnswerAside, AskCard, AskHead, PlainAnswer, ReceiptRow, type AskTone } from './askCard';
+import { AnswerPictureTiles } from '../composer/answerPictures';
+import { answerWords } from '../composer/answerText';
 import { arr, isTrue, obj, str } from './json';
 import { themedStyles, useTranscriptTheme } from '../transcript/theme';
 import { ChoiceRow } from './primitives';
@@ -104,13 +106,24 @@ function ExchangeCard({ exchange }: { exchange: unknown }) {
             <ReceiptRow
               number={total + 1}
               question=""
-              answer={<PlainAnswer>{fallback}</PlainAnswer>}
+              answer={<OwnWords text={fallback} />}
               first={total === 0}
             />
           ) : null}
         </View>
       ) : null}
     </AskCard>
+  );
+}
+
+/** The reader's own words, with the pictures they added as tiles under them. */
+function OwnWords({ text }: { text: string }) {
+  const words = answerWords(text).trim();
+  return (
+    <>
+      {words.length > 0 ? <PlainAnswer>{words}</PlainAnswer> : null}
+      <AnswerPictureTiles answer={text} />
+    </>
   );
 }
 
@@ -131,6 +144,7 @@ function ExchangeRow({
   const options = arr(obj(question)?.options);
   const selected = arr(obj(answer)?.selectedIndices).filter((value): value is number => typeof value === 'number');
   const other = str(answer, 'otherText');
+  const noteWords = answerWords(other).trim();
   const prompt = str(question, 'question') || str(question, 'header');
   const picked = selected.map((optionIndex) => options[optionIndex]).filter((option) => option !== undefined);
   // One picked option's description reads under its answer, as the card showed it while it was asked.
@@ -147,7 +161,7 @@ function ExchangeRow({
   const answerLine = (
     <>
       {picked.length > 0 ? <PlainAnswer>{picked.map((option) => str(option, 'label')).join(', ')}</PlainAnswer> : null}
-      {other.length > 0 && picked.length === 0 ? <PlainAnswer>{other}</PlainAnswer> : null}
+      {other.length > 0 && picked.length === 0 ? <OwnWords text={other} /> : null}
       {unanswered !== null ? <AnswerAside italic>{unanswered}</AnswerAside> : null}
     </>
   );
@@ -155,7 +169,12 @@ function ExchangeRow({
     <>
       {showDescription ? <AnswerAside>{description}</AnswerAside> : null}
       {other.length > 0 && picked.length === 0 ? <AnswerAside>Your own answer</AnswerAside> : null}
-      {other.length > 0 && picked.length > 0 ? <AnswerAside>{`Note: ${other}`}</AnswerAside> : null}
+      {other.length > 0 && picked.length > 0 ? (
+        <>
+          {noteWords.length > 0 ? <AnswerAside>{`Note: ${noteWords}`}</AnswerAside> : null}
+          <AnswerPictureTiles answer={other} />
+        </>
+      ) : null}
       {options.length > 0 ? (
         <>
           <Pressable

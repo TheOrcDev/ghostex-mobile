@@ -15,7 +15,7 @@ import { CountBadge } from '../components/common/CountBadge';
 import KeyboardAwareScrollView from '../components/common/keyboard/KeyboardAwareScrollView';
 import { useScrollToBarEdges } from '../components/common/verticalBar/VerticalBarArea';
 import { CaretRightGlyph } from '../components/sessions/icons';
-import {
+import { GhostexUiScale,
   colorWithOpacity,
   GhostexPalette,
   GhostexRadii,
@@ -329,6 +329,39 @@ export function ProjectPathInput({
   );
 }
 
+/** A few lines in the user's own words. */
+export function ProjectWordsInput({
+  disabled,
+  onChangeText,
+  placeholder,
+  testID,
+  value,
+}: {
+  disabled?: boolean;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  testID?: string;
+  value: string;
+}): ReactElement {
+  const appearance = useAppearance();
+  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  return (
+    <TextInput
+      keyboardAppearance={appearance.light ? 'light' : 'dark'}
+      style={styles.wordsInput}
+      testID={testID}
+      value={value}
+      onChangeText={onChangeText}
+      editable={disabled !== true}
+      placeholder={placeholder}
+      placeholderTextColor={appearance.muted}
+      multiline
+      autoFocus
+      textAlignVertical="top"
+    />
+  );
+}
+
 /** Inline rose-tinted failure banner — mobile never uses toasts (spec §5.2). */
 /** `action`: a button under the message (Run in terminal beside a failed clone that names a command). */
 export function ErrorBanner({ action, message }: { action?: ReactNode; message: string }): ReactElement {
@@ -375,7 +408,7 @@ export function RepositoryCard({ subtitle, title }: { subtitle: string; title: s
 const createStyles = (appearance: Appearance) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: appearance.background,
+    backgroundColor: appearance.page,
   },
   content: {
     padding: 16,
@@ -413,10 +446,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
   },
   listSection: {
     overflow: 'hidden',
-    borderRadius: GhostexRadii.card,
+    borderRadius: GhostexUiScale.chat,
     borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
-    backgroundColor: appearance.card,
+    borderColor: 'transparent',
+    backgroundColor: appearance.panel,
   },
   listRowContainer: {
     flexDirection: 'row',
@@ -584,7 +617,7 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     fontWeight: '700',
   },
   pathInput: {
-    backgroundColor: appearance.input,
+    backgroundColor: appearance.field,
     borderRadius: GhostexRadii.input,
     borderWidth: GhostexStrokeWidth,
     borderColor: appearance.border,
@@ -593,6 +626,17 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     height: 48,
     fontSize: 14,
     fontFamily: MONOSPACE,
+  },
+  wordsInput: {
+    backgroundColor: appearance.input,
+    borderRadius: GhostexRadii.input,
+    borderWidth: GhostexStrokeWidth,
+    borderColor: appearance.border,
+    color: appearance.foreground,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    minHeight: 112,
+    fontSize: 16,
   },
   errorBanner: {
     borderRadius: GhostexRadii.card,
@@ -620,10 +664,10 @@ const createStyles = (appearance: Appearance) => StyleSheet.create({
     flex: 1,
   },
   repositoryCard: {
-    borderRadius: GhostexRadii.card,
+    borderRadius: GhostexUiScale.chat,
     borderWidth: GhostexStrokeWidth,
-    borderColor: appearance.border,
-    backgroundColor: appearance.card,
+    borderColor: 'transparent',
+    backgroundColor: appearance.panel,
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 4,

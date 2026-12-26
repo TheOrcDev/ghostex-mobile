@@ -25,7 +25,6 @@ import { projectHeaderOf, projectKeyForSession, type ActionTarget, type SessionI
 import {
   NO_SUMMARY_CAPABILITIES,
   type GhostexMobileSummary,
-  type GhostexProjectIcon,
   type GhostexSession,
 } from '../../contract/mobileSummary';
 import {
@@ -37,10 +36,11 @@ import {
   type UnifiedShelf,
   type UnifiedStatus,
 } from '../../contract/unified/build';
-import { unifiedProjectChoices, type UnifiedProjectChoice } from '../../contract/unified/choices';
+import { joiningFilter, unifiedProjectChoices, type UnifiedProjectChoice } from '../../contract/unified/choices';
 import { toggleUnifiedFilter, unifiedFilterLabel, unifiedFilterMenu } from '../../contract/unified/filterMenu';
 import {
   closableProjects,
+  repoIcons,
   unifiedListOf,
   unifiedMachineInput,
   type UnifiedComputer,
@@ -60,6 +60,7 @@ import { unifiedSwipeActions } from '../../contract/unified/strip';
 import { pickSnoozeEnd } from '../../components/common/dialog/pickSnoozeEnd';
 import { CUSTOM_SNOOZE_LABEL, SNOOZE_CHOICES, snoozeEnd } from '../../contract/unified/snooze';
 import { chatMachineLink } from '../../chat/rust/machine-link';
+import { prefetchCoordinatorDetails } from '../../coordinators/coordinatorCache';
 import ContextMenu, { type ContextMenuItem, type MenuAnchor } from '../../components/sessions/ContextMenu';
 import { ds, inkStyleSheets, inkWash, SessionListToggleRow, sidebarInk, useSidebarInk } from '../../components/sessions/rows';
 import { lastInteractionLabel } from '../../components/sessions/sessionStatus';
@@ -86,7 +87,7 @@ import { SessionCopy } from '../../copy';
 import { NoticeCard } from '../../components/common/NoticeCard';
 import { staysUnderCoordinator, type RowNesting } from '../../contract/coordinatorTree';
 import { ancestorsOf, drawnLines, rowsInTree } from '../../contract/unified/tree';
-import type { MachineInventory } from '../../inventory/store';
+import { useInventoryStore, type MachineInventory } from '../../inventory/store';
 import { agentMenuNotice, type NewSessionNotice } from './new-session-button';
 import { machineDisplayLabel, type MachineRecord } from '../../machines/store';
 import { attachSessionKey } from '../../terminal/sessions';
@@ -98,7 +99,7 @@ import { sessionTarget, type PreviewTarget } from '../wall/previews';
 import { UnifiedSessionTile } from '../wall/SessionTile';
 import WallTileRow from '../wall/WallTileRow';
 import { lifecycleSessionAction, parkSessionAction, type BulkSessionAction, type Overlay } from './session-actions';
-import { shelfOpen, useUnifiedListStore } from './unified-list-store';
+import { shelfOpen, startedJustNow, useUnifiedListStore } from './unified-list-store';
 import { unifiedPinnedPeersOf } from './pinned-move';
 import { useSettingsStore } from '../../settings/store';
 import { useWasmMaskedText } from '../../broadcast/wasmMask';
@@ -110,7 +111,10 @@ const SNOOZE_TIMEOUT_MS = 15_000;
 /**
  * Snooze (a wake time) or Unsnooze (`null`) through gxserver, as the desktop's does
  * (gx-core sidebar_actions/snooze.rs): gxserver owns the wake time and refuses one in the past,
- * so nothing is patched ahead of it, and an accepted snooze is followed by an ordinary sleep.
+ * and an accepted snooze is followed by an ordinary sleep. The row moves on the tap and goes back
+ * when gxserver refuses.
+ *
+ * CDXC:Sessions 2026-12-24 DECISION: User, on the page "What else can feel instant", picked "Pin, park or snooze": it shows at once, and a refusal puts the row back and says why. The phone matches the desktop (gx-core sidebar_actions/press.rs).
  */
 export function makeSnoozeSession(deps: {
   runBulkSessionActions: (target: MachineRecord, actions: readonly BulkSessionAction[]) => Promise<void>;
@@ -119,12 +123,20 @@ export function makeSnoozeSession(deps: {
 }) {
   return async (target: MachineRecord, session: GhostexSession, wakeAt: Date | null): Promise<void> => {
     const params = { projectId: session.projectId, sessionId: session.sessionId };
+    const patch = { snoozedUntil: wakeAt?.toISOString() };
+    const mutationIds = useInventoryStore
+      .getState()
+      .beginOptimisticMutations(target.id, [
+        { kind: 'sessionPatch', sessionId: session.sessionId, patch, confirmPatch: patch },
+      ])
+      .filter((id) => id !== null);
     const answer = await chatMachineLink(target).rpc(
       wakeAt === null ? 'unsnoozeSession' : 'snoozeSession',
       wakeAt === null ? params : { ...params, snoozedUntil: wakeAt.toISOString() },
       SNOOZE_TIMEOUT_MS,
     );
     if (answer.error !== null) {
+      useInventoryStore.getState().rollbackOptimisticMutations(target.id, mutationIds);
       deps.setTransientStatus(
         wakeAt === null
           ? `Couldn't unsnooze: ${answer.error.message}`
@@ -132,6 +144,7 @@ export function makeSnoozeSession(deps: {
       );
       return;
     }
+    useInventoryStore.getState().commitOptimisticMutations(target.id, mutationIds);
     // A snoozed Native chat is not put to sleep: Ghostex stops its idle agent by itself (CDXC:SessionSleep 2026-11-27 in sidebar-menus.ts `canSleep`).
     if (wakeAt !== null && session.nonCliMode !== true) {
       await deps.runBulkSessionActions(target, [lifecycleSessionAction(session, true)]);
@@ -226,10 +239,6 @@ export function sessionItemOf(machineId: string, session: GhostexSession, summar
     session,
     capabilities: summary?.capabilities ?? NO_SUMMARY_CAPABILITIES,
   };
-}
-
-function hasImage(icon: GhostexProjectIcon | undefined): icon is GhostexProjectIcon {
-  return icon !== undefined && (icon.imageDataUrl.length > 0 || icon.discoveredIconDataUrl.length > 0 || icon.discoveredIconRef.length > 0);
 }
 
 /** Counts working time each second, otherwise ages each half minute, only while the Unified list is in front. */
@@ -390,9 +399,9 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   /**
    * Opening a session brings it on screen, from the list, a coordinator's Workers sheet, a notification or a link, as
    * the desktop's reveal does (gx-core unified_sidebar/reveal.rs): the coordinators above it unfold, the shelf and
-   * project group holding its card open, and a filter or search that leaves it out gives way. The open session is
-   * watched rather than each way in, and a reveal completes only once the saved folds are read and every computer's
-   * list has answered, so a thread whose coordinator's computer answers later still nests and unfolds. Each time a
+   * project group holding its card open, and a filter or search that leaves it out gives way (a session just started
+   * here joins the filter instead). The open session is watched rather than each way in, and a reveal completes only
+   * once the saved folds are read and every computer's list has answered, so a thread whose coordinator's computer answers later still nests and unfolds. Each time a
    * session is opened it is revealed once (again only when a computer that answers later gives it coordinators it did not have),
    * so folding its coordinator again afterwards sticks; a session in no list yet stays pending until it is. The open
    * session is listed rather than its coordinator's older threads (`focusedSession`).
@@ -460,7 +469,8 @@ export function useUnifiedList(deps: UnifiedListDeps) {
         foldsShelf && !shelfOpen(shelf, toggledShelves, repoKey) ? (repoKey === null ? shelf : `${repoKey}|${shelf}`) : null,
       groupKey: inGroup ? card.repo.key : null,
       // Every revealed row is let through: a search can keep its coordinator for a sibling and still hide it.
-      filter: admittingFilter(view.filter, row),
+      // A session just started here joins the picks instead, and leaves the search as it is.
+      filter: startedJustNow(selectedSessionKey) ? joiningFilter(view.filter, row) : admittingFilter(view.filter, row),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, selectedSessionKey, view, storeReady, inventoriesReady]);
@@ -522,24 +532,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
   );
   useEffect(() => setClockTicking(working), [working]);
 
-  /** One icon per repository: the first of its projects, on any computer, that has one. */
-  const repoIcons = useMemo(() => {
-    const icons = new Map<string, GhostexProjectIcon>();
-    // A picture the list carries wins over a ref that may not resolve; a ref stays the fallback, its row repainting
-    // once the picture arrives (src/inventory/projectIcons.ts).
-    const byRefOnly = new Map<string, GhostexProjectIcon>();
-    for (const row of [...view.drafts, ...view.pinned, ...view.active, ...view.working, ...view.snoozed, ...view.parked]) {
-      if (icons.has(row.repo.key)) continue;
-      const icon = inventoriesByMachineId[row.machine]?.summary?.projects.find(
-        (project) => project.projectId === row.session.projectId,
-      )?.icon;
-      if (!hasImage(icon)) continue;
-      if (icon.imageDataUrl.length > 0 || icon.discoveredIconDataUrl.length > 0) icons.set(row.repo.key, icon);
-      else if (!byRefOnly.has(row.repo.key)) byRefOnly.set(row.repo.key, icon);
-    }
-    for (const [key, icon] of byRefOnly) if (!icons.has(key)) icons.set(key, icon);
-    return icons;
-  }, [view, inventoriesByMachineId]);
+  const icons = useMemo(() => repoIcons(computers, selectedMachine?.id ?? null), [computers, selectedMachine]);
 
   // One-line cards: the first thread's tree line rises a shorter way to the hat (UnifiedCard `ONE_LINE_CARD_HAT_ANCHOR`).
   const oneLineCards = useSettingsStore((state) => state.settings.sessionsUnifiedOneLineCards);
@@ -722,6 +715,13 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     const target = machineById(row.machine);
     if (target === null) return;
     const session = row.session.source!;
+    if (session.isCoordinator || session.isChief) {
+      prefetchCoordinatorDetails(target, {
+        projectId: session.projectId,
+        sessionId: session.sessionId,
+        globalRef: session.globalRef,
+      });
+    }
     const sessionOptions = (): void =>
       setOverlay({
         kind: 'sessionMenu',
@@ -854,7 +854,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       return (
         <SessionGroupProjectHeading
           label={item.label}
-          icon={repoIcons.get(item.repoKey) ?? null}
+          icon={icons.get(item.repoKey) ?? null}
           count={item.count}
           onNew={() => openGroupNewSession(item.repoKey)}
           onMenu={closable.has(item.repoKey) ? () => openGroupMenu(item.repoKey, item.label, false) : undefined}
@@ -865,7 +865,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
       return (
         <UnifiedGroupHeader
           label={item.label}
-          icon={repoIcons.get(item.repoKey) ?? null}
+          icon={icons.get(item.repoKey) ?? null}
           count={item.count}
           open={item.open}
           onToggle={() => toggleGroup(item.repoKey)}
@@ -932,7 +932,7 @@ export function useUnifiedList(deps: UnifiedListDeps) {
     const target = machineById(row.machine);
     const session = row.session.source!;
     const active = selectedSessionKey === attachSessionKey(row.machine, session.sessionId);
-    const repoIcon = repoIcons.get(row.repo.key) ?? null;
+    const repoIcon = icons.get(row.repo.key) ?? null;
     if (item.kind === 'thread') {
       const summary = inventoriesByMachineId[row.machine]?.summary ?? null;
       const crew = row.crew;

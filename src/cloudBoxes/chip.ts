@@ -8,12 +8,7 @@
  * (Stop, Delete, Pull branch, Open PR) open on a long press, like a message's.
  */
 
-import {
-  extractRemoteHost,
-  isGitLabHost,
-  resolveGitHostProvider,
-  type GitHostProvider,
-} from '../contract/gitProvider';
+import { extractRemoteHost, isGitLabHost, resolveGitHostProvider, type GitHostProvider } from '../contract/gitProvider';
 import { isReachable, isStarting, type CloudBox, type CloudBoxState } from './types';
 
 /** `42m`, `3h 05m`, from when the current run started. */
@@ -59,7 +54,17 @@ export function chipLabel(box: CloudBox, nowMs: number): string {
 
 /** What the pill's long press shows above its actions: provider, size, rate and spend. */
 export function chipDetail(box: CloudBox): string {
-  const lines: string[] = [box.provider === 'instabox' ? 'Instabox' : box.provider === 'boat' ? 'Boat' : box.provider === 'local' ? 'Local (Docker)' : box.provider];
+  const lines: string[] = [
+    box.provider === 'instabox'
+      ? 'Instabox'
+      : box.provider === 'agent37'
+        ? 'Agent 37'
+        : box.provider === 'boat'
+          ? 'Boat'
+          : box.provider === 'local'
+            ? 'Local (Docker)'
+            : box.provider,
+  ];
   const size = /^(\d+)x(\d+)$/u.exec(box.size ?? '');
   if (size !== null) lines.push(`${size[1]} vCPU · ${size[2]} GB`);
   if (box.usdPerHour !== undefined) lines.push(`≈${money(box.usdPerHour)}/h`);

@@ -14,6 +14,7 @@ import { dismissStoreUpdateCard, useStoreUpdateCard } from '../../updates/storeU
 import { takeUpdateAction } from '../../updates/updateNotice';
 import { primaryButtonFills } from '../../theme/palette';
 import { isLightBackground, type SidebarAppearance } from '../../theme/sidebarAppearance';
+import { useAppearance } from '../../theme/useAppearance';
 
 export const StoreUpdateCardCopy = {
   title: 'Update the Ghostex app',
@@ -28,6 +29,7 @@ export const StoreUpdateCardCopy = {
 } as const;
 
 function Card({ appearance }: { appearance: SidebarAppearance }) {
+  const { panel } = useAppearance();
   const action = useStoreUpdateCard();
   const storeError = useAppUpdateStore((state) => state.storeError);
   if (action === null) return null;
@@ -41,7 +43,7 @@ function Card({ appearance }: { appearance: SidebarAppearance }) {
       : StoreButtonCopy[source];
   const fills = primaryButtonFills(isLightBackground(appearance.background));
   return (
-    <View style={[styles.card, { backgroundColor: appearance.card, borderColor: appearance.border }]}>
+    <View style={[styles.card, { backgroundColor: panel, borderColor: 'transparent' }]}>
       <View style={styles.head}>
         <View style={styles.headText}>
           <Text style={[styles.title, { color: appearance.foreground }]}>{StoreUpdateCardCopy.title}</Text>
@@ -83,7 +85,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginHorizontal: 16,
     padding: 14,
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: StyleSheet.hairlineWidth,
     gap: 12,
   },

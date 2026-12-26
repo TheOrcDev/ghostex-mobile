@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Image, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { Image, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import Animated, { type AnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useSettingsStore } from '../../settings/store';
 import { isKnownArtworkId, useArtworkSource } from '../../theme/artworks';
+import { useScreenGlassFills, type ChatGlassFills } from '../../chat/native/transcript/glassFills';
 import { combineArtTint } from '../../theme/ScreenArtBackdrop';
 import { useAppearance, type Appearance } from '../../theme/useAppearance';
 
@@ -21,8 +23,6 @@ export const BOTTOM_BAR_LABEL_MAX_SCALE = 1.4;
 /** The bar's gap to the screen's sides. */
 export const SIDE_GAP = 12;
 export const RADIUS = 22;
-/** Same blur as the Live page header's fallback (PageSheet), on the screen's own artwork. */
-const ART_BLUR = Platform.OS === 'ios' ? 30 : 25;
 
 /** The bar's distance from the bottom screen edge: just above the gesture handle or home indicator, 12 pt without one. */
 function barBottom(inset: number): number {
@@ -49,27 +49,28 @@ export const BOTTOM_BAR_OVER_LIST = BOTTOM_BAR_ITEMS_HEIGHT - RADIUS;
  * CDXC:Sessions 2026-12-06 DECISION: The user picked option C, "Floating bar", of the phone bottom bar page (Q701),
  * after "It's black when the rest of the screen is not black ... and I don't like how it's showing the theme background
  * below the bar at the bottom". It supersedes the edge-to-edge bar (solid, above Android's bottom inset). Over an
- * artwork the bar paints the artwork's blurred copy lined up with the screen's own, then its own colour (the theme's
- * card colour with the artwork's dimming), as the desktop's floating pieces do (`floating_glass_backdrop`); without an
- * artwork it is the solid card colour. Never a faint fill the list shows through. With the note "computers is too long
- * ... let's make it shorter so doesn't touch", the Computers button reads "Devices".
+ * artwork the bar paints the screen's own background there again, then the chat box's see-through colour
+ * (`FloatingGlass`); without an artwork it is the chat box's solid colour. Never a faint fill the list shows through.
+ * With the note "computers is too long ... let's make it shorter so doesn't touch", the Computers button reads
+ * "Devices".
  */
 export function SessionsBottomBar({ children }: { children: ReactNode }) {
   const appearance = useAppearance();
-  const styles = useMemo(() => createStyles(appearance), [appearance]);
+  const solid = useScreenGlassFills(appearance.light).solid.composerBackground;
+  const styles = useMemo(() => createStyles(appearance, solid), [appearance, solid]);
   const bottom = barBottom(useSafeAreaInsets().bottom);
   const { frame, onLayout } = useFloatingFrame(bottom);
   return (
     <View testID="sessions-bottom-bar" style={[styles.bar, { bottom }]} onLayout={onLayout}>
       <View style={styles.clip}>
-        <FloatingGlass frame={frame} />
+        <FloatingGlass frame={frame} fill="composerBackground" border={1} />
         {children}
       </View>
     </View>
   );
 }
 
-/** Where a floating piece lies in the screen, and the screen's size, so the blurred artwork lines up with the screen's. */
+/** Where a floating piece lies in the screen, and the screen's size, so the artwork lines up with the screen's. */
 export type FloatingFrame = { x: number; y: number; screenWidth: number; screenHeight: number };
 
 /** The frame of a piece laid out `SIDE_GAP` from the screen's sides and `bottom` above its lower edge, from its own layout. */
@@ -91,27 +92,49 @@ export function useFloatingFrame(bottom: number) {
   return { frame, onLayout };
 }
 
-/** The blurred artwork and its tint behind a floating piece's content; nothing without an artwork. Its parent clips it. */
-export function FloatingGlass({ frame }: { frame: FloatingFrame | null }) {
-  const glass = useBarGlass(useAppearance());
+/**
+ * What lies behind a floating piece's content over an artwork: the screen's own background there (its artwork under
+ * its tint), then `fill`, the see-through colour of your sent messages (the Inbox) or of the chat box (the
+ * bar). So the piece looks as a sent message does in a chat, and the list that runs behind it never shows. Nothing
+ * without an artwork. Its parent clips it.
+ * `slide` moves the artwork against the piece's own movement, so it stays where the screen's is. `border` is the
+ * piece's border, which its clip sits inside; `strength` fades the fill, for a card farther back.
+ */
+export function FloatingGlass({
+  frame,
+  slide,
+  fill = 'userBubble',
+  border = 0,
+  strength = 1,
+}: {
+  frame: FloatingFrame | null;
+  slide?: AnimatedStyle<ViewStyle>;
+  fill?: keyof ChatGlassFills;
+  border?: number;
+  strength?: number;
+}) {
+  const appearance = useAppearance();
+  const glass = useBarGlass(appearance);
+  const fills = useScreenGlassFills(appearance.light).glass;
   if (glass === null || frame === null) return null;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Image
-        source={glass.source}
-        resizeMode="cover"
-        blurRadius={ART_BLUR}
-        fadeDuration={0}
-        style={{
-          position: 'absolute',
-          // The clip sits inside the piece's 1 pt border.
-          left: -frame.x - 1,
-          top: -frame.y - 1,
-          width: frame.screenWidth,
-          height: frame.screenHeight,
-        }}
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, slide]}>
+        <Image
+          source={glass.source}
+          resizeMode="cover"
+          fadeDuration={0}
+          style={{
+            position: 'absolute',
+            left: -frame.x - border,
+            top: -frame.y - border,
+            width: frame.screenWidth,
+            height: frame.screenHeight,
+          }}
+        />
+      </Animated.View>
       <View style={[StyleSheet.absoluteFill, { backgroundColor: glass.tint }]} />
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: fills[fill], opacity: strength }]} />
     </View>
   );
 }
@@ -121,7 +144,7 @@ export function useAboveBottomBar(): number {
   return barBottom(useSafeAreaInsets().bottom) + BOTTOM_BAR_ITEMS_HEIGHT + 8;
 }
 
-/** The screen's artwork and the bar's tint over it, or `null` without an artwork (the bar is then its solid colour). */
+/** The screen's artwork and its own tint over it, or `null` without an artwork (the bar is then its solid colour). */
 function useBarGlass(appearance: Appearance) {
   const light = appearance.light;
   const art = useSettingsStore(
@@ -134,13 +157,13 @@ function useBarGlass(appearance: Appearance) {
   const activeArtId = art.enabled && isKnownArtworkId(art.artId) ? art.artId : null;
   const source = useArtworkSource(activeArtId);
   const tint = useMemo(
-    () => combineArtTint(appearance.card, art.dim, light, 'sidebar'),
-    [appearance.card, art.dim, light],
+    () => combineArtTint(appearance.background, art.dim, light, 'sidebar'),
+    [appearance.background, art.dim, light],
   );
   return activeArtId !== null && source !== null ? { source, tint } : null;
 }
 
-const createStyles = (appearance: Appearance) =>
+const createStyles = (appearance: Appearance, solid: string) =>
   StyleSheet.create({
     bar: {
       position: 'absolute',
@@ -151,7 +174,7 @@ const createStyles = (appearance: Appearance) =>
       borderWidth: 1,
       borderColor: appearance.border,
       // Solid under the glass too, so the bar never lets the list show through while the artwork loads.
-      backgroundColor: appearance.card,
+      backgroundColor: solid,
       shadowColor: '#000000',
       shadowOpacity: appearance.light ? 0.12 : 0.35,
       shadowRadius: 12,

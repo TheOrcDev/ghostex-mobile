@@ -6,18 +6,20 @@
  * (`packages/gx-chat-core/src/transcript/api_errors.rs`, the 2026-10-15 decision there).
  */
 
+import { chatNoteWords } from '../../../copy/chatNotes';
 import { Masked } from '../../../broadcast/Masked';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { UserAction } from '../../rust/actions';
 import { Glyph, type GlyphName } from './icons';
-import { arr, obj, str } from './json';
-import { DetailsToggle } from './DetailsToggle';
+import { arr, obj, str, type JsonRecord } from './json';
+import { DetailsBox, DetailsToggle } from './DetailsToggle';
 import { ToneButton, ToneCard } from './ToneCard';
+import { FoldChevron } from '../transcript/foldChevron';
 import { useTranscriptTheme } from '../transcript/theme';
 
-const GLYPHS: ReadonlySet<string> = new Set(['wifi-off', 'server', 'clock']);
+const GLYPHS: ReadonlySet<string> = new Set(['wifi-off', 'server', 'clock', 'shield-alert']);
 
 function glyph(name: string): GlyphName {
   return (GLYPHS.has(name) ? name : 'server') as GlyphName;
@@ -49,6 +51,7 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
   const countdownTo = typeof status?.countdownTo === 'number' ? status.countdownTo : null;
   const now = useNow(countdownTo);
   if (value === null) return null;
+  const title = chatNoteWords(str(value, 'title'));
   let label = str(status, 'label');
   if (countdownTo !== null) {
     const remaining = Math.ceil((countdownTo - now) / 1000);
@@ -62,11 +65,11 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
     <ToneCard
       tone={str(value, 'tone') || 'warning'}
       icon={glyph(str(value, 'icon'))}
-      title={str(value, 'title')}
-      accessibilityLabel={str(value, 'title')}
+      title={title}
+      accessibilityLabel={title}
       body={[
         <Text key="body" style={[styles.detail, { color: P.muted }]}>
-          {str(value, 'body')}
+          {chatNoteWords(str(value, 'body'))}
         </Text>,
         ...(label === ''
           ? []
@@ -98,22 +101,59 @@ export function ApiErrorCard({ card, dispatch }: { card: unknown; dispatch: (act
   );
 }
 
-/** A failure something already answered: one quiet line. */
+/** A failure something already answered: one quiet line, and one for all tries of it once Ghostex tried again. */
 export function ApiErrorNote({ error, time }: { error: unknown; time: unknown }) {
   const P = useTranscriptTheme();
   const value = obj(error);
+  const tries = obj(value?.tries);
+  if (tries !== null) return <ApiErrorTries icon={glyph(str(value, 'icon'))} tries={tries} />;
   const label = str(time, 'label');
+  const title = chatNoteWords(str(value, 'title'));
   return (
     <View style={styles.note}>
       <Glyph name={glyph(str(value, 'icon'))} size={13} color={P.muted} />
       <Text style={[styles.noteText, { color: P.muted }]} numberOfLines={1}>
-        {label === '' ? str(value, 'title') : `${str(value, 'title')} · ${label}`}
+        {label === '' ? title : `${title} · ${label}`}
       </Text>
     </View>
   );
 }
 
+/**
+ * All tries of one failure as one quiet line; a tap opens each one's time and the agent's own words (gx-chat-core
+ * `transcript/api_error_tries.rs`, the 2026-12-25 decision there; desktop `api_error_tries` in `api_error_card.rs`).
+ */
+function ApiErrorTries({ icon, tries }: { icon: GlyphName; tries: JsonRecord }) {
+  const P = useTranscriptTheme();
+  const [open, setOpen] = useState(false);
+  const label = chatNoteWords(str(tries, 'label'));
+  return (
+    <View style={styles.tries}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        style={styles.triesLine}
+      >
+        <View style={styles.triesGlyph}>
+          <Glyph name={icon} size={13} color={P.muted} />
+        </View>
+        <Text style={[styles.noteText, { color: P.muted }]}>{label}</Text>
+        <View style={styles.triesGlyph}>
+          <FoldChevron open={open} size={12} color={P.muted} />
+        </View>
+      </Pressable>
+      {open ? <DetailsBox lines={arr(tries.details)} /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  tries: { gap: 6 },
+  triesLine: { flexDirection: 'row', alignItems: 'flex-start', alignSelf: 'flex-start', gap: 6, paddingVertical: 2 },
+  triesGlyph: { height: 16, justifyContent: 'center' },
   detail: { fontSize: 12, lineHeight: 17 },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   statusLabel: { fontSize: 12 },

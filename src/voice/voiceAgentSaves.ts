@@ -1,12 +1,12 @@
 /**
- * Settings › Voice's reads and saves of the voice agent settings, per computer id: the one read or save in flight
+ * Settings › Voice Agent's reads and saves of the voice agent settings, per computer id: the one read or save in flight
  * (with its deadline), the writes not settled yet, the notice after a save whose outcome is unclear, the read-out
  * levels such a save may still write, and the last settings the phone really read from the computer. It lives here
- * rather than in the page (screens/settings/VoicePage.tsx), so closing and reopening Settings › Voice or switching
+ * rather than in the page (screens/settings/VoiceAgentPage.tsx), so closing and reopening Settings › Voice Agent or switching
  * computers never drops it; an app restart loses it. The page starts reads and saves here and draws what this holds.
  *
  * CDXC:VoiceMode 2026-11-26 DECISION: User: each computer's voice agent save state is kept in one place outside Settings › Voice: the read or save in flight and its deadline, the save the computer may still write, the notice after an unclear save, and the settings last read from the computer. An unclear save is recorded for its computer even when the page was closed or shows another computer meanwhile; reopening the page shows the notice, and a page reopened while a save or read is in flight stays locked, picker included, until that operation is answered or its deadline passes.
- * WHY: the page dropped what happened while it was closed, so leaving Settings › Voice before a save's outcome lost the notice, and a reopened page let the user switch computers while the save was still in flight.
+ * WHY: the page dropped what happened while it was closed, so leaving Settings › Voice Agent before a save's outcome lost the notice, and a reopened page let the user switch computers while the save was still in flight.
  */
 
 import type { VoiceAgentLanguage, VoiceAgentReadOut, VoiceCallMode, VoiceReadOutKind } from './conversation';

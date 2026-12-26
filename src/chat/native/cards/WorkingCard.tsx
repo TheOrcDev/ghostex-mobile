@@ -420,13 +420,11 @@ const useStyles = themedStyles((P) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: VISUAL.gap,
-    borderWidth: 1,
-    borderColor: P.inputBorder,
     // A capsule (desktop working_card.rs).
     borderRadius: 999,
     overflow: 'hidden',
-    // The composer's own fill, so the card and the chat box under it always match.
-    backgroundColor: P.composerBackground,
+    // The fill of the chat box under it and of your messages.
+    backgroundColor: P.panel,
   },
   /** The whole label while the card is held, above the card, so the card keeps its height. */
   bubble: {

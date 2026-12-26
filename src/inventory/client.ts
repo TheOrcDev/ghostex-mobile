@@ -141,6 +141,8 @@ export function unwrapNativeException(text: string): string {
  */
 export type FailureReasonCode =
   | 'timeout'
+  /** The connection ended under the command, or was already gone when it ran. */
+  | 'connectionDropped'
   | 'noRoute'
   | 'sshRefused'
   | 'authFailed'
@@ -170,6 +172,7 @@ const NATIVE_CODE_REASONS: Readonly<Record<string, FailureReasonCode>> = {
   E_REFUSED: 'sshRefused',
   E_UNREACHABLE: 'noRoute',
   E_TIMEOUT: 'timeout',
+  E_NOT_CONNECTED: 'connectionDropped',
 };
 
 function nativeReasonCode(error: unknown): FailureReasonCode | null {
@@ -213,10 +216,11 @@ export function summarizeFailure(raw: unknown, hasPassword: boolean): string {
  * The native transport's words when the SSH socket itself failed under a command (SSHConnection.swift:
  * "Socket error: Exec read failed: -43"): libssh2's socket send (-7), disconnect (-13), timeout (-30)
  * and receive (-43) errors, a channel that could not be opened because the socket went (reset mid-open,
- * "Failed to open channel"), or the plain reset / broken pipe of the socket.
+ * "Failed to open channel"), the plain reset / broken pipe of the socket, or the phone finding its transport dead
+ * (`markTransportDead`: "The connection to the computer was lost.").
  */
 const SOCKET_DROPPED_TEXT =
-  /\bsocket error:.*\bfailed: -(?:7|13|30|43)\b|\bfailed to open channel\b|\bconnection reset by peer\b|\bbroken pipe\b/iu;
+  /\bsocket error:.*\bfailed: -(?:7|13|30|43)\b|\bfailed to open channel\b|\bconnection reset by peer\b|\bbroken pipe\b|\bconnection to the computer was lost\b/iu;
 
 /** SQLite's busy errors as gxserver forwards them ("SQLite domain-state error: database is locked"). */
 const DATABASE_BUSY_TEXT = /\bdatabase (?:table )?is (?:locked|busy)\b/iu;
@@ -300,8 +304,15 @@ function classifyFailure(error: unknown, hasPassword: boolean): Pick<FailureSumm
   // blamed Ghostex for a connection that had dropped. It reads as a dropped connection and counts as one, so
   // the automatic reconnect replaces it (autoReconnect.ts `CONNECTION_FAILURES`).
   // A channel that failed because its connection ended under it ("E_CHANNEL_FAILED: Disconnected", issue #632).
-  if (SOCKET_DROPPED_TEXT.test(text) || (code === 'E_CHANNEL_FAILED' && /\bdisconnected\b/iu.test(text))) {
-    return { message: FailureCopy.connectionDropped, reasonCode: reason('timeout') };
+  // CDXC:RemoteMachines 2026-12-20 DECISION: user picked "Label dropped iPhone connections correctly" (Q8): iOS ends
+  // every running command with `E_NOT_CONNECTED` when its connection goes (SSHConnection.swift), which read as "Ghostex
+  // on the computer couldn't do that" and reached analytics as `unknown`.
+  if (
+    nativeCode === 'connectionDropped' ||
+    SOCKET_DROPPED_TEXT.test(text) ||
+    (code === 'E_CHANNEL_FAILED' && /\bdisconnected\b/iu.test(text))
+  ) {
+    return { message: FailureCopy.connectionDropped, reasonCode: reason('connectionDropped') };
   }
   if (
     nativeCode === 'noRoute' ||

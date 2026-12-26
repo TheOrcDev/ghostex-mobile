@@ -19,7 +19,7 @@ import type { FoldDivision } from '../../modules/ghostex-native/src/GhostexNativ
 import { sessionDeepLink } from '../app/deepLinkHandler';
 import type * as DeepLinksModule from '../app/deepLinks';
 import { createSessionCommand } from '../commands/ghostexCli';
-import { NO_SWIPE_BACK_START } from '../components/common/useSwipeBackLock';
+import { STACK_SWIPE, SWIPE_OFF } from '../components/common/useSwipeBackLock';
 import type { LaptopFold } from '../components/common/verticalBar/layout';
 import { createdSessionId, runGhostexCli } from '../components/sessions/cli';
 import { laptopEditorInset, laptopObstruction } from '../components/terminal/laptopMode';
@@ -80,11 +80,6 @@ export type TerminalPanesInput = {
   /** The screen's progress overlay (a new terminal being created), or null to hide it. */
   setProgress: (progress: string | null) => void;
   /**
-   * A finger is on the command pad's toggle (`CommandPad`'s `onHold`): the stack's swipe back does not start
-   * meanwhile, not even for that finger's own touch.
-   */
-  padHeld: boolean;
-  /**
    * The command pad is open over the active terminal. A touch that moves the focus to the other pane takes the value
    * of the pane it starts from: while the pad is open there the keyboard keeps its state.
    */
@@ -115,6 +110,11 @@ export type TerminalPanes = {
   chooserSlot: PaneIndex | null;
   /** The slot of the selected session's pane (else the active one): the queued prompts stand there. */
   selectedPaneSlot: PaneIndex;
+  /**
+   * A finger is on a part of the command pad (true), or no longer (false; `useSwipeBackHold`): the stack's swipe back
+   * does not start meanwhile, not even for that finger's own touch. Every true is followed by one false.
+   */
+  holdSwipeBack: (held: boolean) => void;
 };
 
 export function useTerminalPanes({
@@ -136,7 +136,6 @@ export function useTerminalPanes({
   dismissKeyboard,
   showSessions,
   setProgress,
-  padHeld,
   padOpen,
   touchSelected,
 }: TerminalPanesInput): TerminalPanes {
@@ -154,18 +153,28 @@ export function useTerminalPanes({
   }, [paneQuestion, selectedSessionKey, chatModeActive, setPaneQuestion]);
   // The stack's swipe back would leave for Sessions past the waiting panes, so it is not offered while such a chat
   // view stands: Back is the way back there. Turned off rather than caught (`usePreventRemove`), whose iOS path lets
-  // the native pop begin, cancels it and puts the screen back into the native stack. A finger on the screen's pad
-  // toggle turns it off as well (`padHeld`), so neither the hold nor the drag is taken for it. One writer for both,
-  // with both of the stack's options: `gestureEnabled` for touches that begin meanwhile, and an empty
-  // `gestureResponseDistance` for the touch already on the toggle, which the stack reads only as the swipe is about to
-  // begin. The swipe is off while a finger is on the toggle or such a question stands, so letting the pad go during
-  // the question keeps it off; once neither holds, the screen keeps the stack's own swipe.
-  const swipeBackOff = padHeld || paneQuestion !== null;
+  // the native pop begin, cancels it and puts the screen back into the native stack. A finger on the command pad or one
+  // of its layers turns it off as well, so nothing done there is taken for it. One writer for all of them, with both of
+  // the stack's options: `gestureEnabled` for touches that begin meanwhile, and an empty `gestureResponseDistance` for
+  // the touch already on the pad, which the stack reads only as the swipe is about to begin. It counts who holds the
+  // swipe off, so letting the pad go during the question keeps it off; once nobody does, the screen keeps the stack's
+  // own swipe. A count and not a state: every tap on the pad comes through here, and rendering the terminal screen
+  // twice for each would slow typing down.
+  const swipeBackHolds = useRef(0);
+  const holdSwipeBack = useCallback(
+    (held: boolean): void => {
+      swipeBackHolds.current += held ? 1 : -1;
+      if (held && swipeBackHolds.current === 1) navigation.setOptions(SWIPE_OFF);
+      else if (!held && swipeBackHolds.current === 0) navigation.setOptions(STACK_SWIPE);
+    },
+    [navigation],
+  );
+  const paneQuestionStands = paneQuestion !== null;
   useLayoutEffect(() => {
-    if (!swipeBackOff) return;
-    navigation.setOptions({ gestureEnabled: false, gestureResponseDistance: NO_SWIPE_BACK_START });
-    return () => navigation.setOptions({ gestureEnabled: undefined, gestureResponseDistance: undefined });
-  }, [navigation, swipeBackOff]);
+    if (!paneQuestionStands) return;
+    holdSwipeBack(true);
+    return () => holdSwipeBack(false);
+  }, [paneQuestionStands, holdSwipeBack]);
   const goBack = useCallback((): void => {
     const question = paneQuestion;
     setPaneQuestion(null);
@@ -529,6 +538,7 @@ export function useTerminalPanes({
     showsTwoPanes,
     chooserSlot,
     selectedPaneSlot,
+    holdSwipeBack,
   };
 }
 
